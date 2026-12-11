@@ -5,7 +5,6 @@ import pytest
 
 from haven_marketing.cli import install_record
 from haven_marketing.cli.install_record import ConfigConflict, ConfigWrites
-from conftest import ROOT_CONFIG
 
 WRITES = ConfigWrites(
     list_adds={"plugins.enabled": ["haven-marketing"], "skills.external_dirs": ["/opt/haven/skills"]},

@@ -68,5 +68,7 @@ def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVe
             faults.append("플러그인 꺼짐")
         if missing:
             faults.append(f"켜져 있으면 안 되는 도구셋: {', '.join(missing)}")
+        if ((config.get("tools") or {}).get("tool_search") or {}).get("enabled") != "off":
+            faults.append("Haven 도구가 모델에 바로 보이지 않음 (tools.tool_search.enabled 가 off 가 아님)")
         checks.append(Check(f"프로필 {agent.profile}", not faults, "; ".join(faults) or "정상"))
     return checks

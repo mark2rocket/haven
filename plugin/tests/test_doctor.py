@@ -40,6 +40,17 @@ def test_a_reenabled_locked_toolset_is_reported(profiles, hermes):
     assert checks["프로필 haven-cmo"].ok
 
 
+def test_deferred_tool_loading_turned_back_on_is_reported(profiles, hermes):
+    """꺼 두지 않으면 Hermes가 Haven 도구를 모델의 도구 목록에서 빼서 작업자가 단계를 진행하지 못한다."""
+    provision.setup(profiles, load_roster(), SetupOptions())
+    config = profiles.profile_dir("haven-planner") / "config.yaml"
+    config.write_text(config.read_text(encoding="utf-8").replace('enabled: "off"', "enabled: auto"), encoding="utf-8")
+
+    checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
+    assert not checks["프로필 haven-planner"].ok
+    assert "tools.tool_search.enabled" in checks["프로필 haven-planner"].detail
+
+
 def test_an_old_hermes_fails_the_version_check(profiles, hermes):
     hermes.version = hermes_host.HermesVersion(version="1.0.1", commit="abc")
     checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
