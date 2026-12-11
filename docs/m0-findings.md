@@ -16,13 +16,15 @@
 
 | 명령 | 보는 것 | 시간 |
 |---|---|---|
-| `bash scripts/check.sh` | 단위 테스트(pytest 80, node 16), 스크립트 문법. Hermes 설치 없음 | 수 초 |
+| `bash scripts/check.sh` | 단위 테스트(pytest 105, node 17), 스크립트 문법. Hermes 설치 없음 | 수 초 |
 | `HOME=$(scripts/new-home.sh) scripts/e2e-install.sh` | 설치 → 플러그인 → setup → 잠금 → 기동 → 플러그인 API (완료선 c1) | 첫 실행 약 8분, 3.2GB |
-| `HOME=<같은 HOME> scripts/e2e-setup.sh` | setup·uninstall과 설정 파일 바이트 비교 (완료선 c3) | 약 2분 |
+| `HOME=<같은 HOME> scripts/e2e-setup.sh` | setup·uninstall과 설정 파일 바이트 비교, 다른 Hermes 홈에서의 uninstall 거부 (완료선 c3) | 약 2분 |
 | `HOME=<같은 HOME> scripts/e2e-kanban.sh` | 실행 결합: 게이트 2개 플레이북을 끝까지 | 약 2분 |
-| `HOME=<같은 HOME> scripts/e2e-desktop.sh` | Electron 셸: 설치·기동·연결·페이지, 서명 없는 묶음 | 약 3분 |
+| `HOME=<같은 HOME> scripts/e2e-desktop.sh` | Electron 셸: 설치·기동·연결·페이지, 서명 없는 묶음. 앱은 바깥 샌드박스 안에서 뜬다(§5.2) | 약 3분 |
 
-동작이 마지막으로 바뀐 커밋은 `6b0a0c2`이고 그 뒤는 문서와 주석만 바뀌었다. 그 코드로 `check.sh`와 네 스크립트가 모두 통과했다(설치된 HOME을 다시 씀). 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치, 커밋 `f8544b2`)과 `e2e-desktop`(앱이 설치, 커밋 `1ec7cf5`)이다. 그 뒤의 코드 변경은 `cli/provision.py`의 프로필 플러그인 연결 고치기 하나다.
+리뷰 1차 수정(커밋 `40b968e`까지)을 넣은 코드로 `check.sh`와 네 스크립트가 모두 통과했다(설치된 HOME을 다시 씀). 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치, 커밋 `f8544b2`)과 `e2e-desktop`(앱이 설치, 커밋 `1ec7cf5`)이고, 그 뒤로 새 HOME 설치는 다시 돌리지 않았다. 그 뒤 설치 경로에서 바뀐 것은 두 가지다.
+- **끊긴 설치의 재실행**: `hermes-install.sh`는 설치기가 마지막 단계에서 남기는 완료 표시(`hermes-agent/.hermes-bootstrap-complete`의 `pinnedCommit`)가 있어야 "이미 설치됨"으로 넘긴다. 끝난 설치에서 그 표시를 지우고 다시 돌려 9단계가 끝까지 가는 것을 봤다(232초). 설치가 실제로 중간에 끊긴 상태에서의 재실행은 돌려 보지 않았다.
+- **끊긴 준비의 재실행**: 앱은 설치 기록과 루트 `.managed`가 둘 다 있어야 준비가 끝난 것으로 본다. 표식은 `haven-bootstrap.sh`의 마지막 단계(점검 뒤)가 쓴다. 설치 기록만 있고 표식이 없는 HOME에서 앱이 준비 스크립트를 다시 돌려 `installed`로 뜨는 것을 봤다.
 
 ```text
 == 플러그인 API 호출 (제어 소켓 → 1회용 티켓 → GET /api/plugins/haven-marketing/health)
@@ -52,11 +54,11 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 2. **카드가 풀릴 때마다 새 세션이다.** 이전 대화는 이어지지 않는다. 그래서 `haven_next`는 Haven이 쥔 실행 상태에서 현재 단계를 매번 다시 준다(`runner/poc.py`).
 3. **Hermes가 플러그인 도구를 모델의 도구 목록에서 뺀다(지연 로딩).** 기본값(`tools.tool_search.enabled: auto`)에서는 작업자가 `haven_next`를 보지 못해 3번 실패한 뒤 카드가 사유 없는 `blocked`가 됐다. Haven 프로필에 `"off"`를 써서 해결했다(`cli/provision.py`). 값에 따옴표가 없으면 YAML 1.1에서 불리언이 된다.
 4. **같은 카드가 같은 사유로 두 번째 막히면 `triage`로 간다**(`hermes_cli/kanban_db.py:116` `BLOCK_RECURRENCE_LIMIT = 2`, 완료해야 초기화). 게이트가 둘 이상인 플레이북은 반드시 겪는다. 승인 때 Haven이 `triage → todo → ready`로 올린다(`hermes_host.KanbanBoard.release_card`). 디스패처는 `triage` 카드를 건드리지 않는다(코드 확인: `kanban_db_dispatch.py`에 triage 처리 없음).
-5. **Haven이 카드를 대신 막으면 Hermes가 작업자를 재촉한다.** Hermes는 "모델이 종료 도구를 직접 불렀는가"를 대화 기록에서 본다(`agent/kanban_stop.py:22-37`). 재촉 2번이 모델 호출 2번을 낭비해서, 그 작업자 프로세스에 한해 `HERMES_KANBAN_STOP_NUDGE=0`으로 끈다.
+5. **Haven이 카드를 대신 막으면 Hermes가 작업자를 재촉한다.** Hermes는 "모델이 종료 도구를 직접 불렀는가"를 대화 기록에서 본다(`agent/kanban_stop.py:22-37`). 재촉 2번이 모델 호출 2번을 낭비해서, 그 작업자 프로세스에 한해 `HERMES_KANBAN_STOP_NUDGE=0`으로 끈다. 끄는 것은 Hermes가 카드 변경을 받아들인 뒤뿐이다. 거부하면 Haven 도구가 오류를 돌려주고 재촉은 켜 둔다(단위 테스트 `test_kanban_board.py`, `test_runner_poc.py`. 실제 Hermes가 거부하는 경우는 실행으로 만들지 못했다).
 
 **남는 위험 (m1-runner가 닫을 것)**
 - 작업자에게 보인 도구 전체: `browser_vault, clarify, cronjob_manage, delegate_task, haven_next, haven_submit, kanban_attach, kanban_attach_url, kanban_attachments, kanban_block, kanban_comment, kanban_complete, kanban_create, kanban_heartbeat, kanban_link, kanban_request_changes, kanban_request_review, kanban_schedule, kanban_show, manage_connections, memory, session_search, skill_manage, skill_view, skills_list, text_to_speech, todo_list, vision_analyze, web_extract, web_search`. 모델이 `kanban_complete`를 직접 부르면 Haven 실행을 건너뛰고 카드가 끝난다. `delegate_task`, `cronjob_manage`, `skill_manage`, `memory`도 Haven 쓰기 경로 밖이다. 금지 도구셋 3개만으로는 "쓰기 경로 = Haven 도구만"이 닫히지 않는다.
-- Hermes 내부에 기대는 곳(고정 버전에 묶임, 올릴 때마다 재확인): `hermes_cli.kanban_db`의 `create_task · get_task · unblock_task · specify_triage_task · promote_task`, `hermes_cli.web_server_chat._ws_auth_ok · _ws_request_is_allowed`(플러그인 WS 인증의 공개 함수가 없음), `tools.toolsets.resolve_toolset`, `tools.registry.no_cache_check_fn`, 환경 변수 `HERMES_KANBAN_TASK · HERMES_KANBAN_STOP_NUDGE`. 전부 `plugin/haven_marketing/hermes_host.py` 한 파일에 모았다.
+- Hermes 내부에 기대는 곳(고정 버전에 묶임, 올릴 때마다 재확인): `hermes_cli.kanban_db`의 `create_task · get_task · unblock_task · specify_triage_task · promote_task`, `hermes_cli.kanban_db_connect.connect_closing`, `hermes_cli.web_server_chat._ws_auth_ok · _ws_request_is_allowed`(플러그인 WS 인증의 공개 함수가 없음), `hermes_cli.profiles.get_active_profile_name`, `hermes_cli.version_info.get_version_info`, `hermes_constants.get_default_hermes_root`, `hermes_cli.main`(프로필 만들기·지우기를 명령으로 부름), `tools.toolsets.resolve_toolset`, `tools.registry.no_cache_check_fn`, 칸반 도구의 결과 모양(`{"ok": true}` / `{"error": …}`), 환경 변수 `HERMES_HOME · HERMES_KANBAN_TASK · HERMES_KANBAN_STOP_NUDGE`, 설치기의 완료 표시 파일(`scripts/hermes-install.sh`가 읽는다). 전부 `plugin/haven_marketing/hermes_host.py` 한 파일에 모았다.
 - 실제 모델의 순응은 미검증이다(실키 필요).
 
 ## 4. 기술 선택 3건
@@ -91,6 +93,8 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 | 18 | 이전 빌드 재사용 판정 | §6 |
 | 19 | 서명·공증·Gatekeeper, 자동 업데이트 | 미검증(인증서 없음). 서명 없는 묶음은 만들어 실행함. §7 |
 
+**저장소에 재현이 있는 것과 없는 것.** `scripts/e2e-*.sh`가 다시 돌리는 것은 1, 3, 4(등록·setup·doctor·uninstall), 6, 8(CLI 채팅의 CMO와 칸반 작업자), 9의 도구 제한, 17이다. 다음은 격리 HOME에서 손으로 한 번 돌려 본 결과이고 저장소에 다시 돌릴 스크립트가 없다: 2의 홈 두 개 동시 기동, 4의 `hermes plugins install`, 5의 데스크톱 쪽 파일 배치, 7, 9의 차단 훅(설정에서 `terminal`을 다시 켠 경우. 가짜 모델에 그 호출을 시키는 스위치 `HAVEN_POC_TERMINAL`만 `scripts/fake-llm.py`에 남아 있다), 11 ~ 14, 16. 훅의 판정 자체는 단위 테스트(`test_tool_guard.py`)가 있다. M1의 계약 테스트가 이 항목들을 스크립트로 옮긴다.
+
 ### 5.1 고정 커밋과 `.managed`
 
 - **선정**: GitHub 최신 릴리스는 v1.0.2(`750c82d8c6ea29fe0d431cd71d4baef86692eb64`, 2026-12-11 게시)이고 공식 설치기의 기본 채널(stable)이 이것을 깐다. `dd6cb127`은 main의 커밋으로 v1.0.2보다 245커밋 앞서 있고 릴리스가 아니다. Haven이 쓰는 표면(플러그인 CLI·도구·훅 등록, 대시보드 API, 제어 소켓, 칸반)이 v1.0.2에 모두 있어 릴리스를 골랐다. 값은 `scripts/hermes-pin.env` 한 곳에 있다.
@@ -110,9 +114,15 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 | `~/.local/state/hermes/gateway-locks/host-gateway.json`, `.lock` | 계정에 하나뿐인 "호스트 게이트웨이" 기록. 먼저 뜬 홈이 적힌다 | **겹친다.** 두 홈의 게이트웨이를 같이 띄워도 둘 다 `ready`였지만(포트 50354 / 50639) 기록은 먼저 뜬 쪽만 가리킨다 |
 | `~/.local/bin/hermes` | 런처 | 안 생긴다. 설치기의 `config` 단계 뒤에 `cli.expose_on_path: false`를 써 두면 된다(`scripts/hermes-install.sh`). 프로필은 `--no-alias`로 만든다 |
 | launchd `com.nousresearch.hermes.runtime.<해시>` | 게이트웨이가 꺼진 상태에서 에이전트 명령(`hermes chat`)을 돌리면 Hermes가 게이트웨이를 launchd 임시 작업으로 띄운다(`hermes_cli/gateway_launchd_runtime.py`) | 실제 계정의 launchd 영역에 생긴다. `HOME`을 바꿔도 격리되지 않는다 |
+| `~/Library/Preferences/<번들 ID>.plist` | Hermes가 아니라 **Haven 앱(Electron)** 이 쓴다. macOS가 앱마다 두는 환경설정 파일 | 실제 계정에 생긴다. `HOME`·`CFFIXED_USER_HOME`을 바꿔도 격리되지 않는다 |
 
 - **미검증**: 운영자의 실제 Hermes와의 충돌. 실제 `~/.hermes`를 읽지 않는 규칙이라 같은 격리 계정 안에 홈 두 개를 두고만 봤다.
 - **이후 노드가 지킬 것**: 테스트에서 에이전트 명령은 `scripts/hermes-start.sh`로 게이트웨이를 띄운 뒤에만 돌린다(`scripts/e2e-lib.sh`의 `require_gateway`). 이 PoC 중 임시 실험 한 번이 이 규칙을 어겨 launchd 작업 하나가 생겼고, 격리 HOME만 가리키는 것을 확인한 뒤 지웠다.
+- **사고: 이 PoC가 운영자의 실제 계정에 파일 2개를 남겼다.** `~/Library/Preferences/com.haven.desktop.plist`(묶인 앱, 149바이트)와 `~/Library/Preferences/com.github.Electron.plist`(개발 실행, 199바이트). 앞의 것은 2026-12-11에 `scripts/e2e-desktop.sh`가 묶인 앱을 띄울 때 생겼다(리뷰가 발견). 뒤의 것은 같은 날 개발 실행이 여러 번 다시 썼다. 다시 쓸 때마다 파일이 새로 만들어져서 그 전부터 있던 파일인지는 알 수 없다. 내용은 읽지 않았고 이 노드가 지우지도 않았다(실제 계정에 쓰는 일이라 지휘자에게 물었다). 두 파일은 같은 날 운영자 승인으로 지휘자가 지웠다(§8). `com.github.Electron`은 서명 없는 Electron 개발 실행이 모두 같이 쓰는 이름이다.
+- **원인(확인됨, Darwin 25.5)**: 환경설정은 보통 `cfprefsd` 데몬이 대신 쓴다. 데몬 조회를 막으면 앱이 같은 실제 경로에 직접 쓴다(커널 기록: `Sandbox: Electron deny(1) file-write-unlink ~/Library/Preferences/com.github.Electron.plist`). 격리 HOME 쪽에는 `Library/Preferences`가 생기지 않았다. 문서에 없는 `__CFPREFERENCES_AVOID_DAEMON=1`도 실제 경로에 썼다.
+- **막은 방법**: `scripts/e2e-desktop.sh`가 앱을 바깥 샌드박스(`sandbox-exec`) 안에서 띄운다. 규칙은 데몬 조회 거부와 실제 계정의 `~/Library`·`~/.hermes`·`~/.haven` 쓰기 거부다. 띄우기 전에 규칙이 걸리는지 시험하고, 앱을 띄울 때마다 실제 계정의 11개 경로(두 번들 ID의 `Preferences`·`Saved Application State`·`Caches`·`HTTPStorages`, `Application Support/Haven`·`haven-desktop`, `Logs/Haven`)의 존재·수정 시각·크기가 그대로인지 검사해서 바뀌면 실패한다. 검사 범위는 이 11개다. 그 밖의 실제 계정 경로는 쓰기 거부 규칙만 지킨다.
+- **이 방법의 값**: 바깥 샌드박스 안에서는 Chromium이 자기 샌드박스를 걸지 못해 `--no-sandbox`로 띄운다. 검증 실행이 출시 설정과 그 점에서 다르다. `sandbox-exec`는 폐기 예정 도구다.
+- **출시 앱에서는 정상 동작이다.** 사용자 계정의 `~/Library/Preferences/com.haven.desktop.plist`는 모든 macOS 앱이 만드는 파일이다. 부록 A의 "Haven이 쓰는 자리"와 제거 절차에 넣을지는 정하지 않았다(§8).
 - **바뀌는 문장**: PRD §2.2 Path A "알려진 한계"(반영함).
 
 ### 5.3 Attach
@@ -209,7 +219,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 
 서명 전에 고칠 것 두 가지(확인됨):
 - **플러그인이 앱 묶음 안을 가리킨다.** Python이 묶음 안에 `__pycache__` 폴더 8개를 썼다. 서명된 묶음의 내용이 바뀌면 서명 검증이 깨진다. 첫 실행 때 플러그인을 묶음 밖(`~/.haven` 아래)으로 복사해 거기를 연결한다.
-- **앱을 옮기면 연결이 끊긴다.** `hermes haven setup`(= `update`)을 다시 돌리면 루트와 프로필의 연결을 새 자리로 잇지만, 지금 앱은 열 때 그것을 돌리지 않는다(설치 기록이 있으면 기동만 한다).
+- **앱을 옮기면 연결이 끊긴다.** `hermes haven setup`(= `update`)을 다시 돌리면 루트와 프로필의 연결을 새 자리로 잇지만, 지금 앱은 열 때 그것을 돌리지 않는다(설치 기록과 잠금 표식이 있으면 기동만 한다).
 
 자동 업데이트는 미검증이다. electron-updater는 서명된 앱이 전제다. Hermes 고정 버전은 앱 릴리스에 묶여 있으니 앱 업데이트 뒤 첫 실행에서 `scripts/haven-bootstrap.sh`를 다시 돌리는 흐름이 된다.
 
@@ -227,4 +237,13 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 2. Path A의 게이트웨이를 재부팅 뒤에도 띄울 것인가. 띄우려면 로그인 항목(앱 자동 실행)이 가장 단순하다.
 3. "쓰기 경로 = Haven 도구만"을 어디까지 강제할 것인가(§3의 남은 도구 목록).
 
-**M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음).
+4. (닫힘) 실제 계정에 남았던 환경설정 파일 2개(§5.2)는 운영자 승인으로 지휘자가 지웠다(편지 `letter-2461`). 그 뒤 파일이 없는 상태에서 `e2e-desktop.sh`를 다시 돌렸다. 앱 실행 5번이 두 파일을 만들려던 시도 10번을 커널이 거부했고(`deny(1) file-write-create`), 파일은 생기지 않았다.
+5. 설치 기록(`~/.haven/state.json`)은 계정에 하나다. 그래서 Path A와 Path B를 한 계정에 함께 설치할 수 없다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부하고(종료 코드 4), `doctor`는 실패로 보고한다. 기록된 홈이 통째로 지워진 경우만 `uninstall`이 기록을 치운다. 함께 설치를 지원하려면 기록을 홈별로 나눠야 한다(부록 A 변경).
+6. 플랜 §4 M0의 남은 종료 조건과 문서 트랙을 어느 노드가 맡는가(아래).
+
+**M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, 부록 잠금, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음). **부록은 잠기지 않았다.** 플랜 §4 M0에 같은 내용을 적었다.
+
+**이 PoC에 남긴 임시 장치 (출시 전에 걷을 것)**
+- 앱의 검증 모드(`HAVEN_DESKTOP_E2E_OUT`): 창을 띄우지 않고 결과 파일과 화면 그림을 남긴다. 묶인 앱에서도 켜진다(`e2e-desktop.sh`가 묶인 앱을 그렇게 검증한다). 서명 빌드에서는 빼거나 개발 빌드로 한정한다(M5).
+- `hermes haven poc-approve`, 플레이북 `poc.*`, 도구 결과의 관찰 기록(`probe`): m1-runner가 실제 실행기로 바꾼다.
+
