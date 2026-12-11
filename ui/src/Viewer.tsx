@@ -1,0 +1,269 @@
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Service, useResource, useAction, Wait } from './state'
+import { display, staleReason, names, versionPath } from './model'
+import type { Artifact, Detail, Dict } from './model'
+
+export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: string, n: number) => void }) {
+  const { labels } = useContext(Service)
+  const [type, setType] = useState(''),
+    [status, setStatus] = useState(''),
+    [stale, setStale] = useState(false)
+  const all = list.filter((x) => !x.archived)
+  const rows = all
+    .filter((x) => !type || x.type === type)
+    .flatMap((x) => {
+      const v = x.versions.filter((v) => (!status || v.status === status) && (!stale || v.stale)).at(-1)
+      return v ? [{ x, v }] : []
+    })
+  return (
+    <section className="hv-section">
+      <div className="hv-actions">
+        <label>
+          유형
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">모든 유형</option>
+            {Array.from(new Set(all.map((x) => x.type))).map((t) => (
+              <option key={t} value={t}>
+                {names[t] || '산출물'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          상태
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">모든 상태</option>
+            {Array.from(new Set(all.flatMap((x) => x.versions.map((v) => v.status)))).map((s) => (
+              <option key={s} value={s}>
+                {labels[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="hv-check">
+          <input type="checkbox" checked={stale} onChange={(e) => setStale(e.target.checked)} />
+          근거 낡음만
+        </label>
+      </div>
+      {rows.map(({ x, v }) => (
+        <button className="hv-between" key={x.artifact_id} onClick={() => open(x.artifact_id, v.version)}>
+          <strong>{x.title}</strong>
+          <span>
+            v{v.version} · {labels[v.status]}
+            {v.effective ? ' · 유효 버전' : ''}
+            {v.stale ? ' · ' + labels.stale : ''}
+          </span>
+        </button>
+      ))}
+      {!rows.length && <p className="hv-empty">표시할 산출물이 없습니다.</p>}
+    </section>
+  )
+}
+export function Table({ detail }: { detail: Detail }) {
+  const rows = (detail.data.rows || []) as Dict[]
+  const naming = detail.type === 'naming_table'
+  const keys = naming
+    ? Array.from(
+        new Set([
+          'level',
+          'name',
+          ...Array.from(new Set(rows.flatMap((r) => Object.keys(r.tokens as Dict)))).sort(),
+          'creative_code'
+        ])
+      )
+    : [
+        'landing_url',
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'utm_content',
+        'utm_term',
+        'final_url',
+        'creative_code'
+      ]
+  return rows.length ? (
+    <div className="hv-scroll" tabIndex={0} aria-label="추적 표 스크롤">
+      <table>
+        <caption>
+          {names[detail.type]} · {rows.length}행
+        </caption>
+        <thead>
+          <tr>
+            {keys.map((k) => (
+              <th scope="col" key={k}>
+                {names[k] || k}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {keys.map((k) => {
+                const value = r[k] ?? (r.tokens as Dict)?.[k]
+                return (
+                  <td
+                    key={k}
+                    data-url={k === 'landing_url' || k === 'final_url' || undefined}
+                    className={typeof value === 'number' ? 'hv-number' : undefined}
+                  >
+                    {display(value, k)}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <p className="hv-empty">표에 행이 없습니다.</p>
+  )
+}
+export function Viewer({
+  id,
+  n,
+  list,
+  select,
+  close,
+  wide = false
+}: {
+  wide?: boolean
+  id: string
+  n: number
+  list: Artifact[]
+  select: (n: number) => void
+  close: () => void
+}) {
+  const { host, labels, refresh } = useContext(Service),
+    a = useAction()
+  const path = versionPath(id, n),
+    result = useResource<Detail>(path),
+    detail = result.data
+  const heading = useRef<HTMLHeadingElement>(null),
+    [readError, setReadError] = useState('')
+  const unread = detail?.read_at === null
+  useEffect(() => {
+    heading.current?.focus()
+  }, [id])
+  useEffect(() => {
+    if (!unread) return
+    let active = true
+    host.request(path + '/read', 'POST').then(refresh, (e) => {
+      if (active) setReadError(e.message)
+    })
+    return () => {
+      active = false
+    }
+  }, [host, path, unread, refresh])
+  const item = list.find((x) => x.artifact_id === id)
+  async function download(format: string) {
+    if (!detail) return
+    const exports = '/projects/' + detail.project_id + '/exports'
+    const { file } = await host.request<{ file: string }>(exports, 'POST', { artifact_id: id, version: n, format })
+    const buffer = await host.request<ArrayBuffer>(
+      exports + '/' + encodeURIComponent(file),
+      'GET',
+      undefined,
+      true
+    )
+    const url = URL.createObjectURL(new Blob([buffer], { type: format === 'csv' ? 'text/csv' : 'text/html' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+  return (
+    <aside
+      className={wide ? 'hv-sheet' : 'hv-panel'}
+      role="region"
+      aria-label="산출물 상세"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') close()
+      }}
+    >
+      <div className="hv-stack">
+        <div className="hv-between">
+          <h2 ref={heading} tabIndex={-1}>
+            산출물 상세
+          </h2>
+          <button onClick={close}>닫기</button>
+        </div>
+        {!detail ? (
+          <Wait resource={result} />
+        ) : (
+          <>
+            <h3>{detail.title}</h3>
+            <label>
+              버전
+              <select value={n} onChange={(e) => select(Number(e.target.value))}>
+                {item?.versions.map((v) => (
+                  <option key={v.version} value={v.version}>
+                    v{v.version} · {labels[v.status]}
+                    {v.effective ? ' · 유효 버전' : ''}
+                    {v.stale ? ' · ' + labels.stale : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span>
+              {labels[detail.status]}
+              {detail.effective ? ' · 유효 버전' : ''}
+            </span>
+            {detail.stale && (
+              <p>
+                ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
+              </p>
+            )}
+            {detail.type === 'brief' ? (
+              <dl className="hv-sheet">
+                {Object.entries(detail.data)
+                  .filter(([k]) => !['schema_version', 'contract_versions', 'playbook_version'].includes(k))
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{names[k] || k}</dt>
+                      <dd>{display(v)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            ) : !['naming_table', 'utm_table'].includes(detail.type) ? (
+              <p>이 유형의 상세 보기는 준비 중입니다.</p>
+            ) : (
+              <>
+                <Table detail={detail} />
+                <div className="hv-actions">
+                  {['csv', 'html'].map((f) => (
+                    <button
+                      key={f}
+                      disabled={a.busy}
+                      onClick={() => void a.act(() => download(f), '내보냈습니다.')}
+                    >
+                      {f.toUpperCase()} 내보내기
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {readError && (
+              <p role="alert">
+                {readError}{' '}
+                <button
+                  onClick={() =>
+                    void a.act(async () => {
+                      await host.request(path + '/read', 'POST')
+                      setReadError('')
+                    })
+                  }
+                >
+                  다시 시도
+                </button>
+              </p>
+            )}
+            {a.feedback}
+          </>
+        )}
+      </div>
+    </aside>
+  )
+}

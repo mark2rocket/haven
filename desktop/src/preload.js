@@ -3,5 +3,18 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('havenShell', {
-  request: (path) => ipcRenderer.invoke('haven:request', path),
+  embedded: false,
+  mode: process.argv.includes('--haven-attached') ? 'Attached' : 'Managed',
+  request: (path, method, body, file) => ipcRenderer.invoke('haven:request', path, method, body, file),
+  subscribe: (changed, connected) => {
+    const receive = (_event, state) => {
+      if (state === 'change') {
+        connected(true)
+        changed()
+      } else connected(state === 'open')
+    }
+    ipcRenderer.on('haven:events', receive)
+    ipcRenderer.send('haven:subscribe')
+    return () => ipcRenderer.removeListener('haven:events', receive)
+  }
 })

@@ -268,7 +268,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ## F. 인터페이스
 
-기준 경로: `/api/plugins/haven-marketing/`. 인증: Haven 앱은 게이트웨이 제어 소켓에서 받은 1회용 티켓을 요청마다 `X-Hermes-Gateway-Ticket` 헤더로 붙인다(REST와 이벤트 WS 모두, M0 확인됨). Hermes 화면 안에서 열릴 때는 Hermes 대시보드 세션을 따른다(M0 미검증, M1에서 확인).
+기준 경로: `/api/plugins/haven-marketing/`. 인증: Haven 앱은 게이트웨이 제어 소켓에서 받은 1회용 티켓을 요청마다 `X-Hermes-Gateway-Ticket` 헤더로 붙인다(REST와 이벤트 WS 모두, M0 확인됨). Hermes 대시보드에서는 호스트 SDK의 `authedFetch`로 REST와 내보내기 파일을 받고, `buildWsUrl`로 이벤트 소켓을 연다. 화면은 소켓이 끊긴 동안 5초마다 다시 조회한다.
 
 | 묶음 | 경로 |
 |---|---|

@@ -22,6 +22,16 @@ HOME="$home" uv run --no-project --python 3.14 --with-requirements "$root/plugin
 echo "== 데스크탑 셸 단위 테스트 (node --test)"
 HOME="$home" node --test "$root/desktop/test/"*.test.js
 
+echo "== UI 단위·흐름 검사, 타입 검사, 배포 번들"
+(
+    cd "$root/ui"
+    export HOME="$home"
+    npm ci --no-fund --no-audit
+    npm run typecheck
+    npm test
+    npm run build
+)
+
 echo "== 셸 스크립트 문법"
 for script in "$root"/scripts/*.sh; do
     bash -n "$script"

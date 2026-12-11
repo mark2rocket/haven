@@ -1,0 +1,25 @@
+{
+  "name": "haven-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate-enums.mjs",
+    "typecheck": "npm run generate && tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run generate && vite build"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.1",
+    "vitest": "^3.2.4",
+    "jsdom": "^26.1.0",
+    "playwright": "^1.56.1"
+  }
+}
