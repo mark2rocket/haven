@@ -289,7 +289,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 **M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. 증거·가져오기·연동·권한·에이전트 추가는 M2 이후 노드가 이 표에 더한다)
 
-- 본문과 응답은 JSON이다. 실패는 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 ID·본문), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다)다.
+- 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
 - 이 경로의 쓰기는 전부 `actor=user`로 기록된다. 승인·수정 요청은 이 경로로만 된다(C.3).
 - **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, read_at, created_at, archived, origin_kind }`.
@@ -307,7 +307,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /projects/{id}` | — | `Project` |
 | `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기) | `Project` |
 | `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id }] }` |
-| `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }` | `{ session_id, project_id, events[] }` |
+| `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }`. `agent`는 로스터의 에이전트 ID 또는 프로필 이름, `artifact_id`·`version`은 그 프로젝트에 있는 버전이어야 한다(`version`이 없으면 유효 버전) | `{ session_id, project_id, events[] }` |
 | `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, read_at, created_at }] }] }` |
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
 | `POST /artifacts/{id}/versions/{n}/read` | — | `{ artifact_id, version, read_at, events[] }` |

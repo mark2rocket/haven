@@ -21,18 +21,18 @@ MAX_CUSTOM_INSTRUCTIONS = 2000
 def check_response_format(value: object, *, partial: bool) -> dict:
     """답변 형식 값의 모양을 본다. partial 이면 일부 키만 있어도 된다(덮어쓰기)."""
     if not isinstance(value, dict):
-        raise StateError("response_format 은 객체여야 한다")
+        raise ValueError("response_format 은 객체여야 한다")
     unknown = set(value) - set(DEFAULT_RESPONSE_FORMAT)
     if unknown:
-        raise StateError(f"response_format 에 없는 키: {', '.join(sorted(unknown))}")
+        raise ValueError(f"response_format 에 없는 키: {', '.join(sorted(unknown))}")
     if not partial and set(value) != set(DEFAULT_RESPONSE_FORMAT):
-        raise StateError(f"response_format 에 빠진 키: {', '.join(sorted(set(DEFAULT_RESPONSE_FORMAT) - set(value)))}")
+        raise ValueError(f"response_format 에 빠진 키: {', '.join(sorted(set(DEFAULT_RESPONSE_FORMAT) - set(value)))}")
     for key, item in value.items():
         if key == "custom_instructions":
             if not isinstance(item, str) or len(item) > MAX_CUSTOM_INSTRUCTIONS:
-                raise StateError(f"custom_instructions 는 {MAX_CUSTOM_INSTRUCTIONS}자 이내의 글이어야 한다")
+                raise ValueError(f"custom_instructions 는 {MAX_CUSTOM_INSTRUCTIONS}자 이내의 글이어야 한다")
         elif not isinstance(item, bool):
-            raise StateError(f"{key} 는 true 또는 false 여야 한다")
+            raise ValueError(f"{key} 는 true 또는 false 여야 한다")
     return value
 
 
@@ -55,7 +55,7 @@ def load_global() -> dict:
 
 def save_global(settings: object) -> dict:
     if not isinstance(settings, dict) or set(settings) != {"response_format"}:
-        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+        raise ValueError("설정은 { \"response_format\": {…} } 모양이어야 한다")
     value = check_response_format(settings["response_format"], partial=False)
     _write(lambda stored: stored.update(response_format=value))
     return load_global()
@@ -68,7 +68,7 @@ def load_agent(agent: str) -> dict:
 
 def save_agent(agent: str, settings: object) -> dict:
     if not isinstance(settings, dict) or set(settings) != {"response_format"}:
-        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+        raise ValueError("설정은 { \"response_format\": {…} } 모양이어야 한다")
     value = check_response_format(settings["response_format"], partial=True)
     _write(lambda stored: stored.setdefault("agents", {}).setdefault(agent, {}).update(response_format=value))
     return load_agent(agent)

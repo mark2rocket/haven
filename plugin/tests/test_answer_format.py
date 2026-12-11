@@ -11,7 +11,7 @@ from haven_marketing.hooks import answer_format
 from haven_marketing.roster import load_roster
 from haven_marketing.runner import threads
 from haven_marketing.state import layout, projects
-from haven_marketing.state.workspace import Ctx, StateError
+from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
 HAVEN = frozenset({"haven-cmo", "haven-researcher"})
@@ -41,7 +41,7 @@ def test_agent_settings_override_project_settings_which_override_global_ones_key
     {"response_format": {"custom_instructions": "가" * 2001}}, {"response_format": {"conclusion_first": True}},
 ])
 def test_settings_of_the_wrong_shape_are_refused(bad):
-    with pytest.raises(StateError):
+    with pytest.raises(ValueError):  # 형식이 틀린 요청이다(REST 400)
         settings.save_global(bad)
     assert not layout.settings_file().exists()
 

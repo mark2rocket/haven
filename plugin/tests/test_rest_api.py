@@ -240,6 +240,44 @@ def test_refusals_come_back_as_an_error_with_the_right_status(api, acme):
     assert api.get("/inbox", project="ghost", status=404)["error"]
 
 
+def test_a_malformed_request_is_a_400_with_an_error_not_the_framework_default(api, acme):
+    """사소 7: 본문이 객체가 아니거나 깨진 JSON, 숫자가 아닌 버전 번호도 부록 F의 모양(400 { "error" })으로 돌아온다."""
+    assert api.post("/projects", ["not", "an", "object"], status=400)["error"]
+    assert api.post("/runs", "문자열", status=400)["error"]
+    broken = api.raw.post(BASE + "/projects", content=b'{"slug": ', headers={"content-type": "application/json"})
+    assert broken.status_code == 400 and broken.json()["error"]
+    assert api.get("/artifacts/art_x/versions/v1", status=400)["error"]
+    assert api.post("/artifacts/art_x/versions/first/read", status=400)["error"]
+    assert api.put("/settings", {"response_format": {"no_such_key": True}}, status=400)["error"]
+    assert api.put("/settings", {"wrong": 1}, status=400)["error"]
+    assert "slug" in api.post("/projects", {"name": "이름만"}, status=400)["error"]
+
+
+def test_a_bug_inside_a_handler_is_a_500_not_a_bad_request(api, acme, monkeypatch):
+    """사소 7: 내부 오류(TypeError·KeyError)를 형식이 틀린 요청(400)으로 바꾸지 않는다."""
+    from haven_marketing.state import projects
+
+    def broken(*_a, **_k):
+        raise KeyError("내부 표에 없는 키")
+
+    monkeypatch.setattr(projects, "list_all", broken)
+    assert api.get("/projects", status=500)["error"]
+
+
+def test_linking_a_thread_checks_what_it_points_at(api, acme):
+    """사소 7: `POST threads` 는 없는 산출물·버전, 형식이 틀린 ID, 로스터에 없는 에이전트를 로그에 남기지 않는다."""
+    brief = approved_brief(acme)
+    before = len(read_log())
+    for body in ({"session_id": "s1", "artifact_id": "../../x", "version": 1}, {"session_id": "s1", "artifact_id": brief, "version": "v"},
+                 {"session_id": "s1", "artifact_id": brief, "version": 0}, {"session_id": "s1", "version": 1},
+                 {"session_id": "s1", "agent": 7}, {"session_id": "s1", "agent": "nobody"}, {"session_id": ""}):
+        assert api.post("/projects/acme/threads", body, status=400)["error"], body
+    for body in ({"session_id": "s1", "artifact_id": "art_nope", "version": 1}, {"session_id": "s1", "artifact_id": brief, "version": 9}):
+        assert api.post("/projects/acme/threads", body, status=404)["error"].startswith("없는 "), body
+    assert len(read_log()) == before
+    assert api.post("/projects/acme/threads", {"session_id": "s1", "agent": "cmo", "artifact_id": brief})["events"]
+
+
 def test_contracts_are_read_changed_and_inferred_over_rest(api, acme):
     naming = api.get("/contracts/naming_rules", project="acme")
     assert (naming["scopes"], naming["global"], naming["project_layer"], naming["versions"]) == (
@@ -270,13 +308,13 @@ def test_answer_format_settings_are_read_and_written_at_each_level(api, acme):
     default = api.get("/settings")["response_format"]
     assert default["cite_sources"] is True
     assert api.put("/settings", {"response_format": {**default, "key_summary": False}})["response_format"]["key_summary"] is False
-    assert api.put("/settings", {"response_format": {"key_summary": True}}, status=409)["error"]  # 전역은 키 전부
+    assert api.put("/settings", {"response_format": {"key_summary": True}}, status=400)["error"]  # 전역은 키 전부
     assert api.put("/agents/researcher/settings", {"response_format": {"custom_instructions": "표로"}}) == {
         "response_format": {"custom_instructions": "표로"}, "effective": {**default, "key_summary": False, "custom_instructions": "표로"}}
     assert api.get("/agents/cmo/settings")["response_format"] == {}
     patched = api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": False}}})
     assert patched["settings"] == {"response_format": {"cite_sources": False}}
-    assert api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": "no"}}}, status=409)["error"]
+    assert api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": "no"}}}, status=400)["error"]
 
 
 def test_calculators_run_over_rest_with_the_projects_contracts(api, acme):
