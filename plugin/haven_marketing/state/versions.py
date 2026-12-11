@@ -67,14 +67,16 @@ def save_draft(
     enums.require("origin_kind", origin_kind)
     if not isinstance(data, dict):
         raise StateError("data 는 JSON 객체여야 한다")
-    contracts = store.load(workspace.project)
-    data = {**data, "contract_versions": contracts.versions()}
-    vocab_refs = artifact_types.check(artifact_type, data, contracts)
     attachments = attachments or {}
-    _check_attachments(data, attachments)
-    content_hash = hashing.json_hash(data, artifact_types.schema_for(artifact_type, contracts))
 
     with workspace.write(ctx) as tx:
+        # 계약은 잠금 안에서 읽는다: 검사한 계약과 저장 사이에 계약이 바뀌는 틈이 없다.
+        contracts = store.load(workspace.project)
+        data = {**data, "contract_versions": contracts.versions()}
+        vocab_refs = artifact_types.check(artifact_type, data, contracts)
+        _check_attachments(data, attachments)
+        content_hash = hashing.json_hash(data, artifact_types.schema_for(artifact_type, contracts))
+
         artifact = artifacts.artifact_row(tx.db, tx.project, artifact_id) if artifact_id else None
         if artifact is None:
             artifact_id = layout.check_id(artifact_id, "산출물 ID") if artifact_id else new_id("art")
@@ -92,9 +94,8 @@ def save_draft(
         for key in deps:
             upstream_id, mark, pointer = key.partition("#")
             upstream = artifacts.artifact_row(tx.db, tx.project, upstream_id)
-            if not mark or upstream_id == artifact_id:
+            if not mark or upstream_id == artifact_id or (pointer and not pointer.startswith("/")):
                 raise StateError(f"deps 는 다른 산출물의 `<artifact_id>#<json_pointer>` 여야 한다: {key!r}")
-            hashing.pointer_tokens(pointer)
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
         deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)), contracts)

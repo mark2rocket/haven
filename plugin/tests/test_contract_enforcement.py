@@ -141,6 +141,9 @@ def test_schema_violations_also_come_back_with_the_field_and_the_allowed_values(
         ("/budget/currency", "schema", ("KRW",)), ("/market", "schema", ("KR",)),
     }
     assert [item["field"] for item in refused(acme, "brief", brief_data(period={"start": "2026-12-15", "end": "2026-12-01"}))] == ["/period/end"]
+    assert [item["field"] for item in refused(acme, "brief", brief_data(period={"start": "2026-13-45", "end": "내일"}))] == [
+        "/period/end", "/period/start",
+    ]
     assert [item["kind"] for item in refused(acme, "naming_table", naming_data({"level": "campaign", "tokens": {"brand": "acme"}, "name": "acme"}))] == ["tokens"]
     wrong_name = {**naming_row(), "name": "acme-meta-conv-261215"}
     assert [(item["kind"], item["allowed"]) for item in refused(acme, "naming_table", naming_data(wrong_name))] == [

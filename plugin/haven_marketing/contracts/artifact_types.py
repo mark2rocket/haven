@@ -67,8 +67,14 @@ def _packaged_schema(name: str) -> Callable[[ContractSet], dict]:
 
 def _check_brief(data: dict, check: Check) -> None:
     period = data["period"]
-    if date.fromisoformat(period["end"]) < date.fromisoformat(period["start"]):
-        check.fail("/period/end", period["end"], "format", "종료일이 시작일보다 앞선다", [f">= {period['start']}"])
+    days = {}
+    for edge in ("start", "end"):
+        try:
+            days[edge] = date.fromisoformat(period[edge])
+        except ValueError:
+            check.fail(f"/period/{edge}", period[edge], "format", "YYYY-MM-DD 형식의 날짜가 아니다", ["YYYY-MM-DD"], "brief")
+    if len(days) == 2 and days["end"] < days["start"]:
+        check.fail("/period/end", period["end"], "format", "종료일이 시작일보다 앞선다", [f">= {period['start']}"], "brief")
 
 
 def _check_naming_table(data: dict, check: Check) -> None:

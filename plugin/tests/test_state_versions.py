@@ -162,7 +162,7 @@ def test_deps_record_the_hash_of_each_upstream_field_at_its_effective_version(ac
 def test_deps_must_point_at_another_artifact_that_has_an_effective_version(acme, loose_types):
     draft = versions.save_draft(acme, AGENT, artifact_type="research", title="아직 초안", data=research())
     for bad, reason in ((f"{draft['artifact_id']}#/facts", "유효 버전이 없다"), ("art_missing#/x", "유효 버전이 없다"),
-                        ("no-pointer", "json_pointer")):
+                        ("no-pointer", "json_pointer"), (f"{draft['artifact_id']}#facts", "json_pointer")):
         with pytest.raises(StateError, match=reason):
             versions.save_draft(acme, AGENT, artifact_type="content_plan", title="기획", data={**COMMON}, deps=[bad])
 
