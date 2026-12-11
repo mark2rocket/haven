@@ -14,7 +14,7 @@ from .. import enums
 from . import layout, lock, log
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -79,9 +79,9 @@ CREATE TABLE thread_link (
     agent TEXT,
     artifact_id TEXT,
     version INTEGER,
-    run_id TEXT,
-    PRIMARY KEY (project_id, session_id)
+    run_id TEXT
 );
+CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
 """
 
 _PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor")

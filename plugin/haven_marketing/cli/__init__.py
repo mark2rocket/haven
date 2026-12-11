@@ -23,7 +23,7 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     add_setup_options(commands.add_parser("update", help="프로필과 설정을 현재 플러그인 버전에 맞춘다"))
     doctor = commands.add_parser("doctor", help="Hermes 버전, 플러그인, 프로필을 점검한다")
     doctor.add_argument("--json", action="store_true", help="결과를 JSON 으로 출력한다")
-    doctor.add_argument("--reindex", action="store_true", help="인덱스 DB를 파일과 state_log 에서 다시 만든다")
+    doctor.add_argument("--reindex", action="store_true", help="인덱스 DB를 state_log 에서 다시 만든다")
     commands.add_parser("uninstall", help="Haven이 Hermes에 쓴 것만 되돌린다")
     approve = commands.add_parser("poc-approve", help="(M0 PoC) 게이트에서 멈춘 실행을 승인해 이어 가게 한다")
     approve.add_argument("project")

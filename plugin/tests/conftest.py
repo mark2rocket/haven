@@ -119,7 +119,7 @@ def dump_index() -> dict[str, list[tuple]]:
     connection = index.connect()
     try:
         tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
-        return {table: sorted(tuple(row) for row in connection.execute(f'SELECT * FROM "{table}"')) for table in tables}
+        return {table: sorted((tuple(row) for row in connection.execute(f'SELECT * FROM "{table}"')), key=repr) for table in tables}
     finally:
         connection.close()
 

@@ -31,7 +31,7 @@
 ```
 
 - **내용의 원본은 파일**이다. `data.json`이 원본이고 `view.md`는 거기서 생성하는 읽기 전용 파일이다.
-- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`). 복원되지 않는 상태는 없어야 한다.
+- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`): 상태를 담는 표(Project, Artifact, ArtifactVersion, Approval, ThreadLink)는 이 로그만으로 다시 만들고, 내용에서 뽑는 표(Claim, Assumption, Evidence, Run, StepResult)는 그 표를 만드는 노드가 파일에서 다시 채운다. 복원되지 않는 상태는 없어야 한다.
 - 소재 이미지는 `artifacts/asset/<creative_code>/v<n>/`에 둔다. 소재 1개가 산출물 1개다.
 - 모든 `data.json`은 `schema_version`, `playbook_version`, `contract_versions{}`를 가진다.
 - 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다. 버전 폴더는 임시 폴더에 다 쓴 뒤 `v<n>`으로 이름을 바꾼다.
@@ -58,7 +58,7 @@
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `stage`, `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
-- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`
+- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`. 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
@@ -109,7 +109,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
 - **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
 - **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되면 "완료·안 읽음"에 나타난다.
-- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 그 산출물의 새 버전을 만들면 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. `superseded` 버전에는 걸지 않는다.
+- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 그 산출물의 새 버전을 만들면 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 가장 최근 버전에만 건다(더 새로운 버전이 있는 버전은 꺼진 채로 둔다). 다만 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
 
 ### C.3 승인
@@ -270,7 +270,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 게이트웨이·앱 재시작 | `running` 실행은 `interrupted`. 인박스(입력 필요)에 재개 버튼. 완료된 단계는 다시 돌지 않음 |
 | 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도. 버전 폴더는 생겼는데 로그 줄이 붙기 전에 끊겼으면 그 폴더는 버전이 아니다: 같은 번호를 다시 만들 때 치우고 `doctor --reindex`는 보고만 한다 |
 | 로그 쓰기 도중 끊김 | 파일 끝의 줄바꿈 없는 줄과 `txn_len`보다 짧은 마지막 묶음은 없던 것으로 읽고, 다음 쓰기가 잠금 안에서 잘라낸다. 끝이 아닌 곳의 손상(읽을 수 없는 줄, 건너뛴 번호)은 재생을 멈추는 오류다 |
-| DB와 파일 불일치 | `doctor --reindex`로 파일과 `state_log.jsonl`에서 DB 재생성 |
+| DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절) |
 | 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
 | 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
 | LLM 오류·한도 | `waiting_human`(입력 필요), 사유 표시. 무한 재시도 없음 |
@@ -339,7 +339,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `agent`: `actor`가 `agent`일 때의 프로필 이름, 아니면 `null`. `origin`: `user | routine | proactive`.
 - `target`: `{ "kind", "id", "version"(있으면) }`. `hashes`: 그 줄이 확정한 해시. `detail`: action별 내용.
 - `result` Enum (전부): `ok | refused | failed`. 상태를 바꾸는 줄은 `ok`다.
-- 쓰는 순서: 프로젝트 잠금 → 파일 쓰기 → 줄 묶음을 붙이고 디스크에 내림(여기가 확정 지점) → 인덱스 DB 반영. 인덱스 DB는 줄을 순서대로 적용해서만 바뀌므로 지우고 재생하면 같은 내용이 된다. 적용은 줄에 적힌 것만 쓴다(시계, 새 ID, 그때의 파일·계약을 읽지 않는다).
+- 쓰는 순서: 프로젝트 잠금 → 파일 쓰기 → 줄 묶음을 붙이고 디스크에 내림(여기가 확정 지점) → 인덱스 DB 반영. 상태를 담는 표는 줄을 순서대로 적용해서만 바뀌므로 지우고 재생하면 같은 내용이 된다. 그 적용은 줄에 적힌 것만 쓴다(시계, 새 ID, 그때의 파일·계약을 읽지 않는다).
 - 연쇄 효과(대체됨, 근거 낡음, 카드 `drifted`)는 쓰는 쪽이 계산해 같은 묶음의 줄로 남긴다.
 - 전역 계약의 변경은 각 프로젝트의 로그에 `contract.changed` 줄로 남긴다(전역 로그는 없다).
 

@@ -79,6 +79,30 @@ def test_a_refused_save_leaves_nothing_behind(acme):
     assert not (layout.workspace_dir("acme") / "artifacts").exists()
 
 
+def test_the_contract_is_read_while_the_project_is_locked(acme, monkeypatch):
+    """계약 검사와 저장 사이에 다른 프로세스가 계약을 바꿀 틈이 없어야 한다: 계약을 읽는 순간 프로젝트가 잠겨 있다."""
+    import fcntl
+    import os
+
+    seen = []
+    real_load = store.load
+
+    def load_and_probe(project=None):
+        descriptor = os.open(layout.workspace_dir("acme"), os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seen.append("unlocked")
+        except BlockingIOError:
+            seen.append("locked")
+        finally:
+            os.close(descriptor)
+        return real_load(project)
+
+    monkeypatch.setattr(store, "load", load_and_probe)
+    versions.save_draft(acme, AGENT, artifact_type="brief", title="가을 브리프", data=brief_data())
+    assert seen == ["locked"]
+
+
 def test_a_failure_after_the_folder_was_written_removes_the_folder(acme, monkeypatch):
     from haven_marketing.state import machine
 
@@ -191,6 +215,11 @@ def test_a_changed_upstream_field_turns_stale_on_and_a_new_version_turns_it_off(
     assert versions.get(acme, plan, 1)["stale"] is False and versions.get(acme, plan, 2)["stale"] is False
     assert again["events"][-1]["detail"] == {"stale": False, "reasons": []}
 
+    # 상위가 또 바뀌면 가장 최근 버전에만 켜진다. 새 버전이 생겨 꺼진 v1 은 다시 켜지지 않는다.
+    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="후기가 핵심"))
+    versions.mark_checked(acme, AGENT, upstream, 4)
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [False, True]
+
 
 def test_read_and_archive_are_marks_not_states_and_are_logged_once(acme, loose_types):
     artifact_id = make_research(acme)
@@ -234,6 +263,11 @@ def test_removing_a_vocabulary_a_version_uses_turns_stale_on_and_adding_does_not
     stale = versions.get(acme, table, 1)
     assert (stale["status"], stale["stale"], stale["stale_reason"]) == ("draft", True, ["contract:naming_rules#/codes/channel/kakao"])
     assert store.load("globex").has("naming_rules#/codes/channel/kakao")  # 다른 프로젝트의 계약은 그대로다
+
+    # 새 버전을 만들면 꺼지고, 그 뒤의 계약 저장이 예전 버전을 다시 켜지 않는다.
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=table, data=naming_data())
+    changes.add_vocab("naming_rules", "/codes/channel", "line", USER, project="acme")
+    assert [versions.get(acme, table, version)["stale"] for version in (1, 2)] == [False, False]
     with pytest.raises(artifact_types.ContractViolation):
         versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=table, data=naming_data(naming_row(channel="kakao")))
 

@@ -139,12 +139,20 @@ def effective_changed(tx: Tx, artifact_id: str, contracts: ContractSet) -> None:
         card = pending_card(tx, row["artifact_id"], row["version"])
         if card is not None and changed_basis(tx, json.loads(card["deps_hash_map"]), contracts, only=artifact_id):
             drift_card(tx, card, changed)
-        else:
+        elif _is_latest(tx, row):
             add_stale_reasons(tx, row, [f"upstream:{key}" for key in changed])
 
 
+def _is_latest(tx: Tx, row: sqlite3.Row) -> bool:
+    """근거 낡음은 산출물의 가장 최근 버전에만 건다. 새 버전을 만들면 꺼진다는 규칙(부록 C.2)이 다음 변경에도 유지된다."""
+    latest = tx.db.execute(
+        "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (tx.project, row["artifact_id"])
+    ).fetchone()[0]
+    return row["version"] == latest
+
+
 def refresh_vocab_stale(tx: Tx, contracts: ContractSet) -> None:
-    """계약에서 어휘가 지워지거나 이름이 바뀌었으면, 그 어휘를 쓴 버전에 근거 낡음을 건다(부록 E)."""
+    """계약에서 어휘가 지워지거나 이름이 바뀌었으면, 그 어휘를 쓴 가장 최근 버전에 근거 낡음을 건다(부록 E)."""
     rows = tx.db.execute(
         "SELECT * FROM artifact_version WHERE project_id=? AND status!='superseded' AND vocab_refs!='[]'"
         " ORDER BY artifact_id, version",
@@ -152,5 +160,5 @@ def refresh_vocab_stale(tx: Tx, contracts: ContractSet) -> None:
     ).fetchall()
     for row in rows:
         missing = [f"contract:{ref}" for ref in json.loads(row["vocab_refs"]) if not contracts.has(ref)]
-        if missing:
+        if missing and _is_latest(tx, row):
             add_stale_reasons(tx, row, missing)
