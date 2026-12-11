@@ -22,7 +22,7 @@
 | `HOME=<같은 HOME> scripts/e2e-kanban.sh` | 실행 결합: 게이트 2개 플레이북을 끝까지 | 약 2분 |
 | `HOME=<같은 HOME> scripts/e2e-desktop.sh` | Electron 셸: 설치·기동·연결·페이지, 서명 없는 묶음 | 약 3분 |
 
-코드가 마지막으로 바뀐 커밋은 `f8544b2`이고 그 뒤는 문서만 바뀌었다. 그 코드로 `check.sh`와 네 스크립트가 모두 통과했다. 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치)과 `e2e-desktop`(앱이 설치) 둘 다다. `e2e-setup`과 `e2e-kanban`은 설치된 HOME을 다시 썼다.
+코드가 마지막으로 바뀐 커밋은 `6b0a0c2`이고 그 뒤는 문서만 바뀌었다. 그 코드로 `check.sh`와 네 스크립트가 모두 통과했다(설치된 HOME을 다시 씀). 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치, 커밋 `f8544b2`)과 `e2e-desktop`(앱이 설치, 커밋 `1ec7cf5`)이다. 그 뒤의 코드 변경은 `cli/provision.py`의 프로필 플러그인 연결 고치기 하나다.
 
 ```text
 == 플러그인 API 호출 (제어 소켓 → 1회용 티켓 → GET /api/plugins/haven-marketing/health)
