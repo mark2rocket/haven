@@ -202,7 +202,7 @@ def test_a_worker_reading_for_its_run_leaves_the_run_on_the_evidence_line(tools,
     assert denied()[0]["run_id"] == started["run_id"] == engine.find_by_task(started["kanban_task_id"])[1]["id"]
 
 
-def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, monkeypatch):
+def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, hermes, monkeypatch):
     """한 번의 읽기 안에서는 이름 풀이의 답을 다시 쓴다. CLI 로 읽는 연동은 풀리지 않는 이름을 막는다(붙은 주소를 볼 수 없다)."""
     from haven_marketing.browser import research, urls
 
