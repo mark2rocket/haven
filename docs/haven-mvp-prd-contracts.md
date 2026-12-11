@@ -1,0 +1,345 @@
+# Haven MVP PRD v2.1 — 부록: 상태·데이터·인터페이스 계약
+
+> [haven-mvp-prd.md](haven-mvp-prd.md)의 짝 문서. Enum, 상태 전이, 파일 구조, 해시 규격, 계산 공식의 원본이다.
+> M0에서 잠그고, 이후 변경은 이 문서를 먼저 고친 뒤 코드에 반영한다.
+> "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
+
+## A. 파일 구조와 원본 규칙
+
+```text
+~/.haven/
+├── runtime/                         # Path A 전용 Hermes 홈 (HERMES_HOME)
+├── state.json                       # Haven이 Hermes에 쓴 설정 기록 (제거 시 복원용)
+├── config/
+│   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본
+│   ├── settings.json                # 전역 설정 (답변 형식 H절)
+│   ├── connectors.json              # 연동 목록, 기본 리서치 브라우저, 도메인 목록
+│   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
+│   └── contracts/                   # 전역 계약 (E절)
+├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
+└── workspaces/<project_slug>/
+    ├── project.json                 # 메타 + 프로젝트 설정 덮어쓰기
+    ├── contracts/                   # 프로젝트 계약 (E절)
+    ├── artifacts/<type>/<artifact_id>/v<n>/   # data.json · view.md · 첨부(이미지 등)
+    ├── evidence/<evidence_id>/      # snapshot.html · text.txt · meta.json 또는 원본 CSV
+    ├── runs/<run_id>/               # run.json · steps/<step_key>.json
+    ├── exports/                     # CSV · HTML
+    └── state_log.jsonl              # 추가 전용. 상태 변화의 원본 (J절)
+```
+
+- **내용의 원본은 파일**이다. `data.json`이 원본이고 `view.md`는 거기서 생성하는 읽기 전용 파일이다.
+- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`). 복원되지 않는 상태는 없어야 한다.
+- 소재 이미지는 `artifacts/asset/<creative_code>/v<n>/`에 둔다. 소재 1개가 산출물 1개다.
+- 모든 `data.json`은 `schema_version`, `playbook_version`, `contract_versions{}`를 가진다.
+- 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다.
+- Path B에서도 Haven 데이터는 `~/.haven`에 둔다. Hermes 홈에는 플러그인·프로필·설정만 쓴다.
+
+## B. 데이터 모델 (SQLite 인덱스)
+
+- **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`
+- **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
+  - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
+- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason`, `content_hash`, `deps_hash_map`, `run_id`, `read_at(nullable)`, `created_at`
+- **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
+- **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`
+- **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
+  - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
+- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `status`(C.4), `current_step`, `kanban_task_id`, `started_at`, `ended_at`
+- **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`, `input_hash`, `output_path`, `attempt`, `error`
+- **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `created_at`, `resolved_at`
+- **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
+- **TaskExtra**: `kanban_task_id`, `stage`, `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
+- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`
+- **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
+- **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
+- **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
+
+채팅 3축: 프로젝트·에이전트 축은 Hermes 세션의 `project_id`, `profile_name`(M0 확인). 산출물 축은 `ThreadLink`.
+
+## C. 상태 전이
+
+### C.1 실행·칸반·인박스 대응 (Hermes 칸반이 원본) — M0 확인
+
+Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, review, done`이고 `blocked`의 사유는 `dependency, needs_input, capability, transient`다. Haven은 `review`를 설정하지 않는다.
+
+| Haven 화면 | Hermes 상태 | 추가 조건 | 인박스 태그 |
+|---|---|---|---|
+| 대기 | `triage`, `todo`, `scheduled`, `ready` | | — |
+| 진행 | `running` | 정체 기록 없음, 또는 실행기가 정체 재시도 중(`stall_retry_done=false`) | — |
+| 내 차례 | `blocked` + `needs_input` | `approval_id`의 승인이 `pending` | `approval` |
+| 내 차례 | `blocked` + `needs_input` | 그 밖 전부: 입력 요청, 재시도 소진, 연동 오류, LLM 오류, 중단된 실행 | `input_needed` |
+| 내 차례 | `review` | 사용자가 Hermes에서 직접 옮긴 경우 | `approval` |
+| 내 차례 | `running` | 정체 재시도까지 실패(`stall_retry_done=true`) | `stalled` |
+| 막힘 | `blocked` + `dependency`, `capability`, `transient` | | — |
+| 완료 | `done` | | — |
+
+실행 상태와의 대응: `queued`→`ready`, `running`→`running`, `waiting_human`→`blocked`+`needs_input`, `interrupted`→`blocked`+`needs_input`, `succeeded`→`done`, `failed`→`blocked`+`needs_input`, `cancelled`→`done`(사유 기록).
+
+정체 임계치(단계 유형별 무응답): `code` 2분, `call` 5분, `judge` 10분.
+
+### C.2 산출물 버전
+
+**상태 Enum (전부)**: `draft | checked | in_review | approved | superseded`. 화면 표기: 초안, 검사 통과, 검토 중, 승인, 대체됨. 읽음(`read_at`), 근거 낡음(`stale`), 보관(`archived`)은 상태가 아닌 별도 표시다.
+
+| 전이 | 조건 |
+|---|---|
+| `draft → checked` | 모든 코드 검사 통과. 이 시점부터 내용 불변 |
+| `checked → in_review` | 게이트 유형만. 승인 카드 생성 |
+| `in_review → approved` | 승인 |
+| `in_review → checked` | 수정 요청 또는 카드 `drifted` |
+| `checked`·`in_review`·`approved` `→ superseded` | 같은 산출물에 새 **유효 버전**이 생김 |
+
+- **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
+- **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
+- **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되면 "완료·안 읽음"에 나타난다.
+- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 새 버전을 만들면 꺼진다.
+- **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
+
+### C.3 승인
+
+**Enum**: `pending | approved | rejected | superseded | drifted`. Phase 2 예약: `executing | executed | uncertain`.
+
+| 사건 | 결과 |
+|---|---|
+| 승인 | `approved`, 버전 `approved` |
+| 수정 요청 (코멘트 필수) | `rejected`, 버전 `checked`. 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드 |
+| 같은 산출물의 새 버전 카드 생성 | 이전 카드 `superseded` |
+| 근거 변경 | `drifted`, 버전 `checked` + `stale`. 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다 |
+
+- **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 상위 유효 버전이 바뀌는 순간과 승인 버튼을 누르는 순간에 확인한다.
+- `drifted` 카드는 바뀐 필드의 차이를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인).
+- 소재 묶음: 소재마다 `Approval` 행이 하나씩이고 같은 `batch_id`를 가진다. 카드는 화면에서만 묶는다. 일부만 승인하면 나머지는 `pending`으로 남는다.
+
+### C.4 실행 (Run)
+
+**Enum**: `queued | running | waiting_human | interrupted | succeeded | failed | cancelled`.
+
+```text
+queued → running ⇄ waiting_human → succeeded | failed | cancelled
+              └─(재시작)→ interrupted ─(재개)→ running
+```
+
+재시도 예산 (실행기가 소유한다. 에이전트는 재시도를 결정하지 않는다)
+
+| 단계 | 실패 종류 | 자동 재시도 | 소진 시 |
+|---|---|---|---|
+| `judge` | 스키마·계약·품질 검사 위반 (합산) | 위반 내용을 돌려 2회 | `waiting_human` (입력 필요) |
+| `call` | 일시 오류 | 1회 | `waiting_human` |
+| `code` | 결정론적 실패 | 없음 | 입력을 만든 `judge` 단계의 예산으로 처리 |
+| 모든 단계 | 정체(임계치 초과) | 1회 (위 예산과 별개) | 인박스 `stalled` |
+
+- `judge` 단계의 결과는 에이전트가 `haven_submit`으로 낸다. 검증과 재시도 횟수는 Haven이 센다(Hermes 위임의 자체 재시도 1회와 무관하다).
+- `code`·`call` 단계는 같은 `input_hash`면 결과를 재사용한다.
+- 재개는 마지막으로 완료된 단계 다음부터다.
+- **건너뛰기**는 플레이북이 `skippable: true`로 선언한 단계만 된다. `code` 검사와 `gate`는 건너뛸 수 없다.
+- `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다.
+- `call` 단계의 연동 권한은 그 단계에 선언된 `agent`의 권한으로 확인한다(무인 실행도 같다).
+
+### C.5 플레이북 목록과 선행 조건
+
+| 플레이북 | 담당 | 만드는 산출물 | 필요한 상위 (유효 버전) |
+|---|---|---|---|
+| `brief.create` | CMO | `brief` | — |
+| `research.run` | 리서처 | `research` | `brief` 승인 |
+| `strategy.build` | 플래너 | `strategy` | `brief` 승인, `research`(있으면) |
+| `mix.plan` | 플래너 | `media_plan` | `strategy` 승인 |
+| `lift.design`, `lift.analyze` | 플래너 | `incrementality` | `media_plan`(설계), CSV(분석) |
+| `content.plan` | 프로듀서 | `content_plan` | `strategy` 승인 |
+| `copy.write` | 프로듀서 | `copy` | `content_plan` |
+| `creative.brief` | 프로듀서 | `creative_brief` | `content_plan` |
+| `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
+| `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
+
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다.
+
+## D. 해시 규격
+
+- SHA-256.
+- **정규화 JSON**: UTF-8, NFC, 키 사전순, 공백 없음, 수는 스키마가 정한 자릿수의 십진 문자열.
+- `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`에 적는다.
+- `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다.
+- 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
+
+## E. 계약과 고정 목록
+
+| 파일 | 내용 | 범위 |
+|---|---|---|
+| `brief.schema.json` | 목표, 기간, 예산, 통화, 시장, 제약 | 전역 |
+| `channel_vocab.json` | 채널, 타기팅 키, 게재위치, 입찰 방식, CTA, 게재위치·채널별 글자 수 | 전역 + 프로젝트 |
+| `naming_rules.json` | 구분자, 토큰 순서, 대소문자, 허용 코드 표, 소재 코드 규칙 | 전역 + 프로젝트 |
+| `utm_rules.json` | 허용 source/medium 쌍, 필수 파라미터, 인코딩 | 전역 + 프로젝트 |
+| `evidence_rules.json` | 등급 규칙, 대조 정규화, 스냅샷 규격 | 전역 |
+| `brand_kit.json` | 로고, 폰트, 색, 세이프존, 톤 규칙, 금지어, 기준 예시 | 프로젝트 |
+
+- 모든 계약에 `version`(정수)이 있다. 프로젝트 파일은 전역 파일을 키 단위로 덮어쓴다.
+- 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`).
+- 각 계약의 JSON 스키마는 M0에서 이 절에 추가한다.
+
+**고정 목록** (Haven이 배포하는 `catalog.json`, 사용자가 바꾸지 않는다)
+- `angle_type`: `problem | benefit | proof | comparison | story | offer | how_to | trend`
+- `copy_frame`: `PAS | AIDA | BAB | FAB | 4U`
+- `copy_format`: `ad_copy | post | longform`
+- `template_id`: 비율별 기본 템플릿 2종씩(`t_1x1_a`, `t_1x1_b`, `t_4x5_a`, `t_4x5_b`). 규격은 M4에서 확정한다.
+- CTA 값은 고정 목록이 아니라 `channel_vocab.json`에 있다.
+
+**연결 키**: `brief_id`, `message_id`, `hypothesis_id`, `plan_id`, `creative_code`. `creative_code`는 `naming_rules.json`의 소재 코드 규칙으로 코드가 부여하고 프로젝트 안에서 유일하다.
+
+**증거 칩 문법**: 답변과 `view.md`에서 `[E:<evidence_id>]`로 쓴다. 화면은 이것을 `출처#n` 또는 `계산: <계산기 이름>` 칩으로 그린다.
+
+## F. 인터페이스
+
+기준 경로: `/api/plugins/haven-marketing/`. 인증은 Hermes 대시보드 세션 토큰을 따른다(M0 확인).
+
+| 묶음 | 경로 |
+|---|---|
+| 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}` |
+| 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
+| 증거 | `GET /evidence/{id}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
+| 실행 | `POST /runs`, `GET /runs/{id}`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}` |
+| 인박스·승인 | `GET /inbox`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
+| 내보내기 | `POST /projects/{id}/exports` (형식: csv, html) |
+| 계약 | `GET/PUT /contracts/{name}?project=`, `POST /contracts/naming/infer`, `POST /contracts/{name}/vocab` (어휘 추가) |
+| 설정 | `GET/PUT /settings`, `GET/PUT /agents/{name}/settings`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
+| 연동 | `GET /connectors`, `POST /connectors/{id}/{connect, test, disconnect}`, `GET/PUT /connectors/{id}/domains`, `GET/PUT /access` |
+| 계산 | `POST /calc/{calculator_id}` |
+| 이벤트 | `WS /events` |
+
+화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`.
+
+이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`.
+
+칸반과 채팅 스트림은 Hermes API를 그대로 쓴다(M0 확인).
+
+**에이전트 도구** (플러그인이 등록, 프로필별로 허용)
+
+| 도구 | 쓰는 에이전트 | 하는 일 |
+|---|---|---|
+| `haven_start` | CMO | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다 |
+| `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
+| `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다 |
+| `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다 |
+| `haven_research_open` | 연동 읽기 권한이 있는 에이전트 | K절의 `open` |
+
+## G. 실패 복구
+
+| 상황 | 동작 |
+|---|---|
+| 게이트웨이·앱 재시작 | `running` 실행은 `interrupted`. 인박스(입력 필요)에 재개 버튼. 완료된 단계는 다시 돌지 않음 |
+| 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도 |
+| DB와 파일 불일치 | `doctor --reindex`로 파일과 `state_log.jsonl`에서 DB 재생성 |
+| 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
+| 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
+| LLM 오류·한도 | `waiting_human`(입력 필요), 사유 표시. 무한 재시도 없음 |
+| 같은 산출물 동시 쓰기 | 산출물 단위 잠금. 늦은 쪽이 다음 버전 번호를 받음 |
+| Hermes 버전 불일치 | 플러그인이 로드 시 최소 버전을 검사해 거부하고 `doctor`로 안내 |
+
+## H. 답변 형식 설정
+
+```json
+{ "response_format": { "conclusion_first": true, "key_summary": true,
+    "cite_sources": true, "separate_fact_inference": true, "custom_instructions": "" } }
+```
+
+- 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+- 구현: 플러그인 시스템 프롬프트 섹션. 세션 시작 시 고정되므로 변경은 새 세션부터 적용된다.
+- 어휘: `fact | inference | open`. 화면 표기는 확인된 사실, 추론, 미확인. 리서치 산출물과 같다.
+- 코드 검사: 답변의 `[E:<id>]`가 `Evidence`에 있는지 확인한다. 없으면 "깨진 출처" 표시와 로그 기록. 답변을 막지는 않는다.
+- 적용 제외: 100자 미만의 확인·진행 응답.
+- 산출물의 구조·검사(본문 §5)에는 영향이 없다.
+
+## I. CSV 스키마
+
+**(1) 성과 가져오기** — 표준 열로 변환해 증거(`local_file`)로 저장
+
+| 표준 열 | 형식 | 필수 |
+|---|---|---|
+| `date` | `YYYY-MM-DD` | 예 |
+| `channel` | 문자열 (`channel_vocab`의 채널) | 예 |
+| `campaign` | 문자열 | 아니오 |
+| `spend` | 수 (프로젝트 통화) | 예 |
+| `impressions`, `clicks`, `conversions` | 정수 | `conversions`만 필수 |
+| `revenue` | 수 | 아니오 |
+
+가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다. Meta·GA4 내보내기용 매핑 프리셋은 M3에서 실제 내보내기 파일로 확정한다.
+
+**(2) 2집단 홀드아웃** — 집단별 집계
+
+| 열 | 형식 | 설명 |
+|---|---|---|
+| `group` | `test` \| `control` | 각 1행 이상 |
+| `users` | 정수 | 대상 수 |
+| `conversions` | 정수 | |
+| `revenue` | 수 | 선택 (iROAS용) |
+| `spend` | 수 | `test`에 필수 |
+
+**(3) 지역 전후 비교** — 일자 × 지역
+
+| 열 | 형식 | 설명 |
+|---|---|---|
+| `date` | `YYYY-MM-DD` | |
+| `geo` | 문자열 | |
+| `group` | `test` \| `control` | 지역별 고정 |
+| `period` | `pre` \| `post` | |
+| `conversions` | 정수 | |
+| `spend`, `revenue` | 수 | 선택 |
+
+검증 오류(가져오기 즉시): 필수 열 없음, 집단 누락, 음수, 날짜 형식, 한 지역이 두 집단에 소속. 경고: 사전·사후 기간 길이 불일치, 표본 부족.
+
+## J. 상태 로그
+
+`state_log.jsonl` 한 줄: `{ "ts", "actor"(agent|user|system), "origin", "action", "target", "run_id", "hashes", "result" }`.
+
+기록 대상: 버전 생성·상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결, 계약 변경, 검사 실패, 깨진 출처, 거부된 도구 호출, 연동 연결·해제, 권한 변경, 가져오기·내보내기. 감사 로그를 겸한다.
+
+마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다.
+
+## K. 리서치 브라우저 도구 (읽기 전용)
+
+세 브라우저 연동(Aside, ego, 내장 Chromium)은 하나의 Haven 도구로 감싼다. 에이전트에게 보이는 동작은 하나다.
+
+| 동작 | 입력 | 출력 |
+|---|---|---|
+| `open` | URL, 화면 캡처 여부 | 변경 불가 페이지: URL, 제목, 보이는 텍스트(상한 있음), 보이는 링크 목록(상한 있음), 선택적 PNG |
+
+- 클릭, 입력, 키 입력, 파일 첨부, 다운로드, 임의 스크립트 실행은 도구에 없다. 다음 페이지는 링크 목록의 URL로 `open`을 다시 부른다.
+- 캡처는 고정된 추출 식으로만 한다. 가드: 페이지 스크립트 실행 끔, 다운로드 거부.
+- URL 검사(열기 전과 캡처 후): 연동별 허용·차단 도메인, 비밀 값이 실린 URL, 사용자 정보가 든 URL, 내부 주소.
+- 반환 텍스트와 링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다.
+- **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정을 따른다. `auto`는 로그인 세션을 쓰지 않는 쪽을 먼저 고른다. 로그인 세션을 쓰는 연동은 사용자가 명시적으로 골랐을 때만 쓴다(각 브라우저의 세션 공유 여부는 M0 확인).
+- 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다.
+- 기본 차단 도메인 범주: 메일, 결제·은행, 광고 관리자, 내부 주소. 목록은 M2에서 확정하고 연동 상세 화면에서 편집한다.
+- 근거: 이전 빌드의 `haven_marketing/browser` 구조(core, cdp, repl, settings)를 따른다.
+
+## L. 계산기 카탈로그
+
+모든 계산기는 `id`, `version`, 입력·출력 JSON 스키마를 가진다. 출력의 수는 스키마가 정한 자릿수로 반올림한다.
+
+| ID | 하는 일 |
+|---|---|
+| `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사 |
+| `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사 |
+| `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인 |
+| `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용 |
+| `lift.design` | 2집단 홀드아웃 표본·기간 산출 |
+| `lift.two_group` | 2집단 분석 |
+| `lift.geo_did` | 지역 전후 비교 |
+| `evidence.match` | 인용구·수치 대조 (L2 판정) |
+| `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
+| `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
+
+**통계 정의** (유의수준 0.05 양측, 검정력 0.8 기본)
+- `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정. 전환율 차이의 95% 신뢰구간은 비합동 Wald. Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법. 증분 전환 = (p_t − p_c) × n_t. iCPA = 지출 / 증분 전환. iROAS = 증분 매출 / 지출.
+- `lift.design`: 집단당 표본 n = (z₀.₉₇₅ + z₀.₈)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₁ − p₂)². 일평균 대상 수로 기간을 환산한다. 주어진 표본에서의 최소 검출 효과는 같은 식을 거꾸로 푼다.
+- `lift.geo_did`: 지역별 일평균 전환의 (사후 − 사전)을 구해 실험 지역 평균에서 대조 지역 평균을 뺀다. 신뢰구간은 지역별 변화량에 대한 두 집단 t 검정. 집단당 지역이 4개 미만이면 추정치만 내고 "신뢰구간 산출 불가"를 표시한다.
+- 표본 부족 경고: 집단당 전환 100건 미만, 또는 관측 기간이 설계 기간보다 짧음.
+
+**증거 대조 규칙** (`evidence.match`)
+- 정규화: NFC, 연속 공백 축약, 따옴표 통일, 대소문자 무시, 숫자의 천 단위 구분 기호 제거.
+- 인용구는 20자 이상이어야 하고 정규화한 스냅샷 텍스트에 그대로 있어야 한다. 주장의 수치는 인용구 안에 있어야 한다.
+- 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2. `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
+
+**신뢰 지표 산식** (홈 화면)
+- 계약 통과율 = 첫 시도에 모든 검사를 통과한 `judge` 단계 수 / 전체 `judge` 단계 수 (프로젝트, 최근 30일).
+- 증거 비율 = 증거 등급 L2 이상인 `fact` 주장 수 / 전체 `fact` 주장 수 (유효 버전 기준).
+- 미측정·추정 건수 = 유효 미디어 플랜의 `source=llm_guess` 가정치 수 + `measured`가 아닌 증분 계수 수.
