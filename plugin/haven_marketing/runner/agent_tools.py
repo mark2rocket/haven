@@ -137,8 +137,8 @@ def register(ctx, roster: Roster) -> None:
                 return _reply(**handler(args or {}, context.get("session_id")))
             except artifact_types.ContractViolation as refusal:
                 return _reply(error=str(refusal), violations=refusal.violations)
-            except (StateError, store.ContractError, CalcError, hermes_host.KanbanError, LogCorrupt) as refusal:
-                return _reply(error=str(refusal))
+            except (StateError, store.ContractError, CalcError, hermes_host.KanbanError, LogCorrupt, ValueError) as refusal:
+                return _reply(error=str(refusal))  # ValueError: 빠졌거나 형식이 틀린 인자(프로젝트, ID)
 
         return tool
 

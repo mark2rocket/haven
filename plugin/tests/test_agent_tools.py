@@ -152,3 +152,11 @@ def test_haven_read_gives_the_effective_version_and_links_the_chat_to_what_it_re
     before = len(read_log())
     tools("haven_read", {"project": "acme", "artifact_id": brief}, session="chat-7")
     assert len(read_log()) == before  # 같은 연결은 한 번만 남는다
+
+
+@pytest.mark.parametrize("args", [{}, {"project": "../etc"}, {"project": "acme", "artifact_id": "../../x"},
+                                  {"project": "acme", "evidence_id": "Bad Id"}, {"project": 7}])
+def test_a_malformed_argument_comes_back_as_an_error_not_an_exception(tools, hermes, acme, args):
+    """사소 8: 프로젝트가 없거나 ID 형식이 틀린 호출도 예외가 Hermes로 나가지 않고 `{ "error" }` 로 돌아온다."""
+    hermes.profile = "haven-planner"
+    assert tools("haven_read", args)["error"]
