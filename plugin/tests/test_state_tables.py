@@ -345,7 +345,15 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
 
     from haven_marketing.runner import engine
 
-    engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=FakeBoard())  # run.updated, task.linked
+    board = FakeBoard()
+    carded = engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)  # run.updated, task.linked
+    board.claim(carded["kanban_task_id"])
+    engine.next_step("acme", carded["run_id"], engine.Caller(actor="agent", agent="haven-cmo", worker_task=carded["kanban_task_id"]), board)
+    from datetime import datetime, timedelta, timezone
+
+    from haven_marketing.runner.reconcile import reconcile
+
+    reconcile(board, now=datetime.now(timezone.utc) + timedelta(minutes=11))  # task.stalled
     engine.start("brief.create", "acme", {"request": "y"}, engine.Caller(actor="agent", agent="haven-cmo"))  # step.updated
 
     lines = [json.loads(line) for line in layout.state_log_file("acme").read_text(encoding="utf-8").splitlines()]

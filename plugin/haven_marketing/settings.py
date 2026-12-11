@@ -9,6 +9,7 @@ import json
 
 from .state import layout, lock, projects
 from .state.atomic import atomic_write
+from .state.transitions import STALL_SECONDS
 from .state.workspace import StateError
 
 DEFAULT_RESPONSE_FORMAT = {
@@ -47,6 +48,16 @@ def _write(change) -> dict:
         change(stored)
         atomic_write(layout.settings_file(), (json.dumps(stored, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return stored
+
+
+def stall_seconds() -> dict[str, int]:
+    """정체 임계치(부록 C.1): 단계 유형 → 초. `settings.json` 의 `stall_seconds` 가 기본값을 덮어쓴다."""
+    stored = _read().get("stall_seconds", {})
+    if not isinstance(stored, dict) or any(
+            key not in STALL_SECONDS or isinstance(value, bool) or not isinstance(value, int) or value < 1
+            for key, value in stored.items()):
+        raise ValueError(f"settings.json 의 stall_seconds 는 {', '.join(STALL_SECONDS)} 의 초(양의 정수)여야 한다")
+    return {**STALL_SECONDS, **stored}
 
 
 def load_global() -> dict:

@@ -10,7 +10,10 @@ from .. import playbooks
 from ..state.workspace import Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook
-from .records import USER, Board, Caller, RunError, as_run, get, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply, steps_in, write_output
+from .records import (
+    USER, Board, Caller, RunError, as_run, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
+    steps_in, write_output,
+)
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
 INPUT_REASONS = frozenset({"check_failed", "budget_exhausted", "call_failed", "changes_requested", "error"})
@@ -76,13 +79,14 @@ def _decided(project: str, run: dict, board: Board | None, caller: Caller) -> di
     return _kick(project, run["id"], caller, board)
 
 
-def _kick(project: str, run_id: str, caller: Caller, board: Board | None) -> dict:
-    """밖에서 `running` 으로 돌린 실행을 다시 움직인다: 카드가 있으면 카드를 풀어 작업자를 부르고, 없으면 여기서 돈다."""
+def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, reclaim: bool = False) -> dict:
+    """밖에서 `running` 으로 돌린 실행을 다시 움직인다: 카드가 있으면 카드를 풀어 작업자를 부르고, 없으면 여기서 돈다.
+    reclaim: 정체된 실행이다. 응답 없는 작업자를 끝내고 카드를 다시 `ready` 로 돌린다."""
     run = get(project, run_id)
     task_id = run["kanban_task_id"]
     if board is None or task_id is None:
         return drive(project, run_id, caller, None)
-    if board.release_card(task_id):
+    if (reclaim and board.reclaim_card(task_id, "Haven: 정체된 실행을 사용자가 다시 시켰다")) or board.release_card(task_id):
         return run_reply(run)
     status = (board.card_status(task_id) or {}).get("status")
     if status in ("todo", "ready", "running"):
@@ -134,9 +138,11 @@ def _playbook_of(run: dict) -> Playbook:
 
 
 def retry_step(project: str, run_id: str, board: Board | None = None, *, caller: Caller = USER) -> dict:
-    """멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행에서는 처음부터 다시 만든다(drifted 카드의 "다시 만들기")."""
+    """멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행에서는 처음부터 다시 만든다(drifted 카드의 "다시 만들기").
+    정체된 실행(부록 C.1)은 `running` 인 채로 그 단계를 다시 시키고 작업자를 새로 띄운다."""
     run = get(project, run_id)
-    if run["status"] != "waiting_human":
+    stalled = is_stalled(project, run)
+    if run["status"] != "waiting_human" and not stalled:
         raise RunError(f"재시도할 수 있는 상태가 아니다: {run['status']}")
     playbook = _playbook_of(run)
     kind = (run["reason"] or {}).get("kind")
@@ -149,7 +155,7 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
         if step.type == "judge":  # 새 예산으로 다시 연다. 지난 위반 내용은 그대로 전한다
             mark_step(tx, current, step, "running", attempt=1, agent=playbook.agent, error=(row or {}).get("error"))
         move_run(tx, current, "retried", step=first)
-    return _kick(project, run_id, caller, board)
+    return _kick(project, run_id, caller, board, reclaim=stalled)
 
 
 def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: Caller = USER) -> dict:
@@ -157,7 +163,8 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
     run = get(project, run_id)
     playbook = _playbook_of(run)
     step = playbook.step(run["current_step"])
-    if not _waiting_for_input(run) or step is None:
+    stalled = is_stalled(project, run)
+    if not (_waiting_for_input(run) or stalled) or step is None:
         raise RunError(f"건너뛸 수 있는 상태가 아니다: {run['status']}")
     if not step.skippable or step.type == "gate":
         raise RunError(f"{step.key} 단계는 건너뛸 수 없다")
@@ -165,7 +172,7 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
         current = run_in(tx.db, project, run_id)
         mark_step(tx, current, step, "skipped", attempt=steps_in(tx.db, project, run_id).get(step.key, {}).get("attempt", 0))
         move_run(tx, current, "skipped", step=playbook.after(step.key))
-    return _kick(project, run_id, caller, board)
+    return _kick(project, run_id, caller, board, reclaim=stalled)
 
 
 def cancel(project: str, run_id: str, board: Board | None = None, *, message: str | None = None, caller: Caller = USER,

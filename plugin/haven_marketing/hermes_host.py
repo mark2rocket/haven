@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -207,7 +208,17 @@ class KanbanBoard:
             task = kanban_db.get_task(conn, task_id)
         if task is None:
             return None
-        return {"status": task.status, "block_kind": task.block_kind}
+        beat = getattr(task, "last_heartbeat_at", None)
+        return {"status": task.status, "block_kind": task.block_kind,
+                "heartbeat_at": datetime.fromtimestamp(beat, timezone.utc).isoformat(timespec="milliseconds") if beat else None}
+
+    def reclaim_card(self, task_id: str, reason: str) -> bool:
+        """정체 재시도(부록 C.1): 그 카드의 작업자를 끝내고 카드를 다시 `ready` 로 돌린다. 디스패처가 새 작업자를 띄운다.
+        카드가 `running` 이 아니면 아무것도 하지 않고 False. 내부: kanban_db.reclaim_task(운영자 reclaim)."""
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            return bool(kanban_db.reclaim_task(conn, task_id, reason=reason))
 
     def release_card(self, task_id: str) -> bool:
         """사람이 답한 뒤 카드를 다시 `ready`로 돌린다. 디스패처가 작업자를 새로 띄운다.

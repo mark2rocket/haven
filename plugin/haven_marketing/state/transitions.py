@@ -39,8 +39,8 @@ RUN_TRANSITIONS: dict[str, tuple[frozenset[str | None], str]] = {
     "gate_approved": (frozenset({"waiting_human"}), "running"),
     "changes_requested": (frozenset({"waiting_human"}), "running"),
     "changes_need_input": (frozenset({"waiting_human"}), "waiting_human"),
-    "retried": (frozenset({"waiting_human"}), "running"),
-    "skipped": (frozenset({"waiting_human"}), "running"),
+    "retried": (frozenset({"waiting_human", "running"}), "running"),  # running 에서는 정체된 실행의 재시도뿐이다(C.1)
+    "skipped": (frozenset({"waiting_human", "running"}), "running"),
     "interrupted": (frozenset({"queued", "running", "waiting_human"}), "interrupted"),
     "resumed": (frozenset({"interrupted"}), "running"),
     "completed": (frozenset({"running"}), "succeeded"),
@@ -50,3 +50,5 @@ RUN_TRANSITIONS: dict[str, tuple[frozenset[str | None], str]] = {
 ENDED_RUN = frozenset({"succeeded", "failed", "cancelled"})
 # 자동 재시도 예산(부록 C.4): 단계 유형 → 실패 뒤 실행기가 스스로 다시 시키는 횟수.
 RETRY_BUDGET = {"judge": 2, "call": 1, "code": 0}
+# 정체 임계치(부록 C.1): 단계 유형 → 기척 없이 지나도 되는 초. settings.json 의 stall_seconds 가 덮어쓴다.
+STALL_SECONDS = {"code": 120, "call": 300, "judge": 600}

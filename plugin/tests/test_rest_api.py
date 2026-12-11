@@ -375,8 +375,8 @@ def test_the_event_stream_carries_the_log_lines_as_they_are(api, acme, monkeypat
 
 
 def test_every_log_action_can_go_out_as_an_event():
-    derived = {"inbox.changed", "task.stalled", "connector.status_changed"}
-    later = {"connector.connected", "connector.disconnected", "import.completed"}  # M2 이후 노드가 이벤트로 올린다
+    derived = {"inbox.changed"}  # 로그의 줄이 아니라 스트림이 만들어 보내는 것
+    later = {"import.completed"}  # 가져오기를 만드는 노드가 이벤트로 올린다
     assert set(enums.values("log_action")) - later <= set(enums.values("event_type"))
     assert set(enums.values("event_type")) - set(enums.values("log_action")) == derived
 

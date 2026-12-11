@@ -5,13 +5,13 @@ import json
 
 from ..state import projects
 from ..state.workspace import Workspace
-from .. import playbooks
+from .. import playbooks, settings
 from . import records
 
 
 def items(project: str | None = None) -> list[dict]:
     """`approval`: 사람을 기다리는 승인 카드(pending, drifted). `input_needed`: 입력을 기다리거나 끊긴 실행.
-    `stalled` 는 정체 감지(M2)가 들어오면 생긴다."""
+    `stalled`: 정체 재시도까지 실패한 실행(부록 C.1)."""
     found: list[dict] = []
     for meta in projects.list_all():
         slug = meta["slug"]
@@ -25,6 +25,10 @@ def items(project: str | None = None) -> list[dict]:
             runs = db.execute(
                 "SELECT * FROM run WHERE project_id=? AND status IN ('waiting_human', 'interrupted') ORDER BY updated_at, id",
                 (slug,),
+            ).fetchall()
+            stalled = db.execute(
+                "SELECT r.*, t.stalled_since FROM run r JOIN task_extra t ON t.project_id=r.project_id AND t.run_id=r.id"
+                " WHERE r.project_id=? AND r.status='running' AND t.stall_retry_done=1 ORDER BY t.stalled_since, r.id", (slug,),
             ).fetchall()
         waiting = {}
         for row in runs:
@@ -50,6 +54,16 @@ def items(project: str | None = None) -> list[dict]:
                 "title": reason.get("message") or run["status"], "kanban_task_id": run["kanban_task_id"], "actions": actions,
                 "since": run["updated_at"],
             })
+        for row in stalled:
+            run = records.as_run(row)
+            found.append({
+                "tag": "stalled", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
+                "status": run["status"], "playbook_id": run["playbook_id"], "step": run["current_step"], "reason": None,
+                "title": f"{run['current_step']} 단계가 응답이 없다. 한 번 다시 시켰지만 그대로다.",
+                "kanban_task_id": run["kanban_task_id"],
+                "actions": ["retry-step", *(["skip-step"] if _skippable(run) else []), "cancel"], "since": row["stalled_since"],
+                "stall": {"step_type": _step_type(run), "threshold_seconds": _threshold(run)},
+            })
     return sorted(found, key=lambda item: item["since"])
 
 
@@ -58,3 +72,13 @@ def _skippable(run: dict) -> bool:
     playbook = playbooks.find(run["playbook_id"])
     step = playbook.step(run["current_step"]) if playbook else None
     return step is not None and step.skippable and step.type != "gate"
+
+
+def _step_type(run: dict) -> str | None:
+    playbook = playbooks.find(run["playbook_id"])
+    step = playbook.step(run["current_step"]) if playbook else None
+    return step.type if step else None
+
+
+def _threshold(run: dict) -> int | None:
+    return settings.stall_seconds().get(_step_type(run))

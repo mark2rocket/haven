@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -115,6 +115,7 @@ CREATE TABLE run (
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     ended_at TEXT,
+    active_at TEXT,
     PRIMARY KEY (project_id, id)
 );
 CREATE TABLE step_result (
@@ -406,6 +407,9 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
     )
     if "args" in detail:  # 인자를 고쳐 재개
         connection.execute("UPDATE run SET args_json=? WHERE project_id=? AND id=?", (_dump(detail["args"]), project_id, run_id))
+    # 실행이 움직였다: 정체 기록을 지운다(부록 C.1).
+    connection.execute("UPDATE task_extra SET stalled_since=NULL, stall_retry_done=0 WHERE project_id=? AND run_id=?",
+                       (project_id, run_id))
 
 
 def _step_updated(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
@@ -443,6 +447,16 @@ def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) ->
         )
 
 
+def _task_stalled(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, task_id = line["detail"], line["target"]["id"]
+    changed = connection.execute(
+        "UPDATE task_extra SET stalled_since=?, stall_retry_done=? WHERE project_id=? AND kanban_task_id=? AND run_id IS ?",
+        (detail.get("stalled_since"), 1 if detail.get("stall_retry_done") else 0, project_id, task_id, detail.get("run_id")),
+    ).rowcount
+    if not detail.get("stalled_since") or changed != 1:
+        raise RejectedLine(f"정체를 적을 카드가 없다: {task_id} (실행 {detail.get('run_id')})")
+
+
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "project.created": _project,
     "project.updated": _project,
@@ -459,6 +473,7 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "run.updated": _run_updated,
     "step.updated": _step_updated,
     "task.linked": _task_linked,
+    "task.stalled": _task_stalled,
 }
 
 
@@ -466,6 +481,8 @@ def apply(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     reducer = REDUCERS.get(line["action"])
     if reducer is not None:
         reducer(connection, project_id, line)
+    if line.get("run_id"):  # 그 실행의 기척(부록 C.1의 정체 판정)
+        connection.execute("UPDATE run SET active_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, line["run_id"]))
 
 
 def cursor(connection: sqlite3.Connection, project_id: str) -> tuple[int, int]:
