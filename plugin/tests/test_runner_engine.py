@@ -9,7 +9,7 @@ from conftest import approved_brief, brief_data, delete_index, dump_index, read_
 from haven_marketing import playbooks
 from haven_marketing.approvals import cards
 from haven_marketing.contracts import changes
-from haven_marketing.runner import engine
+from haven_marketing.runner import engine, inbox
 from haven_marketing.runner.engine import Caller, RunError
 from haven_marketing.runner.playbook import Playbook, Step, StepFailed, Transient
 from haven_marketing.runner.reconcile import reconcile
@@ -481,3 +481,49 @@ def test_a_run_line_outside_the_table_is_refused(acme):
     with pytest.raises(StateError), acme.write(Ctx(actor="system")) as tx:
         tx.emit("step.updated", {"kind": "step", "id": f"{opened['run_id']}/draft"}, detail={"type": "judge", "status": "done"})
     assert engine.get("acme", opened["run_id"])["status"] == "running"
+
+
+# ---- M1 검토에서 넘어온 것 ----
+
+
+def test_every_run_waiting_on_the_same_cards_continues_when_they_are_approved(acme):
+    """보통 3: 승인 전에 같은 루틴이 다시 뜨면 두 실행이 같은 카드를 기다린다. 승인하면 둘 다 이어진다(하나가 영원히 남지 않는다)."""
+    approved_brief(acme)
+    first = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM, origin="routine")
+    second = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM, origin="routine")
+    assert first["reason"]["approval_ids"] == second["reason"]["approval_ids"] and first["run_id"] != second["run_id"]
+
+    approve(acme, first)
+
+    assert [engine.get("acme", run["run_id"])["status"] for run in (first, second)] == ["succeeded", "succeeded"]
+    assert reconcile() == [] and inbox.items("acme") == []
+    # 묶음 승인처럼 같은 카드로 한 번 더 불러도 아무것도 바뀌지 않는다.
+    assert engine.after_decision("acme", first["reason"]["approval_ids"][0]) is None
+
+
+def test_requesting_changes_reaches_every_run_waiting_on_that_card(acme):
+    approved_brief(acme)
+    first = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM, origin="routine")
+    second = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM, origin="routine")
+    rejected = first["reason"]["approval_ids"][0]
+
+    cards.request_changes(acme, USER, rejected, "채널 코드를 다시 본다")
+    engine.after_decision("acme", rejected)
+
+    for run in (first, second):
+        current = engine.get("acme", run["run_id"])
+        assert (current["status"], current["reason"]["kind"]) == ("waiting_human", "changes_requested")
+
+
+def test_a_decision_on_a_run_whose_playbook_is_gone_fails_the_run_instead_of_raising(acme, monkeypatch):
+    """사소 6: 승인은 이미 확정됐다. 플레이북 정의가 사라진 실행은 예외 없이 `failed` 로 끝난다."""
+    approved_brief(acme)
+    waiting = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM, origin="routine")
+    for approval_id in waiting["reason"]["approval_ids"]:
+        cards.approve(acme, USER, approval_id)
+    monkeypatch.setattr(playbooks, "find", lambda playbook_id: None)
+
+    ended = engine.after_decision("acme", waiting["reason"]["approval_ids"][0])
+
+    assert (ended["status"], ended["reason"]["kind"]) == ("failed", "error")
+    assert engine.after_decision("acme", waiting["reason"]["approval_ids"][1]) is None

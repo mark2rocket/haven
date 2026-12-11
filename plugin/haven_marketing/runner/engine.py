@@ -384,22 +384,37 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
 
 
 def after_decision(project: str, approval_id: str, board: Board | None = None, caller: Caller = USER) -> dict | None:
-    """승인 카드의 결정 뒤에 부른다. 그 카드를 기다리던 실행을 잇거나 되돌린다. 기다리던 실행이 없으면 None."""
-    workspace = Workspace(project)
-    with workspace.read() as db:
+    """승인 카드의 결정 뒤에 부른다. 그 카드를 기다리던 실행을 전부 잇거나 되돌린다(같은 카드를 두 실행이 기다릴 수 있다).
+    가장 먼저 기다리기 시작한 실행의 응답을 돌려준다. 기다리던 실행이 없으면 None. 같은 카드로 다시 불러도 된다."""
+    with Workspace(project).read() as db:
         waiting = [as_run(row) for row in db.execute(
-            "SELECT * FROM run WHERE project_id=? AND status='waiting_human'", (project,))]
-        run = next((item for item in waiting if (item["reason"] or {}).get("kind") == "approval"
-                    and approval_id in item["reason"]["approval_ids"]), None)
-        if run is None:
-            return None
-        ids = run["reason"]["approval_ids"]
+            "SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,))]
+    replies = [_decided(project, run, board, caller) for run in waiting
+               if (run["reason"] or {}).get("kind") == "approval" and approval_id in run["reason"]["approval_ids"]]
+    return replies[0] if replies else None
+
+
+def _decided(project: str, run: dict, board: Board | None, caller: Caller) -> dict:
+    """승인을 기다리는 실행 하나를 그 카드들의 지금 결정에 맞춘다."""
+    workspace = Workspace(project)
+    ids = run["reason"]["approval_ids"]
+    with workspace.read() as db:
         marks = ",".join("?" for _ in ids)
         decided = {row["id"]: row for row in db.execute(
             f"SELECT id, status, comment FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))}
-    playbook = playbooks.find(run["playbook_id"])
-    gate = playbook.step(run["current_step"])
     rejected = next((decided[item] for item in ids if decided[item]["status"] == "rejected"), None)
+    if rejected is None and not all(decided[item]["status"] == "approved" for item in ids):
+        return run_reply(run)
+    playbook = playbooks.find(run["playbook_id"])
+    if playbook is None or playbook.version != run["playbook_version"]:
+        # 결정은 이미 확정됐다. 이어 갈 정의가 없는 실행은 여기서 끝낸다(부록 C.4의 `failed`).
+        with workspace.write(caller.ctx(run)) as tx:
+            current = run_in(tx.db, project, run["id"])
+            move_run(tx, current, "gate_approved" if rejected is None else "changes_requested", step=current["current_step"])
+            move_run(tx, current, "failed", step=current["current_step"], reason={
+                "kind": "error", "message": f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다"})
+        return run_reply(current)
+    gate = playbook.step(run["current_step"])
     if rejected is not None:
         judge = playbook.judge_before(gate.key)
         comment = {"message": "수정 요청", "comment": rejected["comment"], "approval_id": rejected["id"]}
@@ -415,8 +430,6 @@ def after_decision(project: str, approval_id: str, board: Board | None = None, c
             mark_step(tx, current, judge, "running", attempt=1, agent=playbook.agent, error=comment)
             move_run(tx, current, "changes_requested", step=judge.key)
         return _kick(project, run["id"], caller, board)
-    if not all(decided[item]["status"] == "approved" for item in ids):
-        return run_reply(run)
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         path = write_output(project, run["id"], gate.key, None, {"approval_ids": ids})
