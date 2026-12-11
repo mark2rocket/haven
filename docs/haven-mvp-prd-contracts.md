@@ -61,6 +61,10 @@
 - **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`. 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
+  - Connector와 AgentAccess는 프로젝트에 속하지 않는다. 인덱스 표가 아니라 `config/connectors.json`과 `config/access.json`이 원본이다(M2). MVP에서 연동 `id`는 `provider`와 같다. 연동 목록은 Haven이 배포하는 고정 목록이고 `meta_ads`·`google_ads`는 "준비 중"으로 목록에만 보인다(연결·권한 부여를 거부한다). 처음 상태는 내장 브라우저가 `needs_setup`(첫 사용 때 내려받는다), 나머지는 `disconnected`다.
+  - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서처의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
+  - **회수는 즉시, 부여는 다음 세션부터**: Haven 도구는 호출마다 권한표를 읽는다. 회수하면 다음 호출부터 거부한다. 부여는 그 뒤에 시작한 세션에서 통한다: 세션이 시작한 뒤(Haven이 그 세션의 도구 호출을 처음 본 뒤)에 받은 권한으로는 그 세션에서 열 수 없다.
+  - 연동·권한의 변화(`connector.*`, `access.changed`)는 전역 로그가 없어 프로젝트마다 그 프로젝트의 로그에 감사 줄로 남긴다(J절).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
 채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`다(M1 확정). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0). 연결은 Haven이 `thread.linked` 줄로 남긴다: ① 화면이 프로젝트 안에서 채팅 세션을 만들 때(`POST /projects/{id}/threads`), ② 에이전트가 그 세션에서 Haven 도구를 부를 때(`haven_start`는 실행을, `haven_read`는 읽은 산출물 버전을, 작업자의 `haven_next`·`haven_submit`은 맡은 실행을 잇는다). 도구 처리 함수가 받는 `session_id`와 활성 프로필 이름은 앱 채팅(`/api/ws`)·CLI 채팅·칸반 작업자에서 모두 맞는 값이다(M1 확인됨). 어느 프로젝트에도 이어지지 않은 세션은 프로젝트 축에 나타나지 않는다.
@@ -487,7 +491,9 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `citation.broken` | `thread`(Hermes 세션 ID) | — | `evidence_ids[]`, `agent` | — (감사 기록) |
 | `tool.denied` | `tool`(도구 이름) | — | `session_id` | — (감사 기록. 그 세션이 이어진 프로젝트의 로그에 남는다) |
 | `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
-| `connector.connected`, `connector.disconnected`, `access.changed`, `import.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
+| `connector.connected`, `connector.disconnected` | `connector`(연동 ID) | — | `status`(B절의 연동 상태), `via`(`connect`, `test`, `disconnect`, `use`), `error` | — (감사 기록. 연동이 `connected`가 되면 앞의 것, `connected`에서 벗어나거나 사용자가 끊으면 뒤의 것) |
+| `access.changed` | `access`(`<에이전트 ID>:<연동 ID>`) | — | `agent`, `connector_id`, `from`, `to`(B절의 권한 수준) | — (감사 기록. `actor`는 `user`뿐이다) |
+| `import.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 

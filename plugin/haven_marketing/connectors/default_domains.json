@@ -1,0 +1,23 @@
+{
+  "$comment": "리서치 브라우저의 기본 차단 도메인(부록 K). 범주 → 도메인. 하위 도메인도 함께 막힌다. 연동의 허용 목록으로도 풀 수 없다. 사용자가 더할 차단·허용 도메인은 config/connectors.json 에 있다.",
+  "block": {
+    "mail": [
+      "mail.google.com", "gmail.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
+      "mail.yahoo.com", "mail.naver.com", "mail.daum.net", "mail.kakao.com", "proton.me", "icloud.com"
+    ],
+    "account": [
+      "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "login.live.com",
+      "nid.naver.com", "accounts.kakao.com", "appleid.apple.com"
+    ],
+    "payment_bank": [
+      "paypal.com", "pay.google.com", "pay.naver.com", "kakaopay.com", "toss.im", "tosspayments.com", "stripe.com",
+      "kbstar.com", "shinhan.com", "wooribank.com", "kebhana.com", "nonghyup.com", "ibk.co.kr", "kakaobank.com",
+      "kbanknow.com", "sc.co.kr", "citibank.co.kr"
+    ],
+    "ad_manager": [
+      "adsmanager.facebook.com", "business.facebook.com", "ads.google.com", "adwords.google.com", "ads.tiktok.com",
+      "searchad.naver.com", "business.kakao.com", "moment.kakao.com", "ads.x.com", "ads.twitter.com",
+      "ads.linkedin.com", "advertising.amazon.com"
+    ]
+  }
+}
