@@ -7,7 +7,9 @@
 #   1. 고정 커밋의 Hermes를 ~/.haven/runtime 에 설치한다.
 #   2. 플러그인을 런타임에 연결하고 켠다. (`hermes haven` 명령은 플러그인이 켜진 뒤에야 생긴다.)
 #   3. `hermes haven setup` 으로 프로필 4개와 설정을 만든다.
-#   4. `.managed` 표식을 쓴다. 표식은 Hermes의 설정 쓰기를 전부 막으므로 맨 끝이다.
+#   4. `hermes haven doctor` 로 점검한다.
+#   5. `.managed` 표식을 쓴다. 표식은 Hermes의 설정 쓰기를 전부 막으므로 맨 끝이다.
+#      Haven 앱은 루트 표식이 있어야 준비가 끝난 것으로 본다. 도중에 실패하면 표식이 없어 다음 실행이 이어서 한다.
 # 여러 번 돌려도 된다.
 set -euo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,5 +29,5 @@ fi
 "$HERMES_BIN" plugins enable haven-marketing
 # Path A는 디스패처 주기를 줄인다(PRD §3.2). 기본 60초면 카드가 늦게 시작한다.
 "$HERMES_BIN" haven setup --dispatch-interval 5
-"$scripts/hermes-lock.sh"
 "$HERMES_BIN" haven doctor
+"$scripts/hermes-lock.sh"

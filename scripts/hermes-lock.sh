@@ -12,7 +12,8 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
 
-for home in "$HERMES_HOME" "$HERMES_HOME"/profiles/*/; do
+# 루트 표식은 맨 끝에 쓴다. Haven 앱은 루트 표식을 "런타임 준비가 끝났다"는 표시로 읽는다.
+for home in "$HERMES_HOME"/profiles/*/ "$HERMES_HOME"; do
     [ -d "$home" ] || continue
     printf 'haven\n' > "${home%/}/.managed"
 done

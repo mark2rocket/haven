@@ -28,7 +28,9 @@ function havenPaths(home) {
   return {
     havenHome,
     hermesHome: path.join(havenHome, 'runtime'),
-    installRecord: path.join(havenHome, 'state.json'), // `hermes haven setup` 이 끝나면 생긴다
+    installRecord: path.join(havenHome, 'state.json'), // `hermes haven setup` 이 쓰기 시작할 때 생긴다
+    // 런타임 준비의 마지막 단계(scripts/hermes-lock.sh)가 쓴다. 이 둘이 다 있어야 준비가 끝난 것이다.
+    lockMarker: path.join(havenHome, 'runtime', '.managed'),
     appData: path.join(havenHome, 'app'),
   }
 }
@@ -99,7 +101,8 @@ async function connect(options) {
   const scriptEnv = { ...env, HOME: home }
   const script = (name) => path.join(scriptsDir, name)
   let mode = 'started'
-  if (!fs.existsSync(paths.installRecord)) {
+  // 설치·Haven 설정이 도중에 끊겼으면 준비 스크립트를 다시 돌린다(이어서 하도록 만들어져 있다).
+  if (!fs.existsSync(paths.installRecord) || !fs.existsSync(paths.lockMarker)) {
     mode = 'installed'
     onProgress('Hermes를 설치하는 중')
     await run(script('haven-bootstrap.sh'), [], { env: scriptEnv, onLine: onProgress })

@@ -17,6 +17,14 @@ function tempHome(t) {
   return dir
 }
 
+// 준비 스크립트가 끝까지 갔을 때 남는 것: 설치 기록과 잠금 표식.
+function markPrepared(home, { record = true, lock = true } = {}) {
+  const paths = havenPaths(home)
+  fs.mkdirSync(path.dirname(paths.lockMarker), { recursive: true })
+  if (record) fs.writeFileSync(paths.installRecord, '{}')
+  if (lock) fs.writeFileSync(paths.lockMarker, 'haven\n')
+}
+
 // 스크립트가 돌면 게이트웨이가 뜬 것으로 치는 가짜 환경.
 function fakeHost(home, { running = false, upAfterStart = true } = {}) {
   const host = { scripts: [], identified: [], running }
@@ -34,10 +42,7 @@ function fakeHost(home, { running = false, upAfterStart = true } = {}) {
     run: async (script, args, { env }) => {
       host.scripts.push([path.basename(script), ...args])
       host.lastEnv = env
-      if (path.basename(script) === 'haven-bootstrap.sh') {
-        fs.mkdirSync(path.dirname(havenPaths(home).installRecord), { recursive: true })
-        fs.writeFileSync(havenPaths(home).installRecord, '{}')
-      }
+      if (path.basename(script) === 'haven-bootstrap.sh') markPrepared(home)
       if (path.basename(script) === 'hermes-start.sh' && upAfterStart) host.running = true
     },
   }
@@ -49,6 +54,7 @@ test('경로는 모두 HOME 의 .haven 아래다', () => {
     havenHome: '/h/.haven',
     hermesHome: '/h/.haven/runtime',
     installRecord: '/h/.haven/state.json',
+    lockMarker: '/h/.haven/runtime/.managed',
     appData: '/h/.haven/app',
   })
 })
@@ -72,8 +78,7 @@ test('처음이면 설치한 뒤 띄운다', async (t) => {
 
 test('설치돼 있으면 띄우기만 한다', async (t) => {
   const home = tempHome(t)
-  fs.mkdirSync(path.join(home, '.haven'))
-  fs.writeFileSync(path.join(home, '.haven', 'state.json'), '{}')
+  markPrepared(home)
   const host = fakeHost(home)
   const connection = await connect(host.options)
   assert.equal(connection.mode, 'started')
@@ -120,4 +125,16 @@ test('연결 자체가 잘못되면(꺼진 것이 아니면) 설치로 넘어가
   }
   await assert.rejects(connect(host.options), (error) => error.code === 'gateway_not_loopback')
   assert.deepEqual(host.scripts, [])
+})
+
+test('준비가 도중에 끊긴 런타임은 띄우기 전에 준비 스크립트를 다시 돌린다', async (t) => {
+  // 설치 기록은 Haven 설정이 쓰기 시작할 때 생긴다. 프로필을 만들다 끊기면 기록만 있고 잠금 표식이 없다.
+  for (const left of [{ lock: false }, { record: false }]) {
+    const home = tempHome(t)
+    markPrepared(home, left)
+    const host = fakeHost(home)
+    const connection = await connect(host.options)
+    assert.equal(connection.mode, 'installed')
+    assert.deepEqual(host.scripts, [['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+  }
 })

@@ -14,7 +14,11 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
 
-if [ -x "$HERMES_BIN" ] && [ "$(git -C "$HERMES_INSTALL_DIR" rev-parse HEAD 2>/dev/null)" = "$HERMES_PIN_COMMIT" ]; then
+# 설치기는 마지막 단계(complete)에서 완료 표시 파일에 커밋을 적는다. 그 파일이 있어야 끝까지 간 설치다.
+# 런처와 커밋만 보면 도중에 끊긴 설치를 "이미 설치됨"으로 잘못 넘긴다.
+completed="$HERMES_INSTALL_DIR/.hermes-bootstrap-complete"
+if [ -x "$HERMES_BIN" ] && grep -q "\"pinnedCommit\": \"$HERMES_PIN_COMMIT\"" "$completed" 2>/dev/null \
+    && [ "$(git -C "$HERMES_INSTALL_DIR" rev-parse HEAD 2>/dev/null)" = "$HERMES_PIN_COMMIT" ]; then
     echo "haven: Hermes $HERMES_PIN_VERSION ($HERMES_PIN_COMMIT) 이미 설치됨: $HERMES_INSTALL_DIR"
     exit 0
 fi
@@ -41,7 +45,8 @@ done
 config="$HERMES_HOME/config.yaml"
 if ! grep -q '^cli:' "$config"; then
     printf '\n# Haven: 런처를 ~/.local/bin 에 내놓지 않는다(기존 Hermes와 겹치지 않게).\ncli:\n  expose_on_path: false\n' >> "$config"
-else
+elif ! grep -A3 '^cli:' "$config" | grep -q '^  expose_on_path: false'; then
+    # 지난번 실행이 넣은 값이 그대로면(끊긴 설치를 다시 돌리는 경우) 그냥 지나간다.
     echo "haven: config.yaml 에 cli: 가 이미 있어 expose_on_path 를 넣지 못했다" >&2
     exit 1
 fi
@@ -56,4 +61,5 @@ if [ "$installed" != "$HERMES_PIN_COMMIT" ]; then
     exit 1
 fi
 [ -x "$HERMES_BIN" ] || { echo "haven: 런처가 없다: $HERMES_BIN" >&2; exit 1; }
+[ -f "$completed" ] || { echo "haven: 설치기가 완료 표시를 남기지 않았다: $completed" >&2; exit 1; }
 echo "haven: Hermes $HERMES_PIN_VERSION ($installed) 설치 완료: $HERMES_INSTALL_DIR"
