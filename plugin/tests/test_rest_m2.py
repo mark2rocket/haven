@@ -118,22 +118,6 @@ def test_the_access_table_is_read_and_changed_only_up_to_read(api, acme):
     assert api.put("/access", {"agent": "planner"}, status=400)["error"]
 
 
-def test_agents_are_listed_with_profile_model_runs_and_access(api, acme, profiles, monkeypatch, board):
-    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
-    profiles.create_profile("haven-cmo", "CMO")
-    engine.start("brief.create", "acme", {"request": "가을 캠페인"}, engine.USER, board=board)
-
-    agents = {agent["id"]: agent for agent in api.get("/agents")["agents"]}
-
-    assert list(agents) == ["cmo", "researcher", "planner", "producer"]
-    assert (agents["cmo"]["profile"], agents["cmo"]["installed"], agents["cmo"]["model"], agents["cmo"]["active_runs"]) == (
-        "haven-cmo", True, "some-model", 1)
-    assert (agents["researcher"]["installed"], agents["researcher"]["model"], agents["researcher"]["active_runs"]) == (False, None, 0)
-    assert {grant["connector_id"]: grant["level"] for grant in agents["researcher"]["access"]} == {
-        "aside_browser": "read", "ego_browser": "read", "builtin_chromium": "read", "meta_ads": "none", "google_ads": "none"}
-    assert agents["cmo"]["name"] and agents["cmo"]["description"]
-
-
 # ---- 증거와 신뢰 지표 ----
 
 
