@@ -1,0 +1,39 @@
+# e2e 스크립트 공통 함수. source 해서 쓴다. 실제 Hermes(고정 커밋)를 격리 HOME에 깔고 검증한다.
+#
+# e2e 스크립트는 HOME을 받는다. 설치가 수 분·수 GB라서 같은 HOME을 다시 쓸 수 있다:
+#   HOME=$(scripts/new-home.sh) scripts/e2e-install.sh     # 처음
+#   HOME=/private/tmp/hv-xxxx   scripts/e2e-setup.sh       # 같은 설치를 다시 씀
+. "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
+
+E2E_SCRIPTS="$HAVEN_REPO_ROOT/scripts"
+
+say() { printf '\n== %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+hermes() { "$HERMES_BIN" "$@"; }
+
+# 명령이 성공할 때까지 기다린다: wait_for <초> <설명> <명령...>
+wait_for() {
+    local seconds="$1" what="$2"
+    shift 2
+    for _ in $(seq 1 "$seconds"); do
+        if "$@" >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    fail "$seconds초 안에 되지 않았다: $what"
+}
+
+# Hermes를 깔고 플러그인을 켠다. Haven 설정(프로필 등)은 하지 않은 상태로 만든다.
+e2e_prepare() {
+    "$E2E_SCRIPTS/hermes-install.sh"
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+    find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
+    if [ ! -e "$HERMES_HOME/plugins/haven-marketing" ]; then
+        mkdir -p "$HERMES_HOME/plugins"
+        ln -s "$HAVEN_REPO_ROOT/plugin" "$HERMES_HOME/plugins/haven-marketing"
+    fi
+    hermes plugins enable haven-marketing >/dev/null
+    hermes haven uninstall >/dev/null
+}
+
+card_status() { hermes kanban show "$1" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["task"]["status"])'; }
+card_is() { [ "$(card_status "$1")" = "$2" ]; }
