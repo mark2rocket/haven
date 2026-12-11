@@ -56,3 +56,15 @@ def test_an_old_hermes_fails_the_version_check(profiles, hermes):
     checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
     assert not checks["Hermes 버전"].ok
     assert "1.0.2 이상" in checks["Hermes 버전"].detail
+
+
+def test_a_record_from_another_hermes_home_fails_the_check(profiles, hermes, home):
+    from conftest import FakeProfiles
+
+    provision.setup(profiles, load_roster(), SetupOptions())
+    other = FakeProfiles(home / "other-hermes")
+    (other.root() / "config.yaml").write_text("plugins:\n  enabled:\n    - haven-marketing\n", encoding="utf-8")
+
+    checks = {check.name: check for check in doctor.run_checks(other, load_roster())}
+    assert not checks["설치 기록"].ok
+    assert str(profiles.root()) in checks["설치 기록"].detail

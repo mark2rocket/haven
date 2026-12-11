@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 HELP = "Haven 마케팅 레이어 설치·점검·제거"
@@ -28,11 +29,30 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     approve.add_argument("run_id")
 
 
+# 종료 코드: 1 점검 실패·Hermes 명령 실패, 2 Hermes 버전 미달, 3 같은 이름의 남의 프로필,
+#           4 설치 기록이 다른 Hermes 홈의 것, 5 설정 파일을 안전하게 고칠 수 없음
 def dispatch(args: argparse.Namespace) -> None:
-    """Hermes가 부르는 처리 함수. 실패는 종료 코드로 알린다."""
-    code = _run(args)
+    """Hermes가 부르는 처리 함수. 실패는 한 줄 사유와 종료 코드로 알린다."""
+    from ..runner.poc import RunError
+    from . import install_record, provision
+
+    try:
+        code = _run(args)
+    except provision.ProfileConflict as conflict:
+        code = _fail(3, conflict)
+    except provision.WrongHermesHome as wrong_home:
+        code = _fail(4, wrong_home)
+    except install_record.ConfigConflict as conflict:
+        code = _fail(5, conflict)
+    except (RuntimeError, RunError) as failure:  # Hermes 명령 실패(프로필 만들기·지우기), 실행 상태 오류
+        code = _fail(1, failure)
     if code:
         raise SystemExit(code)
+
+
+def _fail(code: int, reason: Exception) -> int:
+    print(f"✗ {reason}", file=sys.stderr)
+    return code
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -72,11 +92,7 @@ def _run(args: argparse.Namespace) -> int:
         print("설치 기록이 없다. 먼저 `hermes haven setup` 을 실행한다.")
         return 1
     options = provision.SetupOptions(skills_dir=args.skills_dir, dispatch_interval=args.dispatch_interval)
-    try:
-        report = provision.setup(profiles, load_roster(), options)
-    except provision.ProfileConflict as conflict:
-        print(f"✗ {conflict}")
-        return 3
+    report = provision.setup(profiles, load_roster(), options)
     for line in report.lines:
         print(line)
     return 0

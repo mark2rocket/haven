@@ -10,7 +10,8 @@ from pathlib import Path
 from .. import LOCKED_TOOLSETS, PLUGIN_NAME, compat, hermes_host, read_yaml
 from ..roster import Roster
 from ..state import layout
-from .provision import Profiles
+from . import install_record
+from .provision import Profiles, same_hermes_home
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,15 @@ def _config(path: Path) -> dict:
 
 def _enabled(config: dict) -> bool:
     return PLUGIN_NAME in ((config.get("plugins") or {}).get("enabled") or [])
+
+
+def _install_record_check(root: Path) -> Check:
+    state = install_record.load_state()
+    if state is None:
+        return Check("설치 기록", False, "없음: `hermes haven setup` 을 실행한다")
+    if not same_hermes_home(state["hermes_root"], root):
+        return Check("설치 기록", False, f"다른 Hermes 홈의 기록이다: {state['hermes_root']} (지금 홈: {root})")
+    return Check("설치 기록", True, str(layout.state_file()))
 
 
 def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVersion | None = None) -> list[Check]:
@@ -45,13 +55,7 @@ def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVe
     checks.append(
         Check("플러그인 활성화", _enabled(_config(root / "config.yaml")), f"{root / 'config.yaml'} 의 plugins.enabled")
     )
-    checks.append(
-        Check(
-            "설치 기록",
-            layout.state_file().is_file(),
-            str(layout.state_file()) if layout.state_file().is_file() else "없음: `hermes haven setup` 을 실행한다",
-        )
-    )
+    checks.append(_install_record_check(root))
 
     for agent in roster.agents:
         home = profiles.profile_dir(agent.profile)

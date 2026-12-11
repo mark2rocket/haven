@@ -15,6 +15,7 @@ from typing import Protocol
 
 from .. import LOCKED_TOOLSETS, PLUGIN_NAME, manifest, plugin_dir
 from ..roster import Roster
+from ..state import layout
 from . import install_record
 from .install_record import ConfigWrites
 
@@ -39,6 +40,31 @@ class ProfileConflict(Exception):
             + ". 그 프로필을 지우거나 이름을 바꾼 뒤 다시 실행한다."
         )
         self.names = names
+
+
+class WrongHermesHome(RuntimeError):
+    """state.json 이 다른 Hermes 홈에 설치한 기록이다. 이 홈에서는 설치도 제거도 하지 않는다."""
+
+    def __init__(self, recorded: str, current: Path):
+        self.recorded = recorded
+        if Path(recorded).is_dir():
+            how = f"그 홈({recorded})을 쓰는 Hermes 에서 `hermes haven uninstall` 을 실행한다."
+        else:
+            how = "그 홈은 이제 없다. 여기서 `hermes haven uninstall` 을 실행하면 기록만 치운다(이 홈은 건드리지 않는다)."
+        super().__init__(
+            f"Haven 설치 기록({layout.state_file()})은 다른 Hermes 홈의 것이다: {recorded}\n"
+            f"지금 Hermes 홈은 {current} 이다. 여기서는 아무것도 바꾸지 않았다.\n{how}"
+        )
+
+
+def same_hermes_home(recorded: str, root: Path) -> bool:
+    """같은 폴더인지 본다. 심볼릭 링크(/tmp 와 /private/tmp)나 끝의 슬래시 차이는 같은 홈이다."""
+    return Path(recorded).resolve() == root.resolve()
+
+
+def require_same_hermes_home(state: dict, root: Path) -> None:
+    if not same_hermes_home(state["hermes_root"], root):
+        raise WrongHermesHome(state["hermes_root"], root)
 
 
 @dataclass
@@ -84,10 +110,7 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     report = Report()
     root = profiles.root()
     state = install_record.load_state() or install_record.new_state(str(manifest()["version"]), root)
-    if Path(state["hermes_root"]) != root:
-        raise RuntimeError(
-            f"state.json 은 다른 Hermes 홈({state['hermes_root']})의 기록이다. 그쪽에서 먼저 uninstall 한다."
-        )
+    require_same_hermes_home(state, root)
 
     # 쓰기 전에 충돌을 먼저 본다. 충돌이 있으면 아무것도 쓰지 않는다.
     conflicts = [
@@ -151,6 +174,15 @@ def uninstall(profiles: Profiles) -> Report:
     state = install_record.load_state()
     if state is None:
         report.add("되돌릴 기록이 없다 (state.json 없음).")
+        return report
+    # 기록은 계정에 하나다. 다른 Hermes 홈의 기록으로 이 홈의 프로필을 지우면 남의 것을 지운다.
+    if not same_hermes_home(state["hermes_root"], profiles.root()):
+        if Path(state["hermes_root"]).is_dir():
+            raise WrongHermesHome(state["hermes_root"], profiles.root())
+        # 기록된 홈이 통째로 지워졌다. 되돌릴 대상이 없으니 기록만 치운다. 막아 두면 다시 설치할 길이 없다.
+        install_record.clear_state()
+        report.add(f"기록된 Hermes 홈이 이제 없다: {state['hermes_root']}")
+        report.add("설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다.")
         return report
 
     for name, entry in state["profiles"].items():

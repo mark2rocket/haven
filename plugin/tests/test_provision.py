@@ -5,18 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from haven_marketing import LOCKED_TOOLSETS, PLUGIN_NAME, plugin_dir
+from haven_marketing import LOCKED_TOOLSETS, PLUGIN_NAME, plugin_dir, read_yaml
 from haven_marketing.cli import install_record, provision
-from haven_marketing.cli.provision import ProfileConflict, SetupOptions
+from haven_marketing.cli.provision import ProfileConflict, SetupOptions, WrongHermesHome
 from haven_marketing.roster import load_roster
 from haven_marketing.state import layout
+from conftest import FakeProfiles
 
 PROFILES = ["haven-cmo", "haven-researcher", "haven-planner", "haven-producer"]
 OPTIONS = SetupOptions(skills_dir=Path(__file__).parent / "fixtures" / "skills", dispatch_interval=5)
 
 
 def _config(path: Path) -> dict:
-    return install_record._load(path.read_bytes())
+    return read_yaml(path)
 
 
 def test_setup_creates_the_four_profiles_with_plugin_and_locked_toolsets(profiles):
@@ -153,8 +154,86 @@ def test_an_unmanaged_hermes_gets_no_marker(profiles):
 
 def test_a_record_from_another_hermes_home_is_refused(profiles, home):
     provision.setup(profiles, load_roster(), OPTIONS)
-    from conftest import FakeProfiles
-
     other = FakeProfiles(home / "other-hermes")
-    with pytest.raises(RuntimeError, match="다른 Hermes 홈"):
+    with pytest.raises(WrongHermesHome, match="다른 Hermes 홈"):
         provision.setup(other, load_roster(), OPTIONS)
+
+
+def test_uninstall_from_another_hermes_home_deletes_and_restores_nothing(profiles, home):
+    """설치 기록은 계정에 하나다. 다른 Hermes 홈에서 uninstall 하면 그 홈의 같은 이름 프로필은 남의 것이다."""
+    provision.setup(profiles, load_roster(), OPTIONS)
+    config_after_setup = (profiles.root() / "config.yaml").read_bytes()
+    state_after_setup = install_record.load_state()
+    other = FakeProfiles(home / "other-hermes")
+    other.create_profile("haven-planner", "사용자가 직접 만든 프로필")
+
+    with pytest.raises(WrongHermesHome) as refused:
+        provision.uninstall(other)
+
+    assert other.profile_exists("haven-planner") and other.deleted == []
+    assert (profiles.root() / "config.yaml").read_bytes() == config_after_setup
+    assert install_record.load_state() == state_after_setup
+    assert str(profiles.root()) in str(refused.value)  # 어느 홈에서 실행해야 하는지 알려 준다
+
+    provision.uninstall(profiles)  # 기록한 홈에서는 정상으로 되돌린다
+    assert profiles.deleted == PROFILES
+    assert install_record.load_state() is None
+
+
+def test_a_setup_interrupted_while_creating_profiles_is_finished_by_the_next_run(profiles):
+    original = (profiles.root() / "config.yaml").read_bytes()
+    create = profiles.create_profile
+
+    def fails_on_the_second(name, description):
+        if len(profiles.created) == 1:
+            raise RuntimeError("hermes profile create 실패")
+        create(name, description)
+
+    profiles.create_profile = fails_on_the_second
+    with pytest.raises(RuntimeError):
+        provision.setup(profiles, load_roster(), OPTIONS)
+    assert profiles.created == ["haven-cmo"]
+
+    profiles.create_profile = create
+    provision.setup(profiles, load_roster(), OPTIONS)
+    assert profiles.created == PROFILES
+
+    provision.uninstall(profiles)
+    assert profiles.deleted == PROFILES
+    assert (profiles.root() / "config.yaml").read_bytes() == original
+
+
+def test_the_same_home_reached_through_a_symlink_is_not_another_home(profiles, home):
+    """macOS의 /tmp 와 /private/tmp 처럼 같은 폴더를 다른 경로로 불러도 정상으로 되돌린다."""
+    provision.setup(profiles, load_roster(), OPTIONS)
+    alias = home / "hermes-alias"
+    alias.symlink_to(profiles.root(), target_is_directory=True)
+    through_alias = FakeProfiles(alias)
+
+    provision.setup(through_alias, load_roster(), OPTIONS)  # 거부하지 않는다
+    provision.uninstall(through_alias)
+
+    assert not profiles.profile_exists("haven-cmo")
+    assert install_record.load_state() is None
+
+
+def test_a_record_whose_hermes_home_was_deleted_can_be_cleared(profiles, home):
+    """사용자가 런타임 폴더를 통째로 지운 뒤에도 다시 설치할 수 있어야 한다."""
+    import shutil
+
+    original_root = profiles.root()
+    provision.setup(profiles, load_roster(), OPTIONS)
+    shutil.rmtree(original_root)
+    other = FakeProfiles(home / "other-hermes")
+    (other.root() / "config.yaml").write_text("plugins:\n  enabled: []\n", encoding="utf-8")
+    other.create_profile("haven-planner", "사용자가 직접 만든 프로필")
+    other.created.clear()
+
+    with pytest.raises(WrongHermesHome, match="기록만 치운다"):
+        provision.setup(other, load_roster(), OPTIONS)
+
+    report = provision.uninstall(other)
+
+    assert install_record.load_state() is None
+    assert other.profile_exists("haven-planner") and other.deleted == []
+    assert "설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다." in report.lines
