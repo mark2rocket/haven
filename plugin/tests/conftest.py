@@ -12,6 +12,7 @@ if str(PLUGIN_DIR) not in sys.path:
 
 from haven_marketing import hermes_host  # noqa: E402
 
+# 고정 Hermes(v1.0.2)의 도구셋과 도구 이름(`tools.toolsets` 에서 뽑았다).
 TOOLSET_TOOLS = {
     "terminal": ["terminal", "process_manage"],
     "code_execution": ["execute_code"],
@@ -21,7 +22,25 @@ TOOLSET_TOOLS = {
     "memory": ["memory"],
     "project": ["desktop_project"],
     "catalog": ["manage_catalog"],
+    "browser": ["browser_cdp", "browser_dialog", "browser_exec", "browser_vault"],
+    "connections": ["manage_connections"],
+    "web": ["web_extract", "web_search"],
+    "search": ["web_search"],
+    "vision": ["vision_analyze"],
+    "tts": ["text_to_speech"],
+    "image_gen": ["image_generate"],
+    "computer_use": ["computer_use"],
+    "video": ["video_analyze"],
+    "video_gen": ["video_generate", "xai_video_edit", "xai_video_extend"],
+    "x_search": ["x_search"],
     "desktop_ui": ["read_terminal", "close_terminal", "desktop_preview", "read_window_below", "focus_pane", "set_theme"],
+    "clarify": ["clarify"],
+    "todo": ["todo_list"],
+    "session_search": ["session_search"],
+    "skills": ["skill_manage", "skill_view", "skills_list"],
+    "kanban": ["kanban_attach", "kanban_attach_url", "kanban_attachments", "kanban_block", "kanban_comment", "kanban_complete",
+               "kanban_create", "kanban_heartbeat", "kanban_link", "kanban_list", "kanban_request_changes",
+               "kanban_request_review", "kanban_show", "kanban_unblock"],
 }
 
 

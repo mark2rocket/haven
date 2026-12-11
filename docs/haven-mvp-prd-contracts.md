@@ -356,14 +356,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록 |
 | `haven_research_open` | 연동 읽기 권한이 있는 에이전트 | K절의 `open` |
 
-**막는 도구** (Haven 프로필 4개 모두. `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. 사용자의 다른 프로필은 건드리지 않는다)
+**도구 정책** (Haven 프로필 4개 모두. **기본 거부**: 아래 "허용" 줄에 없는 도구는 `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. Hermes가 나중에 더하는 도구, MCP 도구, 누가 프로필 설정에서 다시 켠 도구셋의 도구도 같다. 사용자의 다른 프로필은 건드리지 않는다. 목록의 원본은 `plugin/haven_marketing/__init__.py`이고 테스트가 이 표와 대조한다)
 
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|
+| 허용: Haven 도구 | `haven_start`, `haven_next`, `haven_submit`, `haven_read` | 플러그인이 등록한다. 도구마다 호출자 검사가 따로 있다(위 표) |
+| 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `skill_view`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기뿐이다 |
+| 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
-| MVP 기본 차단 | `delegate_task`, `cronjob_manage`, `skill_manage`, `memory`, `kanban_create` | 도구셋 `delegation`, `cronjob`, `memory`를 끈다. `skills`·`kanban` 도구셋은 필요한 도구가 함께 있어 끄지 않고 훅만 막는다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이라 위임과 같이 막는다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
-| Hermes 데스크톱 도구 (앱 채팅 세션 `source=gui`에 Hermes가 넣는다) | 도구셋 `project`(`desktop_project`), `catalog`(`manage_catalog`), `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구 전부 | `project`, `catalog`는 끈다. `desktop_ui`는 Hermes가 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다 |
-| Haven 실행이 실린 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다(Haven이 대신 부른다, C.1). Haven 실행이 아닌 카드의 작업자는 평소대로 쓴다 |
+| 거부: 도구가 전부 막히는 도구셋 | 도구셋 `delegation`, `cronjob`, `memory`, `project`, `catalog`, `browser`, `connections`, `web`, `search`, `vision`, `tts`, `image_gen`, `computer_use`, `video`, `video_gen`, `x_search`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다(모델에게 보이지 않는다). `connections`(`manage_connections`)는 MCP 서버 설치 = 임의 명령 실행이고, `browser`의 `browser_exec`는 호스트에서 임의 코드를 돌리며 `browser_vault`는 저장된 로그인을 채운다. `web`·`search`는 Haven 리서치 도구 밖의 외부 읽기다 |
+| 거부: 그 밖 전부 | `skill_manage`, `kanban_create`, `kanban_unblock`, `kanban_link`, `kanban_attach`, `kanban_attach_url`, `kanban_attachments`, 도구셋 `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구, 이름을 적지 않은 모든 도구 | `skills`·`kanban` 도구셋은 허용하는 도구가 함께 있어 끄지 않는다. `desktop_ui`는 Hermes가 앱 채팅 세션(`source=gui`)에 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
+
+외부로 나가는 읽기는 Haven 리서치 도구(`haven_research_open`, K절) 하나이고 연동 권한표(§4.4)를 거친다. Hermes의 브라우저·웹 도구는 권한표로 켤 수 없다.
 
 위임은 `haven_start` 하나로 한다: CMO가 실행을 만들면 담당 에이전트의 칸반 카드가 생기고 Hermes 디스패처가 그 에이전트를 띄운다. Hermes의 `delegate_task`는 Haven 실행 밖에서 하위 에이전트를 만들어 계약 검사와 승인을 비켜 가므로 쓰지 않는다.
 
