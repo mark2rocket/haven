@@ -61,7 +61,7 @@ def _at(data: object, pointer: str) -> object:
 
 
 def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
-    from haven_marketing.runner import controls, engine
+    from haven_marketing.runner import engine
     from haven_marketing.state import versions
     from haven_marketing.state.workspace import Workspace
 
@@ -109,7 +109,7 @@ def _approved_brief(project: str, brief: dict) -> None:
 
 
 def _tracking_once(case: dict, spec: dict, project: str) -> dict:
-    from haven_marketing.runner import controls, engine
+    from haven_marketing.runner import engine
     from haven_marketing.state import versions
     from haven_marketing.state.workspace import Workspace
 
