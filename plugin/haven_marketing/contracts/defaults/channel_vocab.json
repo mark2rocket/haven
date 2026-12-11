@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "channels": {
+    "meta": {"label": "Meta"},
+    "google": {"label": "Google"},
+    "naver": {"label": "네이버"},
+    "kakao": {"label": "카카오"}
+  },
+  "targeting_keys": {
+    "age": {"label": "연령"},
+    "gender": {"label": "성별"},
+    "region": {"label": "지역"},
+    "interest": {"label": "관심사"},
+    "lookalike": {"label": "유사 타깃"},
+    "retargeting": {"label": "리타기팅"},
+    "keyword": {"label": "키워드"}
+  },
+  "placements": {
+    "meta": {
+      "feed": {"label": "피드"},
+      "story": {"label": "스토리"},
+      "reels": {"label": "릴스"}
+    },
+    "google": {
+      "search": {"label": "검색"},
+      "display": {"label": "디스플레이"},
+      "youtube": {"label": "유튜브"}
+    },
+    "naver": {
+      "search": {"label": "검색"},
+      "display": {"label": "디스플레이"}
+    },
+    "kakao": {
+      "bizboard": {"label": "비즈보드"},
+      "display": {"label": "디스플레이"}
+    }
+  },
+  "bid_strategies": {
+    "lowest_cost": {"label": "최저 비용"},
+    "cost_cap": {"label": "비용 상한"},
+    "bid_cap": {"label": "입찰가 상한"},
+    "target_cpa": {"label": "목표 CPA"},
+    "target_roas": {"label": "목표 ROAS"},
+    "manual_cpc": {"label": "수동 CPC"}
+  },
+  "cta": {
+    "shop_now": {"label": "지금 구매하기"},
+    "learn_more": {"label": "더 알아보기"},
+    "sign_up": {"label": "가입하기"},
+    "download": {"label": "다운로드"},
+    "contact_us": {"label": "문의하기"},
+    "get_offer": {"label": "혜택 받기"}
+  },
+  "text_limits": {
+    "meta": {
+      "feed": {"primary_text": 125, "headline": 40, "description": 30},
+      "story": {"primary_text": 125, "headline": 40},
+      "reels": {"primary_text": 72, "headline": 40}
+    },
+    "google": {
+      "search": {"headline": 30, "description": 90},
+      "display": {"headline": 30, "long_headline": 90, "description": 90}
+    }
+  }
+}

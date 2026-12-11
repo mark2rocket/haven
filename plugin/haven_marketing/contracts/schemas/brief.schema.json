@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:contract-schema:brief",
+  "title": "brief.schema.json 이 지켜야 할 모양: 브리프 data.json 의 JSON 스키마이고 부록 E의 항목을 필수로 둔다",
+  "type": "object",
+  "required": [
+    "version",
+    "type",
+    "required",
+    "properties"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "type": {
+      "const": "object"
+    },
+    "required": {
+      "type": "array",
+      "allOf": [
+        {
+          "contains": {
+            "const": "schema_version"
+          }
+        },
+        {
+          "contains": {
+            "const": "playbook_version"
+          }
+        },
+        {
+          "contains": {
+            "const": "contract_versions"
+          }
+        },
+        {
+          "contains": {
+            "const": "goal"
+          }
+        },
+        {
+          "contains": {
+            "const": "period"
+          }
+        },
+        {
+          "contains": {
+            "const": "budget"
+          }
+        },
+        {
+          "contains": {
+            "const": "market"
+          }
+        },
+        {
+          "contains": {
+            "const": "constraints"
+          }
+        }
+      ]
+    },
+    "properties": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "playbook_version",
+        "contract_versions",
+        "goal",
+        "period",
+        "budget",
+        "market",
+        "constraints"
+      ]
+    }
+  }
+}

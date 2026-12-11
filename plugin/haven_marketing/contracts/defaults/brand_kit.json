@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "logo": {"file": null, "placement": "top_left"},
+  "fonts": {"heading": null, "body": null},
+  "colors": {"primary": null, "secondary": null, "background": null, "text": null},
+  "safe_zone": {"top_pct": 5, "right_pct": 5, "bottom_pct": 5, "left_pct": 5},
+  "tone_rules": [],
+  "banned_words": [],
+  "reference_examples": []
+}

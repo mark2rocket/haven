@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "levels": {
+    "web_url": {"failed": "L0", "saved": "L1", "matched": "L2", "confirmed": "L3"},
+    "local_file": {"saved": "L1", "matched": "L2"},
+    "calc": {"saved": "L2"},
+    "user_input": {"saved": "L3"}
+  },
+  "match": {
+    "normalize": ["nfc", "collapse_whitespace", "unify_quotes", "ignore_case", "strip_thousands_separators"],
+    "min_quote_chars": 20,
+    "numbers_must_be_in_quote": true
+  },
+  "snapshot": {
+    "files": ["snapshot.html", "text.txt", "meta.json"],
+    "hash": "sha256"
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:contract-schema:naming_rules",
+  "title": "naming_rules.json: 구분자, 토큰 순서, 대소문자, 허용 코드 표, 소재 코드 규칙",
+  "type": "object",
+  "required": [
+    "version",
+    "separator",
+    "case",
+    "charset",
+    "levels",
+    "tokens",
+    "codes",
+    "creative_code"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "separator": {
+      "enum": [
+        "_",
+        "-",
+        ".",
+        "|"
+      ],
+      "description": "토큰 사이에 넣는 문자. 토큰 값에는 쓸 수 없다"
+    },
+    "case": {
+      "enum": [
+        "lower",
+        "upper",
+        "any"
+      ]
+    },
+    "charset": {
+      "enum": [
+        "ascii",
+        "ascii_korean"
+      ],
+      "description": "토큰 값에 쓸 수 있는 글자: 영문·숫자(ascii), 한글까지(ascii_korean). 구분자가 아닌 - 와 _ 는 쓸 수 있다"
+    },
+    "levels": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "campaign",
+          "ad_set",
+          "ad"
+        ]
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        }
+      },
+      "description": "이름 단계 → 토큰 순서"
+    },
+    "tokens": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "code",
+              "free",
+              "date",
+              "creative_code",
+              "seq"
+            ]
+          },
+          "format": {
+            "enum": [
+              "YYMMDD",
+              "YYYYMMDD"
+            ],
+            "description": "kind 가 date 일 때"
+          },
+          "digits": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "kind 가 seq 일 때의 자릿수"
+          }
+        }
+      }
+    },
+    "codes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "description": "토큰 이름 → 허용 코드 표. 코드는 토큰 값의 글자 규칙을 따라야 한다"
+    },
+    "creative_code": {
+      "type": "object",
+      "required": [
+        "prefix",
+        "digits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{0,7}$"
+        },
+        "digits": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        }
+      },
+      "description": "소재 코드 = prefix + digits 자리 일련번호 (예: cr0001). 프로젝트 안에서 유일하다"
+    }
+  }
+}

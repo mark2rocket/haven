@@ -23,6 +23,7 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     add_setup_options(commands.add_parser("update", help="프로필과 설정을 현재 플러그인 버전에 맞춘다"))
     doctor = commands.add_parser("doctor", help="Hermes 버전, 플러그인, 프로필을 점검한다")
     doctor.add_argument("--json", action="store_true", help="결과를 JSON 으로 출력한다")
+    doctor.add_argument("--reindex", action="store_true", help="인덱스 DB를 state_log 에서 다시 만든다")
     commands.add_parser("uninstall", help="Haven이 Hermes에 쓴 것만 되돌린다")
     approve = commands.add_parser("poc-approve", help="(M0 PoC) 게이트에서 멈춘 실행을 승인해 이어 가게 한다")
     approve.add_argument("project")
@@ -34,6 +35,7 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
 def dispatch(args: argparse.Namespace) -> None:
     """Hermes가 부르는 처리 함수. 실패는 한 줄 사유와 종료 코드로 알린다."""
     from ..runner.poc import RunError
+    from ..state.log import LogCorrupt
     from . import install_record, provision
 
     try:
@@ -44,7 +46,7 @@ def dispatch(args: argparse.Namespace) -> None:
         code = _fail(4, wrong_home)
     except install_record.ConfigConflict as conflict:
         code = _fail(5, conflict)
-    except (RuntimeError, RunError) as failure:  # Hermes 명령 실패(프로필 만들기·지우기), 실행 상태 오류
+    except (RuntimeError, RunError, LogCorrupt) as failure:  # Hermes 명령 실패, 실행 상태 오류, 깨진 상태 로그
         code = _fail(1, failure)
     if code:
         raise SystemExit(code)
@@ -62,6 +64,19 @@ def _run(args: argparse.Namespace) -> int:
 
     profiles = hermes_host.ProfileHost()
     command = args.haven_command
+
+    if command == "doctor" and args.reindex:
+        from ..state import index
+
+        report = index.reindex()
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False))
+        else:
+            for project, lines in report["projects"].items():
+                print(f"✓ {project}: 로그 {lines}줄에서 인덱스를 다시 만들었다")
+            for folder in report["unlogged_folders"]:
+                print(f"! 로그에 없는 버전 폴더(쓰다 끊긴 흔적): {folder}")
+        return 0
 
     if command == "doctor":
         checks = doctor.run_checks(profiles, load_roster())

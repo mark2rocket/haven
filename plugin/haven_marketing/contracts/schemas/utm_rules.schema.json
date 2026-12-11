@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:contract-schema:utm_rules",
+  "title": "utm_rules.json: 허용 source/medium 쌍, 필수 파라미터, 인코딩",
+  "type": "object",
+  "required": [
+    "version",
+    "source_medium",
+    "required_params",
+    "encoding"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source_medium": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false
+        }
+      },
+      "minProperties": 1,
+      "description": "utm_source 코드 → 그 source 에 허용된 utm_medium 코드"
+    },
+    "required_params": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "utm_source",
+          "utm_medium",
+          "utm_campaign",
+          "utm_content",
+          "utm_term"
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "const": "utm_source"
+          }
+        },
+        {
+          "contains": {
+            "const": "utm_medium"
+          }
+        }
+      ]
+    },
+    "encoding": {
+      "type": "object",
+      "required": [
+        "case",
+        "space"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "enum": [
+            "lower",
+            "any"
+          ]
+        },
+        "space": {
+          "enum": [
+            "-",
+            "_",
+            "%20"
+          ],
+          "description": "값을 만들 때 공백을 바꾸는 문자. 저장된 값에 공백은 없다"
+        }
+      }
+    }
+  }
+}

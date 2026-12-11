@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:contract:brief",
+  "title": "브리프 (부록 E): 목표, 기간, 예산, 통화, 시장, 제약",
+  "version": 1,
+  "type": "object",
+  "required": [
+    "schema_version", "playbook_version", "contract_versions", "goal", "period", "budget", "market", "constraints"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "playbook_version": {"type": "string", "minLength": 1},
+    "contract_versions": {"type": "object"},
+    "goal": {
+      "type": "object",
+      "required": ["statement"],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {"type": "string", "minLength": 1},
+        "kpi": {"type": "string", "minLength": 1},
+        "target": {"type": "string", "minLength": 1}
+      }
+    },
+    "period": {
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "start": {"type": "string", "format": "date"},
+        "end": {"type": "string", "format": "date"}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount": {"type": "integer", "minimum": 1},
+        "currency": {"enum": ["KRW"]}
+      }
+    },
+    "market": {"enum": ["KR"]},
+    "constraints": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  }
+}
