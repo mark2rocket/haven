@@ -150,6 +150,7 @@ def _fixed_pages(spec: dict):
     import importlib.util
 
     from haven_marketing import hermes_host
+    from haven_marketing.browser import urls
     from haven_marketing.connectors import probe
     from haven_marketing.state.workspace import Ctx
 
@@ -159,6 +160,8 @@ def _fixed_pages(spec: dict):
     hermes_check = hermes_host.url_carries_secret
     # Hermes 없이 돈다: Hermes가 가진 비밀 값의 URL 판정은 대역이다. Haven 자신의 URL 검사(내부 주소, 차단 도메인, 비밀 쿼리 키)는 그대로 돈다.
     hermes_host.url_carries_secret = lambda url: False
+    real_resolve = urls.resolve
+    urls.resolve = lambda host: []  # 고정 페이지의 이름은 풀리지 않는다(가짜 끝점이 낸다). 세트가 DNS 에 기대지 않게 한다
     try:
         with fake_cdp.FakeCdp(fake_cdp.pages_from_html(EVALS / "pages", spec["origin"])) as fake:
             connected = probe.connect("ego_browser", Ctx(actor="user"), endpoint=fake.endpoint)
@@ -167,6 +170,7 @@ def _fixed_pages(spec: dict):
             yield
     finally:
         hermes_host.url_carries_secret = hermes_check
+        urls.resolve = real_resolve
 
 
 def _squash(text: str) -> str:

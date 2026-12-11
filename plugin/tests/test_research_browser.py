@@ -90,6 +90,54 @@ def test_a_page_that_moves_away_downloads_or_does_not_exist_is_not_read(fake_cdp
     assert all(url == PAGE or decision == "fail" for url, decision in fake.decisions)
 
 
+@pytest.mark.parametrize("spec", [
+    {"remote_ip": "127.0.0.1"}, {"remote_ip": "[::1]"}, {"remote_ip": "10.1.2.3"}, {"remote_ip": "169.254.169.254"},
+    {"requests": [{"url": "https://shop.example.com/logo.png", "remote_ip": "192.168.0.7"}]},  # 문서는 밖, 하위 자원은 안
+    {"remote_ip": "주소가 아닌 값"},
+])
+def test_a_page_served_from_an_internal_address_is_not_read(fake_cdp, spec):
+    """이름은 공개 이름인데 브라우저가 실제로 붙은 주소가 내부면(DNS 재바인딩, 브라우저만의 이름 풀이) 내용을 읽지 않는다."""
+    fake = fake_cdp({PAGE: {**PAGES[PAGE], **spec}})
+    with pytest.raises(core.PageError, match="내부 주소"):
+        cdp.CdpBrowser(fake.endpoint, gate).open(PAGE)
+    assert "Runtime.evaluate" not in fake.methods() and "Page.captureScreenshot" not in fake.methods()
+
+
+def test_a_page_whose_serving_address_the_browser_does_not_tell_is_not_read(fake_cdp):
+    """문서가 어느 주소에서 왔는지 모르면(알림에 주소가 없다) 읽지 않는다. 모르는 것을 공개 주소로 치지 않는다."""
+    fake = fake_cdp({PAGE: {**PAGES[PAGE], "remote_ip": None}})
+    with pytest.raises(core.PageError, match="어느 주소"):
+        cdp.CdpBrowser(fake.endpoint, gate).open(PAGE)
+    assert "Runtime.evaluate" not in fake.methods()
+
+
+def test_a_redirect_answered_from_an_internal_address_is_not_followed_into_a_read(fake_cdp):
+    moved = "https://shop.example.com/moved"
+    fake = fake_cdp({moved: {"redirect": PAGE, "remote_ip": "127.0.0.1"}, **PAGES})
+    with pytest.raises(core.PageError, match="내부 주소"):
+        cdp.CdpBrowser(fake.endpoint, gate).open(moved)
+    assert "Runtime.evaluate" not in fake.methods()
+
+
+@pytest.mark.parametrize("answers", [["127.0.0.1"], ["93.184.215.14", "10.0.0.8"], ["::1"]])
+def test_a_name_that_resolves_inward_never_reaches_the_browser(fake_cdp, hermes, monkeypatch, answers):
+    """내부 주소로 풀리는 공개 이름: 탭도 열지 않고 내장 브라우저도 띄우지 않는다(요청이 나가지 않는다)."""
+    monkeypatch.setattr(urls, "resolve", lambda host: answers)
+    fake = fake_cdp(PAGES)
+    hermes.chromium_endpoint = fake.endpoint
+    for browser in (cdp.CdpBrowser(fake.endpoint, gate), cdp.BuiltinBrowser("haven-research:acme", gate)):
+        with pytest.raises(urls.UrlBlocked) as blocked:
+            browser.open(PAGE)
+        assert blocked.value.reason == "internal"
+    assert fake.calls == [] and hermes.chromium_launches == []
+
+
+def test_a_page_served_from_a_public_address_is_read(fake_cdp):
+    fake = fake_cdp({PAGE: {**PAGES[PAGE], "remote_ip": "93.184.215.14",
+                            "requests": [{"url": "https://shop.example.com/logo.png", "remote_ip": "[2606:2800:21f:cb07::1]"}]}})
+    assert cdp.CdpBrowser(fake.endpoint, gate).open(PAGE).text == TEXT
+
+
 def test_a_redirect_within_the_same_origin_is_followed(fake_cdp):
     moved = "https://shop.example.com/report-2025"
     fake = fake_cdp({PAGE: {"redirect": moved}, moved: {**PAGES[PAGE], "final_url": moved}})
@@ -126,7 +174,35 @@ def test_the_builtin_browser_is_launched_once_per_use_and_closed(fake_cdp, herme
     assert browser.open(PAGE).text == TEXT and browser.open(PAGE).text == TEXT
     browser.close()
     browser.close()
-    assert hermes.chromium_launches == [("haven-research:acme", ())] and hermes.chromium_stops == ["haven-research:acme"]
+    # 관문이 확인한 주소에만 붙도록 띄운다: 그 뒤에 이름 풀이의 답이 바뀌어도(DNS 재바인딩) 다른 주소로 요청이 나가지 않는다.
+    pinned = ("--host-resolver-rules=MAP shop.example.com 93.184.215.14",)
+    assert hermes.chromium_launches == [("haven-research:acme", pinned)] and hermes.chromium_stops == ["haven-research:acme"]
+
+
+@pytest.mark.parametrize(("url", "answers", "expected"), [
+    (PAGE, ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"], ("--host-resolver-rules=MAP shop.example.com [2606:2800:21f:cb07:6820:80da:af6b:8b2c]",)),
+    (PAGE, ["2606:2800:21f:cb07::1", "93.184.215.14"], ("--host-resolver-rules=MAP shop.example.com 93.184.215.14",)),
+    (PAGE, [], ()),  # 풀리지 않는 이름: 묶을 주소가 없다. 브라우저가 붙은 주소를 응답에서 본다
+    ("https://8.8.8.8/report", ["쓰이지 않는다"], ()),  # 주소로 적은 URL 은 풀 이름이 없다
+])
+def test_the_builtin_browser_is_pinned_to_the_address_the_gate_checked(fake_cdp, hermes, monkeypatch, url, answers, expected):
+    monkeypatch.setattr(urls, "resolve", lambda host: answers)
+    fake = fake_cdp({url: PAGES[PAGE]})
+    hermes.chromium_endpoint = fake.endpoint
+    browser = cdp.BuiltinBrowser("haven-research:acme", gate)
+    browser.open(url)
+    browser.close()
+    assert hermes.chromium_launches == [("haven-research:acme", expected)]
+
+
+def test_an_answer_that_turns_inward_between_the_gate_and_the_launch_stops_the_launch(fake_cdp, hermes, monkeypatch):
+    answers = iter([["93.184.215.14"], ["127.0.0.1"]])  # 관문에는 공개 주소, 띄우기 직전에는 루프백
+    monkeypatch.setattr(urls, "resolve", lambda host: next(answers))
+    fake = fake_cdp(PAGES)
+    hermes.chromium_endpoint = fake.endpoint
+    with pytest.raises(urls.UrlBlocked):
+        cdp.BuiltinBrowser("haven-research:acme", gate).open(PAGE)
+    assert hermes.chromium_launches == [] and fake.calls == []
 
 
 # ---- Aside·ego: CLI 의 REPL ----
@@ -196,6 +272,20 @@ def test_a_blocked_url_never_reaches_the_cli(tmp_path, hermes):
     with pytest.raises(urls.UrlBlocked):
         repl.AsideBrowser(command, gate).open("http://localhost:3000/")
     assert received() is None
+
+
+def test_a_name_that_does_not_resolve_never_reaches_a_cli_browser(tmp_path, hermes, monkeypatch):
+    """CLI 로 읽는 브라우저는 붙은 주소를 알려 주지 않는다. 풀리지 않는 이름은 내부 주소가 아닌지 알 수 없으므로 막는다."""
+    monkeypatch.setattr(urls, "resolve", lambda host: [])
+    command, received = shim(tmp_path, "ego-browser", reply(CAPTURED))
+
+    def strict(url: str) -> str:
+        return urls.check(url, must_resolve=True)
+
+    with pytest.raises(urls.UrlBlocked) as blocked:
+        repl.EgoBrowser(command, strict).open(PAGE)
+    assert blocked.value.reason == "unresolved" and received() is None
+    assert urls.check(PAGE)  # 붙은 주소를 보는 경로(CDP)는 브라우저에 맡긴다
 
 
 def test_the_cli_is_the_configured_one_or_the_one_on_the_path(tmp_path, monkeypatch):

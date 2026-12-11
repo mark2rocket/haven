@@ -12,6 +12,10 @@ if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
 
 from haven_marketing import hermes_host  # noqa: E402
+from haven_marketing.browser import urls as _urls  # noqa: E402
+
+REAL_RESOLVE = _urls.resolve  # 아래 no_dns 가 바꾸기 전의 실제 이름 풀이
+PUBLIC_IP = "93.184.215.14"
 
 # 고정 Hermes(v1.0.2)의 도구셋과 도구 이름(`tools.toolsets` 에서 뽑았다).
 TOOLSET_TOOLS = {
@@ -52,6 +56,14 @@ def home(tmp_path, monkeypatch) -> Path:
     home_dir.mkdir()
     monkeypatch.setenv("HOME", str(home_dir))
     return home_dir
+
+
+@pytest.fixture(autouse=True)
+def no_dns(monkeypatch):
+    """테스트는 인터넷에 기대지 않는다: 관문의 이름 풀이는 어느 이름이든 공개 주소 하나로 답한다. 풀이를 보는 테스트가 따로 바꾼다."""
+    from haven_marketing.browser import urls
+
+    monkeypatch.setattr(urls, "resolve", lambda host: [PUBLIC_IP])
 
 
 BROWSER_CLIS = ("aside", "ego-browser")

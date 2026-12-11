@@ -200,3 +200,22 @@ def test_a_worker_reading_for_its_run_leaves_the_run_on_the_evidence_line(tools,
 
     assert "읽기 권한이 없다" in tools("haven_research_open", {"project": "acme", "url": PAGE}, session="worker-1")["error"]
     assert denied()[0]["run_id"] == started["run_id"] == engine.find_by_task(started["kanban_task_id"])[1]["id"]
+
+
+def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, monkeypatch):
+    """한 번의 읽기 안에서는 이름 풀이의 답을 다시 쓴다. CLI 로 읽는 연동은 풀리지 않는 이름을 막는다(붙은 주소를 볼 수 없다)."""
+    from haven_marketing.browser import research, urls
+
+    asked: list[str] = []
+    monkeypatch.setattr(urls, "resolve", lambda host: asked.append(host) or [])
+    gate = research.gate_for("builtin_chromium")
+    for path in ("/", "/style.css", "/logo.png"):
+        assert gate("https://shop.example.com" + path) == "shop.example.com"
+    assert asked == ["shop.example.com"]
+
+    for cli in ("aside_browser", "ego_browser"):
+        with pytest.raises(urls.UrlBlocked) as blocked:
+            research.gate_for(cli)("https://shop.example.com/")
+        assert blocked.value.reason == "unresolved"
+    registry.update("ego_browser", endpoint="ws://127.0.0.1:9222/devtools/browser/x")  # 끝점(CDP)으로 붙으면 붙은 주소를 본다
+    assert research.gate_for("ego_browser")("https://shop.example.com/") == "shop.example.com"

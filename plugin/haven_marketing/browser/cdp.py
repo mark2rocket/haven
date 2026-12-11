@@ -1,7 +1,10 @@
 """CDP 로 새 탭을 열어 읽는다. 끝점은 로컬 WebSocket 주소다(ego 의 CDP 끝점, 또는 Haven이 띄운 내장 Chromium).
 
 탭마다 가드를 걸고, 요청은 하나씩 멈춰 세워 같은 출처의 GET 문서·스타일·그림·글꼴만 보낸다.
-다른 출처로 가는 이동과 하위 요청은 여기서 끊긴다. 이전 빌드의 `browser/cdp.py` 를 옮긴 것이다.
+다른 출처로 가는 이동과 하위 요청은 여기서 끊긴다.
+응답마다 브라우저가 실제로 붙은 주소(`remoteIPAddress`)를 본다: 내부 주소에서 온 응답이 하나라도 있거나 문서가 어디서
+왔는지 알 수 없으면 내용을 읽지 않는다(관문의 이름 풀이 뒤에 답이 바뀌는 DNS 재바인딩, 브라우저만의 이름 풀이 규칙).
+내장 브라우저는 관문이 확인한 주소에만 붙도록 띄운다(`--host-resolver-rules`): 바뀐 답으로는 요청이 나가지 않는다. 이전 빌드의 `browser/cdp.py` 를 옮긴 것이다.
 """
 from __future__ import annotations
 
@@ -13,7 +16,8 @@ from urllib.parse import urlsplit
 
 from .. import hermes_host
 from .core import FETCH_REQUESTS, PAGE_DATA, READ_RESOURCES, TIMEOUT, BrowserError, Gate, Page, PageError, page_guards
-from .urls import UrlBlocked
+from . import urls
+from .urls import UrlBlocked, internal_ip
 
 
 class _Connection:
@@ -22,6 +26,8 @@ class _Connection:
         self.sequence = 0
         self.events: deque[dict] = deque(maxlen=512)
         self.allowed: Callable[[dict], bool] | None = None
+        self.internal_responses: list[str] = []  # 내부 주소에서 온 응답의 URL
+        self.documents: list[str] = []  # 공개 주소에서 온 문서 응답의 프레임 ID
 
     def send(self, method: str, params: dict, session_id: str = "") -> int:
         self.sequence += 1
@@ -46,6 +52,8 @@ class _Connection:
     def receive(self, deadline: float) -> dict:
         while True:
             message = json.loads(self.socket.recv(timeout=max(0, deadline - monotonic())))
+            if message.get("method") in ("Network.responseReceived", "Network.requestWillBeSent"):
+                self._note_response(message["params"])
             if message.get("method") != "Fetch.requestPaused":
                 return message
             paused = message["params"]
@@ -54,6 +62,17 @@ class _Connection:
                 self.send("Fetch.continueRequest", params, message["sessionId"])
             else:
                 self.send("Fetch.failRequest", {**params, "errorReason": "BlockedByClient"}, message["sessionId"])
+
+    def _note_response(self, params: dict) -> None:
+        """응답(과 이동 응답)이 어느 주소에서 왔는지 적는다."""
+        response = params.get("response") or params.get("redirectResponse")
+        if not isinstance(response, dict):
+            return
+        address = response.get("remoteIPAddress")
+        if address and internal_ip(address):
+            self.internal_responses.append(str(response.get("url")))
+        elif address and params.get("type") == "Document" and "redirectResponse" not in params:
+            self.documents.append(params.get("frameId"))
 
     def wait_for_document(self, session_id: str, loader_id: str) -> None:
         deadline = monotonic() + TIMEOUT
@@ -145,6 +164,10 @@ class CdpBrowser:
         if navigation.get("errorText") or navigation.get("isDownload") or not navigation.get("loaderId"):
             raise PageError("페이지를 열 수 없다(없는 페이지, 다른 출처로 가는 이동, 또는 다운로드)")
         connection.wait_for_document(session, navigation["loaderId"])
+        if connection.internal_responses:
+            raise PageError("페이지가 내부 주소에서 왔다(공개 이름이 내부 주소로 이어졌다). 내용을 읽지 않았다")
+        if frame not in connection.documents:
+            raise PageError("브라우저가 이 문서를 어느 주소에서 받았는지 알려 주지 않았다. 내용을 읽지 않았다")
         result = connection.call("Runtime.evaluate", {"expression": PAGE_DATA, "returnByValue": True}, session)
         data = result["result"].get("value")
         if not isinstance(data, dict):
@@ -152,6 +175,17 @@ class CdpBrowser:
         if screenshot:
             data["png"] = connection.call("Page.captureScreenshot", {"format": "png"}, session)["data"]
         return Page.capture(data, self.gate)
+
+
+def _pin(host: str) -> tuple[str, ...]:
+    """그 이름을 지금 확인한 공개 주소 하나에 묶는 Chromium 인자. 주소 표기이거나 풀리지 않는 이름이면 없다."""
+    if urls.literal_address(host) is not None:
+        return ()
+    addresses = urls.public_addresses(host)
+    if not addresses:
+        return ()
+    address = next((found for found in addresses if ":" not in found), addresses[0])
+    return (f"--host-resolver-rules=MAP {host} {f'[{address}]' if ':' in address else address}",)
 
 
 class BuiltinBrowser:
@@ -162,11 +196,15 @@ class BuiltinBrowser:
         self.gate = gate
         self.extra_args = extra_args
         self._browser: CdpBrowser | None = None
+        self._args: tuple[str, ...] = ()
 
     def open(self, url: str, *, screenshot: bool = False) -> Page:
-        self.gate(url)
+        host = self.gate(url)
+        args = (*self.extra_args, *_pin(host))
+        if self._browser is not None and args != self._args:
+            self.close()  # 다른 주소에 고정해 띄운 브라우저는 다시 쓰지 않는다
         if self._browser is None:
-            self._browser = CdpBrowser(hermes_host.launch_chromium(self.key, extra_args=self.extra_args), self.gate)
+            self._browser, self._args = CdpBrowser(hermes_host.launch_chromium(self.key, extra_args=args), self.gate), args
         return self._browser.open(url, screenshot=screenshot)
 
     def close(self) -> None:

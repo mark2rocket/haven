@@ -31,6 +31,7 @@ from websockets.sync.server import serve
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"haven-fake-cdp").decode("ascii")
 FRAME = "frame-1"
 SESSION = "session-1"
+PUBLIC_IP = "93.184.215.14"  # 응답이 왔다고 알리는 기본 주소(공개 대역)
 
 
 class _Page(HTMLParser):
@@ -134,6 +135,13 @@ class FakeCdp:
                     return decision == "continue"
                 reply(answer, {})
 
+        def received(url: str, spec: dict, kind: str = "Document") -> None:
+            """보낸 요청의 응답 알림. 붙은 주소는 `remote_ip`(기본은 공개 주소, None 이면 알리지 않는다)."""
+            address = spec.get("remote_ip", PUBLIC_IP)
+            socket.send(json.dumps({"method": "Network.responseReceived", "sessionId": SESSION, "params": {
+                "frameId": spec.get("frame", FRAME), "type": kind,
+                "response": {"url": url, **({"remoteIPAddress": address} if address else {})}}}))
+
         def navigate(message: dict) -> None:
             url = message["params"]["url"]
             page = self.pages.get(url)
@@ -149,8 +157,15 @@ class FakeCdp:
                 return reply(message, {"frameId": FRAME, "isDownload": True})
             state["url"] = hops[-1]
             reply(message, {"frameId": FRAME, "loaderId": "loader-1"})
+            for hop, target in zip(hops, hops[1:]):  # 이동 응답은 다음 요청의 알림에 실려 온다
+                address = self.pages[hop].get("remote_ip", PUBLIC_IP)
+                socket.send(json.dumps({"method": "Network.requestWillBeSent", "sessionId": SESSION, "params": {
+                    "frameId": FRAME, "type": "Document", "request": {"url": target},
+                    "redirectResponse": {"url": hop, **({"remoteIPAddress": address} if address else {})}}}))
+            received(hops[-1], page)
             for extra in page.get("requests", []):
-                pause(extra["url"], extra.get("method", "GET"), extra.get("type", "Image"), extra.get("frame", FRAME))
+                if pause(extra["url"], extra.get("method", "GET"), extra.get("type", "Image"), extra.get("frame", FRAME)):
+                    received(extra["url"], extra, extra.get("type", "Image"))
             socket.send(json.dumps({"method": "Page.lifecycleEvent", "sessionId": SESSION,
                                     "params": {"frameId": FRAME, "loaderId": "loader-1", "name": "load"}}))
 

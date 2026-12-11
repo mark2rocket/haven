@@ -43,9 +43,20 @@ def chosen(project: str) -> tuple[str, str | None]:
 
 
 def gate_for(connector_id: str) -> Gate:
+    """그 연동의 URL 관문. 이름 풀이의 답은 이 관문 안에서 다시 쓴다(하위 요청마다 DNS 를 묻지 않는다).
+    CLI 로 읽는 연동(Aside·ego)은 브라우저가 붙은 주소를 볼 수 없으므로 풀리지 않는 이름도 막는다."""
     domains = registry.domains(connector_id)
     block = [*domains["block"], *domains["default_block"]]
-    return lambda url: urls.check(url, allow=domains["allow"], block=block, carries_secret=hermes_host.url_carries_secret)
+    through_cli = connector_id != BUILTIN and not registry.get(connector_id)["endpoint"]
+    answers: dict[str, list[str]] = {}
+
+    def lookup(host: str) -> list[str]:
+        if host not in answers:
+            answers[host] = urls.resolve(host)
+        return answers[host]
+
+    return lambda url: urls.check(url, allow=domains["allow"], block=block, carries_secret=hermes_host.url_carries_secret,
+                                  lookup=lookup, must_resolve=through_cli)
 
 
 @contextmanager

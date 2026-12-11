@@ -539,7 +539,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `contract.changed` | `contract`(계약 이름) | `content_hash` | `scope`, `from_version`, `to_version`, `added[]`, `removed[]`, `changed[]` | — (근거 낡음은 `artifact.stale` 줄로 따로 남는다) |
 | `check.failed` | `step`(`<run_id>/<step_key>`) | — | `message`, `violations[]`, `step`(되돌린 judge에 남길 때) | — (감사 기록) |
 | `citation.broken` | `thread`(Hermes 세션 ID) | — | `evidence_ids[]`, `agent` | — (감사 기록) |
-| `tool.denied` | `tool`(도구 이름) | — | `session_id`. 리서치 도구의 거부는 `reason`(`no_access`, `not_yet`, 또는 URL 관문의 사유 `blocked_domain`, `not_allowed`, `internal`, `secret`, `userinfo`, `scheme`, `malformed`), `connector_id`, `url`(비밀 값은 가린다)도 가진다 | — (감사 기록. 훅의 거부는 그 세션이 이어진 프로젝트의 로그에, 리서치 도구의 거부는 호출이 가리킨 프로젝트의 로그에 남는다) |
+| `tool.denied` | `tool`(도구 이름) | — | `session_id`. 리서치 도구의 거부는 `reason`(`no_access`, `not_yet`, 또는 URL 관문의 사유 `blocked_domain`, `not_allowed`, `internal`, `unresolved`, `secret`, `userinfo`, `scheme`, `malformed`), `connector_id`, `url`(비밀 값은 가린다)도 가진다 | — (감사 기록. 훅의 거부는 그 세션이 이어진 프로젝트의 로그에, 리서치 도구의 거부는 호출이 가리킨 프로젝트의 로그에 남는다) |
 | `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
 | `connector.connected`, `connector.disconnected` | `connector`(연동 ID) | — | `status`(B절의 연동 상태), `via`(`connect`, `test`, `disconnect`, `use`), `error` | — (감사 기록. 연동이 `connected`가 되면 앞의 것, `connected`에서 벗어나거나 사용자가 끊으면 뒤의 것) |
 | `access.changed` | `access`(`<에이전트 ID>:<연동 ID>`) | — | `agent`, `connector_id`, `from`, `to`(B절의 권한 수준) | — (감사 기록. `actor`는 `user`뿐이다) |
@@ -563,7 +563,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 반환하는 제목·텍스트·링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다: `content { untrusted: true, source, notice, title, text, links[] }`. 저장된 증거를 에이전트에게 다시 줄 때(`haven_read`, judge 단계의 입력)도 같은 포장을 쓴다.
 - 상한: 텍스트 16,000자, 링크 200개, 원문 HTML 500,000자, 페이지 하나에 20초.
 - 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거).
-- 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 이름과 글자로만 판정하고 DNS는 묻지 않는다. 우회 설정은 없다.
+- 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 우회 설정은 없다.
+  - IPv6는 안에 든 IPv4(IPv4 대응·호환, NAT64, 6to4, Teredo)도 본다.
+  - **공개 이름이 내부 주소로 풀리는 경우**(`localtest.me`처럼)도 막는다. 관문이 이름을 풀어(3초 안에) 나온 주소 가운데 하나라도 내부 주소면 `internal`로 거부하고 브라우저에 요청을 보내지 않는다. 한 번의 읽기 안에서는 풀이의 답을 다시 쓴다.
+  - **풀이 뒤에 답이 바뀌는 경우**(DNS 재바인딩)와 브라우저만의 이름 풀이: 내장 브라우저는 관문이 확인한 주소 하나에만 붙도록 띄운다(`--host-resolver-rules=MAP <이름> <주소>`). CDP로 붙는 경로(내장, 끝점으로 연결한 ego)는 응답마다 브라우저가 실제로 붙은 주소(`remoteIPAddress`)를 본다: 내부 주소에서 온 응답(이동 응답, 하위 자원 포함)이 하나라도 있거나 문서가 어느 주소에서 왔는지 알 수 없으면 내용을 읽지 않고 실패한 수집(L0)으로 남긴다. 이 검사는 요청이 나간 뒤의 것이다(끝점으로 연결한 브라우저에서는 그 GET 한 번이 내부 주소에 닿을 수 있다. 응답은 읽지 않는다).
+  - 풀리지 않는 이름은 CDP 경로에서는 브라우저에 맡긴다(붙은 주소를 본다). CLI로 읽는 Aside·ego는 붙은 주소를 알 수 없으므로 풀리지 않는 이름을 `unresolved`로 거부한다. **남는 한계**: CLI 경로에서 풀이 뒤에 답이 바뀌는 재바인딩은 막지 못한다(사용자의 브라우저가 따로 푼다).
 - **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정(`project.json`의 `settings.research_browser`: `auto | builtin_chromium | aside_browser | ego_browser`, 없으면 `auto`)을 따른다. `auto`는 로그인 세션을 쓰지 않는 내장 브라우저다. 로그인 세션을 쓰는 연동(Aside, ego)은 사용자가 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다. 고른 연동을 쓸 수 없으면(끊김, 오류) 내장 브라우저로 대신하고 증거의 `fallback`에 적는다. 내장 브라우저가 안 될 때 Aside·ego로 넘어가지는 않는다. Aside·ego는 사용자의 프로필과 쿠키를 그대로 쓰는 브라우저라 세션을 공유하는 것으로 다룬다(실제 연결은 M2에서 운영자 브라우저 없이 확인하지 못했다).
 - 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다: 내보낸 파일에는 그 증거에서 옮긴 인용구를 싣지 않고 뺐다는 표시를 넣는다(주장 문장과 증거 ID는 남는다). 증거의 스냅샷 자체는 어느 내보내기에도 들어가지 않는다.
 - 기본 차단 도메인 범주: 메일, 계정·로그인, 결제·은행, 광고 관리자(목록은 `connectors/default_domains.json`), 그리고 내부 주소. 기본 차단은 지울 수 없고 연동의 허용 목록으로도 풀리지 않는다. 사용자는 연동마다 차단 도메인을 더하거나 허용 목록을 둔다(허용 목록이 있으면 거기 있는 도메인만 열린다). 하위 도메인은 함께 걸린다.
