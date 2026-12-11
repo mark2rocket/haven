@@ -102,6 +102,17 @@ def test_a_sign_of_life_restarts_the_clock(acme, board, hermes, tools, fake_cdp)
     assert len(reconcile(board, now=datetime.fromisoformat(seen) + 11 * MINUTE)) == 1
 
 
+def test_the_time_a_retried_card_waits_for_a_new_worker_is_not_silence(acme, board):
+    """다시 줄 선 카드가 작업자를 기다린 시간은 무응답이 아니다: 새 작업자가 카드를 잡은 때부터 다시 잰다."""
+    started, _ = working(board)
+    task_id = started["kanban_task_id"]
+    reconcile(board, now=later(11))  # 한 번 다시 시켰다: 카드는 ready
+    board.claim(task_id)
+    board.cards[task_id]["claimed_at"] = later(55).isoformat()  # 55분 뒤에야 새 작업자가 떴다
+    assert reconcile(board, now=later(60)) == [] and len(stalls()) == 1
+    assert reconcile(board, now=later(66))[0]["stalled"] == {"step": "draft", "retried": True}
+
+
 def test_progress_clears_the_stall_so_the_next_step_gets_its_own_retry(acme, board):
     started, caller = working(board)
     task_id = started["kanban_task_id"]

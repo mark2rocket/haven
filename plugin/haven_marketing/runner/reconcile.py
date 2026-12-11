@@ -75,8 +75,8 @@ def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict |
 
 
 def _silence(run: dict, card: dict, now: datetime) -> timedelta:
-    """마지막 기척부터 지난 시간. 기척: 그 실행이 실린 로그 줄, Hermes 카드의 하트비트(부록 C.1)."""
-    seen = [stamp for stamp in (run["active_at"], run["updated_at"], card.get("heartbeat_at")) if stamp]
+    """마지막 기척부터 지난 시간. 기척: 그 실행이 실린 로그 줄, Hermes 카드의 하트비트, 작업자가 카드를 잡은 때(부록 C.1)."""
+    seen = [stamp for stamp in (run["active_at"], run["updated_at"], card.get("heartbeat_at"), card.get("claimed_at")) if stamp]
     return now - max(datetime.fromisoformat(stamp) for stamp in seen)
 
 

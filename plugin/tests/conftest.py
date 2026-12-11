@@ -312,7 +312,7 @@ class FakeBoard:
     def card_status(self, task_id: str) -> dict | None:
         card = self.cards.get(task_id)
         return None if card is None else {"status": card["status"], "block_kind": card["block_kind"],
-                                          "heartbeat_at": card.get("heartbeat_at")}
+                                          "heartbeat_at": card.get("heartbeat_at"), "claimed_at": card.get("claimed_at")}
 
     def reclaim_card(self, task_id: str, reason: str) -> bool:
         """정체 재시도: 작업자를 끝내고 카드를 다시 ready 로 돌린다."""

@@ -216,13 +216,17 @@ class KanbanBoard:
     def card_status(self, task_id: str) -> dict | None:
         from hermes_cli import kanban_db, kanban_db_connect
 
+        def iso(epoch: int | None) -> str | None:
+            return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="milliseconds") if epoch else None
+
         with kanban_db_connect.connect_closing() as conn:
             task = kanban_db.get_task(conn, task_id)
+            attempt = kanban_db.latest_run(conn, task_id) if task is not None and task.status == "running" else None
         if task is None:
             return None
-        beat = getattr(task, "last_heartbeat_at", None)
-        return {"status": task.status, "block_kind": task.block_kind,
-                "heartbeat_at": datetime.fromtimestamp(beat, timezone.utc).isoformat(timespec="milliseconds") if beat else None}
+        # heartbeat_at: 작업자의 마지막 활동. claimed_at: 지금 작업자가 카드를 잡은 때(끝난 시도면 None). 정체 판정이 쓴다.
+        return {"status": task.status, "block_kind": task.block_kind, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
+                "claimed_at": iso(attempt.started_at) if attempt is not None and attempt.ended_at is None else None}
 
     def reclaim_card(self, task_id: str, reason: str) -> bool:
         """정체 재시도(부록 C.1): 그 카드의 작업자를 끝내고 카드를 다시 `ready` 로 돌린다. 디스패처가 새 작업자를 띄운다.
