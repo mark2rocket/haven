@@ -8,6 +8,17 @@
 #   HOME=/private/tmp/hv-xxxx   scripts/e2e-desktop.sh    # 설치된 HOME을 다시 씀
 #
 # 창은 화면에 띄우지 않는다. 앱이 결과(result.json)와 화면(page.png)을 $HAVEN_HOME/e2e-desktop 에 남긴다.
+#
+# 실제 계정을 건드리지 않기 위한 장치 (macOS 전용, Darwin 25.5 에서 실행으로 확인):
+#   macOS 앱은 환경설정을 실제 계정의 ~/Library/Preferences/<번들 ID>.plist 에 쓴다. HOME 과
+#   CFFIXED_USER_HOME 을 바꿔도 옮겨지지 않는다(이 PoC가 실제로 두 파일을 남겼다). 쓰는 길은 둘이다.
+#     1) 보통은 cfprefsd 데몬이 대신 쓴다.
+#     2) 데몬에 닿지 못하면 앱이 같은 실제 경로에 직접 쓴다.
+#   그래서 앱을 바깥 샌드박스(sandbox-exec) 안에서 돌려 둘 다 막는다: 데몬 조회 거부 + 실제 계정의
+#   ~/Library, ~/.hermes, ~/.haven 쓰기 거부(커널이 막는다). 그 안에서는 Chromium 이 자기 샌드박스를 다시
+#   걸 수 없어 --no-sandbox 를 준다. 즉 이 검증은 출시 설정(Chromium 샌드박스 켬)과 그 점이 다르다.
+#   sandbox-exec 는 문서상 폐기 예정 도구다. 그래서 실행 전에 규칙이 실제로 걸리는지 시험하고,
+#   실행 전후로 실제 계정의 관련 경로가 그대로인지 검사해서 바뀌었으면 실패한다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 desktop="$HAVEN_REPO_ROOT/desktop"
@@ -15,16 +26,57 @@ out="$HAVEN_HOME/e2e-desktop"
 # 묶인 앱은 실제 사용자 HOME에서도 설치를 시작하므로(HAVEN_ALLOW_REAL_HOME) 검증이 끝나면 지운다.
 trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; rm -rf "${desktop:?}/dist"' EXIT
 
-# launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 앞에 VAR=값 을 붙이면 환경으로 넘어간다.
-# CFFIXED_USER_HOME: macOS가 앱 환경설정·저장 상태를 실제 계정이 아닌 이 HOME에 쓰게 한다.
+# 이 검증이 실제 계정에 남길 수 있는 경로들의 상태(있음/없음, 수정 시각, 크기). 내용은 읽지 않는다.
+# 개발 실행의 번들 ID는 com.github.Electron, 묶인 앱은 com.haven.desktop 이다.
+real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
+
+mkdir -p "$out"
+guard="$out/real-account-guard.sb"
+guard_probe="$out/guard-probe"
+cat >"$guard" <<SB
+(version 1)
+(allow default)
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))
+(deny file-write* (subpath "$real_home/Library") (subpath "$real_home/.hermes") (subpath "$real_home/.haven"))
+(deny file-write* (subpath "$guard_probe"))
+SB
+# 규칙이 실제로 걸리는지: 격리 HOME 안의 시험 경로에 쓰기가 거부돼야 한다(실제 계정에는 시험으로도 쓰지 않는다).
+rm -rf "${guard_probe:?}"
+if /usr/bin/sandbox-exec -f "$guard" /bin/mkdir "$guard_probe" 2>/dev/null || [ -e "$guard_probe" ]; then
+    fail "바깥 샌드박스가 쓰기를 막지 못한다. 실제 계정을 지킬 수 없어 앱을 띄우지 않는다."
+fi
+real_account_state() {
+    local id path
+    for id in com.haven.desktop com.github.Electron; do
+        for path in "Preferences/$id.plist" "Saved Application State/$id.savedState" "Caches/$id" "HTTPStorages/$id"; do
+            printf '%s: %s\n' "$path" "$(stat -f '%m %z' "$real_home/Library/$path" 2>/dev/null || echo 없음)"
+        done
+    done
+    for path in "Application Support/Haven" "Application Support/haven-desktop" "Logs/Haven"; do
+        printf '%s: %s\n' "$path" "$(stat -f '%m %z' "$real_home/Library/$path" 2>/dev/null || echo 없음)"
+    done
+}
+check_real_account() {
+    local now
+    now="$(real_account_state)"
+    if [ "$now" != "$real_before" ]; then
+        diff <(echo "$real_before") <(echo "$now") || true
+        fail "$1: 실제 계정의 ~/Library 아래가 바뀌었다. (com.github.Electron 쪽은 운영자가 쓰는 다른 Electron 개발 앱이 같은 때 바꿨을 수도 있다. 그 앱을 끄고 다시 돌려 가린다.)"
+    fi
+}
+
+# launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 호출 앞에 VAR=값 을 붙이면 앱 환경으로 넘어간다.
+# CFFIXED_USER_HOME: macOS 프레임워크가 캐시 같은 계정별 파일을 이 HOME 아래에 두게 한다.
 launch() {
     local name="$1"
     shift
-    rm -rf "${out:?}/$name"
-    env CFFIXED_USER_HOME="$HOME" HAVEN_DESKTOP_E2E_OUT="$out/$name" "$@" || true
+    rm -rf "${out:?}/${name:?}"
+    env CFFIXED_USER_HOME="$HOME" HAVEN_DESKTOP_E2E_OUT="$out/$name" \
+        /usr/bin/sandbox-exec -f "$guard" "$@" --no-sandbox || true
     [ -f "$out/$name/result.json" ] || fail "$name: 앱이 결과를 남기지 않았다"
     cat "$out/$name/result.json"
     echo
+    check_real_account "$name"
 }
 
 # expect <이름> <연결 방식> <묶인 앱인가>
@@ -51,7 +103,8 @@ electron="$desktop/node_modules/.bin/electron"
 
 "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
 first=started
-[ -f "$HAVEN_HOME/state.json" ] || first=installed
+{ [ -f "$HAVEN_HOME/state.json" ] && [ -f "$HERMES_HOME/.managed" ]; } || first=installed
+real_before="$(real_account_state)"
 
 say "(a) 게이트웨이가 꺼진 상태에서 앱 실행 → 앱이 Hermes를 마련하고($first) 페이지를 띄운다"
 launch first "$electron" "$desktop"
@@ -64,12 +117,12 @@ launch second "$electron" "$desktop"
 expect second attached false
 
 say "사용자의 Hermes에 연결(Path B 흉내): 홈을 지정하면 연결만 한다"
-launch pathb HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" "$electron" "$desktop"
+HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" launch pathb "$electron" "$desktop"
 expect pathb attached false
 
 say "사용자의 Hermes가 꺼져 있으면 띄우지 않고 알린다"
 "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
-launch pathb-down HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" "$electron" "$desktop"
+HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" launch pathb-down "$electron" "$desktop"
 grep -q '"code":"gateway_not_running"' "$out/pathb-down/result.json" || fail "꺼진 게이트웨이를 알리지 않았다"
 [ ! -S "$HERMES_HOME/gateway.sock" ] || fail "연결 전용인데 게이트웨이를 띄웠다"
 
@@ -93,7 +146,9 @@ echo "플러그인 연결: $link"
 hermes haven doctor
 echo "앱 묶음 안에 생긴 __pycache__ 폴더: $(find "$bundle/Contents/Resources/haven" -name __pycache__ | wc -l | tr -d ' ')개"
 
-say "앱 데이터는 격리 HOME 안에만 생겼다"
+say "앱 자체 데이터는 격리 HOME의 ~/.haven/app 에 생겼고, 실제 계정의 검사 대상 경로는 그대로다"
 ls "$HAVEN_HOME/app" | head -5
+check_real_account "끝"
+echo "실제 계정 검사 대상($(echo "$real_before" | wc -l | tr -d ' ')개 경로): 실행 전후 같음"
 echo
 echo "e2e-desktop: 통과"
