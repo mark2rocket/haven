@@ -39,8 +39,8 @@ def hermes_root() -> Path:
 
 
 def active_profile() -> str:
-    """지금 요청을 처리하는 프로필 이름. 게이트웨이 하나가 여러 프로필을 맡아도 요청마다 맞는 값을 준다.
-    내부: hermes_cli.profiles."""
+    """지금 도구를 부른 에이전트의 프로필 이름. CLI 채팅과 칸반 작업자에서 맞는 값을 주는 것을 확인했다.
+    게이트웨이가 처리하는 채팅 턴에서는 확인하지 못했다(docs/m0-findings.md §5.8). 내부: hermes_cli.profiles."""
     from hermes_cli.profiles import get_active_profile_name
 
     return get_active_profile_name()
