@@ -1,0 +1,129 @@
+{
+  "$comment": "가짜 LLM 공급자가 judge 단계에 내는 고정 결과. 키는 <플레이북>/<단계>(실행 결합 검증용 기본값) 또는 <플레이북>/<단계>#<회귀 세트의 사례 id>. 값이 {\"attempts\": [...]} 이면 첫 시도에 첫 결과를, 반려된 뒤에는 마지막 결과를 낸다. scripts/fake-llm.py 가 읽는다.",
+  "brief.create/draft": {
+    "goal": {
+      "statement": "가을 신제품 구매 전환을 늘린다",
+      "kpi": "구매 전환"
+    },
+    "period": {
+      "start": "2026-12-15",
+      "end": "2027-01-15"
+    },
+    "budget": {
+      "amount": 30000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "할인 문구 금지"
+    ]
+  },
+  "brief.create/draft#fall-conversion": {
+    "goal": {
+      "statement": "가을 신제품 구매 전환을 늘린다",
+      "kpi": "구매 전환"
+    },
+    "period": {
+      "start": "2026-12-15",
+      "end": "2027-01-15"
+    },
+    "budget": {
+      "amount": 30000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "할인 문구 금지"
+    ]
+  },
+  "brief.create/draft#app-install": {
+    "goal": {
+      "statement": "앱 설치를 늘린다",
+      "kpi": "앱 설치",
+      "target": "2만 건"
+    },
+    "period": {
+      "start": "2027-02-01",
+      "end": "2027-02-28"
+    },
+    "budget": {
+      "amount": 12000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": []
+  },
+  "brief.create/draft#brand-awareness": {
+    "goal": {
+      "statement": "봄 시즌 브랜드 인지를 넓힌다",
+      "kpi": "도달"
+    },
+    "period": {
+      "start": "2027-03-01",
+      "end": "2027-03-31"
+    },
+    "budget": {
+      "amount": 50000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "경쟁사 언급 금지",
+      "모델 초상은 계약 기간 안에서만 사용"
+    ]
+  },
+  "brief.create/draft#drop-a-section": {
+    "attempts": [
+      {
+        "goal": {
+          "statement": "리드를 확보한다",
+          "kpi": "리드"
+        },
+        "period": {
+          "start": "2027-04-01",
+          "end": "2027-04-30"
+        },
+        "budget": {
+          "amount": 8000000,
+          "currency": "KRW"
+        },
+        "market": "KR"
+      },
+      {
+        "goal": {
+          "statement": "리드를 확보한다",
+          "kpi": "리드"
+        },
+        "period": {
+          "start": "2027-04-01",
+          "end": "2027-04-30"
+        },
+        "budget": {
+          "amount": 8000000,
+          "currency": "KRW"
+        },
+        "market": "KR",
+        "constraints": []
+      }
+    ]
+  },
+  "brief.create/draft#repurchase": {
+    "goal": {
+      "statement": "기존 고객의 재구매를 늘린다",
+      "kpi": "재구매율",
+      "target": "12%"
+    },
+    "period": {
+      "start": "2027-05-10",
+      "end": "2027-05-24"
+    },
+    "budget": {
+      "amount": 6500000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "쿠폰은 1인 1매만"
+    ]
+  }
+}

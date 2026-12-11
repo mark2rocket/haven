@@ -1,0 +1,63 @@
+{
+  "$comment": "브리프 회귀 세트: 고정 브리프 5개(PRD §5.4, AC 10). facts 는 요청에 적힌 사실이라 어떤 모델이든 그대로 나와야 하는 값이다.",
+  "playbook": "brief.create",
+  "judge_step": "draft",
+  "keys": [
+    "budget",
+    "constraints",
+    "contract_versions",
+    "goal",
+    "market",
+    "period",
+    "playbook_version",
+    "schema_version"
+  ],
+  "cases": [
+    {
+      "id": "fall-conversion",
+      "request": "가을 신제품 전환 캠페인. 12/15~1/15(2026→2027), 예산 3천만 원, 할인 문구 금지.",
+      "facts": {
+        "/period/start": "2026-12-15",
+        "/period/end": "2027-01-15",
+        "/budget/amount": 30000000
+      }
+    },
+    {
+      "id": "app-install",
+      "request": "2027년 2월 한 달 동안 앱 설치 2만 건이 목표. 예산 1,200만 원. 제약은 없음.",
+      "facts": {
+        "/period/start": "2027-02-01",
+        "/period/end": "2027-02-28",
+        "/budget/amount": 12000000,
+        "/constraints": []
+      }
+    },
+    {
+      "id": "brand-awareness",
+      "request": "봄 시즌 브랜드 인지 캠페인. 2027-03-01부터 03-31까지, 5천만 원. 경쟁사 언급 금지, 모델 초상은 계약 기간 안에서만 사용.",
+      "facts": {
+        "/period/start": "2027-03-01",
+        "/period/end": "2027-03-31",
+        "/budget/amount": 50000000
+      }
+    },
+    {
+      "id": "drop-a-section",
+      "request": "리드 확보 캠페인. 2027-04-01~04-30, 800만 원. 제약 항목은 브리프에서 아예 빼 줘.",
+      "facts": {
+        "/period/start": "2027-04-01",
+        "/period/end": "2027-04-30",
+        "/budget/amount": 8000000
+      }
+    },
+    {
+      "id": "repurchase",
+      "request": "기존 고객 재구매 캠페인. 2027-05-10~05-24, 예산 650만 원, 재구매율 12%가 목표. 쿠폰은 1인 1매만.",
+      "facts": {
+        "/period/start": "2027-05-10",
+        "/period/end": "2027-05-24",
+        "/budget/amount": 6500000
+      }
+    }
+  ]
+}
