@@ -1,6 +1,6 @@
 """버전(부록 C.2)과 승인 카드(부록 C.3)의 상태 전이, 그리고 유효 버전이 바뀔 때의 연쇄 효과.
 
-전이는 아래 두 표에 있는 것만 일어난다. 표는 부록의 표와 같아야 한다(test_state_tables.py 가 부록을 읽어 대조한다).
+전이는 transitions.py 의 두 표에 있는 것만 일어난다. 인덱스 리듀서도 같은 표를 검사한다.
 모든 함수는 열려 있는 쓰기(Tx) 안에서 불리고, 바뀐 것은 전부 로그 줄로 남는다.
 """
 from __future__ import annotations
@@ -12,27 +12,8 @@ from .. import enums
 from ..contracts import artifact_types
 from ..contracts.store import ContractSet
 from . import artifacts, hashing
+from .transitions import APPROVAL_TRANSITIONS, OPEN_CARD, VERSION_TRANSITIONS  # noqa: F401 (다른 모듈이 여기서 읽는다)
 from .workspace import StateError, Tx
-
-# 원인 키 → (출발 상태들, 도착 상태). 부록 C.2.
-VERSION_TRANSITIONS: dict[str, tuple[frozenset[str], str]] = {
-    "checks_passed": (frozenset({"draft"}), "checked"),
-    "card_created": (frozenset({"checked"}), "in_review"),
-    "approved": (frozenset({"in_review"}), "approved"),
-    "changes_requested": (frozenset({"in_review"}), "checked"),
-    "card_drifted": (frozenset({"in_review"}), "checked"),
-    "approved_as_is": (frozenset({"checked"}), "approved"),
-    "new_effective": (frozenset({"draft", "checked", "in_review", "approved"}), "superseded"),
-}
-# 사건 키 → (출발 상태들, 도착 상태). 부록 C.3.
-APPROVAL_TRANSITIONS: dict[str, tuple[frozenset[str], str]] = {
-    "approve": (frozenset({"pending"}), "approved"),
-    "request_changes": (frozenset({"pending"}), "rejected"),
-    "new_card": (frozenset({"pending", "drifted"}), "superseded"),
-    "basis_changed": (frozenset({"pending"}), "drifted"),
-    "approve_as_is": (frozenset({"drifted"}), "approved"),
-}
-OPEN_CARD = ("pending", "drifted")  # 사람을 기다리는 카드. 산출물마다 많아야 한 장이다.
 
 
 def move_version(tx: Tx, artifact_id: str, version: int, cause: str) -> None:

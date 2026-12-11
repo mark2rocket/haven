@@ -264,6 +264,52 @@ def test_every_approval_transition_outside_the_table_is_refused(acme, loose_type
     assert layout.state_log_file("acme").read_bytes() == lines_before
 
 
+def test_a_line_emitted_directly_cannot_leave_the_tables_or_the_enums(acme, loose_types):
+    """발견 9: 리듀서가 표·Enum 을 검사한다. Tx.emit 으로 줄을 직접 내도 표 밖 전이는 일어나지 않고 아무것도 남지 않는다."""
+    draft, version = save(acme)
+    _, _, card = in_review(acme)
+    log_before = layout.state_log_file("acme").read_bytes()
+    target = {"kind": "artifact", "id": draft, "version": version}
+    bad_lines = [
+        ("artifact.status_changed", target, {"from": "draft", "to": "approved", "cause": "approved"}),  # 표 밖 전이
+        ("artifact.status_changed", target, {"from": "draft", "to": "없는상태", "cause": "checks_passed"}),  # Enum 밖 상태
+        ("artifact.status_changed", target, {"from": "draft", "to": "checked", "cause": "manual"}),  # 없는 원인 키
+        ("artifact.status_changed", target, {"from": "checked", "to": "in_review", "cause": "card_created"}),  # 출발 상태가 다름
+        ("artifact.status_changed", {**target, "version": 9}, {"from": "draft", "to": "checked", "cause": "checks_passed"}),
+        ("approval.resolved", {"kind": "approval", "id": card}, {"status": "approved", "event": "approve_as_is", "comment": None}),
+        ("approval.resolved", {"kind": "approval", "id": card}, {"status": "executed", "event": "approve", "comment": None}),
+        ("approval.resolved", {"kind": "approval", "id": "apr_missing"}, {"status": "approved", "event": "approve", "comment": None}),
+        ("approval.created", {"kind": "approval", "id": "apr_direct"}, {"artifact_id": draft, "version": version, "batch_id": None}),
+        ("artifact.version_created", {"kind": "artifact", "id": draft, "version": 7},
+         {"type": "brief", "title": "건너뛴 번호", "origin_kind": "generated", "vocab_refs": []}),
+        ("artifact.version_created", {"kind": "artifact", "id": "art_new", "version": 1},
+         {"type": "없는유형", "title": "x", "origin_kind": "generated", "vocab_refs": []}),
+    ]
+    for action, where, detail in bad_lines:
+        with pytest.raises(StateError), acme.write(USER) as tx:
+            tx.emit(action, where, detail=detail, hashes={"content_hash": "0" * 64, "deps_hash_map": {}})
+    assert status_of(acme, draft, version) == "draft" and cards.get(acme, card)["status"] == "pending"
+    assert layout.state_log_file("acme").read_bytes() == log_before
+
+
+def test_replay_stops_at_a_logged_line_that_is_outside_the_tables(acme):
+    """발견 9: 로그에 표 밖 전이가 적혀 있으면(코어를 거치지 않고 쓴 줄) 재생은 그 줄을 반영하지 않고 깨진 로그로 멈춘다."""
+    from haven_marketing.state.log import LogCorrupt
+
+    draft, version = save(acme)
+    path = layout.state_log_file("acme")
+    last = json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+    forged = {**last, "seq": last["seq"] + 1, "txn": last["seq"] + 1, "txn_len": 1, "action": "artifact.status_changed",
+              "target": {"kind": "artifact", "id": draft, "version": version}, "hashes": {},
+              "detail": {"from": "draft", "to": "approved", "cause": "approved"}}
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(forged, ensure_ascii=False) + "\n")
+    with pytest.raises(LogCorrupt, match="전이 표"):
+        index.reindex()
+    with pytest.raises(LogCorrupt, match="전이 표"):
+        versions.get(acme, draft, version)
+
+
 # ---- 재생: 모든 action 을 쓴 로그에서 DB 가 같게 돌아온다 ----
 
 def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_types):

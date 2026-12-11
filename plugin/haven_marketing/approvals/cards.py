@@ -32,6 +32,12 @@ def as_dict(card: sqlite3.Row) -> dict:
     }
 
 
+def _require_human(ctx: Ctx) -> None:
+    """승인·수정 요청·그대로 승인은 사람만 한다(부록 C.3). 에이전트 도구가 이 함수에 닿아도 승인되지 않는다."""
+    if ctx.actor != "user":
+        raise StateError(f"승인과 수정 요청은 사람만 한다 (actor={ctx.actor})")
+
+
 def _create(tx: Tx, contracts: ContractSet, artifact_id: str, version: int, batch_id: str | None) -> str:
     artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
     if not enums.is_gate_type(artifact["type"]):
@@ -92,6 +98,7 @@ def _approve(tx: Tx, contracts: ContractSet, card: sqlite3.Row) -> dict:
 
 def approve(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
     """승인. 결과의 status 는 approved 이거나, 근거가 바뀌어 있었으면 drifted 다(그때 changed 에 바뀐 필드)."""
+    _require_human(ctx)
     contracts = store.load(workspace.project)
     with workspace.write(ctx) as tx:
         result = _approve(tx, contracts, _card(tx, approval_id))
@@ -100,18 +107,32 @@ def approve(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
 
 def approve_batch(workspace: Workspace, ctx: Ctx, batch_id: str, approval_ids: list[str]) -> dict:
     """묶음에서 고른 카드만 승인한다. 고르지 않은 카드는 pending 으로 남는다."""
+    _require_human(ctx)
     contracts = store.load(workspace.project)
     with workspace.write(ctx) as tx:
-        cards = [_card(tx, approval_id) for approval_id in dict.fromkeys(approval_ids)]
+        ids = list(dict.fromkeys(approval_ids))
+        cards = [_card(tx, approval_id) for approval_id in ids]
         strangers = [card["id"] for card in cards if card["batch_id"] != batch_id]
         if strangers or not cards:
             raise StateError(f"묶음 {batch_id} 의 카드가 아니다: {', '.join(strangers) or '(고른 카드 없음)'}")
-        results = [_approve(tx, contracts, card) for card in cards]
+        closed = [card["id"] for card in cards if card["status"] != "pending"]
+        if closed:
+            raise StateError(f"승인 카드 {', '.join(closed)} 는 pending 상태가 아니라 승인할 수 없다")
+        results = []
+        for approval_id in ids:
+            # 앞 카드의 승인이 이 카드의 근거를 바꿨을 수 있다. 그때 이 카드는 이미 drifted 다: 다시 읽어 그대로 알린다.
+            card = _card(tx, approval_id)
+            if card["status"] == "drifted":
+                changed = machine.changed_basis(tx, json.loads(card["deps_hash_map"]), contracts)
+                results.append({"id": approval_id, "status": "drifted", "changed": changed})
+            else:
+                results.append(_approve(tx, contracts, card))
     return {"batch_id": batch_id, "results": results, "events": tx.lines}
 
 
 def request_changes(workspace: Workspace, ctx: Ctx, approval_id: str, comment: str) -> dict:
     """수정 요청(코멘트 필수): 카드는 rejected, 버전은 checked. 다시 돌리는 것은 실행기의 일이다."""
+    _require_human(ctx)
     if not isinstance(comment, str) or not comment.strip():
         raise StateError("수정 요청에는 코멘트가 필요하다")
     with workspace.write(ctx) as tx:
@@ -123,6 +144,7 @@ def request_changes(workspace: Workspace, ctx: Ctx, approval_id: str, comment: s
 
 def approve_as_is(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
     """그대로 승인(drifted 카드만): 바뀐 근거를 확인했다는 기록과 함께 지금의 해시로 승인한다."""
+    _require_human(ctx)
     contracts = store.load(workspace.project)
     with workspace.write(ctx) as tx:
         card = _card(tx, approval_id)

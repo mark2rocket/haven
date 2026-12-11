@@ -2,6 +2,8 @@
 
 DB 에 쓰는 길은 하나다: 로그의 줄 → REDUCERS. 실시간 쓰기도 재생도 같은 함수를 지난다.
 리듀서는 줄에 적힌 것만 쓴다. 시계, 새 ID, 지금의 파일·계약을 읽지 않는다.
+리듀서는 줄이 전이 표(transitions.py)와 Enum 에 맞는지도 본다. 맞지 않으면 RejectedLine 이다:
+실시간 쓰기에서는 그 쓰기가 거부되고, 재생에서는 깨진 로그다. 그래서 `Tx.emit` 으로 줄을 직접 내도 표 밖 상태는 생기지 않는다.
 리듀서가 없는 action 은 감사 기록으로만 남는다. 다른 노드는 자기 표와 리듀서를 SCHEMA·REDUCERS 에 더한다.
 """
 from __future__ import annotations
@@ -11,7 +13,7 @@ import sqlite3
 from typing import Callable
 
 from .. import enums
-from . import layout, lock, log
+from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
 SCHEMA_VERSION = 2
@@ -84,6 +86,16 @@ CREATE TABLE thread_link (
 CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
 """
 
+
+class RejectedLine(Exception):
+    """전이 표나 Enum 에 맞지 않는 줄. 인덱스에 반영하지 않는다."""
+
+
+def _enum(name: str, value: object) -> None:
+    if value not in enums.values(name):
+        raise RejectedLine(f"{name} 에 없는 값: {value!r}")
+
+
 _PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor")
 
 
@@ -122,6 +134,7 @@ def connect() -> sqlite3.Connection:
 
 def _project(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
+    _enum("project_status", detail["status"])
     connection.execute(
         "INSERT INTO project (id, slug, name, status, market, currency, timezone, created_at)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -134,6 +147,13 @@ def _project(connection: sqlite3.Connection, project_id: str, line: dict) -> Non
 
 def _version_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     target, detail, hashes = line["target"], line["detail"], line["hashes"]
+    _enum("artifact_type", detail["type"])
+    _enum("origin_kind", detail["origin_kind"])
+    latest = connection.execute(
+        "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (project_id, target["id"])
+    ).fetchone()[0]
+    if target["version"] != (latest or 0) + 1:
+        raise RejectedLine(f"{target['id']} 의 다음 버전은 v{(latest or 0) + 1} 이다 (v{target['version']} 은 만들 수 없다)")
     connection.execute(
         "INSERT OR IGNORE INTO artifact (project_id, id, type, title, origin_kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (project_id, target["id"], detail["type"], detail["title"], detail["origin_kind"], line["ts"]),
@@ -147,10 +167,27 @@ def _version_created(connection: sqlite3.Connection, project_id: str, line: dict
 
 
 def _status_changed(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
-    target = line["target"]
+    target, detail = line["target"], line["detail"]
+    current = connection.execute(
+        "SELECT status FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?",
+        (project_id, target["id"], target.get("version")),
+    ).fetchone()
+    if current is None:
+        raise RejectedLine(f"없는 산출물 버전: {target['id']} v{target.get('version')}")
+    cause = detail.get("cause")
+    if cause not in transitions.VERSION_TRANSITIONS:
+        raise RejectedLine(f"version_cause 에 없는 값: {cause!r}")
+    sources, to = transitions.VERSION_TRANSITIONS[cause]
+    if current["status"] not in sources or detail.get("from") != current["status"] or detail.get("to") != to:
+        raise RejectedLine(
+            f"{target['id']} v{target['version']} 은 {current['status']} 상태라 {detail.get('to')} 로 바꿀 수 없다"
+            f" ({cause}: {' · '.join(sorted(sources))} → {to})"
+        )
+    if cause in transitions.HUMAN_CAUSES and line["actor"] != "user":
+        raise RejectedLine(f"{cause} 는 사람만 일으킨다 (actor={line['actor']})")
     connection.execute(
         "UPDATE artifact_version SET status=? WHERE project_id=? AND artifact_id=? AND version=?",
-        (line["detail"]["to"], project_id, target["id"], target["version"]),
+        (to, project_id, target["id"], target["version"]),
     )
     # 유효 버전(부록 C.2): 게이트 유형은 가장 최근 approved, 그 밖은 가장 최근 checked.
     row = connection.execute("SELECT type FROM artifact WHERE project_id=? AND id=?", (project_id, target["id"])).fetchone()
@@ -193,6 +230,12 @@ def _archived(connection: sqlite3.Connection, project_id: str, line: dict) -> No
 
 def _approval_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
+    version = connection.execute(
+        "SELECT status FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?",
+        (project_id, detail["artifact_id"], detail["version"]),
+    ).fetchone()
+    if version is None or version["status"] != "in_review":
+        raise RejectedLine(f"승인 카드는 검토 중(in_review)인 버전에만 만든다: {detail['artifact_id']} v{detail['version']}")
     connection.execute(
         "INSERT INTO approval (project_id, id, artifact_id, version, batch_id, status, deps_hash_map, origin, created_at)"
         " VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
@@ -204,6 +247,19 @@ def _approval_created(connection: sqlite3.Connection, project_id: str, line: dic
 def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     key = (project_id, line["target"]["id"])
+    card = connection.execute("SELECT status FROM approval WHERE project_id=? AND id=?", key).fetchone()
+    if card is None:
+        raise RejectedLine(f"없는 승인 카드: {line['target']['id']}")
+    event = detail.get("event")
+    if event not in transitions.APPROVAL_TRANSITIONS:
+        raise RejectedLine(f"approval_event 에 없는 값: {event!r}")
+    sources, status = transitions.APPROVAL_TRANSITIONS[event]
+    if card["status"] not in sources or detail.get("status") != status:
+        raise RejectedLine(
+            f"승인 카드 {line['target']['id']} 는 {card['status']} 상태라 {detail.get('status')} 로 바꿀 수 없다 ({event})"
+        )
+    if event in transitions.HUMAN_EVENTS and line["actor"] != "user":
+        raise RejectedLine(f"{event} 는 사람만 한다 (actor={line['actor']})")
     # drifted 는 아직 열려 있는 카드다. 닫힌 시각은 그 밖의 결정에만 적는다.
     resolved_at = None if detail["status"] == "drifted" else line["ts"]
     connection.execute(
@@ -266,7 +322,12 @@ def catch_up(connection: sqlite3.Connection, project_id: str) -> tuple[int, int]
     last_seq, offset = cursor(connection, project_id)
     lines, end = log.read_from(layout.state_log_file(project_id), offset, last_seq)
     for line in lines:
-        apply(connection, project_id, line)
+        try:
+            apply(connection, project_id, line)
+        except RejectedLine as rejected:
+            raise log.LogCorrupt(
+                f"{layout.state_log_file(project_id)}: {line['seq']}번째 줄이 전이 표·Enum 에 맞지 않는다 ({rejected})"
+            ) from rejected
     if lines:
         last_seq = lines[-1]["seq"]
         set_cursor(connection, project_id, last_seq, end)

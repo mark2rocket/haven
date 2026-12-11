@@ -53,7 +53,10 @@ class Tx:
             seq=self._next_seq, ts=self.ts, actor=self.ctx.actor, agent=self.ctx.agent, origin=self.ctx.origin,
             action=action, target=target, run_id=self.ctx.run_id, hashes=hashes, result=result, detail=detail,
         )
-        index.apply(self.db, self.project, line)
+        try:
+            index.apply(self.db, self.project, line)
+        except index.RejectedLine as rejected:
+            raise StateError(str(rejected)) from rejected
         self._next_seq += 1
         self.lines.append(line)
         return line
