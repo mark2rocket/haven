@@ -46,6 +46,8 @@ ANCHORS = {
     "log_result": r"`result` Enum \(전부\): `([^`]+)`",
     "version_cause": r"\*\*원인 키 Enum \(전부\)\*\*: `([^`]+)`",
     "approval_event": r"\*\*사건 키 Enum \(전부\)\*\*: `([^`]+)`",
+    "run_cause": r"\*\*실행 원인 키 Enum \(전부\)\*\*: `([^`]+)`",
+    "run_reason": r"\*\*사유 Enum \(전부\)\*\*: `([^`]+)`",
 }
 
 
@@ -116,7 +118,7 @@ def test_log_line_fields_and_reducers_equal_the_appendix():
     for row in rows:
         actions = values(row[0])
         assert set(actions) <= set(enums.values("log_action"))
-        if not row[4].startswith("—") and "m1-runner" not in row[4]:
+        if not row[4].startswith("—"):
             indexed.update(actions)
     assert {action for row in rows for action in values(row[0])} == set(enums.values("log_action"))
     assert indexed == set(index.REDUCERS)
@@ -128,7 +130,8 @@ def test_index_tables_carry_the_appendix_fields(home):
     connection = index.connect()
     try:
         for entity, table in (("Project", "project"), ("Artifact", "artifact"), ("ArtifactVersion", "artifact_version"),
-                              ("Approval", "approval"), ("ThreadLink", "thread_link")):
+                              ("Approval", "approval"), ("ThreadLink", "thread_link"), ("Run", "run"),
+                              ("StepResult", "step_result"), ("TaskExtra", "task_extra")):
             line = re.search(rf"- \*\*{entity}\*\*: ([^\n]*)", model).group(1)
             documented = {re.match(r"\w+", item).group(0) for item in re.findall(r"`([^`]+)`", line) if "→" not in item}
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}

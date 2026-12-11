@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -85,6 +85,47 @@ CREATE TABLE thread_link (
     run_id TEXT
 );
 CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
+CREATE TABLE run (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    playbook_id TEXT NOT NULL,
+    playbook_version TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    agent TEXT,
+    status TEXT NOT NULL,
+    current_step TEXT,
+    reason TEXT,
+    kanban_task_id TEXT,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    ended_at TEXT,
+    PRIMARY KEY (project_id, id)
+);
+CREATE TABLE step_result (
+    project_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    step_key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    agent TEXT,
+    input_hash TEXT,
+    output_path TEXT,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    PRIMARY KEY (project_id, run_id, step_key)
+);
+CREATE TABLE task_extra (
+    project_id TEXT NOT NULL,
+    kanban_task_id TEXT NOT NULL,
+    run_id TEXT,
+    stage TEXT,
+    artifact_ids TEXT NOT NULL DEFAULT '[]',
+    approval_id TEXT,
+    stalled_since TEXT,
+    stall_retry_done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project_id, kanban_task_id)
+);
 """
 
 
@@ -97,7 +138,8 @@ def _enum(name: str, value: object) -> None:
         raise RejectedLine(f"{name} 에 없는 값: {value!r}")
 
 
-_PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor")
+_PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "run", "step_result",
+                   "task_extra", "log_cursor")
 
 
 def _dump(value: object) -> str:
@@ -283,6 +325,72 @@ def _thread_linked(connection: sqlite3.Connection, project_id: str, line: dict) 
     )
 
 
+def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, run_id = line["detail"], line["target"]["id"]
+    cause = detail.get("cause")
+    if cause not in transitions.RUN_TRANSITIONS:
+        raise RejectedLine(f"run_cause 에 없는 값: {cause!r}")
+    sources, to = transitions.RUN_TRANSITIONS[cause]
+    row = connection.execute("SELECT status FROM run WHERE project_id=? AND id=?", (project_id, run_id)).fetchone()
+    current = row["status"] if row else None
+    if current not in sources or detail.get("from") != current or detail.get("to") != to:
+        raise RejectedLine(f"실행 {run_id} 은 {current or '없음'} 상태라 {detail.get('to')} 로 바꿀 수 없다 ({cause})")
+    reason = detail.get("reason")
+    if reason is not None:
+        _enum("run_reason", reason.get("kind") if isinstance(reason, dict) else None)
+    if current is None:
+        _enum("origin", line["origin"])
+        connection.execute(
+            "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, agent, status,"
+            " current_step, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, run_id, detail["playbook_id"], detail["playbook_version"], _dump(detail["args"]), line["origin"],
+             detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"]),
+        )
+        return
+    connection.execute(
+        "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=? WHERE project_id=? AND id=?",
+        (to, detail.get("current_step"), None if reason is None else _dump(reason), line["ts"],
+         line["ts"] if to in transitions.ENDED_RUN else None, project_id, run_id),
+    )
+    if "args" in detail:  # 인자를 고쳐 재개
+        connection.execute("UPDATE run SET args_json=? WHERE project_id=? AND id=?", (_dump(detail["args"]), project_id, run_id))
+
+
+def _step_updated(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail = line["detail"]
+    run_id, _, step_key = line["target"]["id"].partition("/")
+    _enum("step_type", detail.get("type"))
+    _enum("step_status", detail.get("status"))
+    if connection.execute("SELECT 1 FROM run WHERE project_id=? AND id=?", (project_id, run_id)).fetchone() is None:
+        raise RejectedLine(f"없는 실행의 단계: {line['target']['id']}")
+    error = detail.get("error")
+    connection.execute(
+        "INSERT INTO step_result (project_id, run_id, step_key, type, status, agent, input_hash, output_path, attempt, error)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(project_id, run_id, step_key) DO UPDATE SET type=excluded.type, status=excluded.status,"
+        " agent=excluded.agent, input_hash=excluded.input_hash, output_path=excluded.output_path,"
+        " attempt=excluded.attempt, error=excluded.error",
+        (project_id, run_id, step_key, detail["type"], detail["status"], detail.get("agent"), line["hashes"].get("input_hash"),
+         detail.get("output_path"), detail.get("attempt", 0), None if error is None else _dump(error)),
+    )
+    connection.execute("UPDATE run SET updated_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, run_id))
+
+
+def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, task_id = line["detail"], line["target"]["id"]
+    connection.execute(
+        "INSERT INTO task_extra (project_id, kanban_task_id, run_id, stage, artifact_ids, approval_id) VALUES (?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(project_id, kanban_task_id) DO UPDATE SET run_id=excluded.run_id, stage=excluded.stage,"
+        " artifact_ids=excluded.artifact_ids, approval_id=excluded.approval_id",
+        (project_id, task_id, detail.get("run_id"), detail.get("stage"), _dump(detail.get("artifact_ids") or []),
+         detail.get("approval_id")),
+    )
+    if detail.get("run_id"):
+        connection.execute(
+            "UPDATE run SET kanban_task_id=? WHERE project_id=? AND id=?", (task_id, project_id, detail["run_id"])
+        )
+
+
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "project.created": _project,
     "project.updated": _project,
@@ -294,6 +402,9 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "approval.created": _approval_created,
     "approval.resolved": _approval_resolved,
     "thread.linked": _thread_linked,
+    "run.updated": _run_updated,
+    "step.updated": _step_updated,
+    "task.linked": _task_linked,
 }
 
 

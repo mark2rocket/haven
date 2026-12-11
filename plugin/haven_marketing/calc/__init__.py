@@ -1,1 +1,79 @@
-"""고정 계산기 (부록 L)."""
+"""계산기 카탈로그(부록 L). 모든 계산기는 id, version, 입력·출력 JSON 스키마를 가진다.
+
+계산기는 결정론적이다: 같은 입력과 같은 계약이면 같은 출력이다. 모델을 부르지 않는다.
+글자 규칙은 `contracts/rules.py` 하나를 저장 검사와 함께 쓴다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import jsonschema
+
+from ..contracts.store import ContractSet
+
+
+class CalcError(Exception):
+    """없는 계산기이거나 입력이 스키마에 맞지 않는다."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class Calculator:
+    id: str
+    version: str
+    title: str
+    input_schema: dict
+    output_schema: dict
+    fn: Callable[[dict, ContractSet], dict]
+
+
+def _registry() -> dict[str, Calculator]:
+    from . import naming, utm
+
+    return {calculator.id: calculator for calculator in (*naming.CALCULATORS, *utm.CALCULATORS)}
+
+
+def catalog() -> list[dict]:
+    return [
+        {"id": item.id, "version": item.version, "title": item.title, "input_schema": item.input_schema,
+         "output_schema": item.output_schema}
+        for item in _registry().values()
+    ]
+
+
+def run(calculator_id: str, payload: object, contracts: ContractSet) -> dict:
+    calculator = _registry().get(calculator_id)
+    if calculator is None:
+        raise CalcError([f"없는 계산기: {calculator_id}. 쓸 수 있는 것: {', '.join(sorted(_registry()))}"])
+    problems = [
+        f"{''.join(f'/{part}' for part in error.absolute_path) or '/'}: {error.message}"
+        for error in jsonschema.Draft202012Validator(calculator.input_schema).iter_errors(payload)
+    ]
+    if problems:
+        raise CalcError(problems)
+    output = calculator.fn(payload, contracts)
+    jsonschema.Draft202012Validator(calculator.output_schema).validate(output)  # 계산기 자신의 약속
+    return output
+
+
+VIOLATIONS = {"type": "array", "items": {"type": "object", "required": ["field", "kind", "message"]}}
+
+
+def duplicates(rows: list[dict], key: str, message: str) -> list[dict]:
+    """같은 값이 두 번 나온 줄(둘째부터)의 위반."""
+    seen: dict[str, int] = {}
+    found = []
+    for index, row in enumerate(rows):
+        value = row.get(key)
+        if not isinstance(value, str):
+            continue
+        if value in seen:
+            found.append({"field": f"/rows/{index}/{key}", "value": value, "kind": "duplicate",
+                          "message": f"{message} ({seen[value] + 1}번째 줄과 같다)", "allowed": [], "contract": None, "vocab": None})
+        else:
+            seen[value] = index
+    return found

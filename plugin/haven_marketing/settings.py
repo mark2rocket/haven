@@ -1,0 +1,88 @@
+"""답변 형식 설정(부록 H). 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+
+전역 파일 하나에 전역 값과 에이전트별 덮어쓰기를 함께 둔다:
+`{ "response_format": {…}, "agents": { "<에이전트 ID>": { "response_format": {…} } } }`
+"""
+from __future__ import annotations
+
+import json
+
+from .state import layout, lock, projects
+from .state.atomic import atomic_write
+from .state.workspace import StateError
+
+DEFAULT_RESPONSE_FORMAT = {
+    "conclusion_first": True, "key_summary": True, "cite_sources": True, "separate_fact_inference": True,
+    "custom_instructions": "",
+}
+MAX_CUSTOM_INSTRUCTIONS = 2000
+
+
+def check_response_format(value: object, *, partial: bool) -> dict:
+    """답변 형식 값의 모양을 본다. partial 이면 일부 키만 있어도 된다(덮어쓰기)."""
+    if not isinstance(value, dict):
+        raise StateError("response_format 은 객체여야 한다")
+    unknown = set(value) - set(DEFAULT_RESPONSE_FORMAT)
+    if unknown:
+        raise StateError(f"response_format 에 없는 키: {', '.join(sorted(unknown))}")
+    if not partial and set(value) != set(DEFAULT_RESPONSE_FORMAT):
+        raise StateError(f"response_format 에 빠진 키: {', '.join(sorted(set(DEFAULT_RESPONSE_FORMAT) - set(value)))}")
+    for key, item in value.items():
+        if key == "custom_instructions":
+            if not isinstance(item, str) or len(item) > MAX_CUSTOM_INSTRUCTIONS:
+                raise StateError(f"custom_instructions 는 {MAX_CUSTOM_INSTRUCTIONS}자 이내의 글이어야 한다")
+        elif not isinstance(item, bool):
+            raise StateError(f"{key} 는 true 또는 false 여야 한다")
+    return value
+
+
+def _read() -> dict:
+    path = layout.settings_file()
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _write(change) -> dict:
+    with lock.locked(layout.config_dir()):
+        stored = _read()
+        change(stored)
+        atomic_write(layout.settings_file(), (json.dumps(stored, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    return stored
+
+
+def load_global() -> dict:
+    return {"response_format": {**DEFAULT_RESPONSE_FORMAT, **_read().get("response_format", {})}}
+
+
+def save_global(settings: object) -> dict:
+    if not isinstance(settings, dict) or set(settings) != {"response_format"}:
+        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+    value = check_response_format(settings["response_format"], partial=False)
+    _write(lambda stored: stored.update(response_format=value))
+    return load_global()
+
+
+def load_agent(agent: str) -> dict:
+    """그 에이전트가 덮어쓴 키만."""
+    return {"response_format": _read().get("agents", {}).get(agent, {}).get("response_format", {})}
+
+
+def save_agent(agent: str, settings: object) -> dict:
+    if not isinstance(settings, dict) or set(settings) != {"response_format"}:
+        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+    value = check_response_format(settings["response_format"], partial=True)
+    _write(lambda stored: stored.setdefault("agents", {}).setdefault(agent, {}).update(response_format=value))
+    return load_agent(agent)
+
+
+def response_format(agent: str | None = None, project: str | None = None) -> dict:
+    """지금 적용되는 답변 형식: 전역 위에 프로젝트, 그 위에 에이전트의 값을 키 단위로 덮는다."""
+    merged = load_global()["response_format"]
+    if project:
+        try:
+            merged = {**merged, **check_response_format(
+                (projects.load(project).get("settings") or {}).get("response_format", {}), partial=True)}
+        except StateError:
+            pass  # 없는 프로젝트나 손으로 고쳐 깨진 값은 건너뛴다. 답변을 막지 않는다
+    if agent:
+        merged = {**merged, **load_agent(agent)["response_format"]}
+    return merged

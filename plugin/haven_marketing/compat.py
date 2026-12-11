@@ -9,7 +9,8 @@ from __future__ import annotations
 from . import LOCKED_TOOLSETS, hermes_host, manifest
 
 # 플러그인이 ctx 에서 쓰는 등록 함수. 하나라도 없으면 에이전트 표면을 올리지 않는다.
-REQUIRED_CONTEXT_METHODS = ("register_tool", "register_hook", "register_cli_command", "dispatch_tool")
+REQUIRED_CONTEXT_METHODS = ("register_tool", "register_hook", "register_cli_command", "dispatch_tool",
+                            "register_system_prompt_section")
 
 
 def parse_version(text: str) -> tuple[int, int, int]:

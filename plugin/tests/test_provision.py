@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from haven_marketing import LOCKED_TOOLSETS, PLUGIN_NAME, plugin_dir, read_yaml
+from haven_marketing import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, plugin_dir, read_yaml
 from haven_marketing.cli import install_record, provision
 from haven_marketing.cli.provision import ProfileConflict, SetupOptions, WrongHermesHome
 from haven_marketing.roster import load_roster
@@ -28,7 +28,7 @@ def test_setup_creates_the_four_profiles_with_plugin_and_locked_toolsets(profile
         home = profiles.profile_dir(name)
         config = _config(home / "config.yaml")
         assert config["plugins"]["enabled"] == ["google", PLUGIN_NAME]
-        assert config["agent"]["disabled_toolsets"] == list(LOCKED_TOOLSETS)
+        assert config["agent"]["disabled_toolsets"] == [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]
         assert config["tools"]["tool_search"]["enabled"] == "off"
         assert config["skills"]["external_dirs"] == [str(OPTIONS.skills_dir.resolve())]
         assert (home / "plugins" / PLUGIN_NAME).resolve() == plugin_dir()

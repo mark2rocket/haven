@@ -195,3 +195,10 @@ def check(artifact_type: str, data: object, contracts: ContractSet) -> list[str]
     if result.violations:
         raise ContractViolation(result.violations)
     return sorted(result.refs)
+
+
+def violations(artifact_type: str, data: dict, contracts: ContractSet) -> list[dict]:
+    """그 유형의 어휘·글자 검사만 돌려 위반 목록을 돌려준다(스키마는 보지 않는다). 계산기의 lint 가 저장 검사와 같은 규칙을 쓴다."""
+    result = Check(contracts)
+    TYPES[artifact_type].check(data, result)
+    return result.violations

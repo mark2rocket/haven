@@ -1,0 +1,116 @@
+"""내보내기(부록 F·I): 산출물 버전을 CSV 나 HTML 파일로 `workspaces/<slug>/exports/` 에 쓴다. 게이트 없이 된다(PRD §7).
+
+CSV 는 표 산출물(네이밍 표, UTM 표)만 된다. HTML 은 모든 유형이 된다.
+"""
+from __future__ import annotations
+
+import csv
+import html
+import io
+
+from .contracts import rules
+from .state import layout, versions
+from .state.atomic import atomic_write
+from .state.workspace import Ctx, StateError, Workspace
+
+FORMATS = ("csv", "html")
+_UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: object) -> str:
+    """CSV 칸. 스프레드시트가 수식으로 읽을 수 있는 글은 앞에 ' 를 붙인다."""
+    text = "" if value is None else str(value)
+    return f"'{text}" if text.startswith(_FORMULA_START) else text
+
+
+def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]]:
+    """표 산출물의 열과 줄(부록 I의 내보내기 스키마)."""
+    rows = data.get("rows") or []
+    if artifact_type == "naming_table":
+        tokens = sorted({token for row in rows for token in row["tokens"]})
+        # 소재 코드가 토큰이면 그 토큰 열이 곧 연결 키다(저장 검사가 둘을 같게 한다). 같은 이름의 열을 둘 두지 않는다.
+        link = [] if "creative_code" in tokens else ["creative_code"]
+        return (["level", "name", *tokens, *link],
+                [[row["level"], row["name"], *(row["tokens"].get(token) for token in tokens), *(row.get(column) for column in link)]
+                 for row in rows])
+    if artifact_type == "utm_table":
+        return list(_UTM_COLUMNS), [[row.get(column) for column in _UTM_COLUMNS] for row in rows]
+    raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
+
+
+def _csv(artifact_type: str, data: dict) -> bytes:
+    columns, rows = table(artifact_type, data)
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(columns)
+    writer.writerows([[_cell(value) for value in row] for row in rows])
+    return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
+
+
+def _html_value(value: object) -> str:
+    if isinstance(value, dict):
+        items = "".join(f"<dt>{html.escape(str(key))}</dt><dd>{_html_value(item)}</dd>" for key, item in value.items())
+        return f"<dl>{items}</dl>"
+    if isinstance(value, list):
+        return "<ul>" + "".join(f"<li>{_html_value(item)}</li>" for item in value) + "</ul>"
+    return html.escape("" if value is None else str(value))
+
+
+def _html(found: dict, data: dict) -> bytes:
+    if found["type"] in ("naming_table", "utm_table"):
+        columns, rows = table(found["type"], data)
+        head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+        body_rows = "".join("<tr>" + "".join(f"<td>{_html_value(value)}</td>" for value in row) + "</tr>" for row in rows)
+        body = f"<table><thead><tr>{head}</tr></thead><tbody>{body_rows}</tbody></table>"
+    else:
+        shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
+        body = _html_value(shown)
+    title = html.escape(f"{found['title']} v{found['version']}")
+    meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
+    page = (
+        f'<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><title>{title}</title>'
+        "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse}th,td{border:1px solid #ccc;"
+        "padding:.3rem .6rem;text-align:left}dt{font-weight:600}dd{margin:0 0 .5rem 1rem}</style></head>"
+        f"<body><h1>{title}</h1><p>{meta}</p>{body}</body></html>\n"
+    )
+    return page.encode("utf-8")
+
+
+def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = None, format: str = "csv") -> dict:
+    """버전 하나를 파일로 쓴다. version 을 주지 않으면 유효 버전이다. 같은 버전·형식은 같은 파일을 덮어쓴다."""
+    if format not in FORMATS:
+        raise StateError(f"없는 내보내기 형식: {format} (쓸 수 있는 것: {', '.join(FORMATS)})")
+    workspace = Workspace(project)
+    found = versions.get(workspace, artifact_id, version)
+    data = versions.read_data(workspace, artifact_id, found["version"])
+    content = _csv(found["type"], data) if format == "csv" else _html(found, data)
+    name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
+    path = layout.exports_dir(project) / name
+    with workspace.write(ctx) as tx:
+        atomic_write(path, content)
+        tx.emit("export.completed", {"kind": "artifact", "id": artifact_id, "version": found["version"]},
+                hashes={"content_hash": found["content_hash"]}, detail={"format": format, "file": name, "bytes": len(content)})
+    return {"file": name, "path": str(path), "format": format, "bytes": len(content), "artifact_id": artifact_id,
+            "version": found["version"], "events": tx.lines}
+
+
+def read_file(project: str, name: str) -> bytes:
+    """내보낸 파일의 내용. 이름은 exports/ 바로 아래의 파일이어야 한다."""
+    folder = layout.exports_dir(layout.check_id(project, "프로젝트"))
+    path = folder / name
+    if path.parent != folder or not path.is_file() or name.startswith("."):
+        raise StateError(f"없는 내보내기 파일: {name}")
+    return path.read_bytes()
+
+
+def list_files(project: str) -> list[dict]:
+    folder = layout.exports_dir(layout.check_id(project, "프로젝트"))
+    files = sorted(path for path in folder.iterdir() if path.is_file() and not path.name.startswith(".")) if folder.is_dir() else []
+    return [{"file": path.name, "bytes": path.stat().st_size, "format": path.suffix.lstrip(".")} for path in files]
+
+
+def as_text(content: bytes) -> str:
+    return content.decode("utf-8-sig")
+
+

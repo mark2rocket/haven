@@ -332,9 +332,15 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     changes.put("naming_rules", {"codes": {"channel": {"kakao": None}}}, USER, project="acme")  # contract.changed + stale
     with acme.write(Ctx(actor="agent", agent="haven-cmo", run_id="run_9")) as tx:
         tx.emit("thread.linked", {"kind": "thread", "id": "session-1"}, detail={"agent": "haven-cmo", "artifact_id": brief, "version": 1})
-        for action in ("task.linked", "check.failed", "citation.broken", "tool.denied", "connector.connected",
+        for action in ("check.failed", "citation.broken", "tool.denied", "connector.connected",
                        "connector.disconnected", "access.changed", "import.completed", "export.completed"):
             tx.emit(action, {"kind": "audit", "id": action})  # 감사 기록만 남는 줄
+    from conftest import FakeBoard
+
+    from haven_marketing.runner import engine
+
+    engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=FakeBoard())  # run.updated, task.linked
+    engine.start("brief.create", "acme", {"request": "y"}, engine.Caller(actor="agent", agent="haven-cmo"))  # step.updated
 
     lines = [json.loads(line) for line in layout.state_log_file("acme").read_text(encoding="utf-8").splitlines()]
     assert {line["action"] for line in lines} == set(enums.values("log_action"))
@@ -342,7 +348,8 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     assert {line["detail"]["event"] for line in lines if line["action"] == "approval.resolved"} == set(enums.values("approval_event"))
 
     live = dump_index()
-    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor"))
+    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "run",
+                                         "step_result", "task_extra", "log_cursor"))
     delete_index()
     assert index.reindex()["projects"] == {"acme": len(lines)}
     assert dump_index() == live

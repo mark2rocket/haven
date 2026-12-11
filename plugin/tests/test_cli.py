@@ -111,3 +111,55 @@ def test_doctor_reindex_reports_a_damaged_log_as_exit_1(profiles, use, capsys):
     layout.state_log_file("acme").write_text("{broken}\n", encoding="utf-8")
     assert _run("doctor", reindex=True) == 1
     assert "읽을 수 없다" in capsys.readouterr().err
+
+
+# ---- run: 인자만으로 실행을 시작한다(루틴·예약의 진입점) ----
+
+
+def _json(capsys) -> dict:
+    import json
+
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+ITEMS = [{"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"},
+          "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social"}]
+
+
+def test_run_starts_a_routine_run_from_arguments_that_stops_at_the_gate_with_routine_cards(profiles, use, acme, board, capsys, monkeypatch, tmp_path):
+    """AC14(c2): `hermes haven run` 은 대화 없이 인자만으로 돈다. 승인은 하지 않는다: 게이트에서 멈추고 출처가 routine 인 카드가 뜬다."""
+    import json
+
+    from conftest import approved_brief
+
+    from haven_marketing.approvals import cards
+    from haven_marketing.runner import inbox
+
+    use(profiles)
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    approved_brief(acme)
+    args_file = tmp_path / "args.json"
+    args_file.write_text(json.dumps({"items": ITEMS}), encoding="utf-8")
+
+    assert _run("run", playbook="tracking.build", project="acme", run_args="{}", args_file=args_file, origin="routine") == 0
+
+    reply = _json(capsys)
+    assert (reply["status"], reply["step"], reply["kanban_task_id"]) == ("waiting_human", "approve", None)
+    assert board.cards == {}  # judge 단계가 없는 루틴은 칸반 카드도, 모델 호출도 없다
+    opened = [cards.get(acme, approval_id) for approval_id in reply["reason"]["approval_ids"]]
+    assert [(card["status"], card["origin"]) for card in opened] == [("pending", "routine"), ("pending", "routine")]
+    assert [(item["tag"], item["origin"]) for item in inbox.items("acme")] == [("approval", "routine"), ("approval", "routine")]
+
+    # judge 단계가 있는 플레이북은 담당 에이전트의 카드에 실린다.
+    assert _run("run", playbook="brief.create", project="acme", run_args='{"request": "분기 브리프"}', args_file=None, origin="routine") == 0
+    queued = _json(capsys)
+    assert queued["status"] == "queued" and board.cards[queued["kanban_task_id"]]["assignee"] == "haven-cmo"
+
+
+def test_run_refusals_are_exit_1_with_one_line(profiles, use, acme, board, capsys, monkeypatch):
+    use(profiles)
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    assert _run("run", playbook="tracking.build", project="acme", run_args='{"items": []}', args_file=None, origin="routine") == 1
+    assert "인자가 맞지 않는다" in capsys.readouterr().err
+    assert _run("run", playbook="tracking.build", project="acme", run_args="{nope", args_file=None, origin="routine") == 1
+    assert capsys.readouterr().err.startswith("✗ ")

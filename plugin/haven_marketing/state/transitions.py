@@ -28,3 +28,25 @@ OPEN_CARD = ("pending", "drifted")  # 사람을 기다리는 카드. 산출물�
 # 사람(actor=user)만 일으키는 전이. 에이전트·시스템이 낸 줄은 리듀서가 거부한다(부록 C.3).
 HUMAN_CAUSES = frozenset({"approved", "changes_requested", "approved_as_is"})
 HUMAN_EVENTS = frozenset({"approve", "request_changes", "approve_as_is"})
+
+# 실행(부록 C.4): 원인 키 → (출발 상태들, 도착 상태). 출발의 None 은 "아직 없음"(생성)이다.
+RUN_TRANSITIONS: dict[str, tuple[frozenset[str | None], str]] = {
+    "created": (frozenset({None}), "queued"),
+    "started": (frozenset({"queued"}), "running"),
+    "step_changed": (frozenset({"running"}), "running"),
+    "gate_reached": (frozenset({"running"}), "waiting_human"),
+    "input_needed": (frozenset({"running"}), "waiting_human"),
+    "gate_approved": (frozenset({"waiting_human"}), "running"),
+    "changes_requested": (frozenset({"waiting_human"}), "running"),
+    "changes_need_input": (frozenset({"waiting_human"}), "waiting_human"),
+    "retried": (frozenset({"waiting_human"}), "running"),
+    "skipped": (frozenset({"waiting_human"}), "running"),
+    "interrupted": (frozenset({"queued", "running", "waiting_human"}), "interrupted"),
+    "resumed": (frozenset({"interrupted"}), "running"),
+    "completed": (frozenset({"running"}), "succeeded"),
+    "failed": (frozenset({"queued", "running"}), "failed"),
+    "cancelled": (frozenset({"queued", "running", "waiting_human", "interrupted"}), "cancelled"),
+}
+ENDED_RUN = frozenset({"succeeded", "failed", "cancelled"})
+# 자동 재시도 예산(부록 C.4): 단계 유형 → 실패 뒤 실행기가 스스로 다시 시키는 횟수.
+RETRY_BUDGET = {"judge": 2, "call": 1, "code": 0}

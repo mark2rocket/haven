@@ -18,10 +18,12 @@ log = logging.getLogger("haven_marketing")
 
 
 def register(ctx) -> None:
-    from haven_marketing import LOCKED_TOOLSETS, cli, compat, hermes_host
+    from haven_marketing import BLOCKED_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, cli, compat, hermes_host
+    from haven_marketing.hooks import answer_format
     from haven_marketing.hooks.tool_guard import make_tool_guard
     from haven_marketing.roster import load_roster
-    from haven_marketing.runner import agent_tools
+    from haven_marketing.runner import agent_tools, engine, threads
+    from haven_marketing.state.workspace import Ctx, Workspace
 
     # `hermes haven doctor` 는 호환되지 않는 Hermes 에서도 떠야 원인을 알려 줄 수 있다.
     if callable(getattr(ctx, "register_cli_command", None)):
@@ -36,8 +38,28 @@ def register(ctx) -> None:
         return
 
     roster = load_roster()
+
+    def haven_run_task() -> bool:
+        task_id = hermes_host.kanban_worker_task()
+        return task_id is not None and engine.find_by_task(task_id) is not None
+
+    def log_denied(tool_name: str, profile: str, session_id: str | None) -> None:
+        """거부를 그 세션이 이어진 프로젝트의 로그에 남긴다(부록 J의 tool.denied). 프로젝트를 모르면 남길 곳이 없다."""
+        task_id = hermes_host.kanban_worker_task()
+        found = engine.find_by_task(task_id) if task_id else None
+        project = found[0] if found else threads.project_of(session_id)
+        if project is not None:
+            with Workspace(project).write(Ctx(actor="agent", agent=profile, run_id=found[1]["id"] if found else None)) as tx:
+                tx.emit("tool.denied", {"kind": "tool", "id": tool_name}, result="refused", detail={"session_id": session_id})
+
     ctx.register_hook(
         "pre_tool_call",
-        make_tool_guard(hermes_host.active_profile, roster.profile_names(), hermes_host.tool_names(LOCKED_TOOLSETS)),
+        make_tool_guard(
+            hermes_host.active_profile, roster.profile_names(),
+            hermes_host.tool_names(LOCKED_TOOLSETS) | frozenset(BLOCKED_TOOLS),
+            kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
+        ),
     )
+    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, roster.profile_names()))
+    ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(roster))
     agent_tools.register(ctx, roster)

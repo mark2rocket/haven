@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import LOCKED_TOOLSETS, PLUGIN_NAME, compat, hermes_host, read_yaml
+from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, compat, hermes_host, read_yaml
 from ..roster import Roster
 from ..state import layout
 from . import install_record
@@ -64,7 +64,7 @@ def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVe
             continue
         config = _config(home / "config.yaml")
         disabled = (config.get("agent") or {}).get("disabled_toolsets") or []
-        missing = [toolset for toolset in LOCKED_TOOLSETS if toolset not in disabled]
+        missing = [toolset for toolset in (*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS) if toolset not in disabled]
         faults = []
         if not (home / "plugins" / PLUGIN_NAME / "plugin.yaml").is_file():
             faults.append("플러그인 연결 없음")
@@ -74,5 +74,36 @@ def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVe
             faults.append(f"켜져 있으면 안 되는 도구셋: {', '.join(missing)}")
         if ((config.get("tools") or {}).get("tool_search") or {}).get("enabled") != "off":
             faults.append("Haven 도구가 모델에 바로 보이지 않음 (tools.tool_search.enabled 가 off 가 아님)")
+        if (config.get("plugins") or {}).get("isolation") not in (None, "in_process"):
+            # 플러그인이 다른 프로세스에서 돌면 "누가 불렀는가"(활성 프로필)를 알 수 없다.
+            faults.append("plugins.isolation 이 in_process 가 아님")
         checks.append(Check(f"프로필 {agent.profile}", not faults, "; ".join(faults) or "정상"))
+    checks += _state_checks()
+    return checks
+
+
+def _state_checks() -> list[Check]:
+    """Haven 데이터: 프로젝트마다 로그가 재생되는지와 버전 파일이 기록한 해시와 같은지, 끊긴 전역 계약 변경이 남았는지."""
+    from ..contracts import changes
+    from ..runner import engine
+    from ..state import projects, versions
+    from ..state.log import LogCorrupt
+    from ..state.workspace import StateError, Workspace
+
+    checks = []
+    try:
+        pending = changes.finish_pending()["pending"]  # 끊긴 변경을 이어서 끝낸다(부록 G)
+        detail = "; ".join(f"{change}: {', '.join(slugs)}" for change, slugs in pending.items())
+        checks.append(Check("전역 계약 변경", not pending, f"줄을 남기지 못한 프로젝트가 있다 ({detail})" if pending else "끊긴 변경 없음"))
+    except (LogCorrupt, StateError, OSError) as error:
+        checks.append(Check("전역 계약 변경", False, str(error)))
+    for meta in projects.list_all():
+        slug = meta["slug"]
+        try:
+            problems = versions.verify(Workspace(slug))
+            waiting = [run for run in engine.list_runs(slug, active_only=True) if run["status"] in ("waiting_human", "interrupted")]
+            detail = "; ".join(problems) or f"정상 (사람을 기다리는 실행 {len(waiting)}개)"
+            checks.append(Check(f"프로젝트 {slug}", not problems, detail))
+        except (LogCorrupt, StateError, OSError) as error:
+            checks.append(Check(f"프로젝트 {slug}", False, f"{error} (`hermes haven doctor --reindex` 로 인덱스를 다시 만든다)"))
     return checks
