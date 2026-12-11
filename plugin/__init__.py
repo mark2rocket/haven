@@ -18,7 +18,7 @@ log = logging.getLogger("haven_marketing")
 
 
 def register(ctx) -> None:
-    from haven_marketing import ALLOWED_HERMES_TOOLS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, cli, compat, hermes_host
+    from haven_marketing import ALLOWED_HERMES_TOOLS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, agents, cli, compat, hermes_host
     from haven_marketing.hooks import answer_format
     from haven_marketing.hooks.tool_guard import make_tool_guard
     from haven_marketing.roster import load_roster
@@ -38,6 +38,7 @@ def register(ctx) -> None:
         return
 
     roster = load_roster()
+    agents.read_standing()  # 읽을 수 없는 로스터·설치 기록이면 여기서 멈춘다. 뒤의 훅은 마지막으로 읽은 값으로 버틴다
 
     def haven_run_task() -> bool:
         task_id = hermes_host.kanban_worker_task()
@@ -55,11 +56,11 @@ def register(ctx) -> None:
     ctx.register_hook(
         "pre_tool_call",
         make_tool_guard(
-            hermes_host.active_profile, roster.profile_names(),
+            hermes_host.active_profile, agents.standing,
             frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
             kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
         ),
     )
-    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, roster.profile_names()))
-    ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(roster))
+    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, agents.standing))
+    ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(lambda profile: load_roster().id_of(profile)))
     agent_tools.register(ctx, roster)

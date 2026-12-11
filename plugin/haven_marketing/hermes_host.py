@@ -146,9 +146,11 @@ class ProfileHost:
     def profile_exists(self, name: str) -> bool:
         return self.profile_dir(name).is_dir()
 
-    def create_profile(self, name: str, description: str) -> None:
+    def create_profile(self, name: str, description: str, clone_from: str | None = None) -> None:
         # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
-        self._profile_command("create", name, "--no-alias", "--description", description)
+        # --clone-from: 그 프로필의 config.yaml·.env·SOUL.md·스킬을 옮긴다(메신저 채널은 옮기지 않는다).
+        clone = ["--clone-from", clone_from] if clone_from else []
+        self._profile_command("create", name, "--no-alias", "--description", description, *clone)
 
     def delete_profile(self, name: str) -> None:
         try:

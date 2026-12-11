@@ -2,8 +2,9 @@
 
 setup 이 Hermes에 쓰는 것 (PRD §2.1)
 - 루트 설정 파일: 플러그인 활성화, 스킬 경로, (지정하면) 칸반 디스패처 주기. state.json 에 기록한다.
-- 프로필 4개: 로스터에서 만든다. 프로필마다 플러그인을 연결·활성화하고 금지 도구셋을 끈다.
+- 로스터의 에이전트마다 프로필 하나(기본 4개와 사용자가 더한 것). 프로필마다 플러그인을 연결·활성화하고 금지 도구셋을 끈다.
   플러그인의 도구와 훅은 프로필 단위로 로드되므로 프로필마다 필요하다.
+  사용자가 화면에서 더한 에이전트(haven_marketing.agents)도 같은 함수(`ensure_profile`)로 만들고 state.json 에 기록한다.
 
 uninstall 은 state.json 에 적힌 것만 되돌린다. Haven 데이터(~/.haven/workspaces 등)는 건드리지 않는다.
 """
@@ -26,7 +27,7 @@ class Profiles(Protocol):
     def root(self) -> Path: ...
     def profile_dir(self, name: str) -> Path: ...
     def profile_exists(self, name: str) -> bool: ...
-    def create_profile(self, name: str, description: str) -> None: ...
+    def create_profile(self, name: str, description: str, clone_from: str | None = None) -> None: ...
     def delete_profile(self, name: str) -> None: ...
 
 
@@ -93,16 +94,31 @@ def _profile_plugin_link(profiles: Profiles, name: str) -> Path:
     return profiles.profile_dir(name) / "plugins" / PLUGIN_NAME
 
 
-def _profile_writes(skills_dir: Path | None) -> ConfigWrites:
+def _profile_writes(skills_dirs: list[str]) -> ConfigWrites:
     writes = ConfigWrites(
         list_adds={"plugins.enabled": [PLUGIN_NAME], "agent.disabled_toolsets": [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]},
         # Hermes는 플러그인 도구를 기본으로 "필요할 때 불러오는 도구"로 돌려 모델의 도구 목록에서 뺀다.
         # Haven 에이전트는 Haven 도구를 매번 써야 하므로 목록에 바로 보이게 한다.
         sets={"tools.tool_search.enabled": "off"},
     )
-    if skills_dir is not None:
-        writes.list_adds["skills.external_dirs"] = [str(skills_dir.resolve())]  # 스킬 경로는 프로필별 설정이다
+    if skills_dirs:
+        writes.list_adds["skills.external_dirs"] = list(skills_dirs)  # 스킬 경로는 프로필별 설정이다
     return writes
+
+
+def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None) -> bool:
+    """Haven 프로필 하나를 있게 하고 구성한다: 플러그인 연결, 금지 도구셋 끔, setup 이 등록한 스킬 경로.
+    새로 만들었으면 True. `clone_from` 은 새로 만들 때만 쓰인다(그 프로필의 설정을 옮긴 뒤 Haven 의 값을 다시 쓴다)."""
+    created = not profiles.profile_exists(name)
+    if created:
+        # 만들기 전에 기록한다. 도중에 끊겨도 다음 실행이 이 프로필을 Haven 것으로 안다(uninstall 이 지운다).
+        state["profiles"][name] = {"created": True}
+        install_record.save_state(state)
+        profiles.create_profile(name, description, **({"clone_from": clone_from} if clone_from else {}))
+    _link_plugin(_profile_plugin_link(profiles, name))
+    install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", _profile_writes(state.get("skills_dirs", [])))
+    _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
+    return created
 
 
 def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
@@ -123,23 +139,18 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
 
     root_writes = ConfigWrites(list_adds={"plugins.enabled": [PLUGIN_NAME]})
     skills_dir = options.skills_dir or packaged_skills_dir()
-    if skills_dir is not None:
-        root_writes.list_adds["skills.external_dirs"] = [str(skills_dir.resolve())]
+    # 프로필에도 같은 경로를 쓴다. 나중에 더하는 에이전트가 같은 값을 받도록 기록에 둔다.
+    state["skills_dirs"] = [str(skills_dir.resolve())] if skills_dir is not None else []
+    if state["skills_dirs"]:
+        root_writes.list_adds["skills.external_dirs"] = list(state["skills_dirs"])
     if options.dispatch_interval is not None:
         root_writes.sets["kanban.dispatch_interval_seconds"] = options.dispatch_interval
     install_record.write_root_config(state, root / "config.yaml", root_writes)
     report.add(f"설정 기록: {root / 'config.yaml'}")
 
     for agent in roster.agents:
-        if not profiles.profile_exists(agent.profile):
-            # 만들기 전에 기록한다. 도중에 끊겨도 다음 실행이 이 프로필을 Haven 것으로 안다.
-            state["profiles"][agent.profile] = {"created": True}
-            install_record.save_state(state)
-            profiles.create_profile(agent.profile, agent.description)
+        if ensure_profile(profiles, state, agent.profile, agent.description):
             report.add(f"프로필 생성: {agent.profile}")
-        _link_plugin(_profile_plugin_link(profiles, agent.profile))
-        install_record.apply_writes(profiles.profile_dir(agent.profile) / "config.yaml", _profile_writes(skills_dir))
-        _carry_managed_marker(root, profiles.profile_dir(agent.profile))
         report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join((*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS))})")
 
     state["plugin_version"] = str(manifest()["version"])

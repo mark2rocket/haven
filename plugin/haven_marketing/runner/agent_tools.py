@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Callable
 
-from .. import hermes_host, playbooks
+from .. import agents, hermes_host, playbooks
 from ..calc import CalcError
 from ..browser import research
 from ..contracts import artifact_types, store
@@ -120,14 +120,13 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
 
 def register(ctx, roster: Roster) -> None:
     cmo_profile = roster.by_id("cmo").profile
-    haven_profiles = roster.profile_names()
     board = hermes_host.KanbanBoard(dispatch_tool=ctx.dispatch_tool)
 
     def is_cmo() -> bool:
         return hermes_host.active_profile() == cmo_profile
 
     def is_haven_agent() -> bool:
-        return hermes_host.active_profile() in haven_profiles
+        return agents.standing(hermes_host.active_profile()) == agents.ACTIVE
 
     def is_haven_worker() -> bool:
         return is_haven_agent() and hermes_host.kanban_worker_task() is not None

@@ -14,7 +14,7 @@
 ├── runtime/                         # Path A 전용 Hermes 홈 (HERMES_HOME)
 ├── state.json                       # Haven이 Hermes에 쓴 설정 기록 (제거 시 복원용)
 ├── config/
-│   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본
+│   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본 (사용자가 더하거나 끈 에이전트 포함, B절)
 │   ├── settings.json                # 전역 설정 (답변 형식 H절, 정체 임계치 C.1)
 │   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
@@ -41,7 +41,7 @@
 - Path A에서 LLM 키와 모델은 Haven이 `runtime/`의 `.env`와 설정 파일에 직접 쓴다. `.managed` 표식이 Hermes의 설정 화면·명령을 막기 때문이다(PRD §2.2).
 - 설치 기록(`state.json`)은 계정에 하나다. 한 계정에 Path A와 Path B를 함께 설치하는 것은 MVP에서 지원하지 않는다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부한다.
 - `~/.haven` 밖에 Haven 앱이 쓰는 자리: `~/Library/Preferences/com.haven.desktop.plist` (macOS가 앱마다 두는 환경설정 파일). Hermes 설치기가 `HERMES_HOME` 밖에 쓰는 경로는 PRD §2.2의 알려진 한계에 있다.
-- **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(프로필 4개, 설정 값)을 `state.json` 기록대로 되돌린다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5).
+- **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(기본 프로필 4개와 사용자가 더한 에이전트의 프로필, 설정 값)을 `state.json` 기록대로 되돌린다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5).
 
 ## B. 데이터 모델 (SQLite 인덱스)
 
@@ -70,6 +70,12 @@
   - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서처의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
   - **회수는 즉시, 부여는 다음 세션부터**: Haven 도구는 호출마다 권한표를 읽는다. 회수하면 다음 호출부터 거부한다. 부여는 그 뒤에 시작한 세션에서 통한다. 세션의 시작은 그 세션이 그 프로젝트에 처음 이어진 때(ThreadLink의 가장 이른 `created_at`: 그 프로젝트에서 Haven 도구를 처음 부른 때)이고, 그 뒤에 받은 권한으로는 그 세션에서 열 수 없다. 칸반 작업자는 뜰 때마다 새 세션이다. `call` 단계는 세션이 아니라서 부를 때의 권한표만 본다(회수도 부여도 다음 시도부터 통한다).
   - 연동·권한의 변화(`connector.*`, `access.changed`)는 전역 로그가 없어 프로젝트마다 그 프로젝트의 로그에 감사 줄로 남긴다(J절).
+- **에이전트 관리** (M2, PRD §4.2, AC13). 에이전트의 원본은 로스터다. 배포된 `profiles/roster.yaml`이 기본 4개이고, 사용자가 더하거나 끄면 `config/roster.yaml`에 적으며 그 파일이 있으면 그것이 원본이다. 한 줄은 `{ id, profile, name, description, disabled? }`.
+  - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 원본 프로필의 Hermes 설정(모델·SOUL·스킬)을 옮긴 뒤 Haven의 값을 다시 쓴다. 연동 권한과 답변 형식 덮어쓰기는 옮기지 않는다: 새 에이전트의 권한은 전부 `none`이다. 금지 도구셋을 켜는 인자는 없다(받는 항목은 `id`, `name`, `description`뿐이고 그 밖은 `400`).
+  - **Haven 프로필의 판정은 호출마다 한다**: 로스터의 프로필과 `state.json`에 Haven이 만들었다고 적힌 프로필이다. 이미 떠 있는 게이트웨이와 작업자도 나중에 더한 에이전트에 F절의 도구 정책(기본 거부)을 건다. 로스터에 없고 기록에만 남은 프로필은 꺼진 것으로 본다. 두 파일을 읽지 못하면 마지막으로 읽은 값을 쓴다.
+  - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 그 에이전트가 담당인 플레이북은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 맡겨진 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 맡길 수 없고 브리프를 만들 수 없다).
+  - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
+  - 에이전트 변경은 로그 줄을 남기지 않는다(전역 로그가 없다. 원본은 로스터와 `state.json`이다).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
 채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`다(M1 확정). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0). 연결은 Haven이 `thread.linked` 줄로 남긴다: ① 화면이 프로젝트 안에서 채팅 세션을 만들 때(`POST /projects/{id}/threads`), ② 에이전트가 그 세션에서 Haven 도구를 부를 때(`haven_start`는 실행을, `haven_read`는 읽은 산출물 버전을, 작업자의 `haven_next`·`haven_submit`은 맡은 실행을 잇는다). 도구 처리 함수가 받는 `session_id`와 활성 프로필 이름은 앱 채팅(`/api/ws`)·CLI 채팅·칸반 작업자에서 모두 맞는 값이다(M1 확인됨). 어느 프로젝트에도 이어지지 않은 세션은 프로젝트 축에 나타나지 않는다.
@@ -307,7 +313,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
 
-**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 목록은 아래 M2 표에 있다. 가져오기와 에이전트 추가는 그것을 만드는 노드가 더한다)
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에 있다. 가져오기는 그것을 만드는 노드가 더한다)
 
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
@@ -376,7 +382,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /connectors/{id}/domains` | `{ allow[], block[] }` (도메인 이름. 하위 도메인은 저절로 포함된다) | `GET`과 같다 |
 | `GET /access` | — | `{ grants[{ agent, connector_id, level, updated_at }], grantable[] }`. 로스터의 에이전트 × 모든 연동. `grantable[]`은 지금 줄 수 있는 수준이다(MVP는 `none`, `read`) |
 | `PUT /access` | `{ agent, connector_id, level }` | `{ agent, connector_id, level, updated_at, events[] }`. 회수는 바로, 부여는 다음 세션부터 통한다(B절) |
-| `GET /agents` | — | `{ agents[{ id, profile, name, description, installed, model, active_runs, access[{ connector_id, level }] }] }`. `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
+| `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, installed, model, active_runs, access[{ connector_id, level }] }] }`. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가, `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
+| `POST /agents` | `{ id, name, description? }` (그 밖의 항목은 `400`) | `GET /agents`의 `agents[]` 한 항목. 에이전트를 더한다(B절의 에이전트 관리): 프로필 `haven-<id>`를 만들고 구성한다. 연동 권한은 전부 `none`. 이미 있는 ID·프로필 이름은 `409`, Haven이 설치돼 있지 않으면 `409` |
+| `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 프로필 설정(모델·SOUL·스킬)을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
+| `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
+| `POST /agents/{name}/enable` | — | `GET /agents`의 `agents[]` 한 항목. 다시 켠다 |
 | `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
 | `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, intact, has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
 | `POST /evidence/{id}/confirm` | — | `Evidence` + `{ meta, text, intact, has_snapshot, has_screenshot, events[] }`. 사용자의 "확인함": 등급이 L3이 된다. 파일이 저장한 뒤 바뀐 증거는 확인할 수 없다(`409`) |
@@ -398,7 +408,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록. 증거는 `{ evidence_id, level, source_uri, via, sensitive, captured_at, intact, error, content }`이고 `content`는 K절의 신뢰할 수 없는 데이터 포장이다. `intact`가 false인 증거(파일이 저장 뒤 바뀜)는 사실의 근거로 쓸 수 없다 |
 | `haven_research_open` | 전원에게 보이고, 부를 때마다 권한표로 확인한다(읽기 권한이 없으면 거부하고 `tool.denied`를 남긴다) | K절의 `open`. `{ project, url, screenshot? }` → `{ evidence_id, level, url, final_url, via, sensitive, fallback, content }`. 그 페이지만 못 읽었으면 `{ evidence_id, level: "L0", url, via, error }` |
 
-**도구 정책** (Haven 프로필 4개 모두. **기본 거부**: 아래 "허용" 줄에 없는 도구는 `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. Hermes가 나중에 더하는 도구, MCP 도구, 누가 프로필 설정에서 다시 켠 도구셋의 도구도 같다. 사용자의 다른 프로필은 건드리지 않는다. 목록의 원본은 `plugin/haven_marketing/__init__.py`이고 테스트가 이 표와 대조한다)
+**도구 정책** (모든 Haven 프로필: 기본 4개와 사용자가 더한 에이전트. 판정은 호출마다 한다(B절의 에이전트 관리). **기본 거부**: 아래 "허용" 줄에 없는 도구는 `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. Hermes가 나중에 더하는 도구, MCP 도구, 누가 프로필 설정에서 다시 켠 도구셋의 도구도 같다. 사용자의 다른 프로필은 건드리지 않는다. 목록의 원본은 `plugin/haven_marketing/__init__.py`이고 테스트가 이 표와 대조한다)
 
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|

@@ -12,13 +12,17 @@ from haven_marketing.roster import load_roster
 from haven_marketing.runner import engine
 
 HAVEN = frozenset({"haven-cmo", "haven-producer"})
+
+
+def STANDING(profile: str) -> str | None:
+    return "active" if profile in HAVEN else None
 ALLOWED = frozenset({"haven_next", "kanban_show"})
 BLOCKED = frozenset({"terminal", "write_file", "execute_code", "delegate_task"})
 TERMINAL = frozenset(KANBAN_TERMINAL_TOOLS)
 
 
 def _guard(profile: str, *, on_run_card: bool = False, denied: list | None = None):
-    return make_tool_guard(lambda: profile, HAVEN, ALLOWED, kanban_terminal_tools=TERMINAL, haven_run_task=lambda: on_run_card,
+    return make_tool_guard(lambda: profile, STANDING, ALLOWED, kanban_terminal_tools=TERMINAL, haven_run_task=lambda: on_run_card,
                            on_denied=None if denied is None else lambda *call: denied.append(call))
 
 
@@ -63,7 +67,7 @@ def test_a_failing_denial_record_does_not_let_the_call_through():
     def explode(*_):
         raise OSError("디스크 가득")
 
-    guard = make_tool_guard(lambda: "haven-cmo", HAVEN, ALLOWED, on_denied=explode)
+    guard = make_tool_guard(lambda: "haven-cmo", STANDING, ALLOWED, on_denied=explode)
     assert guard(tool_name="terminal")["action"] == "block"
 
 

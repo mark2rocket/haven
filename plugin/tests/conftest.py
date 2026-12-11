@@ -158,11 +158,12 @@ class FakeProfiles:
     def profile_exists(self, name: str) -> bool:
         return self.profile_dir(name).is_dir()
 
-    def create_profile(self, name: str, description: str) -> None:
+    def create_profile(self, name: str, description: str, clone_from: str | None = None) -> None:
         self.profile_dir(name).mkdir(parents=True)
-        (self.profile_dir(name) / "config.yaml").write_text(
-            "model:\n  default: some-model\nplugins:\n  enabled:\n    - google\n", encoding="utf-8"
-        )
+        config = "model:\n  default: some-model\nplugins:\n  enabled:\n    - google\n"
+        if clone_from is not None:  # Hermes의 --clone-from: 그 프로필의 설정 파일을 옮긴다
+            config = (self.profile_dir(clone_from) / "config.yaml").read_text(encoding="utf-8")
+        (self.profile_dir(name) / "config.yaml").write_text(config, encoding="utf-8")
         self.created.append(name)
 
     def delete_profile(self, name: str) -> None:

@@ -17,6 +17,10 @@ USER = Ctx(actor="user")
 HAVEN = frozenset({"haven-cmo", "haven-researcher"})
 
 
+def STANDING(profile: str) -> str | None:
+    return "active" if profile in HAVEN else None
+
+
 def test_the_default_format_is_the_appendix_one():
     from appendix import section
 
@@ -47,7 +51,7 @@ def test_settings_of_the_wrong_shape_are_refused(bad):
 
 
 def test_the_prompt_section_carries_only_the_rules_that_are_on(acme):
-    section = answer_format.make_section(load_roster())
+    section = answer_format.make_section(load_roster().id_of)
     text = section({"profile_name": "haven-cmo", "session_id": "s1"})
     assert all(word in text for word in ("결론을 첫 문단에", "[E:<evidence_id>]", "추론(inference)", "핵심 요약", "100자 미만"))
 
@@ -73,7 +77,7 @@ def _evidence(evidence_id: str) -> None:
 def test_a_chip_pointing_at_missing_evidence_is_logged_as_a_broken_citation_and_the_answer_is_not_blocked(acme):
     _evidence("ev_real")
     threads.link("acme", "chat-1", Ctx(actor="user"))
-    check = answer_format.make_citation_check(lambda: "haven-researcher", HAVEN)
+    check = answer_format.make_citation_check(lambda: "haven-researcher", STANDING)
     answer = "가격이 핵심이다 [E:ev_real]. 경쟁사는 12% 올렸다 [E:ev_made_up] [E:ev_made_up], 출처 [E:../../etc] 참고."
 
     assert answer_format.broken_citations(answer, "acme") == ["ev_made_up", "../../etc"]
@@ -86,5 +90,5 @@ def test_a_chip_pointing_at_missing_evidence_is_logged_as_a_broken_citation_and_
     before = len(read_log())
     check(session_id="chat-1", assistant_response="모두 확인했다 [E:ev_real].")  # 깨진 칩이 없으면 남기지 않는다
     check(session_id="unlinked", assistant_response="[E:ev_made_up]")  # 프로젝트에 이어지지 않은 세션
-    answer_format.make_citation_check(lambda: "default", HAVEN)(session_id="chat-1", assistant_response="[E:ev_made_up]")
+    answer_format.make_citation_check(lambda: "default", STANDING)(session_id="chat-1", assistant_response="[E:ev_made_up]")
     assert len(read_log()) == before

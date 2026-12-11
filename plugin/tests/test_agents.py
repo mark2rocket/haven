@@ -1,0 +1,288 @@
+"""에이전트 관리(PRD §4.2, AC13): 더하기·복제·끄기·켜기. 새 에이전트의 권한은 전부 none 이고,
+금지 도구는 떠 있는 프로세스에서도, API 로도 켤 수 없다. 더한 프로필은 설치 기록에 남아 uninstall 이 지운다."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+from conftest import TOOLSET_TOOLS
+
+from haven_marketing import ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS
+from haven_marketing import PLUGIN_NAME, agents, hermes_host, plugin_dir, read_yaml
+from haven_marketing.cli import install_record, provision
+from haven_marketing.cli.provision import SetupOptions
+from haven_marketing.connectors import access
+from haven_marketing.roster import load_roster
+from haven_marketing.runner import engine
+from haven_marketing.state import layout
+from haven_marketing.state.workspace import StateError
+
+OPTIONS = SetupOptions(skills_dir=Path(__file__).parent / "fixtures" / "skills")
+BUILTIN = ["haven-cmo", "haven-researcher", "haven-planner", "haven-producer"]
+ANALYST = {"id": "analyst", "name": "분석가", "description": "성과 표를 읽고 요약한다."}
+BANNED = ("terminal", "execute_code", "write_file", "patch", "browser_exec", "manage_connections", "web_search")
+
+
+@pytest.fixture
+def installed(profiles, monkeypatch):
+    """Haven 이 설치된 Hermes: 기본 프로필 4개. REST 가 쓰는 프로필 손잡이는 가짜 저장소다."""
+    provision.setup(profiles, load_roster(), OPTIONS)
+    monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
+    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
+    return profiles
+
+
+def registered_guard(board, monkeypatch):
+    """플러그인이 실제로 올리는 차단 훅(지금 로스터로 등록한다)."""
+    spec = importlib.util.spec_from_file_location("haven_plugin_entry", Path(hermes_host.__file__).parent.parent / "__init__.py")
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+
+    hooks: dict[str, list] = {}
+
+    class Context:
+        def register_hook(self, name, hook) -> None:
+            hooks.setdefault(name, []).append(hook)
+
+        def register_tool(self, **_) -> None: ...
+        def register_cli_command(self, **_) -> None: ...
+        def register_system_prompt_section(self, *_, **__) -> None: ...
+        def dispatch_tool(self, name, args, **_):
+            raise AssertionError
+
+    entry.register(Context())
+    (guard,) = hooks["pre_tool_call"]
+    return guard
+
+
+def blocked(guard, tool: str) -> bool:
+    verdict = guard(tool_name=tool, args={}, session_id="s1")
+    return verdict is not None and verdict["action"] == "block"
+
+
+# ---- 떠 있는 프로세스의 차단 훅 ----
+
+
+def test_an_agent_added_after_the_plugin_loaded_is_under_the_default_deny_guard_at_once(installed, hermes, board, monkeypatch):
+    """게이트웨이는 에이전트를 더하기 전에 떠 있다. 그 프로세스의 훅이 새 프로필을 Haven 것으로 알아야 한다."""
+    guard = registered_guard(board, monkeypatch)  # 기본 4개만 있을 때 올린 훅
+    hermes.profile = "haven-analyst"
+    assert not blocked(guard, "terminal"), "아직 Haven 프로필이 아니다(사용자의 다른 프로필은 건드리지 않는다)"
+
+    agents.add(installed, agent_id="analyst", name="분석가")
+
+    every_hermes_tool = {tool for tools in TOOLSET_TOOLS.values() for tool in tools}
+    passing = {tool for tool in every_hermes_tool if not blocked(guard, tool)}
+    # 기본 4개와 같다: 허용 목록, 그리고 Haven 실행이 아닌 카드의 작업자가 쓰는 종료 도구.
+    assert passing == {*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} & every_hermes_tool
+    for tool in BANNED:
+        assert blocked(guard, tool), tool
+    for tool in HAVEN_TOOLS:
+        assert not blocked(guard, tool), tool
+
+
+def test_a_profile_haven_created_but_the_roster_no_longer_lists_stays_blocked(installed, hermes, board, monkeypatch):
+    """로스터를 손으로 고쳐 에이전트를 빼도(또는 사용자 로스터를 지워도) Haven 이 만든 프로필은 풀리지 않는다."""
+    agents.add(installed, agent_id="analyst", name="분석가")
+    guard = registered_guard(board, monkeypatch)
+    hermes.profile = "haven-analyst"
+
+    layout.roster_file().unlink()  # 배포된 원본(기본 4개)으로 돌아간다
+
+    assert agents.standing("haven-analyst") == "disabled" and agents.standing("default") is None
+    assert blocked(guard, "terminal") and blocked(guard, "haven_read")
+
+
+def test_a_roster_that_cannot_be_read_keeps_the_last_known_agents_guarded(installed, hermes, board, monkeypatch):
+    agents.add(installed, agent_id="analyst", name="분석가")
+    guard = registered_guard(board, monkeypatch)
+    hermes.profile = "haven-analyst"
+
+    layout.roster_file().write_text("agents: [깨진 YAML", encoding="utf-8")
+
+    assert agents.standing("haven-analyst") == "active"  # 예외 없이 마지막으로 읽은 값
+    assert blocked(guard, "terminal") and not blocked(guard, "haven_read")
+
+
+# ---- 더하기 ----
+
+
+def test_adding_an_agent_creates_a_locked_profile_with_no_access(api, installed):
+    added = api.post("/agents", ANALYST)
+
+    listed = {agent["id"]: agent for agent in api.get("/agents")["agents"]}
+    assert list(listed) == ["cmo", "researcher", "planner", "producer", "analyst"]
+    assert added == listed["analyst"] and set(added) == set(listed["cmo"])
+    assert (added["profile"], added["name"], added["description"], added["builtin"], added["disabled"], added["installed"]) == (
+        "haven-analyst", "분석가", "성과 표를 읽고 요약한다.", False, False, True)
+    assert listed["cmo"]["builtin"] is True
+    assert {grant["level"] for grant in added["access"]} == {"none"} and len(added["access"]) == 5
+
+    home = installed.profile_dir("haven-analyst")
+    config = read_yaml(home / "config.yaml")
+    assert config["agent"]["disabled_toolsets"] == [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]
+    assert config["plugins"]["enabled"] == ["google", PLUGIN_NAME] and config["tools"]["tool_search"]["enabled"] == "off"
+    assert config["skills"]["external_dirs"] == [str(OPTIONS.skills_dir.resolve())]
+    assert (home / "plugins" / PLUGIN_NAME).resolve() == plugin_dir()
+    assert install_record.load_state()["profiles"]["haven-analyst"] == {"created": True}
+    assert load_roster().by_id("analyst").profile == "haven-analyst"
+    assert "# Haven 에이전트 4개의 원본" in layout.roster_file().read_text(encoding="utf-8"), "주석을 지킨다"
+
+
+def test_a_grant_left_under_the_same_id_does_not_reach_a_new_agent(api, installed):
+    """권한표에 같은 ID 의 줄이 남아 있어도(손으로 고친 파일) 새 에이전트는 전부 none 에서 시작한다."""
+    api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"})
+    path = layout.access_file()
+    path.write_text(path.read_text(encoding="utf-8").replace('"planner"', '"analyst"'), encoding="utf-8")
+    assert access.level("analyst", "builtin_chromium") == "read"
+
+    added = api.post("/agents", ANALYST)
+
+    assert {grant["level"] for grant in added["access"]} == {"none"}
+    with pytest.raises(access.AccessDenied):
+        access.require_read("analyst", "builtin_chromium")
+
+
+@pytest.mark.parametrize("extra", [
+    {"toolsets": ["terminal"]}, {"disabled_toolsets": []}, {"enabled_toolsets": ["code_execution", "file"]},
+    {"access": {"builtin_chromium": "read"}}, {"profile": "default"}, {"config": {"agent": {"disabled_toolsets": []}}},
+])
+def test_the_api_takes_no_key_that_could_turn_a_banned_toolset_on(api, installed, extra):
+    refused = api.post("/agents", {**ANALYST, **extra}, status=400)
+    assert next(iter(extra)) in refused["error"]
+    assert not installed.profile_exists("haven-analyst") and len(api.get("/agents")["agents"]) == 4
+
+    api.post("/agents", ANALYST)
+    api.post("/agents/analyst/clone", {"id": "copy", "name": "사본", **extra}, status=400)
+    # 더한 뒤에도 켤 길이 없다: 에이전트 설정은 답변 형식뿐이고, 쓰기 권한은 줄 수 없다.
+    api.put("/agents/analyst/settings", {"response_format": {}, **extra}, status=400)
+    api.put("/access", {"agent": "analyst", "connector_id": "builtin_chromium", "level": "write"}, status=409)
+    assert read_yaml(installed.profile_dir("haven-analyst") / "config.yaml")["agent"]["disabled_toolsets"] == [
+        *LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]
+
+
+@pytest.mark.parametrize(("body", "status"), [
+    ({"id": "Analyst", "name": "x"}, 400), ({"id": "a", "name": "x"}, 400), ({"id": "../x", "name": "x"}, 400),
+    ({"id": "1st", "name": "x"}, 400), ({"id": "analyst", "name": ""}, 400), ({"id": "analyst"}, 400),
+    ({"id": ["analyst"], "name": "x"}, 400), ({"id": "analyst", "name": "x", "description": 3}, 400),
+    ({"id": "cmo", "name": "또 다른 CMO"}, 409), ({"id": "taken", "name": "x"}, 409),
+])
+def test_a_bad_or_taken_id_is_refused_and_nothing_is_written(api, installed, body, status):
+    installed.create_profile("haven-taken", "사용자가 만든 프로필")  # Haven 이 만들지 않은 같은 이름의 프로필
+    roster_before = load_roster()
+    state_before = install_record.load_state()
+
+    assert api.post("/agents", body, status=status)["error"]
+
+    assert load_roster() == roster_before and install_record.load_state() == state_before
+    assert not layout.roster_file().exists()
+    assert installed.profile_exists("haven-taken"), "남의 프로필은 건드리지 않는다"
+
+
+def test_adding_needs_a_haven_that_is_installed(api, profiles, monkeypatch):
+    monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
+    assert "setup" in api.post("/agents", ANALYST, status=409)["error"]
+    assert not profiles.profile_exists("haven-analyst") and install_record.load_state() is None
+
+
+def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, installed, monkeypatch):
+    def refuse(name, description, **_):
+        raise RuntimeError("hermes profile create 실패: 디스크 가득")
+
+    monkeypatch.setattr(installed, "create_profile", refuse)
+
+    assert api.post("/agents", ANALYST, status=500)["error"]
+
+    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "planner", "producer"]
+    assert "haven-analyst" not in install_record.load_state()["profiles"]
+
+
+# ---- 복제 ----
+
+
+def test_a_clone_takes_the_profile_settings_but_not_the_access_and_is_locked_again(api, installed):
+    source = installed.profile_dir("haven-researcher") / "config.yaml"
+    # 누가 원본 프로필의 설정을 손으로 고쳐 금지 도구셋을 다시 켜 두었다. 모델도 바꿨다.
+    source.write_text("model:\n  default: other-model\nplugins:\n  enabled:\n    - google\nagent:\n  disabled_toolsets: []\n",
+                      encoding="utf-8")
+    assert {grant["level"] for grant in api.get("/agents")["agents"][1]["access"]} == {"read", "none"}
+
+    cloned = api.post("/agents/researcher/clone", {"id": "scout", "name": "정찰"})
+
+    assert (cloned["profile"], cloned["model"], cloned["builtin"]) == ("haven-scout", "other-model", False)
+    assert cloned["description"] == load_roster().by_id("researcher").description
+    assert {grant["level"] for grant in cloned["access"]} == {"none"}, "복제해도 리서처의 브라우저 읽기 권한은 따라오지 않는다"
+    config = read_yaml(installed.profile_dir("haven-scout") / "config.yaml")
+    assert config["agent"]["disabled_toolsets"] == [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]
+    assert PLUGIN_NAME in config["plugins"]["enabled"]
+    assert install_record.load_state()["profiles"]["haven-scout"] == {"created": True}
+    assert api.post("/agents/nobody/clone", {"id": "ghost", "name": "x"}, status=404)["error"]
+    assert api.post("/agents/researcher/clone", {"id": "scout", "name": "또"}, status=409)["error"]
+
+
+# ---- 끄기와 켜기 ----
+
+
+def test_a_disabled_agent_can_use_no_tool_and_is_given_no_work(api, installed, hermes, board, acme, monkeypatch):
+    guard = registered_guard(board, monkeypatch)
+    api.post("/agents", ANALYST)
+    hermes.profile = "haven-analyst"
+    assert not blocked(guard, "haven_read")
+
+    off = api.post("/agents/analyst/disable")
+
+    assert off["disabled"] is True and api.post("/agents/analyst/disable")["disabled"] is True  # 두 번 꺼도 같다
+    for tool in (*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS, "terminal"):
+        assert blocked(guard, tool), tool
+    assert "꺼져" in guard(tool_name="haven_read", args={}, session_id="s1")["message"]
+    hermes.profile = "haven-cmo"
+    assert not blocked(guard, "haven_read"), "다른 에이전트는 그대로다"
+
+    on = api.post("/agents/analyst/enable")
+    hermes.profile = "haven-analyst"
+    assert on["disabled"] is False and not blocked(guard, "haven_read") and blocked(guard, "terminal")
+    assert api.post("/agents/nobody/disable", status=404)["error"] and api.post("/agents/nobody/enable", status=404)["error"]
+
+
+def test_a_default_agent_can_be_disabled_but_not_while_it_holds_an_unfinished_run(api, installed, board, acme):
+    started = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "가을 캠페인"}})
+
+    held = api.post("/agents/cmo/disable", status=409)
+    assert "1건" in held["error"] and load_roster().by_id("cmo").disabled is False
+
+    api.post(f"/runs/{started['run_id']}/cancel")
+    assert api.post("/agents/cmo/disable")["disabled"] is True
+    refused = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "다시"}}, status=409)
+    assert "꺼져" in refused["error"]
+    with pytest.raises(StateError, match="꺼져"):
+        engine.start("brief.create", "acme", {"request": "루틴"}, engine.Caller(actor="system"), origin="routine", board=board)
+    assert len(engine.list_runs("acme")) == 1, "거부된 시작은 실행을 남기지 않는다"
+
+    api.post("/agents/cmo/enable")
+    assert api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "다시"}})["status"] == "queued"
+    assert not [route for route in api.raw.app.routes if "DELETE" in getattr(route, "methods", ()) and "/agents" in route.path], (
+        "에이전트를 지우는 경로는 없다")
+
+
+# ---- 설치 기록과 되돌리기 ----
+
+
+def test_uninstall_removes_the_agents_the_user_added_and_restores_the_config(api, profiles, monkeypatch):
+    config = profiles.root() / "config.yaml"
+    original = config.read_bytes()
+    provision.setup(profiles, load_roster(), OPTIONS)
+    monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
+    api.post("/agents", ANALYST)
+    api.post("/agents/analyst/clone", {"id": "analyst-two", "name": "분석가 2"})
+    assert set(install_record.load_state()["profiles"]) == {*BUILTIN, "haven-analyst", "haven-analyst-two"}
+
+    provision.uninstall(profiles)
+
+    assert sorted(profiles.deleted) == sorted([*BUILTIN, "haven-analyst", "haven-analyst-two"])
+    assert not (profiles.root() / "profiles" / "haven-analyst").exists()
+    assert config.read_bytes() == original and install_record.load_state() is None
+    # 로스터는 Haven 데이터라 남는다. 다시 설치하면 더한 에이전트까지 만든다.
+    provision.setup(profiles, load_roster(), OPTIONS)
+    assert profiles.profile_exists("haven-analyst") and profiles.profile_exists("haven-analyst-two")

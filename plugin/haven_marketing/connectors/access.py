@@ -78,6 +78,14 @@ def set_level(agent: object, connector_id: object, new: object, ctx: Ctx) -> dic
     return {"agent": agent, "connector_id": item.id, **grant, "events": events}
 
 
+def forget(agent: str) -> None:
+    """그 에이전트 ID 로 저장된 권한을 지운다(새로 더하는 에이전트는 전부 `none` 에서 시작한다).
+    부르는 쪽이 설정 폴더 잠금을 잡고 있어야 한다."""
+    stored = _read()
+    if layout.access_file().is_file() and stored["grants"].pop(agent, None) is not None:
+        atomic_write(layout.access_file(), (json.dumps(stored, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
 def require_read(agent: str | None, connector_id: str, *, session_started: str | None = None) -> None:
     """그 에이전트가 그 연동으로 읽을 수 있는지 지금 확인한다. 안 되면 AccessDenied.
     session_started 를 주면, 그 시각 뒤에 받은 권한은 아직 통하지 않는다(부여는 다음 세션부터)."""

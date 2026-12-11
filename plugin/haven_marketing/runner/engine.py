@@ -14,7 +14,7 @@ import json
 
 import jsonschema
 
-from .. import playbooks
+from .. import agents, playbooks
 from ..approvals import cards
 from ..contracts import artifact_types, store
 from ..state import hashing, projects
@@ -101,6 +101,10 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     playbook = playbooks.find(playbook_id)
     if playbook is None:
         raise RunError(f"없는 플레이북: {playbook_id}. 쓸 수 있는 것: {', '.join(playbooks.ids())}")
+    try:
+        agents.require_enabled(playbook.agent)
+    except StateError as off:
+        raise RunError(str(off)) from None
     args = args or {}
     problems = [f"{'/'.join(str(part) for part in error.absolute_path) or '인자'}: {error.message}"
                 for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]

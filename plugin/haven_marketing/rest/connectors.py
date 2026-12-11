@@ -1,13 +1,9 @@
-"""REST: 연동 목록·연결·도메인, 권한표, 에이전트 목록(부록 F의 M2 표, PRD §4.4)."""
+"""REST: 연동 목록·연결·도메인, 권한표(부록 F의 M2 표, PRD §4.4)."""
 from __future__ import annotations
 
 from fastapi import Body
 
-from .. import hermes_host
 from ..connectors import access, probe, registry
-from ..roster import load_roster
-from ..runner import engine
-from ..state import projects
 from . import USER, as_object, new_router
 
 router = new_router()
@@ -69,20 +65,3 @@ def get_access():
 def put_access(body: dict = Body(...)):
     body = as_object(body)
     return access.set_level(body["agent"], body["connector_id"], body["level"], USER)
-
-
-@router.get("/agents")
-def list_agents():
-    """로스터의 에이전트와 지금 상태: 프로필이 있는가, 모델, 돌고 있는 실행 수, 연동 권한."""
-    profiles = hermes_host.ProfileHost()
-    grants = access.table()
-    active: dict[str, int] = {}
-    for meta in projects.list_all():
-        for run in engine.list_runs(meta["slug"], active_only=True):
-            active[run["agent"]] = active.get(run["agent"], 0) + 1
-    return {"agents": [
-        {"id": agent.id, "profile": agent.profile, "name": agent.name, "description": agent.description,
-         "installed": profiles.profile_exists(agent.profile), "model": hermes_host.profile_model(profiles.profile_dir(agent.profile)),
-         "active_runs": active.get(agent.id, 0),
-         "access": [{"connector_id": grant["connector_id"], "level": grant["level"]} for grant in grants if grant["agent"] == agent.id]}
-        for agent in load_roster().agents]}

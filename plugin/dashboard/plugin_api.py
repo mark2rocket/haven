@@ -27,6 +27,7 @@ from haven_marketing.approvals import cards, drift  # noqa: E402
 from haven_marketing.contracts import changes  # noqa: E402
 from haven_marketing.evidence import claims  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
+from haven_marketing.rest import agents as rest_agents  # noqa: E402
 from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
@@ -43,7 +44,7 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
-for _part in (rest_config, rest_connectors, rest_evidence, rest_workboard):  # 묶음별 모듈의 경로
+for _part in (rest_agents, rest_config, rest_connectors, rest_evidence, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 

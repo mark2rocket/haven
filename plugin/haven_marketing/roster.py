@@ -1,11 +1,20 @@
-"""에이전트 로스터: Hermes 프로필을 만드는 원본(PRD §4.1, 부록 A)."""
+"""에이전트 로스터: Hermes 프로필을 만드는 원본(PRD §4.1, 부록 A).
+
+배포된 원본(profiles/roster.yaml)은 기본 에이전트 4개다. 사용자가 에이전트를 더하거나 끄면(PRD §4.2)
+사용자 로스터(~/.haven/config/roster.yaml)에 적고, 그 파일이 있으면 그것이 원본이다.
+"""
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
+
+from ruamel.yaml import YAML
 
 from . import plugin_dir, read_yaml
 from .state import layout
+from .state.atomic import atomic_write
 
 
 @dataclass(frozen=True)
@@ -14,6 +23,7 @@ class Agent:
     profile: str
     name: str
     description: str
+    disabled: bool = False  # 꺼진 에이전트: 도구를 쓸 수 없고 일을 맡지 않는다(부록 F의 에이전트 관리)
 
 
 @dataclass(frozen=True)
@@ -42,18 +52,44 @@ def packaged_roster_file() -> Path:
     raise FileNotFoundError("roster.yaml 을 찾지 못했다 (profiles/roster.yaml)")
 
 
-def load_roster(path: Path | None = None) -> Roster:
-    """사용자 로스터(~/.haven/config/roster.yaml)가 있으면 그것을, 없으면 배포된 원본을 읽는다."""
-    if path is None:
-        path = layout.roster_file() if layout.roster_file().is_file() else packaged_roster_file()
-    data = read_yaml(path)
+def _current_file() -> Path:
+    return layout.roster_file() if layout.roster_file().is_file() else packaged_roster_file()
+
+
+def _parse(data: dict, path: Path) -> Roster:
     agents = tuple(
-        Agent(id=row["id"], profile=row["profile"], name=row["name"], description=row.get("description", ""))
+        Agent(id=row["id"], profile=row["profile"], name=row["name"], description=row.get("description", ""),
+              disabled=row.get("disabled") is True)
         for row in data.get("agents", [])
     )
     if not agents:
         raise ValueError(f"로스터에 에이전트가 없다: {path}")
-    profiles = [agent.profile for agent in agents]
-    if len(set(profiles)) != len(profiles):
-        raise ValueError(f"로스터에 같은 프로필 이름이 두 번 있다: {path}")
+    for label, values in (("프로필 이름", [agent.profile for agent in agents]), ("에이전트 ID", [agent.id for agent in agents])):
+        if len(set(values)) != len(values):
+            raise ValueError(f"로스터에 같은 {label}이 두 번 있다: {path}")
     return Roster(agents=agents)
+
+
+def load_roster(path: Path | None = None) -> Roster:
+    """사용자 로스터(~/.haven/config/roster.yaml)가 있으면 그것을, 없으면 배포된 원본을 읽는다."""
+    path = path or _current_file()
+    return _parse(read_yaml(path), path)
+
+
+def packaged_ids() -> frozenset[str]:
+    """배포된 원본에 있는 기본 에이전트의 ID."""
+    return frozenset(agent.id for agent in load_roster(packaged_roster_file()).agents)
+
+
+def change_roster(change: Callable[[list], None]) -> Roster:
+    """사용자 로스터를 고쳐 쓴다(없으면 배포된 원본에서 시작한다). 주석과 순서를 지킨다.
+    `change` 는 에이전트 줄의 목록을 그 자리에서 고친다. 부르는 쪽이 설정 폴더 잠금을 잡는다."""
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    data = yaml.load(_current_file().read_text(encoding="utf-8"))
+    change(data["agents"])
+    buffer = io.BytesIO()
+    yaml.dump(data, buffer)
+    roster = _parse(YAML(typ="safe").load(buffer.getvalue().decode("utf-8")), layout.roster_file())  # 쓰기 전에 본다
+    atomic_write(layout.roster_file(), buffer.getvalue())
+    return roster
