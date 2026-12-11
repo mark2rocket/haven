@@ -98,7 +98,8 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         roster = rosters.load_roster()
         if agent_id in rosters.packaged_ids() or any(agent_id == agent.id or profile == agent.profile for agent in roster.agents):
             raise StateError(f"이미 있는 에이전트다: {agent_id}")
-        if profiles.profile_exists(profile):
+        # setup 과 같은 규칙이다: Haven 이 만들었다고 기록한 프로필(만들다 만 것)은 다시 구성하고, 남의 프로필은 건드리지 않는다.
+        if profiles.profile_exists(profile) and not state["profiles"].get(profile, {}).get("created"):
             raise StateError(f"같은 이름의 Hermes 프로필이 이미 있고 Haven 이 만든 것이 아니다: {profile}")
         access.forget(agent_id)  # 예전에 같은 ID 로 남은 권한이 있어도 새 에이전트는 전부 none 에서 시작한다
         entry = {"id": agent_id, "profile": profile, "name": name.strip(),
@@ -115,9 +116,14 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
 
 
 def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
-    """만들다 실패한 에이전트를 로스터에서 뺀다. 프로필이 남지 않았으면 기록에서도 뺀다.
-    프로필이 남았으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고 uninstall 이 지운다."""
+    """만들다 실패한 에이전트를 로스터에서 빼고, 이번에 생긴 프로필을 지우고, 기록에서 뺀다.
+    프로필을 지우지 못했으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고, 다시 더하면 그 프로필을 구성하고, uninstall 이 지운다."""
     rosters.change_roster(lambda rows: rows.__setitem__(slice(None), [row for row in rows if row["profile"] != profile]))
+    if profiles.profile_exists(profile):
+        try:
+            profiles.delete_profile(profile)
+        except Exception:
+            log.exception("만들다 만 프로필을 지우지 못했다: %s", profile)
     if not profiles.profile_exists(profile) and state["profiles"].pop(profile, None) is not None:
         install_record.save_state(state)
 

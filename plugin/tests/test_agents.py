@@ -235,6 +235,28 @@ def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, install
     assert "haven-analyst" not in install_record.load_state()["profiles"]
 
 
+@pytest.mark.parametrize("delete_works", [True, False])
+def test_a_profile_made_but_not_configured_does_not_block_adding_it_again(api, installed, monkeypatch, delete_works):
+    """프로필은 생겼는데 구성(플러그인 연결·금지 도구셋)에서 실패했다. 남은 프로필 때문에 다시 더하기가 막히면 안 된다."""
+    with monkeypatch.context() as broken:
+        broken.setattr(provision, "_link_plugin", lambda link: (_ for _ in ()).throw(OSError("링크 실패")))
+        if not delete_works:
+            broken.setattr(installed, "delete_profile", lambda name: (_ for _ in ()).throw(RuntimeError("삭제 실패")))
+        assert api.post("/agents", ANALYST, status=500)["error"]
+
+    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "planner", "producer"]
+    assert installed.profile_exists("haven-analyst") is not delete_works
+    assert ("haven-analyst" in install_record.load_state()["profiles"]) is not delete_works
+    if not delete_works:
+        assert agents.standing("haven-analyst") == "disabled", "남은 프로필은 Haven 것으로 알고 막는다"
+
+    added = api.post("/agents", ANALYST)
+
+    assert (added["profile"], added["installed"], added["disabled"]) == ("haven-analyst", True, False)
+    config = read_yaml(installed.profile_dir("haven-analyst") / "config.yaml")
+    assert set(BLOCKED_TOOLSETS) <= set(config["agent"]["disabled_toolsets"])
+
+
 # ---- 복제 ----
 
 
