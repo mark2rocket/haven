@@ -10,7 +10,7 @@ cleanup() {
     if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     if [ -n "$fake_pid" ]; then kill "$fake_pid" 2>/dev/null || true; wait "$fake_pid" 2>/dev/null || true; fi
-    rm -rf "${scratch:?}"
+    "$E2E_SCRIPTS/remove-temp.sh" "$scratch"
 }
 trap cleanup EXIT
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
