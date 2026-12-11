@@ -22,10 +22,12 @@ def _research(workspace: Workspace, *, effective_only: bool = True) -> list[tupl
     return found
 
 
-def counts(project: str, artifact_id: str, version: int) -> dict[str, int]:
-    """그 버전이 든 증거를 등급별로 센다(승인 카드의 `evidence_counts`). 증거를 들지 않는 유형은 전부 0 이다."""
+def counts(project: str, artifact_id: str, version: int) -> dict[str, int] | None:
+    """그 버전이 든 증거를 등급별로 센다(승인 카드의 `evidence_counts`). 증거를 드는 유형이 아니면(사실 목록이 없으면) None."""
     data = versions.read_data(Workspace(project), artifact_id, version)
-    facts = data.get("facts") if isinstance(data.get("facts"), list) else []
+    facts = data.get("facts")
+    if not isinstance(facts, list):
+        return None
     cited = {evidence_id for fact in facts if isinstance(fact, dict) for evidence_id in fact.get("evidence_ids", [])}
     levels = store.levels_of(project, cited)
     return {level: sum(1 for found in levels.values() if found == level) for level in _ORDER}
@@ -38,11 +40,11 @@ def cited_by(project: str, evidence_id: str) -> list[dict]:
             for item, data in _research(Workspace(project)) for fact in data["facts"] if evidence_id in fact["evidence_ids"]]
 
 
-def checks(project: str, run_id: str | None) -> dict:
+def checks(project: str, run_id: str | None) -> dict | None:
     """그 버전을 만든 실행의 검사 기록(승인 카드의 `checks`): 통과한 검사 단계 수, 반려된 횟수와 그 위반들.
-    반려된 것은 고쳐서 다시 낸 뒤에 저장된 것이다(저장된 버전은 검사를 모두 통과했다)."""
+    반려된 것은 고쳐서 다시 낸 뒤에 저장된 것이다(저장된 버전은 검사를 모두 통과했다). 실행이 만든 버전이 아니면 None."""
     if run_id is None:
-        return {"passed": 0, "failed": 0, "items": []}
+        return None
     with Workspace(project).read() as db:
         passed = db.execute("SELECT COUNT(*) FROM step_result WHERE project_id=? AND run_id=? AND type IN ('judge', 'code')"
                             " AND status='succeeded'", (project, run_id)).fetchone()[0]

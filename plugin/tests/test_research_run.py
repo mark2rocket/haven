@@ -149,6 +149,13 @@ def test_a_result_that_points_at_things_that_do_not_exist_is_sent_back(web, acme
     assert {(item["field"], item["kind"]) for item in rejected["violations"]} == {
         ("/facts/0/evidence_ids/0", "evidence_missing"), ("/facts/1/id", "duplicate"), ("/inferences/0/fact_ids/0", "fact_missing")}
 
+    # 증거를 하나도 들지 않은 사실은 대조 단계까지 가지 못한다(대조할 것이 없는 사실이 확인된 사실로 남지 않는다).
+    bare = engine.submit("acme", extract["run_id"], {
+        "facts": [{"id": "f1", "text": "근거 없이 적은 사실", "quote": SHARE["quote"], "evidence_ids": []}],
+        "inferences": [], "open_questions": []}, RESEARCHER)
+    assert bare["status"] == "rejected" and [item["field"] for item in bare["violations"]] == ["/facts/0/evidence_ids"]
+    assert [item for item in versions.list_versions(acme) if item["type"] == "research"] == []
+
     bad_scope = engine.submit("acme", start()["run_id"], {"questions": ["질문"], "urls": ["shop.example.com/report", "ftp://x.example.com/"]}, RESEARCHER)
     assert [item["field"] for item in bad_scope["violations"]] == ["/urls/0", "/urls/1"]
 

@@ -28,10 +28,13 @@ fake_pid=""
 http_pid=""
 real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
 
+# 읽을 때 내장 브라우저 연동의 상태가 설정에 적힌다. 끝나면 검증 전 상태로 되돌린다.
+save_config "$HAVEN_HOME/config/connectors.json"
 cleanup() {
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     [ -z "$fake_pid" ] || kill "$fake_pid" 2>/dev/null || true
     [ -z "$http_pid" ] || kill "$http_pid" 2>/dev/null || true
+    restore_config
 }
 trap cleanup EXIT
 

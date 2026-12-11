@@ -104,3 +104,11 @@ def test_a_fact_that_cannot_be_traced_to_a_snapshot_is_refused(acme, change, exp
     with pytest.raises(ContractViolation) as refused:
         save(change(ids))
     assert expected in kinds(refused.value)
+
+
+def test_a_fact_that_cites_no_evidence_is_not_saved(acme):
+    """증거를 하나도 들지 않은 사실은 대조할 것이 없다: 저장되지 않는다(스키마가 막는다)."""
+    with pytest.raises(ContractViolation) as refused:
+        save(research([{"id": "f1", "text": "근거 없이 적은 사실", "quote": SHARE, "evidence_ids": []}]))
+    assert [item["field"] for item in refused.value.violations] == ["/facts/0/evidence_ids"]
+    assert versions.list_versions(Workspace("acme")) == []

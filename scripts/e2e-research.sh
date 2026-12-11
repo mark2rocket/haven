@@ -28,9 +28,8 @@ project="e2er$(date +%s)"
 state_log="$HAVEN_HOME/workspaces/$project/state_log.jsonl"
 fake_pid=""
 cdp_pid=""
-# 이 스크립트가 만든 설정만 치운다: 시작할 때 없던 파일은 지우고, 있던 파일은 건드리지 않는다.
-had_connectors=0; [ ! -e "$connectors_file" ] || had_connectors=1
-had_access=0; [ ! -e "$access_file" ] || had_access=1
+# 이 검증이 바꾸는 연동·권한 설정은 끝나면 검증 전 상태로 되돌린다.
+save_config "$connectors_file" "$access_file"
 
 # 정체 임계치(부록 C.1의 stall_seconds)를 적거나(초) 지운다(인자 없음). 다른 설정은 그대로 둔다.
 stall_seconds() {
@@ -54,8 +53,7 @@ cleanup() {
     [ -z "$cdp_pid" ] || kill "$cdp_pid" 2>/dev/null || true
     stall_seconds || true
     rm -f "${port_file:?}" "${hang_flag:?}" "${cdp_port_file:?}"
-    [ "$had_connectors" = 1 ] || rm -f "${connectors_file:?}"
-    [ "$had_access" = 1 ] || rm -f "${access_file:?}"
+    restore_config
 }
 trap cleanup EXIT
 

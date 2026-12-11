@@ -81,3 +81,21 @@ SB
         fail "바깥 샌드박스가 쓰기를 막지 못한다. 실제 계정을 지킬 수 없어 앱을 띄우지 않는다."
     fi
 }
+
+
+# 격리 HOME 의 Haven 설정 파일을 검증 전 상태로 돌려놓는다. save_config <파일>... 로 지금 상태를 적어 두고(없으면 "없음"),
+# restore_config 로 되돌린다(없던 파일은 지운다). 검증이 바꾼 연동·권한 설정이 같은 HOME 을 쓰는 다음 검증에 남지 않게 한다.
+E2E_SAVED_CONFIG=()
+save_config() {
+    local file
+    for file in "$@"; do
+        E2E_SAVED_CONFIG+=("$file")
+        if [ -e "$file" ]; then cp "$file" "$file.e2e-keep"; else rm -f "${file:?}.e2e-keep"; fi
+    done
+}
+restore_config() {
+    local file
+    for file in ${E2E_SAVED_CONFIG[@]+"${E2E_SAVED_CONFIG[@]}"}; do
+        if [ -e "$file.e2e-keep" ]; then mv "$file.e2e-keep" "$file"; else rm -f "${file:?}"; fi
+    done
+}

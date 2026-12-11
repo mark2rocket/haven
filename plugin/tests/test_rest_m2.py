@@ -229,7 +229,7 @@ def test_an_approval_card_carries_evidence_counts_and_the_check_record_of_its_ru
     (item,) = api.get("/inbox")["items"]
     card = api.get(f"/approvals/{item['ref']['id']}")
 
-    assert card["evidence_counts"] == {"L0": 0, "L1": 0, "L2": 0, "L3": 0}  # 브리프는 증거를 들지 않는다
+    assert card["evidence_counts"] is None  # 브리프는 증거를 드는 유형이 아니다: 화면은 근거 줄을 그리지 않는다
     checks = card["checks"]
     assert (checks["passed"], checks["failed"]) == (2, 1)  # 통과: 초안(judge)과 저장(code). 반려 1회
     assert [(found["rule"], found["field"]) for found in checks["items"]] == [
@@ -244,7 +244,7 @@ def test_an_approval_card_carries_evidence_counts_and_the_check_record_of_its_ru
     again = versions.save_draft(acme, agent, artifact_type="brief", title="브리프", artifact_id=brief, data=brief_data())
     versions.mark_checked(acme, agent, brief, again["version"])
     bare = api.get(f"/approvals/{cards.create(acme, agent, brief, again['version'])['id']}")
-    assert bare["checks"] == {"passed": 0, "failed": 0, "items": []}
+    assert bare["checks"] is None and bare["evidence_counts"] is None
 
 
 def test_evidence_counts_count_what_the_version_cites_by_level(web, acme):
