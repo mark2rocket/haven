@@ -413,7 +413,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|
 | 허용: Haven 도구 | `haven_start`, `haven_next`, `haven_submit`, `haven_read`, `haven_research_open` | 플러그인이 등록한다. 도구마다 호출자 검사가 따로 있다(위 표) |
-| 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `skill_view`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기뿐이다 |
+| 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `skill_view`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기뿐이다. `kanban_comment`는 자기가 맡은 카드에만 된다(`task_id`가 그 작업자의 카드이고 `board` 인자가 없을 때). 맡은 카드가 없는 채팅 세션에서는 거부한다: Hermes는 댓글을 다음 작업자의 시스템 프롬프트에 넣으므로 남의 카드에 지시문을 남기지 못하게 한다 |
 | 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
 | 거부: 도구가 전부 막히는 도구셋 | 도구셋 `delegation`, `cronjob`, `memory`, `project`, `catalog`, `browser`, `connections`, `web`, `search`, `vision`, `tts`, `image_gen`, `computer_use`, `video`, `video_gen`, `x_search`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다(모델에게 보이지 않는다). `connections`(`manage_connections`)는 MCP 서버 설치 = 임의 명령 실행이고, `browser`의 `browser_exec`는 호스트에서 임의 코드를 돌리며 `browser_vault`는 저장된 로그인을 채운다. `web`·`search`는 Haven 리서치 도구 밖의 외부 읽기다 |

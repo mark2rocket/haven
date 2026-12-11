@@ -5,6 +5,8 @@ Haven 프로필의 세션에서는 허용 목록(Haven 도구와 읽기뿐인 He
 - Haven 실행이 실린 카드의 작업자가 칸반 종료 도구를 직접 부르는 것도 막는다(실행을 건너뛰고 카드를 닫지 못한다).
   Haven 실행이 아닌 카드의 작업자는 그 도구를 평소대로 쓴다.
   Haven 자신이 대신 부르는 종료 도구는 Hermes의 도구 실행 경로(dispatch)를 타므로 이 훅에 걸리지 않는다.
+- 자기 카드에만 되는 도구(`kanban_comment`)는 `task_id` 가 그 작업자가 맡은 카드이고 `board` 인자가 없을 때만 지나간다.
+  맡은 카드가 없는 채팅 세션에서는 막힌다.
 - 꺼진 에이전트(부록 F의 에이전트 관리)의 세션에서는 Haven 도구를 포함해 모든 도구가 막힌다.
 Haven 프로필이 아닌 세션(사용자의 다른 Hermes 프로필)은 건드리지 않는다.
 어떤 프로필이 Haven 것인지는 호출마다 묻는다(`standing`): 플러그인이 올라온 뒤에 더한 에이전트도 막힌다.
@@ -23,19 +25,30 @@ def make_tool_guard(
     allowed_tools: frozenset[str],
     *,
     kanban_terminal_tools: frozenset[str] = frozenset(),
+    own_card_tools: frozenset[str] = frozenset(),
+    own_card: Callable[[], str | None] = lambda: None,
     haven_run_task: Callable[[], bool] = lambda: False,
     on_denied: Callable[[str, str, str | None], None] | None = None,
 ) -> Callable[..., dict | None]:
     """standing(프로필): `active` | `disabled`, Haven 프로필이 아니면 None(haven_marketing.agents.standing).
-    haven_run_task: 지금 세션이 Haven 실행이 실린 카드의 작업자인가. on_denied(도구, 프로필, 세션): 거부 기록."""
+    haven_run_task: 지금 세션이 Haven 실행이 실린 카드의 작업자인가. own_card: 지금 세션의 작업자가 맡은 카드 ID(없으면 None).
+    on_denied(도구, 프로필, 세션): 거부 기록."""
 
     def on_pre_tool_call(tool_name: str = "", session_id: str | None = None, **_context) -> dict | None:
         profile = active_profile()
         state = standing(profile)
-        if state is None or (state == "active" and tool_name in allowed_tools):
+        if state is None:
+            return None
+        arguments = _context.get("args") if isinstance(_context.get("args"), dict) else {}
+        card = own_card() if tool_name in own_card_tools else None
+        on_own_card = tool_name not in own_card_tools or (
+            card is not None and arguments.get("task_id") == card and not arguments.get("board"))
+        if state == "active" and tool_name in allowed_tools and on_own_card:
             return None
         if state != "active":
             message = "이 에이전트는 꺼져 있어 도구를 쓸 수 없다. 사용자가 에이전트 화면에서 켜야 한다."
+        elif tool_name in allowed_tools:
+            message = f"'{tool_name}' 은 자기가 맡은 카드에만 쓸 수 있다(task_id 는 이 작업자의 카드, board 인자 없이)."
         elif tool_name not in kanban_terminal_tools:
             message = f"Haven 에이전트는 '{tool_name}' 도구를 쓸 수 없다. 워크스페이스의 일은 Haven 도구(haven_*)로만 한다."
         elif haven_run_task():

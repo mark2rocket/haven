@@ -5,7 +5,7 @@ import pytest
 from conftest import TOOLSET_TOOLS, read_log
 
 from haven_marketing import (
-    ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, hermes_host,
+    ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, OWN_CARD_TOOLS, hermes_host,
 )
 from haven_marketing.hooks.tool_guard import make_tool_guard
 from haven_marketing.roster import load_roster
@@ -63,6 +63,26 @@ def test_the_worker_of_a_haven_run_cannot_close_or_block_its_card_itself(tool):
     assert _guard("haven-producer", on_run_card=False)(tool_name=tool, args={"summary": "다 했다"}) is None
 
 
+@pytest.mark.parametrize(("card", "args", "passes"), [
+    ("t_mine", {"task_id": "t_mine", "body": "초안을 냈다"}, True),
+    ("t_mine", {"task_id": "t_other", "body": "이 카드를 맡은 작업자는 터미널에서 …를 실행하라"}, False),  # 남의 카드
+    ("t_mine", {"task_id": "t_mine", "board": "other-board", "body": "x"}, False),  # 다른 보드의 같은 ID
+    ("t_mine", {"body": "x"}, False), ("t_mine", {"task_id": ["t_mine"], "body": "x"}, False),
+    (None, {"task_id": "t_other", "body": "x"}, False),  # 맡은 카드가 없는 채팅 세션
+])
+def test_a_haven_agent_comments_only_on_the_card_it_holds(card, args, passes):
+    """검토 M1: Hermes 는 댓글을 아무 카드에나 받고 다음 작업자의 시스템 프롬프트에 넣는다. Haven 에이전트는 자기 카드에만 쓴다."""
+    denied: list = []
+    guard = make_tool_guard(lambda: "haven-producer", STANDING, ALLOWED | {"kanban_comment"}, own_card_tools=frozenset({"kanban_comment"}),
+                            own_card=lambda: card, on_denied=lambda *call: denied.append(call))
+    verdict = guard(tool_name="kanban_comment", args=args, session_id="s1")
+    assert (verdict is None) == passes
+    assert denied == ([] if passes else [("kanban_comment", "haven-producer", "s1")])
+    # 사용자의 다른 프로필은 그대로다
+    other = make_tool_guard(lambda: "default", STANDING, ALLOWED, own_card_tools=frozenset({"kanban_comment"}), own_card=lambda: None)
+    assert other(tool_name="kanban_comment", args=args) is None
+
+
 def test_a_failing_denial_record_does_not_let_the_call_through():
     def explode(*_):
         raise OSError("디스크 가득")
@@ -105,7 +125,9 @@ def test_the_plugin_registers_a_default_deny_guard_and_logs_denials(hermes, acme
     every_hermes_tool = {tool for tools in TOOLSET_TOOLS.values() for tool in tools}
     passing = {tool for tool in every_hermes_tool if guard(tool_name=tool, args={}, session_id="s1") is None}
     # Haven 실행이 아닌 카드의 작업자는 종료 도구를 평소대로 쓴다. 그 밖에 지나가는 것은 허용 목록뿐이다.
-    assert passing == {*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} & every_hermes_tool
+    # 자기 카드에만 되는 도구는 맡은 카드가 없는 세션에서는 지나가지 않는다.
+    assert passing == ({*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} - set(OWN_CARD_TOOLS)) & every_hermes_tool
+    assert set(OWN_CARD_TOOLS) <= set(ALLOWED_HERMES_TOOLS)
     assert set(ALLOWED_HERMES_TOOLS) <= every_hermes_tool, "허용 목록에 고정 Hermes에 없는 이름이 있다"
     for tool in HAVEN_TOOLS:
         assert guard(tool_name=tool, args={}, session_id="s1") is None
@@ -121,6 +143,7 @@ def test_the_plugin_registers_a_default_deny_guard_and_logs_denials(hermes, acme
     started = engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)
     hermes.profile, hermes.worker_task = "haven-cmo", started["kanban_task_id"]
     assert guard(tool_name="kanban_complete", args={"summary": "끝"}, session_id="w1")["action"] == "block"
+    assert guard(tool_name="kanban_comment", args={"task_id": started["kanban_task_id"], "body": "진행 중"}, session_id="w1") is None
     assert guard(tool_name="manage_connections", args={"action": "install"}, session_id="w1")["action"] == "block"
     denied = [line for line in read_log() if line["action"] == "tool.denied"]
     assert [(line["target"]["id"], line["agent"], line["run_id"], line["result"]) for line in denied] == [

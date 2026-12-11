@@ -9,7 +9,7 @@ import pytest
 from conftest import TOOLSET_TOOLS
 
 from haven_marketing import ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS
-from haven_marketing import PLUGIN_NAME, agents, hermes_host, plugin_dir, read_yaml
+from haven_marketing import OWN_CARD_TOOLS, PLUGIN_NAME, agents, hermes_host, plugin_dir, read_yaml
 from haven_marketing.cli import install_record, provision
 from haven_marketing.cli.provision import SetupOptions
 from haven_marketing.connectors import access
@@ -76,7 +76,7 @@ def test_an_agent_added_after_the_plugin_loaded_is_under_the_default_deny_guard_
     every_hermes_tool = {tool for tools in TOOLSET_TOOLS.values() for tool in tools}
     passing = {tool for tool in every_hermes_tool if not blocked(guard, tool)}
     # 기본 4개와 같다: 허용 목록, 그리고 Haven 실행이 아닌 카드의 작업자가 쓰는 종료 도구.
-    assert passing == {*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} & every_hermes_tool
+    assert passing == ({*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} - set(OWN_CARD_TOOLS)) & every_hermes_tool
     for tool in BANNED:
         assert blocked(guard, tool), tool
     for tool in HAVEN_TOOLS:

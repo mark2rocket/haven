@@ -18,7 +18,8 @@ log = logging.getLogger("haven_marketing")
 
 
 def register(ctx) -> None:
-    from haven_marketing import ALLOWED_HERMES_TOOLS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, agents, cli, compat, hermes_host
+    from haven_marketing import ALLOWED_HERMES_TOOLS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, OWN_CARD_TOOLS, agents, cli, compat
+    from haven_marketing import hermes_host
     from haven_marketing.hooks import answer_format
     from haven_marketing.hooks.tool_guard import make_tool_guard
     from haven_marketing.roster import load_roster
@@ -57,6 +58,7 @@ def register(ctx) -> None:
         hermes_host.active_profile, agents.standing,
         frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
         kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
+        own_card_tools=frozenset(OWN_CARD_TOOLS), own_card=hermes_host.kanban_worker_task,
     )
 
     def on_pre_tool_call(tool_name: str = "", session_id: str | None = None, **context):
