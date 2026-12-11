@@ -68,9 +68,11 @@ function createWindow(connection) {
   })
   // 창은 게이트웨이의 Haven 페이지에만 머문다.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', (event, url) => {
+  const stayOnGateway = (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault()
-  })
+  }
+  window.webContents.on('will-navigate', stayOnGateway)
+  window.webContents.on('will-redirect', stayOnGateway)
 
   ipcMain.handle('haven:request', async (event, requestPath) => {
     const sender = event.senderFrame ? new URL(event.senderFrame.url) : null
