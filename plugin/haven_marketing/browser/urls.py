@@ -138,6 +138,16 @@ def public_addresses(host: str, lookup=None) -> list[str]:
     return addresses
 
 
+def has_secret(url: str, carries_secret=None) -> bool:
+    """그 주소에 비밀 값이 실렸는가: 로그가 가리는 쿼리 키, 또는 Hermes 의 판정. 읽을 수 없는 주소는 실린 것으로 본다."""
+    try:
+        if any(value and log.secret_param(key) for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True)):
+            return True
+        return bool(carries_secret is not None and carries_secret(url))
+    except Exception:
+        return True
+
+
 def check(url: str, *, allow: list[str] | tuple[str, ...] = (), block: list[str] | tuple[str, ...] = (),
           carries_secret=None, lookup=None, must_resolve: bool = False) -> str:
     """그 URL 을 열어도 되는지 본다. 되면 호스트를 돌려주고 아니면 UrlBlocked.
@@ -145,8 +155,7 @@ def check(url: str, *, allow: list[str] | tuple[str, ...] = (), block: list[str]
     lookup 은 이름 풀이 함수(기본은 `resolve`. 한 번의 읽기 안에서 답을 다시 쓰려는 쪽이 준다).
     must_resolve 면 풀리지 않는 이름도 막는다: 브라우저가 실제로 붙은 주소를 볼 수 없는 경로에서 쓴다."""
     host = host_of(url)
-    secret = any(value and log.secret_param(key) for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True))
-    if secret or (carries_secret is not None and carries_secret(url)):  # 로그가 가리는 쿼리 키면 비밀 값이다
+    if has_secret(url, carries_secret):  # 로그가 가리는 쿼리 키면 비밀 값이다
         raise UrlBlocked("secret", "비밀 값이 실린 URL 은 열지 않는다")
     literal = literal_address(host)
     if literal is not None:

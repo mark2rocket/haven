@@ -138,6 +138,23 @@ def test_a_page_served_from_a_public_address_is_read(fake_cdp):
     assert cdp.CdpBrowser(fake.endpoint, gate).open(PAGE).text == TEXT
 
 
+def test_a_move_from_http_to_https_on_the_same_host_is_followed_and_nothing_else_is(fake_cdp):
+    """검토 사소 7: 사이트가 http 주소를 https 로 옮겨 주는 이동은 같은 사이트다. 다른 포트·다른 호스트·https→http 는 아니다."""
+    plain = "http://shop.example.com/report"
+    fake = fake_cdp({plain: {"redirect": PAGE}, PAGE: {**PAGES[PAGE], "requests": [
+        {"url": "https://shop.example.com/logo.png"}, {"url": "http://shop.example.com/old.png"}]}})
+    page = cdp.CdpBrowser(fake.endpoint, gate).open(plain)
+    assert (page.url, page.text) == (PAGE, TEXT)
+    assert dict(fake.decisions) == {plain: "continue", PAGE: "continue", "https://shop.example.com/logo.png": "continue",
+                                    "http://shop.example.com/old.png": "fail"}  # 올라간 뒤에는 https 출처만 지킨다
+
+    for start, target in ((PAGE, plain), ("http://shop.example.com/report", "https://shop.example.com:8443/report"),
+                          ("http://shop.example.com:8080/report", PAGE), (plain, "https://www.shop.example.com/report")):
+        fake = fake_cdp({start: {"redirect": target}, target: PAGES[PAGE]})
+        with pytest.raises(core.PageError, match="이동"):
+            cdp.CdpBrowser(fake.endpoint, gate).open(start)
+
+
 def test_a_redirect_within_the_same_origin_is_followed(fake_cdp):
     moved = "https://shop.example.com/report-2025"
     fake = fake_cdp({PAGE: {"redirect": moved}, moved: {**PAGES[PAGE], "final_url": moved}})

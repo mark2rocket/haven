@@ -119,6 +119,9 @@ def test_a_source_that_could_not_be_opened_is_kept_at_level_zero_and_never_match
     result = store.match_claim("acme", AGENT, failed["evidence_id"], "국내 러닝화 시장에서 점유율 12.5%를 기록했다", None)
     assert (result["matched"], result["violations"][0]["kind"]) == (False, "no_snapshot")
     assert store.get("acme", failed["evidence_id"])["level"] == "L0"
+    with pytest.raises(StateError, match="읽지 못한 출처"):  # 읽지 못한 출처를 사람이 "확인함"으로 올릴 수도 없다
+        store.confirm("acme", USER, failed["evidence_id"])
+    assert store.get("acme", failed["evidence_id"])["level"] == "L0"
 
 
 def test_the_level_rises_only_by_a_match_and_by_a_person_confirming(acme):

@@ -56,8 +56,9 @@ def set_level(agent: object, connector_id: object, new: object, ctx: Ctx) -> dic
     """권한을 준다·거둔다. 사람만 한다. 바뀌면 `access.changed` 줄이 남는다."""
     if ctx.actor != "user":
         raise StateError(f"권한은 사람만 바꾼다 (actor={ctx.actor})")
-    known = {entry.id for entry in load_roster().agents}
-    if agent not in known:
+    if not isinstance(agent, str) or not isinstance(connector_id, str) or not isinstance(new, str):
+        raise ValueError("agent, connector_id, level 은 글이어야 한다")
+    if agent not in {entry.id for entry in load_roster().agents}:
         raise StateError(f"없는 에이전트: {agent}")
     item = registry.entry(connector_id)
     enums.require("access_level", new)

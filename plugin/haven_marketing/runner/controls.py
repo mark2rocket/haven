@@ -12,7 +12,7 @@ from .engine import card_body, drive, settle_card
 from .playbook import Playbook
 from .records import (
     USER, Board, Caller, RunError, as_run, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    steps_in, write_output,
+    stall_in, steps_in, write_output,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -137,6 +137,15 @@ def _playbook_of(run: dict) -> Playbook:
     return playbook
 
 
+def _still_stopped(tx, project: str, run_id: str) -> dict:
+    """잠금 안에서 다시 본다: 정체라서 손대려던 실행이 그 사이에 다시 움직였으면(정체 기록이 지워졌으면) 건드리지 않는다."""
+    current = run_in(tx.db, project, run_id)
+    stall = stall_in(tx.db, project, run_id)
+    if current["status"] == "running" and not (stall and stall["stall_retry_done"]):
+        raise RunError("그 사이에 실행이 다시 움직였다. 지금 상태를 보고 다시 시도한다")
+    return current
+
+
 def retry_step(project: str, run_id: str, board: Board | None = None, *, caller: Caller = USER) -> dict:
     """멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행에서는 처음부터 다시 만든다(drifted 카드의 "다시 만들기").
     정체된 실행(부록 C.1)은 `running` 인 채로 그 단계를 다시 시키고 작업자를 새로 띄운다."""
@@ -148,7 +157,7 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
     kind = (run["reason"] or {}).get("kind")
     first = playbook.steps[0].key if kind in ("approval", "changes_requested") else run["current_step"]
     with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
+        current = _still_stopped(tx, project, run_id)
         step = playbook.step(first)
         row = steps_in(tx.db, project, run_id).get(first)
         reset_steps_from(tx, current, playbook, first)
@@ -169,7 +178,7 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
     if not step.skippable or step.type == "gate":
         raise RunError(f"{step.key} 단계는 건너뛸 수 없다")
     with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
+        current = _still_stopped(tx, project, run_id)
         mark_step(tx, current, step, "skipped", attempt=steps_in(tx.db, project, run_id).get(step.key, {}).get("attempt", 0))
         move_run(tx, current, "skipped", step=playbook.after(step.key))
     return _kick(project, run_id, caller, board, reclaim=stalled)

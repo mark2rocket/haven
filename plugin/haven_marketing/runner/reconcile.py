@@ -1,6 +1,7 @@
 """끊김 판정(부록 C.1·C.4): 끝나지 않은 실행을 칸반·승인 카드와 맞춰 본다. 인박스와 실행을 읽는 쪽이 부른다."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 
 from .. import playbooks, settings
@@ -9,6 +10,8 @@ from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import Workspace
 from .controls import cancel
 from .records import Board, Caller, list_runs, move_run, run_in, run_reply, stall_in
+
+log = logging.getLogger("haven_marketing")
 
 # 칸반 카드 없는 실행이 이만큼 움직이지 않으면 끊긴 것으로 본다(부록 C.4).
 NO_PROGRESS = timedelta(minutes=10)
@@ -103,6 +106,20 @@ def _stall(project: str, run: dict, board: Board | None, now: datetime) -> dict 
         tx.emit("task.stalled", {"kind": "task", "id": task_id}, detail={
             "run_id": run["id"], "stage": step.key, "step_type": step.type, "threshold_seconds": threshold,
             "stalled_since": stall["stalled_since"] if stall else tx.ts, "stall_retry_done": stall is not None})
+    handed_over = stall is not None
     if stall is None:
-        board.reclaim_card(task_id, f"Haven: {step.key} 단계가 {threshold}초 넘게 응답이 없어 다시 시킨다")
-    return run_reply(current, stalled={"step": step.key, "retried": stall is not None})
+        try:
+            reclaimed = board.reclaim_card(task_id, f"Haven: {step.key} 단계가 {threshold}초 넘게 응답이 없어 다시 시킨다")
+        except Exception:
+            log.exception("정체 재시도: 카드를 다시 줄 세우지 못했다 (%s)", task_id)
+            reclaimed = False
+        if not reclaimed:
+            # 다시 시키지 못했으면 재시도를 기다릴 것이 없다. 바로 사람에게 넘긴다(인박스 `stalled`).
+            with Workspace(project).write(Caller(actor="system").ctx(run)) as tx:
+                recorded = stall_in(tx.db, project, run["id"])
+                if recorded is not None and not recorded["stall_retry_done"]:
+                    tx.emit("task.stalled", {"kind": "task", "id": task_id}, detail={
+                        "run_id": run["id"], "stage": step.key, "step_type": step.type, "threshold_seconds": threshold,
+                        "stalled_since": recorded["stalled_since"], "stall_retry_done": True})
+            handed_over = True
+    return run_reply(current, stalled={"step": step.key, "retried": handed_over})

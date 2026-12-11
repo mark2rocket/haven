@@ -145,10 +145,12 @@ def open_page(project: str, url: object, ctx: Ctx, *, agent: str | None, session
                 raise ConnectorDown(f"리서치 브라우저를 쓸 수 없다: {down}. 연동 화면에서 다시 연결한다.") from down
             fallback = f"{attempt}: {down}"
             continue
+        # 페이지의 링크 가운데 비밀 값이 실린 것(로그인 세션의 토큰 링크 등)은 증거와 모델 입력에 남기지 않는다.
+        links = [link for link in page.links if not urls.has_secret(link, hermes_host.url_carries_secret)]
         saved = evidence.save_page(project, ctx, url=url, final_url=page.url, title=page.title, text=page.text,
-                                   links=list(page.links), via=entry.via, sensitive=entry.login_session, html=page.html,
+                                   links=links, via=entry.via, sensitive=entry.login_session, html=page.html,
                                    png=page.png, fallback=fallback)
         return {"evidence_id": saved["evidence_id"], "level": saved["level"], "url": url, "final_url": page.url, "via": entry.via,
                 "sensitive": entry.login_session, "fallback": fallback,
-                "content": evidence.untrusted(page.url, title=page.title, text=page.text, links=list(page.links))}
+                "content": evidence.untrusted(page.url, title=page.title, text=page.text, links=links)}
     raise AssertionError("닿지 않는다")  # pragma: no cover

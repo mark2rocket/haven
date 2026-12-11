@@ -108,6 +108,10 @@ def test_the_access_table_is_read_and_changed_only_up_to_read(api, acme):
     assert granted["updated_at"] and api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"})["events"] == []
 
     assert "쓰기 권한" in api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "write"}, status=409)["error"]
+    for body in ({"agent": ["planner"], "connector_id": "builtin_chromium", "level": "read"},
+                 {"agent": "planner", "connector_id": {"id": "builtin_chromium"}, "level": "read"},
+                 {"agent": "planner", "connector_id": "builtin_chromium", "level": ["read"]}):
+        assert api.put("/access", body, status=400)["error"], body  # 글이 아닌 값은 틀린 요청이다(500 이 아니다)
     assert "준비 중" in api.put("/access", {"agent": "planner", "connector_id": "meta_ads", "level": "read"}, status=409)["error"]
     assert api.put("/access", {"agent": "nobody", "connector_id": "builtin_chromium", "level": "read"}, status=404)["error"]
     assert api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "admin"}, status=400)["error"]

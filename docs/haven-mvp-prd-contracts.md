@@ -53,7 +53,7 @@
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
   - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다.
-  - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어난다.
+  - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어나고, 읽지 못한 출처(내용이 없는 L0 증거)와 파일이 바뀐 증거에는 할 수 없다.
   - Claim은 M2에서 인덱스 표로 두지 않는다. 리서치 버전의 `data.json`(`facts[]`, `inferences[]`, `open_questions[]`)이 원본이고 읽을 때 뽑는다.
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 인용구와 주장의 수치가 가리킨 증거 **각각**의 스냅샷 글에 있어야 하고(`evidence.match`와 같은 규칙), 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
@@ -112,8 +112,8 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 **정체 판정** (M2). 카드가 `running`인 `running` 실행에만 본다(카드 없는 실행은 C.4의 `no_progress`가 맡는다). Haven이 실행을 칸반과 맞춰 볼 때(인박스·실행 읽기, `doctor`) 정한다.
 - 무응답은 마지막 기척부터 잰다. 기척은 그 실행이 실린 로그 줄(단계·실행 갱신, 그 실행의 작업자가 저장한 증거, 거부된 도구 호출 등. Run의 `active_at`), Hermes 카드의 마지막 하트비트, 지금 작업자가 그 카드를 잡은 때 가운데 가장 늦은 것이다(오래 줄 서 있던 카드를 막 잡은 작업자는 정체가 아니다). 페이지를 여러 장 읽느라 오래 걸리는 `judge` 단계는 정체가 아니다.
 - 현재 단계 유형의 임계치를 넘으면 `task.stalled` 줄을 남기고(`stalled_since`, `stall_retry_done=false`) **한 번 다시 시킨다**: 작업자를 끝내고 카드를 `ready`로 돌린다(Hermes의 reclaim). 새 작업자가 `haven_next`로 그 단계부터 잇는다. 이 재시도는 C.4의 재시도 예산과 별개다.
-- 다시 시킨 뒤에도 임계치를 넘으면 `task.stalled` 줄(`stall_retry_done=true`)을 남기고 인박스에 `stalled`로 올린다. 실행은 `running` 그대로다. 사용자는 재시도(`retry-step`: 그 단계를 새 예산으로 다시 시키고 작업자를 새로 띄운다), 건너뛰기(`skip-step`, `skippable` 단계만), 취소를 고른다.
-- 정체 기록은 그 실행의 `run.updated` 줄(단계가 넘어가거나 실행이 멈추거나 사용자가 재시도·건너뛰기를 함)이 나오면 지워진다. 한 단계에 머무는 동안 자동 재시도는 한 번뿐이다.
+- 다시 시킨 뒤에도 임계치를 넘으면 `task.stalled` 줄(`stall_retry_done=true`)을 남기고 인박스에 `stalled`로 올린다. 카드를 다시 줄 세우지 못했을 때(Hermes가 거부하거나 오류)도 기다리지 않고 바로 그 줄을 남겨 사람에게 넘긴다. 실행은 `running` 그대로다. 사용자는 재시도(`retry-step`: 그 단계를 새 예산으로 다시 시키고 작업자를 새로 띄운다), 건너뛰기(`skip-step`, `skippable` 단계만), 취소를 고른다.
+- 정체 기록은 그 실행의 `run.updated` 줄(단계가 넘어가거나 실행이 멈추거나 사용자가 재시도·건너뛰기를 함)이 나오면 지워진다. 사용자의 재시도·건너뛰기는 쓰는 잠금 안에서 정체 기록을 다시 본다: 그 사이에 실행이 다시 움직였으면 거부한다(`409`). 한 단계에 머무는 동안 자동 재시도는 한 번뿐이다.
 - 임계치는 `config/settings.json`의 `stall_seconds { code, call, judge }`(초, 양의 정수, 일부만 적어도 된다)로 바꾼다. 화면에는 없다.
 
 ### C.2 산출물 버전
@@ -562,7 +562,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - URL 검사(열기 전과 캡처 후): 연동별 허용·차단 도메인, 비밀 값이 실린 URL, 사용자 정보가 든 URL, 내부 주소.
 - 반환하는 제목·텍스트·링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다: `content { untrusted: true, source, notice, title, text, links[] }`. 저장된 증거를 에이전트에게 다시 줄 때(`haven_read`, judge 단계의 입력)도 같은 포장을 쓴다.
 - 상한: 텍스트 16,000자, 링크 200개, 원문 HTML 500,000자, 페이지 하나에 20초.
-- 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거).
+- 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거). 같은 호스트의 `http`(80)에서 `https`(443)로 올라가는 문서 이동만 같은 사이트로 보고 따라가며, 그 뒤에는 `https` 출처를 지킨다.
+- 페이지의 링크 가운데 비밀 값이 실린 주소(토큰·서명 쿼리)는 증거의 `links`와 에이전트에게 주는 내용에 남기지 않는다.
 - 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 우회 설정은 없다.
   - IPv6는 안에 든 IPv4(IPv4 대응·호환, NAT64, 6to4, Teredo)도 본다.
   - **공개 이름이 내부 주소로 풀리는 경우**(`localtest.me`처럼)도 막는다. 관문이 이름을 풀어(3초 안에) 나온 주소 가운데 하나라도 내부 주소면 `internal`로 거부하고 브라우저에 요청을 보내지 않는다. 한 번의 읽기 안에서는 풀이의 답을 다시 쓴다.

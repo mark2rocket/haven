@@ -82,6 +82,27 @@ def test_a_silent_step_is_retried_once_and_then_handed_to_the_person(acme, board
     assert reconcile(board, now=later(600)) == [] and len(stalls()) == 2  # 사람을 기다리는 동안 줄을 더 남기지 않는다
 
 
+@pytest.mark.parametrize("failure", ["refused", "raises"])
+def test_a_retry_that_could_not_be_started_goes_straight_to_the_person(acme, board, monkeypatch, failure):
+    """검토 사소 3: 카드를 다시 줄 세우지 못했는데 "한 번 다시 시켰다"고만 적어 두면 다음 판정까지 아무도 모른다."""
+    started, _ = working(board)
+
+    def reclaim(task_id, reason):
+        if failure == "raises":
+            raise RuntimeError("kanban.db 가 잠겨 있다")
+        return False
+
+    monkeypatch.setattr(board, "reclaim_card", reclaim)
+
+    (reply,) = reconcile(board, now=later(11))
+
+    assert reply["stalled"] == {"step": "draft", "retried": True}
+    assert [done for _, _, done, _ in stalls()] == [False, True]
+    (item,) = inbox.items("acme")
+    assert (item["tag"], item["ref"]["id"], item["actions"]) == ("stalled", started["run_id"], ["retry-step", "cancel"])
+    assert reconcile(board, now=later(60)) == [] and len(stalls()) == 2
+
+
 def test_a_sign_of_life_restarts_the_clock(acme, board, hermes, tools, fake_cdp):
     """오래 걸리는 단계는 정체가 아니다: 그 실행의 로그 줄과 Hermes 카드의 하트비트가 기척이다."""
     started, _ = working(board)

@@ -89,17 +89,21 @@ def _origin(url: str) -> tuple[str, str | None, int]:
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
-def _allowed(paused: dict, frame: str, origin: tuple[str, str | None, int], gate: Gate) -> bool:
+def _allowed(paused: dict, frame: str, origin: tuple[str, str | None, int], gate: Gate) -> tuple[str, str | None, int] | None:
+    """보내도 되는 요청이면 그 뒤로 지킬 출처를, 아니면 None 을 준다. 출처는 그대로이거나, 문서가 같은 호스트의
+    http(80)에서 https(443)로 올라간 경우에만 그 https 출처로 바뀐다(사이트가 주소를 https 로 옮겨 주는 흔한 이동)."""
     request = paused["request"]
     if paused["frameId"] != frame or request["method"] != "GET":
-        return False
+        return None
     if paused["resourceType"] not in ("Document", *READ_RESOURCES):
-        return False
+        return None
     try:
         gate(request["url"])
-        return _origin(request["url"]) == origin
+        target = _origin(request["url"])
     except (UrlBlocked, ValueError):
-        return False
+        return None
+    upgrade = paused["resourceType"] == "Document" and origin == ("http", target[1], 80) and target == ("https", target[1], 443)
+    return target if target == origin or upgrade else None
 
 
 def check_endpoint(endpoint: object) -> str:
@@ -157,8 +161,14 @@ class CdpBrowser:
         connection.call("Page.enable", {}, session)
         connection.call("Page.setLifecycleEventsEnabled", {"enabled": True}, session)
         frame = connection.call("Page.getFrameTree", {}, session)["frameTree"]["frame"]["id"]
-        origin = _origin(url)
-        connection.allowed = lambda paused: _allowed(paused, frame, origin, self.gate)
+        origin = [_origin(url)]
+
+        def allowed(paused: dict) -> bool:
+            kept = _allowed(paused, frame, origin[0], self.gate)
+            origin[0] = kept or origin[0]
+            return kept is not None
+
+        connection.allowed = allowed
         connection.call("Fetch.enable", FETCH_REQUESTS, session)
         navigation = connection.call("Page.navigate", {"url": url}, session)
         if navigation.get("errorText") or navigation.get("isDownload") or not navigation.get("loaderId"):

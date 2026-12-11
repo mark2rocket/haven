@@ -184,8 +184,11 @@ def confirm(project: str, ctx: Ctx, evidence_id: str) -> dict:
     """사용자의 "확인함"(L3). 사람만 한다."""
     if ctx.actor != "user":
         raise StateError(f"확인함은 사람만 한다 (actor={ctx.actor})")
-    if not get(project, evidence_id)["intact"]:
+    found = get(project, evidence_id)
+    if not found["intact"]:
         raise StateError(f"증거 {evidence_id} 의 파일이 저장한 뒤에 바뀌어 확인할 수 없다")
+    if found["text"] is None:
+        raise StateError(f"증거 {evidence_id} 는 읽지 못한 출처라 확인할 내용이 없다")
     events = _raise_level(project, ctx, evidence_id, "confirmed")
     return {**get(project, evidence_id), "events": events}
 

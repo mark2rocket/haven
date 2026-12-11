@@ -253,6 +253,22 @@ def test_a_worker_reading_for_its_run_leaves_the_run_on_the_evidence_line(tools,
     assert denied()[0]["run_id"] == started["run_id"] == engine.find_by_task(started["kanban_task_id"])[1]["id"]
 
 
+def test_links_that_carry_a_secret_are_not_kept_in_the_evidence_or_given_to_the_model(tools, hermes, fake_cdp, acme):
+    """검토 사소 6: 페이지에 걸린 토큰 링크(비밀번호 재설정, 로그인 세션의 서명 주소)는 증거와 모델 입력에 남기지 않는다."""
+    page = "https://shop.example.com/account"
+    kept = ["https://shop.example.com/next", "https://shop.example.com/list?page=2"]
+    leaky = ["https://shop.example.com/reset?token=abc123", "https://cdn.example.com/file.pdf?X-Amz-Signature=deadbeef",
+             "https://shop.example.com/cb?code=xyz"]
+    fake = fake_cdp({page: {"title": "내 계정", "text": "주문 내역과 배송 조회를 한곳에서 볼 수 있다.", "links": [kept[0], *leaky, kept[1]]}})
+    hermes.chromium_endpoint = fake.endpoint
+
+    reply = open_as(tools, hermes, "haven-researcher", url=page)
+
+    assert reply["content"]["links"] == kept
+    saved = evidence.get("acme", reply["evidence_id"])
+    assert saved["meta"]["links"] == kept and "abc123" not in json.dumps(saved["meta"])
+
+
 def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, hermes, monkeypatch):
     """한 번의 읽기 안에서는 이름 풀이의 답을 다시 쓴다. CLI 로 읽는 연동은 풀리지 않는 이름을 막는다(붙은 주소를 볼 수 없다)."""
     from haven_marketing.browser import research, urls
