@@ -25,8 +25,8 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 
-# 이 HOME 경로로 돌고 있는 프로세스가 남았으면 강제로 끝낸다(작업자 클라이언트 등).
-leftover="$(pgrep -f "$HOME/" || true)"
+# 이 Hermes 런타임에서 돌고 있는 프로세스가 남았으면 강제로 끝낸다(작업자 프로세스 등).
+leftover="$(pgrep -f "$HERMES_HOME/" || true)"
 if [ -n "$leftover" ]; then
     echo "haven: 남은 프로세스를 끝낸다: $(echo "$leftover" | tr '\n' ' ')" >&2
     echo "$leftover" | xargs kill -KILL 2>/dev/null || true

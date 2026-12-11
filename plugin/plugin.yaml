@@ -1,0 +1,13 @@
+name: haven-marketing
+version: 0.1.0
+description: Haven 마케팅 레이어. 플레이북 실행, 계약·증거 검사, 승인, Haven 화면용 API를 Hermes에 더한다.
+author: Haven
+kind: standalone
+# 고정 대상은 scripts/hermes-pin.env. 여기는 플러그인이 동작하는 최소 버전이다.
+requires_hermes: ">=1.0.2"
+provides_tools:
+  - haven_start
+  - haven_next
+  - haven_submit
+provides_hooks:
+  - pre_tool_call

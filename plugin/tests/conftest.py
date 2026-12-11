@@ -1,0 +1,112 @@
+"""단위 테스트 공통 준비. Hermes 없이 돈다: Hermes에 닿는 함수는 가짜로 바꾼다."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+if str(PLUGIN_DIR) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_DIR))
+
+from haven_marketing import hermes_host  # noqa: E402
+
+TOOLSET_TOOLS = {
+    "terminal": ["terminal", "process_manage"],
+    "code_execution": ["execute_code"],
+    "file": ["read_file", "write_file", "patch", "search_files"],
+}
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch) -> Path:
+    """테스트마다 새 HOME. Haven 데이터(~/.haven)가 실제 HOME에 닿지 않게 한다."""
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    monkeypatch.setenv("HOME", str(home_dir))
+    return home_dir
+
+
+class HermesStub:
+    """테스트가 바꿀 수 있는 가짜 Hermes 상태."""
+
+    def __init__(self) -> None:
+        self.version = hermes_host.HermesVersion(version="1.0.2", commit="750c82d8")
+        self.profile = "default"
+        self.worker_task: str | None = None
+
+
+@pytest.fixture
+def hermes(monkeypatch) -> HermesStub:
+    stub = HermesStub()
+
+    def tool_names(toolsets):
+        names: set[str] = set()
+        for toolset in toolsets:
+            if toolset not in TOOLSET_TOOLS:
+                raise LookupError(f"Hermes에 없는 도구셋: {toolset}")
+            names.update(TOOLSET_TOOLS[toolset])
+        return frozenset(names)
+
+    monkeypatch.setattr(hermes_host, "hermes_version", lambda: stub.version)
+    monkeypatch.setattr(hermes_host, "tool_names", tool_names)
+    monkeypatch.setattr(hermes_host, "active_profile", lambda: stub.profile)
+    monkeypatch.setattr(hermes_host, "kanban_worker_task", lambda: stub.worker_task)
+    monkeypatch.setattr(hermes_host, "uncached_check", lambda check: check)
+    return stub
+
+
+class FakeProfiles:
+    """Hermes 프로필 저장소 흉내: 폴더와 config.yaml 을 만든다."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        root.mkdir(parents=True, exist_ok=True)
+        self.created: list[str] = []
+        self.deleted: list[str] = []
+
+    def root(self) -> Path:
+        return self._root
+
+    def profile_dir(self, name: str) -> Path:
+        return self._root / "profiles" / name
+
+    def profile_exists(self, name: str) -> bool:
+        return self.profile_dir(name).is_dir()
+
+    def create_profile(self, name: str, description: str) -> None:
+        self.profile_dir(name).mkdir(parents=True)
+        (self.profile_dir(name) / "config.yaml").write_text(
+            "model:\n  default: some-model\nplugins:\n  enabled:\n    - google\n", encoding="utf-8"
+        )
+        self.created.append(name)
+
+    def delete_profile(self, name: str) -> None:
+        import shutil
+
+        shutil.rmtree(self.profile_dir(name))
+        # Hermes의 프로필 삭제는 같은 이름의 ~/.local/bin 래퍼도 지운다.
+        wrapper = Path.home() / ".local" / "bin" / name
+        wrapper.unlink(missing_ok=True)
+        self.deleted.append(name)
+
+
+ROOT_CONFIG = """\
+# 사용자가 쓴 주석
+model:
+  default: "anthropic/claude"   # 따옴표와 주석을 지킨다
+plugins:
+  enabled:
+    - google
+kanban:
+  failure_limit: 2
+toggle: off
+"""
+
+
+@pytest.fixture
+def profiles(home) -> FakeProfiles:
+    fake = FakeProfiles(home / ".hermes")
+    (fake.root() / "config.yaml").write_text(ROOT_CONFIG, encoding="utf-8")
+    return fake

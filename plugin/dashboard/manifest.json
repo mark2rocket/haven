@@ -1,0 +1,9 @@
+{
+  "name": "haven-marketing",
+  "label": "Haven",
+  "description": "마케터용 에이전트 작업 공간: 내 차례, 산출물, 승인.",
+  "icon": "Sparkles",
+  "tab": { "path": "/haven", "position": "end" },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}

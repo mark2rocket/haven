@@ -1,0 +1,189 @@
+"""Hermes에 닿는 유일한 모듈.
+
+Haven이 쓰는 Hermes 표면을 여기 한 곳에 모은다. Hermes 플러그인 API에는 안정성 선언이 없으므로,
+고정 커밋을 올릴 때는 이 파일과 scripts/e2e-*.sh 만 다시 본다(구현 플랜 §9).
+
+Hermes 모듈은 함수 안에서 가져온다. 단위 테스트는 Hermes 없이 돌기 때문이다.
+"`공개`"는 Hermes의 hermes_cli/data/plugin_api.json 에 있는 표면, "`내부`"는 거기 없는 표면이다.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class HermesVersion:
+    version: str | None  # 예: "1.0.2". 태그를 읽지 못하면 None
+    commit: str | None
+
+
+def hermes_version() -> HermesVersion:
+    """내부: hermes_cli.version_info."""
+    from hermes_cli.version_info import get_version_info
+
+    info = get_version_info()
+    version = info.base_version if info.base_version and info.base_version != "unknown" else None
+    return HermesVersion(version=version, commit=info.commit)
+
+
+def hermes_root() -> Path:
+    """프로필과 무관한 Hermes 루트 홈(~/.hermes 또는 ~/.haven/runtime). 내부: hermes_constants."""
+    from hermes_constants import get_default_hermes_root
+
+    return Path(get_default_hermes_root())
+
+
+def active_profile() -> str:
+    """지금 요청을 처리하는 프로필 이름. 게이트웨이 하나가 여러 프로필을 맡아도 요청마다 맞는 값을 준다.
+    내부: hermes_cli.profiles."""
+    from hermes_cli.profiles import get_active_profile_name
+
+    return get_active_profile_name()
+
+
+def tool_names(toolsets: tuple[str, ...]) -> frozenset[str]:
+    """도구셋 이름을 그 안의 도구 이름으로 푼다. 내부: tools.toolsets."""
+    from tools.toolsets import resolve_toolset
+
+    names: set[str] = set()
+    for toolset in toolsets:
+        resolved = resolve_toolset(toolset)
+        if not resolved:
+            raise LookupError(f"Hermes에 없는 도구셋: {toolset}")
+        names.update(resolved)
+    return frozenset(names)
+
+
+def uncached_check(check: Callable[[], bool]) -> Callable[[], bool]:
+    """도구 노출 검사(check_fn)의 결과를 캐시하지 않게 표시한다. 프로필마다 답이 달라서다.
+    내부: tools.registry."""
+    from tools.registry import no_cache_check_fn
+
+    return no_cache_check_fn(check)
+
+
+def kanban_worker_task() -> str | None:
+    """디스패처가 띄운 작업자라면 맡은 카드의 ID. Hermes가 작업자 세션에 넣는 환경 변수다."""
+    return (os.environ.get("HERMES_KANBAN_TASK") or "").strip() or None
+
+
+def ws_authorized(websocket) -> bool:
+    """플러그인 WebSocket 연결의 인증. Hermes는 WS 인증용 공개 함수를 주지 않아서
+    기본 kanban 플러그인과 같은 내부 함수 쌍을 쓴다. 가져오지 못하면 거부한다.
+    내부: hermes_cli.web_server_chat."""
+    try:
+        from hermes_cli import web_server_chat
+    except ImportError:
+        return False
+    return bool(web_server_chat._ws_auth_ok(websocket)) and bool(web_server_chat._ws_request_is_allowed(websocket))
+
+
+class ProfileHost:
+    """Hermes 프로필 만들기·지우기. Hermes CLI(공개 계약)를 자식 프로세스로 부른다."""
+
+    def __init__(self, root: Path | None = None):
+        self._root = root
+
+    def root(self) -> Path:
+        if self._root is None:
+            self._root = hermes_root()
+        return self._root
+
+    def profile_dir(self, name: str) -> Path:
+        return self.root() / "profiles" / name
+
+    def profile_exists(self, name: str) -> bool:
+        return self.profile_dir(name).is_dir()
+
+    def create_profile(self, name: str, description: str) -> None:
+        # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
+        self._profile_command("create", name, "--no-alias", "--description", description)
+
+    def delete_profile(self, name: str) -> None:
+        self._profile_command("delete", name, "--yes")
+
+    def _profile_command(self, *args: str) -> None:
+        import hermes_cli
+
+        result = subprocess.run(
+            [sys.executable, "-m", "hermes_cli.main", "-p", "default", "profile", *args],
+            cwd=Path(hermes_cli.__file__).resolve().parent.parent,
+            env={**os.environ, "HERMES_HOME": str(self.root())},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["사유 없음"]
+            raise RuntimeError(f"hermes profile {' '.join(args)} 실패: {detail[0]}")
+
+
+class KanbanBoard:
+    """Hermes 칸반(원본)에 카드를 만들고 상태를 바꾼다.
+
+    카드 만들기·풀기·상태 읽기는 내부 모듈 hermes_cli.kanban_db 를 쓴다(공개 API 없음).
+    작업자 자신의 막힘·완료는 Hermes의 칸반 도구를 그대로 부른다(공개: ctx.dispatch_tool).
+    그래야 실행 소유 확인과 작업자 종료 처리가 Hermes 규칙대로 된다.
+    """
+
+    def __init__(self, dispatch_tool: Callable[..., str] | None = None):
+        self._dispatch_tool = dispatch_tool
+
+    def create_card(self, *, title: str, body: str, assignee: str, idempotency_key: str) -> str:
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            return kanban_db.create_task(
+                conn, title=title, body=body, assignee=assignee, created_by="haven", idempotency_key=idempotency_key
+            )
+
+    def card_status(self, task_id: str) -> dict | None:
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            task = kanban_db.get_task(conn, task_id)
+        if task is None:
+            return None
+        return {"status": task.status, "block_kind": task.block_kind}
+
+    def release_card(self, task_id: str) -> bool:
+        """사람이 답한 뒤 카드를 다시 `ready`로 돌린다. 디스패처가 작업자를 새로 띄운다.
+
+        같은 카드가 같은 사유로 두 번째 막히면 Hermes는 `blocked` 대신 `triage`로 보낸다
+        (막힘 반복 차단, kanban_db.BLOCK_RECURRENCE_LIMIT). 그 카드는 `todo`를 거쳐 `ready`로 올린다.
+        """
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            if kanban_db.unblock_task(conn, task_id):
+                return True
+            if not kanban_db.specify_triage_task(conn, task_id, author="haven"):
+                return False
+            # 선행 카드가 없으면 Hermes가 `todo`를 곧바로 `ready`로 올리기도 한다. 아직 `todo`면 직접 올린다.
+            if kanban_db.get_task(conn, task_id).status == "todo":
+                kanban_db.promote_task(conn, task_id, actor="haven", reason="Haven 승인")
+            return kanban_db.get_task(conn, task_id).status == "ready"
+
+    def block_own_card(self, reason: str) -> str:
+        """작업자 세션 안에서: 맡은 카드를 `blocked`(needs_input)로 바꾼다."""
+        return self._worker_tool("kanban_block", {"reason": reason, "kind": "needs_input"})
+
+    def complete_own_card(self, summary: str) -> str:
+        """작업자 세션 안에서: 맡은 카드를 `done`으로 바꾼다."""
+        return self._worker_tool("kanban_complete", {"summary": summary})
+
+    def _worker_tool(self, name: str, args: dict) -> str:
+        if self._dispatch_tool is None:
+            raise RuntimeError("작업자 세션 밖에서는 카드를 막거나 끝낼 수 없다")
+        result = self._dispatch_tool(name, args)
+        # Hermes는 작업자가 끝날 때 "모델이 종료 도구를 직접 불렀는가"를 대화 기록에서 본다.
+        # Haven이 대신 불렀으므로 그 기록이 없고, 그대로 두면 Hermes가 작업자를 두 번 더 재촉한다.
+        # 이 작업자 프로세스(실행 1회용)에 한해 그 재촉을 끈다. 내부: agent/kanban_stop.py 의 스위치.
+        os.environ["HERMES_KANBAN_STOP_NUDGE"] = "0"
+        return result
