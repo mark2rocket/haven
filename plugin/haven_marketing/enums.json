@@ -49,7 +49,7 @@
     ],
     "log_result": ["ok", "refused", "failed"],
     "version_cause": [
-      "checks_passed", "card_created", "approved", "changes_requested", "card_drifted", "card_superseded",
+      "checks_passed", "card_created", "approved", "changes_requested", "card_drifted",
       "approved_as_is", "new_effective"
     ],
     "approval_event": ["approve", "request_changes", "new_card", "basis_changed", "approve_as_is"]

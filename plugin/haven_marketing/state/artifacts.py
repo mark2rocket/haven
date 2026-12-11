@@ -1,0 +1,44 @@
+"""산출물 버전의 파일과 인덱스 행 읽기(부록 A·B)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from . import layout
+from .workspace import StateError
+
+
+def artifact_row(db: sqlite3.Connection, project: str, artifact_id: str) -> sqlite3.Row | None:
+    return db.execute("SELECT * FROM artifact WHERE project_id=? AND id=?", (project, artifact_id)).fetchone()
+
+
+def version_row(db: sqlite3.Connection, project: str, artifact_id: str, version: int) -> sqlite3.Row | None:
+    return db.execute(
+        "SELECT * FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?", (project, artifact_id, version)
+    ).fetchone()
+
+
+def require(db: sqlite3.Connection, project: str, artifact_id: str, version: int) -> tuple[sqlite3.Row, sqlite3.Row]:
+    artifact = artifact_row(db, project, artifact_id)
+    row = version_row(db, project, artifact_id, version) if artifact else None
+    if artifact is None or row is None:
+        raise StateError(f"없는 산출물 버전: {artifact_id} v{version}")
+    return artifact, row
+
+
+def read_data(project: str, artifact_type: str, artifact_id: str, version: int) -> dict:
+    """버전의 내용. 원본은 data.json 이다."""
+    path = layout.version_dir(project, artifact_type, artifact_id, version) / "data.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def as_dict(artifact: sqlite3.Row, row: sqlite3.Row) -> dict:
+    """ArtifactVersion 한 행을 API 가 돌려주는 모양으로."""
+    return {
+        "artifact_id": row["artifact_id"], "type": artifact["type"], "title": artifact["title"],
+        "version": row["version"], "status": row["status"], "effective": artifact["effective_version"] == row["version"],
+        "stale": bool(row["stale"]), "stale_reason": json.loads(row["stale_reason"]),
+        "content_hash": row["content_hash"], "deps_hash_map": json.loads(row["deps_hash_map"]),
+        "vocab_refs": json.loads(row["vocab_refs"]), "run_id": row["run_id"], "read_at": row["read_at"],
+        "created_at": row["created_at"], "archived": bool(artifact["archived"]), "origin_kind": artifact["origin_kind"],
+    }

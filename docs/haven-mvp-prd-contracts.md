@@ -42,7 +42,7 @@
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
-- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason`, `content_hash`, `deps_hash_map`, `run_id`, `read_at(nullable)`, `created_at`
+- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
@@ -88,18 +88,22 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 **상태 Enum (전부)**: `draft | checked | in_review | approved | superseded`. 화면 표기: 초안, 검사 통과, 검토 중, 승인, 대체됨. 읽음(`read_at`), 근거 낡음(`stale`), 보관(`archived`)은 상태가 아닌 별도 표시다.
 
-| 전이 | 조건 |
-|---|---|
-| `draft → checked` | 모든 코드 검사 통과. 이 시점부터 내용 불변 |
-| `checked → in_review` | 게이트 유형만. 승인 카드 생성 |
-| `in_review → approved` | 승인 |
-| `in_review → checked` | 수정 요청 또는 카드 `drifted` |
-| `checked`·`in_review`·`approved` `→ superseded` | 같은 산출물에 새 **유효 버전**이 생김 |
+| 전이 | 조건 | 원인 키 |
+|---|---|---|
+| `draft → checked` | 모든 코드 검사 통과 | `checks_passed` |
+| `checked → in_review` | 게이트 유형만. 승인 카드 생성 | `card_created` |
+| `in_review → approved` | 승인 | `approved` |
+| `in_review → checked` | 수정 요청 | `changes_requested` |
+| `in_review → checked` | 카드 `drifted` | `card_drifted` |
+| `checked → approved` | `drifted` 카드를 그대로 승인할 때만 | `approved_as_is` |
+| `draft`·`checked`·`in_review`·`approved` `→ superseded` | 같은 산출물에서 더 새로운 버전이 **유효 버전**이 됨 | `new_effective` |
 
+- 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
+- **내용 불변**: 버전은 저장한 순간부터 내용이 바뀌지 않는다(초안도 덮어쓰지 않는다). 고친 내용은 새 버전이다. 검사를 통과하지 못한 초안은 `draft`로 남았다가, 더 새로운 버전이 유효 버전이 되면 `superseded`가 된다. 실패한 시도를 버전으로 남기지 않으려면 실행기가 검사를 통과한 결과만 저장한다.
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
 - **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
 - **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되면 "완료·안 읽음"에 나타난다.
-- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 새 버전을 만들면 꺼진다.
+- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 그 산출물의 새 버전을 만들면 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. `superseded` 버전에는 걸지 않는다.
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
 
 ### C.3 승인

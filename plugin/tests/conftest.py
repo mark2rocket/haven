@@ -145,3 +145,65 @@ def run_workers(script: str, count: int, *args: str) -> None:
     ]
     outputs = [(worker.communicate()[0].decode(), worker.returncode) for worker in workers]
     assert all(code == 0 for _, code in outputs), "\n".join(output for output, _ in outputs)
+
+
+COMMON = {"schema_version": 1, "playbook_version": "test.1"}
+
+
+def brief_data(**changes) -> dict:
+    """계약을 통과하는 브리프 내용."""
+    return {
+        **COMMON,
+        "goal": {"statement": "가을 신제품 구매 전환을 늘린다", "kpi": "구매 전환"},
+        "period": {"start": "2026-12-15", "end": "2027-01-15"},
+        "budget": {"amount": 30000000, "currency": "KRW"},
+        "market": "KR",
+        "constraints": ["할인 문구 금지"],
+        **changes,
+    }
+
+
+def naming_row(**tokens) -> dict:
+    values = {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215", **tokens}
+    order = ("brand", "channel", "objective", "date")
+    return {"level": "campaign", "tokens": values, "name": "_".join(values[token] for token in order)}
+
+
+def naming_data(*rows: dict, brief_id: str | None = None) -> dict:
+    return {**COMMON, "brief_id": brief_id, "rows": list(rows) or [naming_row()]}
+
+
+def utm_row(**changes) -> dict:
+    row = {
+        "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social",
+        "utm_campaign": "acme_meta_conv_261215", "utm_content": None, "utm_term": None,
+        **changes,
+    }
+    row.setdefault("final_url", f"{row['landing_url']}?utm_source={row['utm_source']}&utm_medium={row['utm_medium']}")
+    return row
+
+
+def utm_data(*rows: dict, brief_id: str | None = None) -> dict:
+    return {**COMMON, "brief_id": brief_id, "rows": list(rows) or [utm_row()]}
+
+
+@pytest.fixture
+def loose_types(monkeypatch):
+    """스키마가 아직 없는 유형(다른 노드의 몫)에 느슨한 스키마를 걸어 상태 전이를 시험할 수 있게 한다."""
+    from haven_marketing import enums
+    from haven_marketing.contracts import artifact_types
+
+    loose = artifact_types.TypeSpec(lambda contracts: {"type": "object", "required": ["schema_version", "playbook_version"]})
+    for name in enums.values("artifact_type"):
+        if name not in artifact_types.TYPES:
+            monkeypatch.setitem(artifact_types.TYPES, name, loose)
+
+
+@pytest.fixture
+def acme():
+    """빈 프로젝트 하나."""
+    from haven_marketing.state import projects
+    from haven_marketing.state.workspace import Ctx, Workspace
+
+    projects.create("acme", "Acme 가을 캠페인", Ctx(actor="user"))
+    return Workspace("acme")
