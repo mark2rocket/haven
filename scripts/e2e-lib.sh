@@ -61,3 +61,23 @@ print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 }
 run_status() { api GET "/runs/$1" | pick status; }
 run_is() { [ "$(run_status "$1")" = "$2" ]; }
+
+# 실제 계정을 지키는 바깥 샌드박스 규칙을 <폴더>에 만들고 `guard` 에 그 경로를 둔다(macOS). 앱이나 Chromium 을 띄우는
+# 검증은 `/usr/bin/sandbox-exec -f "$guard" <명령>` 으로 돌린다. 막는 것: 환경설정 데몬 조회, 실제 계정의 ~/Library·
+# ~/.hermes·~/.haven 쓰기. 까닭은 scripts/e2e-desktop.sh 머리말에 있다. `real_home` 이 먼저 있어야 한다.
+make_real_account_guard() {
+    guard="$1/real-account-guard.sb"
+    local guard_probe="$1/guard-probe"
+    cat >"$guard" <<SB
+(version 1)
+(allow default)
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))
+(deny file-write* (subpath "$real_home/Library") (subpath "$real_home/.hermes") (subpath "$real_home/.haven"))
+(deny file-write* (subpath "$guard_probe"))
+SB
+    # 규칙이 실제로 걸리는지: 격리 HOME 안의 시험 경로에 쓰기가 거부돼야 한다(실제 계정에는 시험으로도 쓰지 않는다).
+    "$E2E_SCRIPTS/remove-temp.sh" "$guard_probe"
+    if /usr/bin/sandbox-exec -f "$guard" /bin/mkdir "$guard_probe" 2>/dev/null || [ -e "$guard_probe" ]; then
+        fail "바깥 샌드박스가 쓰기를 막지 못한다. 실제 계정을 지킬 수 없어 앱을 띄우지 않는다."
+    fi
+}

@@ -31,20 +31,7 @@ trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; "$E2E_SCRIPTS/remov
 real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
 
 mkdir -p "$out"
-guard="$out/real-account-guard.sb"
-guard_probe="$out/guard-probe"
-cat >"$guard" <<SB
-(version 1)
-(allow default)
-(deny mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))
-(deny file-write* (subpath "$real_home/Library") (subpath "$real_home/.hermes") (subpath "$real_home/.haven"))
-(deny file-write* (subpath "$guard_probe"))
-SB
-# 규칙이 실제로 걸리는지: 격리 HOME 안의 시험 경로에 쓰기가 거부돼야 한다(실제 계정에는 시험으로도 쓰지 않는다).
-"$E2E_SCRIPTS/remove-temp.sh" "$guard_probe"
-if /usr/bin/sandbox-exec -f "$guard" /bin/mkdir "$guard_probe" 2>/dev/null || [ -e "$guard_probe" ]; then
-    fail "바깥 샌드박스가 쓰기를 막지 못한다. 실제 계정을 지킬 수 없어 앱을 띄우지 않는다."
-fi
+make_real_account_guard "$out"
 real_account_state() {
     local id path
     for id in com.haven.desktop com.github.Electron; do
