@@ -348,3 +348,107 @@ def test_the_dashboard_manifest_points_at_files_that_exist():
     assert (DASHBOARD / manifest["api"]).is_file()
     for page_file in ("haven.html", "haven.js", "haven.css", "haven-app.js"):
         assert (DASHBOARD / "dist" / page_file).is_file()
+
+
+# ---- 부록 F의 페이로드 모양 ----
+
+
+def _keys(shape: str) -> tuple[set[str], set[str]]:
+    """`{ a, b{…}, c[], d? }` 의 맨 위 키를 (꼭 있는 것, 있을 수도 있는 것)으로."""
+    inner = shape.strip()[1:-1]
+    parts, depth, current = [], 0, ""
+    for char in inner:
+        depth += char in "{[("
+        depth -= char in "}])"
+        if char == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    names = [re.match(r"\s*([a-z_]+)(.*)", part, flags=re.DOTALL) for part in [*parts, current] if part.strip()]
+    required = {found.group(1) for found in names if not found.group(2).strip().startswith("?")}
+    return required, {found.group(1) for found in names} - required
+
+
+def _documented_shapes() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
+    text = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1].split("\n\n칸반과 채팅 스트림")[0]
+    named = {name: shape for name, shape in re.findall(r"\(`(\w+)`\): `(\{[^`]*\})`", text)}
+    named["Project"] = re.search(r"`Project`: `(\{[^`]*\})`", text).group(1)
+    named["Step"] = re.search(r"`steps\[\]`\(`(\{[^`]*\})`", text).group(1)
+    named["InboxApproval"] = re.search(r"`approval` 항목: `(\{[^`]*\})`", text).group(1)
+    named["InboxInput"] = re.search(r"`input_needed` 항목: `(\{[^`]*\})`", text).group(1)
+    rows = {}
+    for row in table_rows(text):
+        method, path = row[0].strip("`").split(" ", 1)
+        rows[(method, re.sub(r"\{[^}]+\}", "{}", path))] = row[2]
+    return named, rows
+
+
+def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
+    """화면은 부록 F만 보고 만든다. 이름 붙은 모양과, 응답이 `{ … }` 로 적힌 경로의 맨 위 키가 실제 응답과 같다."""
+    named, rows = _documented_shapes()
+    seen: dict[tuple[str, str], dict] = {}
+
+    def call(method: str, template: str, *values, body=None, **params):
+        seen[(method, template)] = getattr(api, method.lower())(template.format(*values), body, **params)
+        return seen[(method, template)]
+
+    project = call("POST", "/projects", body={"slug": "shape", "name": "모양"})
+    call("GET", "/projects")
+    call("GET", "/projects/{}", "shape")
+    call("PATCH", "/projects/{}", "shape", body={"name": "모양 확인"})
+    brief = approved_brief(acme)
+    call("POST", "/projects/{}/threads", "acme", body={"session_id": "s-1", "agent": "haven-cmo"})
+    threads = call("GET", "/projects/{}/threads", "acme")
+    started = call("POST", "/runs", body={"project": "acme", "playbook": "tracking.build", "args": {"items": ITEMS}, "origin": "routine"})
+    naming_card, utm_card = started["reason"]["approval_ids"]
+    run = call("GET", "/runs/{}", started["run_id"])
+    runs = call("GET", "/projects/{}/runs", "acme")
+    inbox = call("GET", "/inbox")
+    card = call("GET", "/approvals/{}", naming_card)
+    call("POST", "/approvals/{}/approve", naming_card)
+    call("POST", "/approvals/{}/request-changes", utm_card, body={"comment": "medium 확인"})
+    waiting = call("GET", "/inbox")["items"]
+    artifacts = call("GET", "/projects/{}/artifacts", "acme")
+    version = call("GET", "/artifacts/{}/versions/{}", card["artifact_id"], 1)
+    call("POST", "/artifacts/{}/versions/{}/read", card["artifact_id"], 1)
+    call("POST", "/artifacts/{}/archive", brief, body={"archived": False})
+    call("POST", "/projects/{}/exports", "acme", body={"artifact_id": card["artifact_id"]})
+    call("GET", "/projects/{}/exports", "acme")
+    call("POST", "/runs/{}/cancel", started["run_id"])
+    call("GET", "/contracts/{}", "naming_rules", project="acme")
+    call("POST", "/contracts/{}/vocab", "naming_rules", body={"table": "/codes/channel", "code": "tiktok"}, project="acme")
+    call("POST", "/contracts/naming/infer", body={"examples": [f"acme_meta_conv_2612{day:02d}" for day in range(1, 11)]})
+    call("GET", "/settings")
+    call("GET", "/agents/{}/settings", "cmo")
+    call("GET", "/calc")
+    call("POST", "/calc/{}", "naming.lint", body={"input": {"rows": []}, "project": "acme"})
+    call("GET", "/health")
+
+    def same(actual: dict, shape: str, where: str) -> None:
+        required, optional = _keys(shape)
+        assert required <= set(actual) <= required | optional, (where, sorted(set(actual) ^ required))
+
+    same(project, named["Project"], "Project")
+    same(run, "{" + named["Run"][1:-1] + ", steps }", "Run")
+    same({key: value for key, value in runs["runs"][0].items()}, named["Run"], "Run 목록")
+    same(run["steps"][0], named["Step"], "Step")
+    same(started, named["RunReply"], "RunReply")
+    version_keys, _ = _keys(named["Version"])
+    card_keys, _ = _keys(named["Card"])
+    assert set(version) == version_keys | {"project_id", "data", "view_md", "approval_id"}
+    assert set(card) == card_keys | {"project_id", "artifact", "changes"} and set(card["artifact"]) == version_keys
+    same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
+    same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")
+    assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id"}
+    listed = artifacts["artifacts"][0]
+    assert set(listed) == {"artifact_id", "type", "title", "archived", "origin_kind", "effective_version", "versions"}
+    assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "read_at", "created_at"}
+    checked = 0
+    for key, actual in seen.items():
+        documented = rows[key].strip()
+        if documented.startswith("`{"):  # 응답이 `{ … }` 로 적힌 경로
+            same(actual, documented[1:documented.index("`", 1)], f"{key[0]} {key[1]}")
+            checked += 1
+    assert checked >= 19
+    assert seen[("POST", "/artifacts/{}/versions/{}/read")]["read_at"] is not None

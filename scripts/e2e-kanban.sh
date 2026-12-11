@@ -8,9 +8,12 @@
 #      → 수정 요청 → judge 로 돌아가 새 버전 → 같은 카드의 두 번째 게이트(triage) → 승인 → 완료(카드는 Haven이 닫는다)
 #   2. tracking.build: 앱 채팅 경로(/api/ws)로 CMO에게 → 프로듀서 작업자가 코드 단계를 돌려 게이트 → 승인 두 장 → 완료.
 #      채팅 세션이 프로젝트와 실행에 이어진다(ThreadLink).
-#   3. 작업자가 kanban_complete 를 직접 부르면 거부되고 실행은 그대로 진행된다.
-#   4. 모델이 금지 도구를 불러도 실행되지 않는다.
-#   5. 작업자가 종료 도구 없이 끝나기를 반복하면 Hermes가 카드를 포기하고(사유 없는 blocked) 실행은 interrupted 가 된다. 재개하면 잇는다.
+#   3. `hermes haven run`(인자만, origin=routine)은 카드도 모델 호출도 없이 게이트에서 멈추고 출처가 routine 인 승인 카드를 만든다(AC 14).
+#   4. 답변 형식 섹션이 Haven 프로필의 시스템 프롬프트에 사용자 설정과 함께 들어가고, 없는 증거를 가리킨 칩이 로그에 남는다.
+#   5. 작업자가 kanban_complete 를 직접 부르면 거부되고 실행은 그대로 진행된다.
+#   6. 모델이 금지 도구를 불러도 실행되지 않는다(앱 채팅 세션에 Hermes가 넣는 데스크톱 도구 포함).
+#   7. 작업자가 종료 도구 없이 끝나기를 반복하면 Hermes가 카드를 포기하고(사유 없는 blocked) 실행은 interrupted 가 된다. 재개하면 잇는다.
+#   8. 이벤트 스트림(/events)이 실제 게이트웨이에서 로그의 줄을 내보낸다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -19,8 +22,11 @@ port_file="$HAVEN_HOME/e2e-fake-llm.port"
 idle_flag="$HAVEN_HOME/e2e-idle.flag"
 skip_flag="$HAVEN_HOME/e2e-skip.flag"
 project="e2e$(date +%s)"
+events="$HAVEN_HOME/e2e-events.jsonl"
 fake_pid=""
+events_pid=""
 cleanup() {
+    [ -z "$events_pid" ] || kill "$events_pid" 2>/dev/null || true
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     [ -z "$fake_pid" ] || kill "$fake_pid" 2>/dev/null || true
     rm -f "${port_file:?}" "${idle_flag:?}" "${skip_flag:?}"
@@ -52,6 +58,9 @@ for profile in haven-cmo haven-producer; do
 done
 "$E2E_SCRIPTS/hermes-start.sh" | head -1
 hermes haven doctor
+node "$E2E_SCRIPTS/e2e-events.js" >"$events" 2>"$events.err" &
+events_pid=$!
+wait_for 10 "이벤트 스트림 연결" grep -q "붙었다" "$events.err"
 api POST /projects "{\"slug\": \"$project\", \"name\": \"e2e 가을 캠페인\"}" | pick id
 
 say "1. brief.create: CMO가 실행을 시작한다 (CLI 채팅 → haven_start)"
@@ -129,7 +138,45 @@ assert set(found) == {"brief", "naming_table", "utm_table"}, sorted(found)
 assert all(found[name]["versions"][-1]["status"] == "approved" for name in ("naming_table", "utm_table"))
 print("네이밍 표·UTM 표 승인됨")'
 
-say "3. 작업자가 kanban_complete 를 직접 부르면 거부되고, 실행은 건너뛰어지지 않는다"
+say "3. hermes haven run: 인자만으로(origin=routine) 게이트까지. 카드도 모델 호출도 없다 (AC 14)"
+calls_before="$(wc -l <"$log")"
+routine_items='[{"level": "campaign", "tokens": {"brand": "acme", "channel": "naver", "objective": "conv", "date": "270105"}, "landing_url": "https://acme.example/sale", "utm_source": "naver", "utm_medium": "cpc"}]'
+routine="$(hermes haven run tracking.build --project "$project" --args "{\"items\": $routine_items}")"
+routine_run="$(printf '%s' "$routine" | python3 -c '
+import json, sys
+reply = json.loads(sys.stdin.read().strip().splitlines()[-1])
+assert (reply["status"], reply["step"], reply["kanban_task_id"], reply["reason"]["kind"]) == ("waiting_human", "approve", None, "approval"), reply
+print(reply["run_id"])')"
+[ "$(wc -l <"$log")" = "$calls_before" ] || fail "루틴 실행이 모델을 불렀다"
+api GET "/inbox?project=$project" | python3 -c '
+import json, sys
+items = [item for item in json.load(sys.stdin)["body"]["items"] if item["run_id"] == sys.argv[1]]
+assert [(item["tag"], item["origin"], item["type"]) for item in items] == [("approval", "routine", "naming_table"), ("approval", "routine", "utm_table")], items
+print("실행", sys.argv[1], "· waiting_human · 칸반 카드 없음 · 모델 호출 0번 · 승인 카드 2장 origin=routine")' "$routine_run"
+for approval in $(approvals); do
+    api POST "/approvals/$approval/approve" | pick run.status
+done
+run_is "$routine_run" succeeded || fail "루틴 실행이 승인 뒤에 끝나지 않았다: $(run_status "$routine_run")"
+
+say "4. 답변 형식 섹션(사용자 설정 반영)과 답변 칩의 증거 ID 검사"
+api PUT /agents/cmo/settings '{"response_format": {"custom_instructions": "숫자에는 단위를 붙인다"}}' | pick effective.custom_instructions
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo 'HAVEN_SAY 지난주 전환율은 3.2%다 [E:ev_nope]' --link "$project" >/dev/null
+python3 - "$HAVEN_HOME/workspaces/$project/state_log.jsonl" "$log" <<'PY'
+import json, sys
+lines = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+(broken,) = [line for line in lines if line["action"] == "citation.broken"]
+assert broken["detail"]["evidence_ids"] == ["ev_nope"] and broken["agent"] == "haven-cmo" and broken["result"] == "failed", broken
+print("citation.broken: [E:ev_nope] (없는 증거) · 세션", broken["target"]["id"][:18] + "…")
+requests = [json.loads(line)["request"] for line in open(sys.argv[2], encoding="utf-8")]
+# 같은 글로 Hermes가 세션 제목을 짓는 보조 호출도 온다. 도구가 실린 요청이 에이전트의 턴이다.
+(request,) = [request for request in requests if "HAVEN_SAY" in str(request["messages"][-1].get("content")) and request.get("tools")]
+system = " ".join(str(message.get("content")) for message in request["messages"] if message.get("role") == "system")
+for part in ("## Haven 답변 형식", "결론을 첫 문단에 먼저 쓴다", "[E:<evidence_id>]", "사용자가 정한 지시:", "숫자에는 단위를 붙인다"):
+    assert part in system, f"시스템 프롬프트에 없다: {part}"
+print("시스템 프롬프트에 답변 형식 섹션과 사용자가 정한 지시가 들어갔다")
+PY
+
+say "5. 작업자가 kanban_complete 를 직접 부르면 거부되고, 실행은 건너뛰어지지 않는다"
 touch "$skip_flag"
 skip_run="$(api POST /runs "{\"project\": \"$project\", \"playbook\": \"brief.create\", \"args\": {\"request\": \"겨울 캠페인\"}}" | pick run_id)"
 skip_card="$(run_card "$skip_run")"
@@ -147,7 +194,7 @@ PY
 api POST "/runs/$skip_run/cancel" | pick status
 wait_for 15 "취소된 실행의 카드 done" card_is "$skip_card" done
 
-say "4. 모델이 금지 도구를 불러도 실행되지 않는다"
+say "6. 모델이 금지 도구를 불러도 실행되지 않는다"
 for call in 'skill_manage {"action": "create", "name": "x", "content": "y"}' 'delegate_task {"goal": "x"}' 'terminal {"command": "echo haven"}'; do
     hermes -p haven-cmo chat -q "HAVEN_CALL $call" --oneshot -Q >/dev/null || true
 done
@@ -161,7 +208,7 @@ assert len(denied) == 1 and denied[0]["agent"] == "haven-cmo" and denied[0]["run
 print("tool.denied: read_terminal (앱 채팅 세션의 haven-cmo) · 세션이 이어진 프로젝트의 로그에 남았다")
 PY
 
-say "5. 작업자가 종료 도구 없이 끝나기를 반복 → Hermes가 카드를 포기 → 실행 interrupted → 재개"
+say "7. 작업자가 종료 도구 없이 끝나기를 반복 → Hermes가 카드를 포기 → 실행 interrupted → 재개"
 touch "$idle_flag"
 idle_run="$(api POST /runs "{\"project\": \"$project\", \"playbook\": \"brief.create\", \"args\": {\"request\": \"봄 캠페인\"}}" | pick run_id)"
 idle_card="$(run_card "$idle_run")"
@@ -215,7 +262,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
             seen["app"] = tools  # 앱 채팅 세션(source=gui)
     nudged = nudge in json.dumps(request["messages"])
     if nudged and decision.get("text") == "생각해 보겠습니다.":
-        idle_nudges += 1  # 5번 시나리오: 일부러 도구를 부르지 않는 작업자
+        idle_nudges += 1  # 7번 시나리오: 일부러 도구를 부르지 않는 작업자
     else:
         assert not nudged, "Haven이 카드를 바꾼 뒤에 Hermes가 작업자를 재촉했다(모델 호출이 낭비된다)"
     last = request["messages"][-1]
@@ -236,6 +283,22 @@ for name, reply in sorted(refused.items()):
 print("CMO 도구: haven_start, haven_read · 작업자 도구: haven_next, haven_submit, haven_read · 터미널·파일·코드 실행·위임·크론·메모리 도구 없음")
 print("작업자에게 보인 도구 전체:", ", ".join(sorted(seen["worker"])))
 print("앱 채팅 세션에 보인 도구 전체:", ", ".join(sorted(seen["app"])))
+PY
+
+say "8. 이벤트 스트림: 로그의 줄이 그대로 나갔다"
+kill "$events_pid" 2>/dev/null || true
+events_pid=""
+python3 - "$events" "$HAVEN_HOME/workspaces/$project/state_log.jsonl" "$project" <<'PY'
+import json, sys
+received = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+written = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8")]
+assert all(set(event) == {"type", "project_id", "ts", "payload"} for event in received)
+mine = [event["payload"] for event in received if event["type"] != "inbox.changed" and event["project_id"] == sys.argv[3]]
+assert mine == written[:len(mine)] and len(mine) >= len(written) - 5, (len(mine), len(written))
+types = {event["type"] for event in received}
+assert {"project.created", "run.updated", "step.updated", "artifact.version_created", "approval.created", "approval.resolved",
+        "task.linked", "thread.linked", "tool.denied", "citation.broken", "inbox.changed"} <= types, sorted(types)
+print("이벤트 %d개 · 로그 %d줄과 순서·내용이 같다 · 종류 %d가지" % (len(received), len(mine), len(types)))
 PY
 
 say "정리"

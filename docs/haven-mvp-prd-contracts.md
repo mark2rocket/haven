@@ -321,10 +321,10 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs/{id}/skip-step` | — | `RunReply` |
 | `GET /inbox` | 쿼리 `project?` | `{ items[] }` (오래 기다린 것부터). `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }` |
 | `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }] }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이) |
-| `POST /approvals/{id}/approve` | — | `{ id, status, events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`가 온다. `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
+| `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
 | `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
 | `POST /approvals/{id}/approve-drifted` | — | `{ id, status, deps_hash_map, events[], run }` |
-| `POST /approvals/batch/{batch_id}/approve` | `{ approval_ids[] }` | `{ batch_id, results[{ id, status, changed? }], events[], runs[RunReply] }` |
+| `POST /approvals/batch/{batch_id}/approve` | `{ approval_ids[] }` | `{ batch_id, results[{ id, status, changed[] }], events[], runs[RunReply] }` |
 | `POST /projects/{id}/exports` | `{ artifact_id, version?, format? }` (`version` 기본 유효 버전, `format` 기본 `csv`) | `{ file, path, format, bytes, artifact_id, version, events[] }` |
 | `GET /projects/{id}/exports` | — | `{ files[{ file, bytes, format }] }` |
 | `GET /projects/{id}/exports/{file}` | — | 파일 내용 (`text/csv` 또는 `text/html`) |

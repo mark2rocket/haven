@@ -8,6 +8,7 @@
 응답 규칙(대화의 마지막 메시지로 정한다)
 - 사용자 메시지 `HAVEN_START <플레이북> <프로젝트> <인자 JSON>`: haven_start 를 부른다.
 - 사용자 메시지 `HAVEN_CALL <도구> <인자 JSON>`: 그 도구를 부른다(차단 확인용).
+- 사용자 메시지 `HAVEN_SAY <글>`: 그 글을 그대로 답한다(답변 칩 검사 확인용).
 - 요청의 `user` 가 `haven-eval:<플레이북>/<단계>#<사례>`: 회귀 세트(evals/run.py)의 judge 지시다. 그 사례의 고정 결과를 JSON 글로 돌려준다.
 - 칸반 작업자(도구 목록에 haven_next 가 있음)의 첫 차례: haven_next 를 부른다.
   --idle-flag 파일이 있는 동안에는 도구를 부르지 않고 글만 낸다(종료 도구 없이 끝나는 작업자).
@@ -93,6 +94,9 @@ def decide(body: dict) -> dict:
         call = re.search(r"HAVEN_CALL (\S+) (\{.*\})", text, flags=re.DOTALL)
         if call:
             return {"tool": (call.group(1), json.loads(call.group(2)))}
+        say = re.search(r"HAVEN_SAY (.+)", text, flags=re.DOTALL)
+        if say:
+            return {"text": say.group(1).strip()}
         if "haven_next" in tools:
             if _flag("idle"):
                 return {"text": "생각해 보겠습니다."}

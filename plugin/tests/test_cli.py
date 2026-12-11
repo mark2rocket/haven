@@ -141,7 +141,12 @@ def test_run_starts_a_routine_run_from_arguments_that_stops_at_the_gate_with_rou
     args_file = tmp_path / "args.json"
     args_file.write_text(json.dumps({"items": ITEMS}), encoding="utf-8")
 
-    assert _run("run", playbook="tracking.build", project="acme", run_args="{}", args_file=args_file, origin="routine") == 0
+    # 실제 인자 해석기를 거친다: `hermes haven run tracking.build --project acme --args-file <파일>` (origin 의 기본값은 routine)
+    parser = argparse.ArgumentParser()
+    cli.setup_parser(parser)
+    parsed = parser.parse_args(["run", "tracking.build", "--project", "acme", "--args-file", str(args_file)])
+    assert parsed.origin == "routine"
+    cli.dispatch(parsed)
 
     reply = _json(capsys)
     assert (reply["status"], reply["step"], reply["kanban_task_id"]) == ("waiting_human", "approve", None)
@@ -151,7 +156,7 @@ def test_run_starts_a_routine_run_from_arguments_that_stops_at_the_gate_with_rou
     assert [(item["tag"], item["origin"]) for item in inbox.items("acme")] == [("approval", "routine"), ("approval", "routine")]
 
     # judge 단계가 있는 플레이북은 담당 에이전트의 카드에 실린다.
-    assert _run("run", playbook="brief.create", project="acme", run_args='{"request": "분기 브리프"}', args_file=None, origin="routine") == 0
+    cli.dispatch(parser.parse_args(["run", "brief.create", "--project", "acme", "--args", '{"request": "분기 브리프"}']))
     queued = _json(capsys)
     assert queued["status"] == "queued" and board.cards[queued["kanban_task_id"]]["assignee"] == "haven-cmo"
 
