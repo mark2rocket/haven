@@ -126,17 +126,23 @@ def test_a_log_append_that_fails_at_fsync_leaves_no_phantom_version(acme, monkey
     """발견 2: 줄을 다 쓴 뒤 디스크에 내리다 실패하면 저장은 실패로 돌아가고, 폴더도 줄도 남지 않는다."""
     import os
 
+    from haven_marketing.state import log as state_log
+
     versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
     log_before = layout.state_log_file("acme").read_bytes()
-    real_fsync = os.fsync
 
-    def failing_fsync(descriptor):
-        raise OSError(5, "Input/output error")
+    class FailingFsync:  # 로그 모듈이 보는 os 만 바꾼다: 줄은 다 쓰이고 디스크에 내리는 데서 실패한다
+        def __getattr__(self, name):
+            return getattr(os, name)
 
-    monkeypatch.setattr(os, "fsync", failing_fsync)
+        def fsync(self, descriptor):
+            assert os.fstat(descriptor).st_size > len(log_before)
+            raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(state_log, "os", FailingFsync())
     with pytest.raises(OSError):
         versions.save_draft(acme, AGENT, artifact_type="brief", title="두 번째", data=brief_data())
-    monkeypatch.setattr(os, "fsync", real_fsync)
+    monkeypatch.setattr(state_log, "os", os)
 
     assert layout.state_log_file("acme").read_bytes() == log_before
     assert [item["version"] for item in versions.list_versions(acme)] == [1]  # 다음 접근이 유령 버전을 되살리지 않는다
@@ -371,3 +377,98 @@ def test_processes_saving_the_same_artifact_get_consecutive_version_numbers(acme
     delete_index()
     index.reindex()
     assert dump_index() == live
+
+
+def _brief_contract_with_ratio(scale: int) -> dict:
+    content = {key: value for key, value in store.default("brief").items() if key != "version"}
+    content["properties"] = {**content["properties"], "ratio": {"type": "number", "x-haven-scale": scale}}
+    return content
+
+
+@pytest.mark.parametrize("later_scale", [1, 3])
+def test_a_stored_version_hashes_the_same_after_its_schema_changes(acme, later_scale):
+    """발견 7: 버전의 해시는 저장할 때의 자릿수 선언으로 계산한다. 나중에 스키마의 자릿수가 바뀌어도
+    verify 가 통과하고, 내용이 안 바뀐 상위를 읽은 카드가 drifted 가 되지 않는다."""
+    from haven_marketing.approvals import cards
+
+    changes.put("brief", _brief_contract_with_ratio(2), USER)
+    brief = versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(ratio=0.25))["artifact_id"]
+    versions.mark_checked(acme, AGENT, brief, 1)
+    cards.approve(acme, USER, cards.create(acme, AGENT, brief, 1)["id"])
+    table = versions.save_draft(acme, AGENT, artifact_type="naming_table", title="표", data=naming_data(brief_id=brief),
+                                deps=[f"{brief}#/ratio"])
+    versions.mark_checked(acme, AGENT, table["artifact_id"], 1)
+    card = cards.create(acme, AGENT, table["artifact_id"], 1)
+    recorded = versions.get(acme, brief, 1)["content_hash"]
+    assert recorded == hashing.sha256_hex(hashing.canonical_json(
+        artifacts_data(acme, brief), {"properties": {"ratio": {"x-haven-scale": 2}}}))
+
+    changes.put("brief", _brief_contract_with_ratio(later_scale), USER)
+
+    assert versions.verify(acme) == []
+    assert cards.approve(acme, USER, card["id"])["status"] == "approved"
+    assert versions.get(acme, brief, 1)["content_hash"] == recorded
+    delete_index()
+    index.reindex()  # 자릿수 선언은 로그 줄에 있어서 재생해도 같다
+    assert versions.verify(acme) == []
+
+
+def artifacts_data(acme, artifact_id: str) -> dict:
+    return versions.read_data(acme, artifact_id, 1)
+
+
+def test_the_scale_skeleton_is_empty_without_scales_and_exact_with_them():
+    assert hashing.scale_schema(store.default("brief")) == {}
+    schema = {"type": "object", "properties": {"name": {"type": "string"}, "rows": {"type": "array", "items": {
+        "type": "object", "properties": {"share": {"type": "number", "x-haven-scale": 2}, "label": {"type": "string"}}}}},
+        "additionalProperties": {"type": "number", "x-haven-scale": 1}}
+    skeleton = hashing.scale_schema(schema)
+    assert skeleton == {"properties": {"name": {}, "rows": {"items": {"properties": {"share": {"x-haven-scale": 2}, "label": {}}}}},
+                        "additionalProperties": {"x-haven-scale": 1}}
+    value = {"name": "x", "rows": [{"share": 0.5, "label": "a"}], "extra": 1.5}
+    assert hashing.canonical_json(value, skeleton) == hashing.canonical_json(value, schema)
+
+
+def test_text_that_cannot_be_written_as_utf8_is_refused_as_a_hash_error(acme):
+    """검증 발견 1: 짝 없는 서로게이트가 든 값은 UnicodeEncodeError 가 아니라 HashError 로 거부되고 아무것도 남지 않는다."""
+    for bad in ({"a": "\ud800"}, {"\udfff": 1}):
+        with pytest.raises(hashing.HashError, match="UTF-8"):
+            hashing.canonical_json(bad)
+    log_before = layout.state_log_file("acme").read_bytes()
+    with pytest.raises(hashing.HashError):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프",
+                            data=brief_data(goal={"statement": "잘린 이모지 \ud83d"}))
+    assert layout.state_log_file("acme").read_bytes() == log_before
+    assert not (layout.workspace_dir("acme") / "artifacts").exists() or not list((layout.workspace_dir("acme") / "artifacts").glob("*/*/v*"))
+
+
+def test_declared_attachment_hashes_need_the_files(acme, loose_types):
+    """사소 12: data.json 의 attachments 에 해시만 적고 파일을 주지 않으면 저장하지 않는다."""
+    with pytest.raises(StateError, match="attachments"):
+        versions.save_draft(acme, AGENT, artifact_type="asset", title="배너", data={**COMMON, "attachments": {"a.png": "0" * 64}})
+
+
+def test_a_brief_contract_that_reshapes_the_period_is_checked_without_crashing(acme):
+    """사소 14: 브리프 계약에서 기간의 모양을 바꿔도 저장 검사가 TypeError 로 죽지 않는다."""
+    content = {key: value for key, value in store.default("brief").items() if key != "version"}
+    content["properties"] = {**content["properties"], "period": {"type": "string", "minLength": 1}}
+    changes.put("brief", content, USER)
+    saved = versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(period="2027년 1분기"))
+    assert saved["version"] == 1
+    with pytest.raises(artifact_types.ContractViolation):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(period=""))
+
+
+def test_a_project_folder_that_was_removed_can_be_made_again(acme):
+    """사소 13: 폴더가 사라진 프로젝트의 인덱스 행은 재색인이 지우고, 같은 이름으로 다시 만들 수 있다."""
+    import shutil
+
+    versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
+    shutil.rmtree(layout.workspace_dir("acme"))
+
+    again = projects.create("acme", "다시 만든 프로젝트", USER)  # 재색인 없이도 된다
+
+    assert again["name"] == "다시 만든 프로젝트" and versions.list_versions(Workspace("acme")) == []
+    shutil.rmtree(layout.workspace_dir("acme"))
+    assert index.reindex()["forgotten"] == ["acme"]
+    assert dump_index()["project"] == []

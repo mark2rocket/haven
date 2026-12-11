@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -55,6 +55,7 @@ CREATE TABLE artifact_version (
     content_hash TEXT NOT NULL,
     deps_hash_map TEXT NOT NULL,
     vocab_refs TEXT NOT NULL,
+    number_scales TEXT NOT NULL DEFAULT '{}',
     run_id TEXT,
     read_at TEXT,
     created_at TEXT NOT NULL,
@@ -160,9 +161,9 @@ def _version_created(connection: sqlite3.Connection, project_id: str, line: dict
     )
     connection.execute(
         "INSERT INTO artifact_version (project_id, artifact_id, version, status, content_hash, deps_hash_map,"
-        " vocab_refs, run_id, created_at) VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)",
+        " vocab_refs, number_scales, run_id, created_at) VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
         (project_id, target["id"], target["version"], hashes["content_hash"], _dump(hashes["deps_hash_map"]),
-         _dump(detail["vocab_refs"]), line["run_id"], line["ts"]),
+         _dump(detail["vocab_refs"]), _dump(detail.get("number_scales") or {}), line["run_id"], line["ts"]),
     )
 
 
@@ -344,11 +345,17 @@ def forget(connection: sqlite3.Connection, project_id: str) -> None:
 def reindex() -> dict:
     """모든 프로젝트의 인덱스를 state_log 에서 다시 만든다(`doctor --reindex`, 부록 G).
     로그에 없는 버전 폴더(쓰다 끊긴 흔적)는 건드리지 않고 보고만 한다."""
-    report: dict = {"projects": {}, "unlogged_folders": []}
+    report: dict = {"projects": {}, "unlogged_folders": [], "forgotten": []}
     root = layout.workspaces_dir()
     slugs = sorted(path.name for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
     connection = connect()
     try:
+        known = {row[0] for row in connection.execute("SELECT project_id FROM log_cursor UNION SELECT id FROM project")}
+        for gone in sorted(known - set(slugs)):  # 폴더가 사라진 프로젝트의 행은 원본이 없다
+            connection.execute("BEGIN IMMEDIATE")
+            forget(connection, gone)
+            connection.execute("COMMIT")
+        report["forgotten"] = sorted(known - set(slugs))
         for slug in slugs:
             with lock.locked(layout.workspace_dir(slug)):
                 connection.execute("BEGIN IMMEDIATE")

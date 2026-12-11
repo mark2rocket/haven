@@ -86,6 +86,8 @@ class Workspace:
             try:
                 db.execute("BEGIN IMMEDIATE")
                 try:
+                    if creating and not log_path.exists():
+                        index.forget(db, self.project)  # 지워진 프로젝트의 행이 남아 있으면 같은 이름으로 다시 만들 수 없다
                     last_seq, end = index.catch_up(db, self.project)
                     log.truncate(log_path, end)
                     tx = Tx(self.project, db, ctx, last_seq)

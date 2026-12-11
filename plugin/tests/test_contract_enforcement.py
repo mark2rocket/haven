@@ -166,3 +166,38 @@ def test_contract_put_bumps_the_version_and_refuses_a_stale_edit(acme):
     project = changes.put("brand_kit", {"banned_words": ["최저가"]}, USER, project="acme")
     assert project["version"] == 1 and store.load("acme").get("brand_kit")["banned_words"] == ["최저가"]
     assert store.load("acme").versions()["naming_rules"] == {"global": 3, "project": None}
+
+
+def test_a_utm_row_whose_final_url_is_not_the_built_one_is_refused(acme):
+    """발견 5: 최종 주소는 랜딩 주소에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 한다(`utm.build` 가 만드는 값)."""
+    built = "https://acme.example/fall?ref=home&utm_source=meta&utm_medium=paid_social&utm_campaign=acme_meta_conv_261215#top"
+    good = utm_row(landing_url="https://acme.example/fall?ref=home#top", final_url=built)
+    assert versions.save_draft(acme, AGENT, artifact_type="utm_table", title="UTM 표", data=utm_data(good))["version"] == 1
+
+    for wrong in (
+        "https://evil.example/x?utm_source=Meta Ads&utm_medium=NOT IN VOCAB",  # 다른 주소, 계약 밖 값
+        built.replace("utm_source=meta", "utm_source=google"),  # 줄의 값과 다른 source
+        built.replace("&utm_campaign=acme_meta_conv_261215", ""),  # 빠진 파라미터
+        built.replace("ref=home&", ""),  # 원래 쿼리를 잃음
+        built + "&utm_term=extra",  # 줄에 없는 파라미터
+    ):
+        found = refused(acme, "utm_table", utm_data(utm_row(landing_url="https://acme.example/fall?ref=home#top", final_url=wrong)))
+        assert [(item["field"], item["kind"], item["allowed"]) for item in found] == [("/rows/0/final_url", "url_mismatch", [built])]
+
+
+def test_a_landing_url_that_already_carries_utm_or_credentials_is_refused(acme):
+    """발견 5: 쿼리 충돌(랜딩 주소에 이미 utm_* 가 있음)과 사용자 정보가 든 주소는 저장하지 않는다."""
+    for landing, reason in (("https://acme.example/fall?utm_source=old", "이미 UTM 쿼리"),
+                            ("https://user:pw@acme.example/fall", "사용자 정보")):
+        found = refused(acme, "utm_table", utm_data(utm_row(landing_url=landing)))
+        assert [(item["field"], item["kind"]) for item in found] == [("/rows/0/landing_url", "query_conflict")]
+        assert reason in found[0]["message"]
+
+
+def test_a_naming_row_must_point_at_the_creative_in_its_name(acme):
+    """사소 15: 소재 단계 줄의 creative_code 는 이름에 든 소재 코드와 같아야 한다."""
+    tokens = {"creative_code": "cr0001", "format": "img", "date": "261215"}
+    row = {"level": "ad", "tokens": tokens, "name": "cr0001_img_261215", "creative_code": "cr0002"}
+    found = refused(acme, "naming_table", naming_data(row))
+    assert [(item["field"], item["kind"], item["allowed"]) for item in found] == [("/rows/0/creative_code", "link_mismatch", ["cr0001"])]
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", title="표", data=naming_data({**row, "creative_code": "cr0001"}))

@@ -48,7 +48,7 @@
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
-- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `run_id`, `read_at(nullable)`, `created_at`
+- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
@@ -182,8 +182,9 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - SHA-256.
 - **정규화 JSON**: UTF-8, NFC(키와 문자열 값 모두), 키 사전순(유니코드 코드 포인트 순), 공백 없음, 수는 스키마가 정한 자릿수의 십진 문자열.
   - 수 표기: 정수는 십진수 그대로 쓴다. 정수가 아닌 수는 그 자리의 스키마가 `x-haven-scale: n`으로 자릿수를 정한 경우에만 쓸 수 있고, 소수 n자리 고정 표기로 쓴다(지수 표기 없음, 따옴표 없음, 예: `12.50`). 자릿수 선언이 없는 소수와 자릿수를 넘는 값은 거부한다. 반올림은 값을 만드는 쪽(계산기)이 한다.
-  - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다.
-- `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`에 적는다.
+  - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다. UTF-8로 쓸 수 없는 글자(짝 없는 서로게이트)가 든 값도 거부한다.
+  - **자릿수 선언은 버전에 남긴다.** 버전을 저장할 때 그 유형 스키마의 자릿수 선언과 거기에 닿는 구조만 추린 사본(`number_scales`, 선언이 없으면 `{}`)을 `artifact.version_created` 줄에 적는다. 그 버전의 `content_hash`와 그 버전에서 뽑는 필드 해시는 지금 스키마가 아니라 이 사본으로 다시 계산한다. 나중에 스키마의 자릿수가 바뀌어도 과거 버전의 해시는 변하지 않는다.
+- `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`의 `attachments`에 적는다. 그 목록은 함께 저장하는 파일과 같아야 한다(파일 없이 해시만 적으면 거부).
 - `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다. 값은 버전을 저장하는 순간 상위 산출물 **유효 버전**의 그 필드(JSON 포인터, RFC 6901)의 정규화 JSON 해시이고, 그 필드가 없으면 `null`이다.
 - 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
 
@@ -206,6 +207,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 계약을 읽고 고쳐 쓰는 일(저장, 어휘 추가)은 한 잠금 안에서 한다: 프로젝트 계약은 그 프로젝트 잠금, 전역 계약은 전역 계약 폴더 잠금. 동시에 더한 어휘가 서로를 지우지 않는다.
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
 - **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
+- **UTM 최종 주소**: UTM 표의 `final_url`은 `landing_url`에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 저장된다(`utm.build`가 만드는 값, 원본은 `contracts/rules.py`의 `utm_final_url`). 붙이는 방법: 원래 쿼리 뒤에 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` 순서로, 빈 값은 빼고, `#` 조각은 맨 뒤. `landing_url`은 `https`이고 사용자 정보와 `utm_*` 쿼리(쿼리 충돌)가 없어야 한다.
+- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 소재 코드 토큰과 같아야 한다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
 - 네이밍 규칙 추론: 이름 예시(한 줄에 하나 또는 CSV의 첫 열)에서 구분자, 토큰 수와 순서, 대소문자, 한글 여부, 자리별 종류(날짜·일련번호·코드·자유값)를 뽑아 제안으로 돌려준다. 맞지 않은 예시는 목록으로 알린다. 사용자가 확인한 뒤 계약으로 저장한다.
 
@@ -275,7 +278,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 로그 쓰기 도중 끊김 | 파일 끝의 줄바꿈 없는 줄과 `txn_len`보다 짧은 마지막 묶음은 없던 것으로 읽고, 다음 쓰기가 잠금 안에서 잘라낸다. 끝이 아닌 곳의 손상(읽을 수 없는 줄, 건너뛴 번호)은 재생을 멈추는 오류다 |
 | 로그에 붙이다 실패 (디스크에 내리지 못함 포함) | 붙인 바이트를 걷어내고 그 쓰기를 실패로 돌린다. 만든 버전 폴더도 치운다. 폴더 없는 버전이 로그에 남지 않는다 |
 | 전역 계약 저장 도중 끊김, 또는 읽을 수 없는 프로젝트 | 전역 계약 변경은 의도 기록(`config/contracts/.journal.json`) → 전역 파일 → 프로젝트마다 `contract.changed` 줄 순서로 쓴다. 의도 기록이 확정 지점이다. 줄을 남기지 못한 프로젝트만 기록에 남고(나머지 프로젝트는 반영된다), 다음 전역 계약 쓰기·게이트웨이 기동·`doctor`가 이어서 끝낸다. 같은 줄은 프로젝트마다 한 번만 남는다. 저장 결과의 `pending_projects`가 남은 프로젝트다 |
-| DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절) |
+| DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절). 폴더가 사라진 프로젝트의 행은 지운다(같은 이름으로 다시 만들 때도 지운다) |
 | 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
 | 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
 | LLM 오류·한도 | `waiting_human`(입력 필요), 사유 표시. 무한 재시도 없음 |
@@ -354,7 +357,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | action | target | hashes | detail | 인덱스 |
 |---|---|---|---|---|
 | `project.created`, `project.updated` | `project` | — | `name`, `status`, `market`, `currency`, `timezone` | Project |
-| `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]` | Artifact, ArtifactVersion(`draft`) |
+| `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]`, `number_scales` | Artifact, ArtifactVersion(`draft`) |
 | `artifact.status_changed` | `artifact` + `version` | — | `from`, `to`, `cause`(C.2의 원인 키) | ArtifactVersion.`status`, Artifact.`effective_version` |
 | `artifact.read` | `artifact` + `version` | — | — | ArtifactVersion.`read_at` |
 | `artifact.stale` | `artifact` + `version` | `deps_hash_map`(그대로 승인할 때만) | `stale`, `reasons[]` | ArtifactVersion.`stale`, `stale_reason` |

@@ -12,6 +12,7 @@ import shutil
 from .. import enums
 from ..contracts import artifact_types, store
 from . import artifacts, hashing, layout, machine
+from .atomic import sync_dir, write_durable
 from .workspace import Ctx, StateError, Workspace, new_id
 
 _RESERVED_FILES = ("data.json", "view.md")
@@ -26,12 +27,14 @@ def _write_version_folder(tx, artifact_type: str, artifact_id: str, version: int
         if leftover.exists():
             shutil.rmtree(leftover)
     temporary.mkdir(parents=True)
-    (temporary / "data.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    files = {"data.json": (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"), **attachments}
     if view_md is not None:
-        (temporary / "view.md").write_text(view_md, encoding="utf-8")
-    for name, content in attachments.items():
-        (temporary / name).write_bytes(content)
+        files["view.md"] = view_md.encode("utf-8")
+    for name, content in files.items():
+        write_durable(temporary / name, content)
+    sync_dir(temporary)
     os.rename(temporary, folder)
+    sync_dir(folder.parent)
     tx.on_rollback(lambda: shutil.rmtree(folder, ignore_errors=True))
 
 
@@ -40,8 +43,8 @@ def _check_attachments(data: dict, attachments: dict[str, bytes]) -> None:
         if name in _RESERVED_FILES or name != os.path.basename(name) or name.startswith("."):
             raise StateError(f"첨부 파일 이름으로 쓸 수 없다: {name!r}")
     hashes = {name: hashing.sha256_hex(content) for name, content in attachments.items()}
-    if attachments and data.get("attachments") != hashes:
-        raise StateError("첨부 파일의 바이트 해시를 data.json 의 attachments 에 적어야 한다 (부록 D)")
+    if (data.get("attachments") or {}) != hashes:  # 파일 없이 해시만 적은 것도 거부한다
+        raise StateError("data.json 의 attachments 는 함께 저장하는 첨부 파일의 바이트 해시와 같아야 한다 (부록 D)")
 
 
 def save_draft(
@@ -75,7 +78,8 @@ def save_draft(
         data = {**data, "contract_versions": contracts.versions()}
         vocab_refs = artifact_types.check(artifact_type, data, contracts)
         _check_attachments(data, attachments)
-        content_hash = hashing.json_hash(data, artifact_types.schema_for(artifact_type, contracts))
+        number_scales = hashing.scale_schema(artifact_types.schema_for(artifact_type, contracts))
+        content_hash = hashing.json_hash(data, number_scales)
 
         artifact = artifacts.artifact_row(tx.db, tx.project, artifact_id) if artifact_id else None
         if artifact is None:
@@ -98,13 +102,14 @@ def save_draft(
                 raise StateError(f"deps 는 다른 산출물의 `<artifact_id>#<json_pointer>` 여야 한다: {key!r}")
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
-        deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)), contracts)
+        deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)))
 
         _write_version_folder(tx, artifact_type, artifact_id, version, data, view_md, attachments)
         tx.emit(
             "artifact.version_created", {"kind": "artifact", "id": artifact_id, "version": version},
             hashes={"content_hash": content_hash, "deps_hash_map": deps_hash_map},
-            detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs},
+            detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs,
+                    "number_scales": number_scales},
         )
         # 새 버전을 만들면 이전 버전의 근거 낡음이 꺼진다. 유효 버전의 것은 그 버전이 대체될 때까지 남는다(부록 C.2).
         stale = tx.db.execute(
@@ -120,12 +125,11 @@ def save_draft(
 
 def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int) -> dict:
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
-    contracts = store.load(workspace.project)
     with workspace.write(ctx) as tx:
         artifact, _ = artifacts.require(tx.db, tx.project, artifact_id, version)
         machine.move_version(tx, artifact_id, version, "checks_passed")
         if not enums.is_gate_type(artifact["type"]):
-            machine.effective_changed(tx, artifact_id, contracts)
+            machine.effective_changed(tx, artifact_id)
     return {"artifact_id": artifact_id, "version": version, "status": "checked", "events": tx.lines}
 
 
@@ -178,18 +182,27 @@ def list_versions(workspace: Workspace, artifact_id: str | None = None) -> list[
 
 
 def verify(workspace: Workspace) -> list[str]:
-    """버전 폴더의 파일이 기록한 해시와 같은지 본다. 다르거나 없는 것의 목록을 돌려준다(없으면 빈 목록)."""
-    contracts = store.load(workspace.project)
+    """버전 폴더의 파일이 기록한 해시와 같은지 본다. 다르거나 없는 것의 목록을 돌려준다(없으면 빈 목록).
+    수의 표기는 버전을 저장할 때 남긴 자릿수 선언을 따르므로, 그 뒤에 스키마가 바뀌어도 결과가 같다."""
+    with workspace.read() as db:
+        rows = db.execute(
+            "SELECT v.*, a.type FROM artifact_version v JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
+            " WHERE v.project_id=? ORDER BY v.artifact_id, v.version", (workspace.project,),
+        ).fetchall()
     problems = []
-    for item in list_versions(workspace):
-        label = f"{item['artifact_id']} v{item['version']}"
-        folder = layout.version_dir(workspace.project, item["type"], item["artifact_id"], item["version"])
+    for row in rows:
+        label = f"{row['artifact_id']} v{row['version']}"
+        folder = layout.version_dir(workspace.project, row["type"], row["artifact_id"], row["version"])
         try:
             data = json.loads((folder / "data.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             problems.append(f"{label}: data.json 을 읽을 수 없다")
             continue
-        if hashing.json_hash(data, artifact_types.schema_for(item["type"], contracts)) != item["content_hash"]:
+        try:
+            same = hashing.json_hash(data, artifacts.scales(row)) == row["content_hash"]
+        except hashing.HashError:
+            same = False
+        if not same:
             problems.append(f"{label}: data.json 이 기록한 content_hash 와 다르다")
         for name, expected in (data.get("attachments") or {}).items():
             file = folder / name

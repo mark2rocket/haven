@@ -179,7 +179,9 @@ def utm_row(**changes) -> dict:
         "utm_campaign": "acme_meta_conv_261215", "utm_content": None, "utm_term": None,
         **changes,
     }
-    row.setdefault("final_url", f"{row['landing_url']}?utm_source={row['utm_source']}&utm_medium={row['utm_medium']}")
+    params = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term")
+    query = "&".join(f"{param}={row[param]}" for param in params if row.get(param))
+    row.setdefault("final_url", f"{row['landing_url']}?{query}")
     return row
 
 

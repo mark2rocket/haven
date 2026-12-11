@@ -9,7 +9,6 @@ import json
 import sqlite3
 
 from .. import enums
-from ..contracts import artifact_types
 from ..contracts.store import ContractSet
 from . import artifacts, hashing
 from .transitions import APPROVAL_TRANSITIONS, OPEN_CARD, VERSION_TRANSITIONS  # noqa: F401 (다른 모듈이 여기서 읽는다)
@@ -56,9 +55,10 @@ def add_stale_reasons(tx: Tx, row: sqlite3.Row, reasons: list[str]) -> None:
         set_stale(tx, row["artifact_id"], row["version"], merged)
 
 
-def current_basis(tx: Tx, keys, contracts: ContractSet) -> dict[str, str | None]:
-    """deps_hash_map 의 키마다, 그 상위 산출물 지금 유효 버전의 같은 필드 해시. 유효 버전이나 필드가 없으면 None."""
-    loaded: dict[str, tuple[dict, object] | None] = {}
+def current_basis(tx: Tx, keys) -> dict[str, str | None]:
+    """deps_hash_map 의 키마다, 그 상위 산출물 지금 유효 버전의 같은 필드 해시. 유효 버전이나 필드가 없으면 None.
+    수의 표기는 그 유효 버전을 저장할 때의 자릿수 선언을 따른다(지금 스키마가 아니다)."""
+    loaded: dict[str, tuple[dict, dict] | None] = {}
     basis: dict[str, str | None] = {}
     for key in keys:
         artifact_id, _, pointer = key.partition("#")
@@ -67,17 +67,18 @@ def current_basis(tx: Tx, keys, contracts: ContractSet) -> dict[str, str | None]
             if upstream is None or upstream["effective_version"] is None:
                 loaded[artifact_id] = None
             else:
-                data = artifacts.read_data(tx.project, upstream["type"], artifact_id, upstream["effective_version"])
-                loaded[artifact_id] = (data, artifact_types.schema_for(upstream["type"], contracts))
+                version = upstream["effective_version"]
+                data = artifacts.read_data(tx.project, upstream["type"], artifact_id, version)
+                loaded[artifact_id] = (data, artifacts.scales(artifacts.version_row(tx.db, tx.project, artifact_id, version)))
         found = loaded[artifact_id]
         basis[key] = hashing.field_hash(found[0], pointer, found[1]) if found else None
     return basis
 
 
-def changed_basis(tx: Tx, recorded: dict, contracts: ContractSet, *, only: str | None = None) -> list[str]:
+def changed_basis(tx: Tx, recorded: dict, *, only: str | None = None) -> list[str]:
     """drift 판정: 기록한 deps_hash_map 과 지금 유효 버전의 해시가 다른 키들. only 를 주면 그 상위 산출물의 키만 본다."""
     keys = [key for key in recorded if only is None or key.partition("#")[0] == only]
-    current = current_basis(tx, keys, contracts)
+    current = current_basis(tx, keys)
     return sorted(key for key in keys if recorded[key] != current[key])
 
 
@@ -96,7 +97,7 @@ def drift_card(tx: Tx, card: sqlite3.Row, changed: list[str]) -> None:
     add_stale_reasons(tx, row, [f"upstream:{key}" for key in changed])
 
 
-def effective_changed(tx: Tx, artifact_id: str, contracts: ContractSet) -> None:
+def effective_changed(tx: Tx, artifact_id: str) -> None:
     """이 산출물에 새 유효 버전이 생겼다. 더 오래된 버전은 대체됨이 되고,
     이 산출물의 필드를 참조하던 버전은 해시가 달라졌으면 근거 낡음이, 그 버전의 대기 카드는 drifted 가 된다."""
     effective = artifacts.artifact_row(tx.db, tx.project, artifact_id)["effective_version"]
@@ -116,11 +117,11 @@ def effective_changed(tx: Tx, artifact_id: str, contracts: ContractSet) -> None:
         (tx.project,),
     ).fetchall()
     for row in dependents:
-        changed = changed_basis(tx, json.loads(row["deps_hash_map"]), contracts, only=artifact_id)
+        changed = changed_basis(tx, json.loads(row["deps_hash_map"]), only=artifact_id)
         if not changed:
             continue
         card = pending_card(tx, row["artifact_id"], row["version"])
-        if card is not None and changed_basis(tx, json.loads(card["deps_hash_map"]), contracts, only=artifact_id):
+        if card is not None and changed_basis(tx, json.loads(card["deps_hash_map"]), only=artifact_id):
             drift_card(tx, card, changed)
         elif carries_stale(tx, row):
             add_stale_reasons(tx, row, [f"upstream:{key}" for key in changed])

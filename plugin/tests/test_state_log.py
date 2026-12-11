@@ -143,7 +143,7 @@ def test_damage_before_the_end_stops_replay(workspace):
     with workspace.read():
         pass
     path.write_bytes(rows[0])
-    with pytest.raises(log.LogCorrupt, match="줄었다"), workspace.read():
+    with pytest.raises(log.LogCorrupt, match="줄었다.*doctor --reindex"), workspace.read():  # 검증 발견 2: 고치는 방법을 알린다
         pass
 
 

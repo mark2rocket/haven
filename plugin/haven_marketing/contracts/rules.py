@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 _HANGUL = "가-힣"
 _UTM_UNRESERVED = re.compile(r"^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$")
 _PERCENT = re.compile(r"%[0-9A-Fa-f]{2}")
 _DATE_FORMATS = {"YYMMDD": "%y%m%d", "YYYYMMDD": "%Y%m%d"}
+# 최종 주소에 붙이는 순서이기도 하다.
+UTM_PARAMS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term")
 
 
 def naming_allowed(naming: dict) -> list[str]:
@@ -104,3 +107,32 @@ def utm_rules_problems(utm: dict) -> list[str]:
             if problem:
                 problems.append(f"/source_medium/{source}: {code!r} {problem}. 쓸 수 있는 글자: {' '.join(utm_allowed(utm))}")
     return problems
+
+
+def utm_landing_problem(landing_url: object) -> str | None:
+    """랜딩 주소에 UTM 을 붙일 수 없는 사유. https 주소여야 하고, 사용자 정보와 utm_* 쿼리(쿼리 충돌)가 없어야 한다."""
+    if not isinstance(landing_url, str) or any(character.isspace() for character in landing_url):
+        return "주소가 아니다"
+    try:
+        parts = urlsplit(landing_url)
+        username = parts.username
+    except ValueError:
+        return "주소가 아니다"
+    if parts.scheme != "https" or not parts.hostname:
+        return "https 주소가 아니다"
+    if username is not None or parts.password is not None:
+        return "주소에 사용자 정보가 들어 있다"
+    clashing = sorted({key for key, _ in parse_qsl(parts.query, keep_blank_values=True) if key.lower().startswith("utm_")})
+    if clashing:
+        return f"주소에 이미 UTM 쿼리가 있다: {', '.join(clashing)}"
+    return None
+
+
+def utm_final_url(landing_url: str, values: dict) -> str:
+    """랜딩 주소에 UTM 값을 붙인 최종 주소. `utm.build` 와 UTM 표의 저장 검사가 함께 쓴다.
+    값은 이미 인코딩된 모양이어야 한다(utm_value_problem). 원래 쿼리는 그대로 두고 그 뒤에 UTM_PARAMS 순서로 붙인다.
+    빈 값은 붙이지 않고 #조각은 맨 뒤에 둔다."""
+    parts = urlsplit(landing_url)
+    pairs = [f"{param}={values[param]}" for param in UTM_PARAMS if values.get(param) not in (None, "")]
+    query = "&".join(([parts.query] if parts.query else []) + pairs)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
