@@ -70,7 +70,7 @@ def test_a_refused_save_leaves_nothing_behind(acme):
     with pytest.raises(artifact_types.ContractViolation):
         versions.save_draft(acme, AGENT, artifact_type="brief", title="x", data=brief_data(budget={"amount": 0, "currency": "USD"}))
     with pytest.raises(artifact_types.UnknownArtifactType):
-        versions.save_draft(acme, AGENT, artifact_type="research", title="x", data=research())
+        versions.save_draft(acme, AGENT, artifact_type="content_plan", title="x", data=research())
     with pytest.raises(ValueError, match="artifact_type"):
         versions.save_draft(acme, AGENT, artifact_type="memo", title="x", data={})
     with pytest.raises(StateError, match="제목"):
@@ -162,15 +162,15 @@ def test_a_folder_left_by_a_crash_before_the_log_line_is_not_a_version(acme):
 
 
 def test_a_checked_non_gate_version_becomes_effective_and_supersedes_older_ones(acme, loose_types):
-    first = versions.save_draft(acme, AGENT, artifact_type="research", title="경쟁사 조사", data=research())
+    first = versions.save_draft(acme, AGENT, artifact_type="content_plan", title="경쟁사 조사", data=research())
     artifact_id = first["artifact_id"]
     with pytest.raises(StateError, match="유효 버전이 없다"):
         versions.get(acme, artifact_id)
     versions.mark_checked(acme, AGENT, artifact_id, 1)
     assert versions.get(acme, artifact_id)["version"] == 1
 
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=artifact_id, data=research(facts=[]))  # v2: 검사 실패로 남는 초안
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=artifact_id, data=research(facts=["새 사실"]))
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=artifact_id, data=research(facts=[]))  # v2: 검사 실패로 남는 초안
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=artifact_id, data=research(facts=["새 사실"]))
     checked = versions.mark_checked(acme, AGENT, artifact_id, 3)
     assert [(item["version"], item["status"], item["effective"]) for item in versions.list_versions(acme, artifact_id)] == [
         (1, "superseded", False), (2, "superseded", False), (3, "checked", True),
@@ -192,7 +192,7 @@ def test_a_checked_gate_version_is_not_effective_until_approved(acme):
 
 
 def make_research(acme, **fields) -> str:
-    saved = versions.save_draft(acme, AGENT, artifact_type="research", title="경쟁사 조사", data=research(**fields))
+    saved = versions.save_draft(acme, AGENT, artifact_type="content_plan", title="경쟁사 조사", data=research(**fields))
     versions.mark_checked(acme, AGENT, saved["artifact_id"], 1)
     return saved["artifact_id"]
 
@@ -212,7 +212,7 @@ def test_deps_record_the_hash_of_each_upstream_field_at_its_effective_version(ac
 
 
 def test_deps_must_point_at_another_artifact_that_has_an_effective_version(acme, loose_types):
-    draft = versions.save_draft(acme, AGENT, artifact_type="research", title="아직 초안", data=research())
+    draft = versions.save_draft(acme, AGENT, artifact_type="content_plan", title="아직 초안", data=research())
     for bad, reason in ((f"{draft['artifact_id']}#/facts", "유효 버전이 없다"), ("art_missing#/x", "유효 버전이 없다"),
                         ("no-pointer", "json_pointer"), (f"{draft['artifact_id']}#facts", "json_pointer")):
         with pytest.raises(StateError, match=reason):
@@ -226,12 +226,12 @@ def test_a_changed_upstream_field_turns_stale_on_and_a_new_version_turns_it_off(
     versions.mark_checked(acme, AGENT, plan, 1)
 
     # 상위의 유효 버전이 바뀌었지만 참조한 필드는 그대로다: 낡지 않는다.
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="가격이 핵심", note="고침"))
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=upstream, data=research(summary="가격이 핵심", note="고침"))
     versions.mark_checked(acme, AGENT, upstream, 2)
     assert versions.get(acme, plan, 1)["stale"] is False
 
     # 참조한 필드가 달라졌다: 상태는 그대로이고 근거 낡음만 켜진다.
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="배송이 핵심"))
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=upstream, data=research(summary="배송이 핵심"))
     changed = versions.mark_checked(acme, AGENT, upstream, 3)
     stale = versions.get(acme, plan, 1)
     assert (stale["status"], stale["effective"], stale["stale"]) == ("checked", True, True)
@@ -243,7 +243,7 @@ def test_a_changed_upstream_field_turns_stale_on_and_a_new_version_turns_it_off(
     assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, False]
 
     # 상위가 또 바뀌면 가장 최근 버전(v2)에도 켜진다.
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="후기가 핵심"))
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=upstream, data=research(summary="후기가 핵심"))
     versions.mark_checked(acme, AGENT, upstream, 4)
     assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, True]
 
@@ -345,7 +345,7 @@ def test_replaying_the_log_restores_versions_stale_marks_and_reads(acme, loose_t
                                deps=[f"{upstream}#/summary"])["artifact_id"]
     versions.mark_checked(acme, AGENT, plan, 1)
     versions.mark_read(acme, USER, plan, 1)
-    versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="배송이 핵심"))
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=upstream, data=research(summary="배송이 핵심"))
     versions.mark_checked(acme, AGENT, upstream, 2)
     versions.set_archived(acme, USER, upstream)
     live = dump_index()

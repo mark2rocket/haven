@@ -1,0 +1,106 @@
+"""리서치 산출물의 저장 검사(PRD §7.1, AC5): 확인된 사실은 인용구가 스냅샷에 있고 증거가 L2 이상일 때만 저장된다."""
+from __future__ import annotations
+
+import pytest
+from conftest import COMMON, read_log
+
+from haven_marketing.contracts.artifact_types import ContractViolation
+from haven_marketing.evidence import store
+from haven_marketing.state import layout, versions
+from haven_marketing.state.workspace import Ctx, Workspace
+
+AGENT = Ctx(actor="agent", agent="haven-researcher")
+TEXT = ("Acme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다. 연간 판매량은 1,200,000켤레다. "
+        "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.")
+SHARE = "국내 러닝화 시장에서 점유율 12.5%를 기록했다"
+BUYERS = "주요 구매층은 25세에서 34세 사이의 직장인이며"
+
+
+def page(text: str = TEXT, url: str = "https://example.com/report") -> str:
+    return store.save_page("acme", AGENT, url=url, final_url=url, title="보고", text=text, links=[], via="builtin",
+                           sensitive=False)["evidence_id"]
+
+
+def fact(fact_id: str, text: str, quote: str, *evidence_ids: str) -> dict:
+    return {"id": fact_id, "text": text, "quote": quote, "evidence_ids": list(evidence_ids)}
+
+
+def research(facts: list[dict], inferences: list[dict] | None = None, open_questions: list[dict] | None = None) -> dict:
+    return {**COMMON, "brief_id": None, "questions": ["Acme 의 시장 위치는?"], "facts": facts, "inferences": inferences or [],
+            "open_questions": open_questions or []}
+
+
+def save(data: dict) -> dict:
+    return versions.save_draft(Workspace("acme"), AGENT, artifact_type="research", title="경쟁사 조사", data=data)
+
+
+def kinds(error: ContractViolation) -> list[tuple[str, str]]:
+    return [(item["field"], item["kind"]) for item in error.violations]
+
+
+def test_ten_facts_whose_quotes_are_not_in_the_snapshot_are_not_saved(acme):
+    """AC5: 스냅샷에 없는 인용구를 붙인 사실 10건은 저장되지 않는다."""
+    evidence_id = page()
+    store.match_claim("acme", AGENT, evidence_id, SHARE, None)  # 증거 자체는 다른 인용구로 L2 가 됐다
+    invented = [fact(f"f{n}", "Acme 는 여러 나라에서 가장 많이 팔린다", f"Acme 는 {n + 2}개 나라에서 가장 많이 팔린 러닝화라고 한다", evidence_id)
+                for n in range(10)]
+    before = read_log()
+
+    with pytest.raises(ContractViolation) as refused:
+        save(research(invented))
+
+    assert kinds(refused.value) == [(f"/facts/{n}/quote", "quote_not_found") for n in range(10)]
+    assert read_log() == before, "거부된 저장은 줄을 남기지 않는다"
+    assert not (layout.workspace_dir("acme") / "artifacts" / "research").exists()
+
+    # 한 건만 섞여 있어도 버전 전체가 거부된다.
+    with pytest.raises(ContractViolation) as refused:
+        save(research([fact("ok", "점유율은 12.5% 다", SHARE, evidence_id), invented[0]]))
+    assert kinds(refused.value) == [("/facts/1/quote", "quote_not_found")]
+
+
+def test_every_saved_fact_rests_on_evidence_at_level_two_or_higher(acme):
+    """AC5: 저장된 사실은 전부 L2 이상이다. 스냅샷에 있는 인용구라도 대조를 거치지 않은 증거(L1)로는 저장되지 않는다."""
+    evidence_id, other = page(), page(url="https://example.com/buyers")
+    with pytest.raises(ContractViolation) as refused:
+        save(research([fact("share", "점유율은 12.5% 다", SHARE, evidence_id)]))
+    assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "evidence_level")]
+    assert refused.value.violations[0]["allowed"] == ["L2", "L3"]
+
+    for quote, target in ((SHARE, evidence_id), (BUYERS, other)):
+        assert store.match_claim("acme", AGENT, target, quote, None)["matched"]
+    saved = save(research(
+        [fact("share", "점유율은 12.5% 다", SHARE, evidence_id), fact("buyers", "주 구매층은 25-34세 직장인이다", BUYERS, other)],
+        inferences=[{"id": "i1", "text": "젊은 직장인을 겨냥한 메시지가 맞다", "fact_ids": ["buyers"]}],
+        open_questions=[{"id": "o1", "text": "재구매율은 알 수 없다"}],
+    ))
+    versions.mark_checked(Workspace("acme"), AGENT, saved["artifact_id"], saved["version"])
+
+    stored = versions.get(Workspace("acme"), saved["artifact_id"], saved["version"])
+    assert (stored["status"], stored["effective"]) == ("checked", True)  # 비게이트: 검사 통과가 곧 유효
+    data = versions.read_data(Workspace("acme"), saved["artifact_id"])
+    cited = {evidence for item in data["facts"] for evidence in item["evidence_ids"]}
+    assert cited == {evidence_id, other}
+    assert set(store.levels_of("acme", cited).values()) == {"L2"}
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, "ev_nothing")]), ("/facts/0/evidence_ids/0", "evidence_missing")),
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["failed"])]), ("/facts/0/evidence_ids/0", "no_snapshot")),
+    (lambda ids: research([fact("a", "점유율은 15% 다", SHARE, ids["ok"])]), ("/facts/0/quote", "number_not_in_quote")),
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", "점유율 12.5%", ids["ok"])]), ("/facts/0/quote", "quote_too_short")),
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"], ids["elsewhere"])]), ("/facts/0/quote", "quote_not_found")),
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"])],
+                          inferences=[{"id": "i", "text": "추론", "fact_ids": ["gone"]}]), ("/inferences/0/fact_ids/0", "fact_missing")),
+    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"])],
+                          open_questions=[{"id": "a", "text": "같은 ID"}]), ("/open_questions/0/id", "duplicate")),
+    (lambda ids: research([{"id": "a", "text": "증거 없는 사실", "quote": SHARE, "evidence_ids": []}]), ("/facts/0/evidence_ids", "schema")),
+    (lambda ids: research([{"id": "a", "text": "인용구 없는 사실", "evidence_ids": [ids["ok"]]}]), ("/facts/0", "schema")),
+])
+def test_a_fact_that_cannot_be_traced_to_a_snapshot_is_refused(acme, change, expected):
+    ids = {"ok": page(), "elsewhere": page("전혀 다른 내용의 페이지다. 여기에는 그 인용구가 없다.", "https://example.com/other"),
+           "failed": store.save_failure("acme", AGENT, url="https://example.com/gone", via="builtin", error="404")["evidence_id"]}
+    store.match_claim("acme", AGENT, ids["ok"], SHARE, None)
+    with pytest.raises(ContractViolation) as refused:
+        save(change(ids))
+    assert expected in kinds(refused.value)

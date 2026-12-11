@@ -324,8 +324,8 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     cards.request_changes(acme, USER, rejected, "제약을 지우지 마세요")
     in_review(acme, artifact_id=brief)
     in_review(acme, artifact_id=brief)  # new_card
-    research, _ = checked(acme, artifact_type="research", data={**COMMON})
-    checked(acme, artifact_type="research", artifact_id=research, data={**COMMON})  # new_effective(비게이트)
+    research, _ = checked(acme, artifact_type="content_plan", data={**COMMON})
+    checked(acme, artifact_type="content_plan", artifact_id=research, data={**COMMON})  # new_effective(비게이트)
     versions.mark_read(acme, USER, research, 2)
     versions.set_archived(acme, USER, research)
     table, _ = save(acme, artifact_type="naming_table", data=naming_data(naming_row(channel="kakao")))

@@ -15,12 +15,15 @@ from typing import Callable
 
 import jsonschema
 
+from .. import enums
+from ..calc.evidence import match as evidence_match
 from ..state import hashing
 from . import rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
 UTM_PARAMS = rules.UTM_PARAMS
+FACT_MIN_LEVEL = "L2"  # 확인된 사실이 기대는 증거의 최저 등급(PRD §7.1)
 
 
 class ContractViolation(Exception):
@@ -31,6 +34,10 @@ class ContractViolation(Exception):
         self.violations = violations
 
 
+# 증거 ID → {level, text}(text 는 스냅샷 글, 없으면 None). 없는 증거는 None. 저장하는 쪽이 같은 쓰기 안에서 읽어 넘긴다.
+EvidenceReader = Callable[[str], "dict | None"]
+
+
 class UnknownArtifactType(Exception):
     """스키마가 등록되지 않은 유형은 저장할 수 없다."""
 
@@ -38,8 +45,9 @@ class UnknownArtifactType(Exception):
 class Check:
     """검사 한 번의 결과를 모은다."""
 
-    def __init__(self, contracts: ContractSet) -> None:
+    def __init__(self, contracts: ContractSet, evidence: EvidenceReader | None = None) -> None:
         self.contracts = contracts
+        self.evidence = evidence
         self.violations: list[dict] = []
         self.refs: set[str] = set()
 
@@ -150,6 +158,44 @@ def _check_utm_table(data: dict, check: Check) -> None:
                            "최종 주소가 랜딩 주소에 이 줄의 UTM 값을 붙인 것과 다르다", [expected], "utm_rules")
 
 
+def _check_research(data: dict, check: Check) -> None:
+    """확인된 사실은 인용구가 증거의 스냅샷 글에 그대로 있고 그 증거가 L2 이상이어야 저장된다(PRD §7.1).
+    통과하지 못하는 항목은 저장 전에 미확인으로 내려야 한다. 대조 규칙은 `evidence.match` 와 같은 함수다."""
+    if check.evidence is None:
+        raise RuntimeError("research 유형의 검사에는 증거를 읽는 손잡이가 필요하다")
+    order = enums.values("evidence_level")
+    seen: set[str] = set()
+    for group in ("facts", "inferences", "open_questions"):
+        for index, item in enumerate(data[group]):
+            if item["id"] in seen:
+                check.fail(f"/{group}/{index}/id", item["id"], "duplicate", "항목 ID가 겹친다", [])
+            seen.add(item["id"])
+    for index, fact in enumerate(data["facts"]):
+        base = f"/facts/{index}"
+        for position, evidence_id in enumerate(fact["evidence_ids"]):
+            field = f"{base}/evidence_ids/{position}"
+            found = check.evidence(evidence_id)
+            if found is None:
+                check.fail(field, evidence_id, "evidence_missing", "없는 증거다", [], "evidence_rules")
+                continue
+            if found["text"] is None:
+                check.fail(field, evidence_id, "no_snapshot", "이 증거에는 대조할 스냅샷 글이 없다", [], "evidence_rules")
+                continue
+            for problem in evidence_match({"quote": fact["quote"], "text": found["text"], "claim": fact["text"]},
+                                          check.contracts)["violations"]:
+                check.fail(f"{base}/quote", fact["quote"], problem["kind"], f"{problem['message']} (증거 {evidence_id})", [],
+                           "evidence_rules", "/match")
+            if order.index(found["level"]) < order.index(FACT_MIN_LEVEL):
+                check.fail(field, evidence_id, "evidence_level", f"증거가 {found['level']} 등급이다. 사실은 {FACT_MIN_LEVEL} 이상이어야 한다",
+                           [level for level in order if order.index(level) >= order.index(FACT_MIN_LEVEL)], "evidence_rules", "/levels")
+    facts = {fact["id"] for fact in data["facts"]}
+    for index, inference in enumerate(data["inferences"]):
+        for position, fact_id in enumerate(inference["fact_ids"]):
+            if fact_id not in facts:
+                check.fail(f"/inferences/{index}/fact_ids/{position}", fact_id, "fact_missing",
+                           "이 버전의 확인된 사실에 없는 ID다", sorted(facts))
+
+
 @dataclass(frozen=True)
 class TypeSpec:
     schema: Callable[[ContractSet], dict]
@@ -160,6 +206,7 @@ TYPES: dict[str, TypeSpec] = {
     "brief": TypeSpec(lambda contracts: contracts.get("brief"), _check_brief),
     "naming_table": TypeSpec(_packaged_schema("naming_table"), _check_naming_table),
     "utm_table": TypeSpec(_packaged_schema("utm_table"), _check_utm_table),
+    "research": TypeSpec(_packaged_schema("research"), _check_research),
 }
 
 
@@ -173,8 +220,9 @@ def _pointer(path) -> str:
     return "".join("/" + hashing.pointer_escape(str(part)) for part in path)
 
 
-def check(artifact_type: str, data: object, contracts: ContractSet) -> list[str]:
-    """스키마와 어휘 계약을 본다. 통과하면 이 내용이 쓴 어휘 참조 목록, 아니면 ContractViolation."""
+def check(artifact_type: str, data: object, contracts: ContractSet, evidence: EvidenceReader | None = None) -> list[str]:
+    """스키마와 어휘 계약을 본다. 통과하면 이 내용이 쓴 어휘 참조 목록, 아니면 ContractViolation.
+    증거를 인용하는 유형(research)은 evidence 로 증거를 읽는다."""
     schema = schema_for(artifact_type, contracts)
     validator = jsonschema.Draft202012Validator(schema, format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER)
     violations = [
@@ -188,7 +236,7 @@ def check(artifact_type: str, data: object, contracts: ContractSet) -> list[str]
     ]
     if violations:
         raise ContractViolation(violations)
-    result = Check(contracts)
+    result = Check(contracts, evidence)
     spec = TYPES[artifact_type]
     if spec.check is not None:
         spec.check(data, result)
