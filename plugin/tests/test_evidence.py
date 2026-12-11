@@ -56,6 +56,23 @@ def test_a_number_is_compared_whole_not_as_a_piece_of_a_longer_number():
     assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200켤레다")["numbers_missing"] == ["1200"]
 
 
+@pytest.mark.parametrize(("quote", "claim", "missing"), [
+    # 검토 M4: 수만 같고 뜻이 다른 것
+    ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", "매출이 10% 늘었다", ["10%"]),
+    ("영업이익은 3,500억 원으로 집계됐다고 회사가 밝혔다", "영업이익은 -3500억 원이다", ["-3500"]),
+    ("영업이익은 −3,500억 원으로 집계됐다고 회사가 밝혔다", "영업이익은 -3500억 원이다", []),
+    ("점유율은 한 해 사이 12.5% 수준까지 올라섰다고 한다", "점유율이 12.5%p 올랐다", ["12.5%p"]),
+    ("점유율은 한 해 사이 12.5%p 올라 선두가 됐다고 한다", "점유율은 12.5% 다", ["12.5%"]),
+    # 인용구가 더 자세히 적은 것은 주장을 받쳐 준다
+    ("영업이익률은 -3.5%로 적자로 돌아섰다고 회사가 밝혔다", "영업이익률 3.5% 만큼 손실이 났다", []),
+    ("2024-12 기준 가입자는 1,200명으로 집계됐다고 한다", "2024년 12월 가입자는 1200명이다", []),
+    ("가격대는 10-20만 원 사이에 몰려 있다고 조사는 적었다", "가격은 10만 원에서 20만 원 사이다", []),
+])
+def test_a_number_is_matched_with_its_sign_and_percent_mark(quote, claim, missing):
+    result = _match(quote, claim, text=quote)
+    assert result["numbers_missing"] == missing and result["matched"] is (not missing)
+
+
 def test_the_match_rules_come_from_the_contract_and_equal_the_appendix():
     from appendix import section
 
