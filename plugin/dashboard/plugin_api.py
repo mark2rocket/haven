@@ -21,19 +21,20 @@ if _PLUGIN_DIR not in sys.path:
     sys.path.insert(0, _PLUGIN_DIR)
 
 from haven_marketing import (  # noqa: E402
-    PLUGIN_NAME, calc, compat, enums, event_stream, exports, hermes_host, manifest, playbooks, rest, settings,
+    PLUGIN_NAME, compat, enums, event_stream, exports, hermes_host, manifest, playbooks, rest, settings,
 )
 from haven_marketing.approvals import cards, drift  # noqa: E402
-from haven_marketing.contracts import changes, naming_infer, store  # noqa: E402
-from haven_marketing.roster import load_roster  # noqa: E402
+from haven_marketing.contracts import changes  # noqa: E402
 from haven_marketing.evidence import claims  # noqa: E402
+from haven_marketing.roster import load_roster  # noqa: E402
+from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
 from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
-from haven_marketing.state.workspace import Ctx, StateError, Workspace  # noqa: E402
+from haven_marketing.state.workspace import Ctx, Workspace  # noqa: E402
 
 USER = rest.USER
 
@@ -42,7 +43,7 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
-for _part in (rest_connectors, rest_evidence, rest_workboard):  # M2 가 더한 경로(부록 F의 M2 표)
+for _part in (rest_config, rest_connectors, rest_evidence, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 
@@ -306,95 +307,6 @@ def download_export(project_id: str, file: str):
     media = "text/csv; charset=utf-8" if file.endswith(".csv") else "text/html; charset=utf-8"
     return Response(exports.read_file(project_id, file), media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{file}"'})
-
-
-# ---- 계약 ----
-
-
-@router.post("/contracts/naming/infer")
-def infer_naming(body: dict = Body(...)):
-    """예시 이름에서 네이밍 규칙을 추론한다. 저장하지 않는다: 화면이 보여 주고 사용자가 확인한 뒤 PUT 한다."""
-    body = rest.as_object(body)
-    examples = body.get("examples")
-    if examples is None:
-        examples = naming_infer.parse_examples(body["text"])
-    if not isinstance(examples, list) or not all(isinstance(item, str) for item in examples):
-        raise ValueError("examples 는 이름의 목록이어야 한다")
-    return naming_infer.infer(examples, level=body.get("level", "campaign"), project=body.get("project"))
-
-
-@router.get("/contracts/{name}")
-def get_contract(name: str, project: str | None = None):
-    enums.require("contract_name", name)
-    if project is not None:
-        projects.load(project)
-    contracts = store.load(project)
-    return {
-        "name": name, "project": project, "scopes": list(store.SCOPES[name]), "effective": contracts.get(name),
-        "global": store.read_layer(name, store.GLOBAL), "project_layer": store.read_layer(name, store.PROJECT, project),
-        "default": store.default(name), "versions": contracts.versions()[name], "schema": store.schema(name),
-    }
-
-
-@router.put("/contracts/{name}")
-def put_contract(name: str, body: dict = Body(...), project: str | None = None):
-    body = rest.as_object(body)
-    return changes.put(name, body["content"], USER, project=project, expected_version=body.get("expected_version"))
-
-
-@router.post("/contracts/{name}/vocab")
-def add_vocab(name: str, body: dict = Body(...), project: str | None = None):
-    body = rest.as_object(body)
-    return changes.add_vocab(name, body["table"], body["code"], USER, project=project, label=body.get("label"))
-
-
-# ---- 설정 ----
-
-
-@router.get("/settings")
-def get_settings():
-    return settings.load_global()
-
-
-@router.put("/settings")
-def put_settings(body: dict = Body(...)):
-    return settings.save_global(body)
-
-
-def _agent(name: str) -> str:
-    try:
-        return load_roster().by_id(name).id
-    except KeyError:
-        raise StateError(f"없는 에이전트: {name}") from None
-
-
-@router.get("/agents/{name}/settings")
-def get_agent_settings(name: str):
-    agent = _agent(name)
-    return {**settings.load_agent(agent), "effective": settings.response_format(agent)}
-
-
-@router.put("/agents/{name}/settings")
-def put_agent_settings(name: str, body: dict = Body(...)):
-    agent = _agent(name)
-    return {**settings.save_agent(agent, body), "effective": settings.response_format(agent)}
-
-
-# ---- 계산기 ----
-
-
-@router.get("/calc")
-def list_calculators() -> dict:
-    return {"calculators": calc.catalog()}
-
-
-@router.post("/calc/{calculator_id}")
-def run_calculator(calculator_id: str, body: dict = Body(...)):
-    body = rest.as_object(body)
-    project = body.get("project")
-    if project is not None:
-        projects.load(project)
-    return {"calculator": calculator_id, "output": calc.run(calculator_id, body["input"], store.load(project))}
 
 
 # ---- 이벤트 ----
