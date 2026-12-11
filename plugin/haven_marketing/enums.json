@@ -35,13 +35,14 @@
     "event_type": [
       "run.updated", "step.updated", "artifact.version_created", "artifact.status_changed", "artifact.stale",
       "approval.created", "approval.resolved", "inbox.changed", "task.stalled", "connector.status_changed",
-      "access.changed"
+      "access.changed", "project.created", "project.updated", "artifact.read", "artifact.archived", "task.linked",
+      "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed"
     ],
     "log_action": [
       "project.created", "project.updated",
       "artifact.version_created", "artifact.status_changed", "artifact.read", "artifact.stale", "artifact.archived",
       "approval.created", "approval.resolved",
-      "task.linked", "thread.linked",
+      "run.updated", "step.updated", "task.linked", "thread.linked",
       "contract.changed",
       "check.failed", "citation.broken", "tool.denied",
       "connector.connected", "connector.disconnected", "access.changed",
@@ -50,9 +51,17 @@
     "log_result": ["ok", "refused", "failed"],
     "version_cause": [
       "checks_passed", "card_created", "approved", "changes_requested", "card_drifted",
-      "approved_as_is", "new_effective"
+      "card_superseded", "approved_as_is", "new_effective"
     ],
-    "approval_event": ["approve", "request_changes", "new_card", "basis_changed", "approve_as_is"]
+    "approval_event": ["approve", "request_changes", "new_card", "basis_changed", "approve_as_is"],
+    "run_cause": [
+      "created", "started", "step_changed", "gate_reached", "input_needed", "gate_approved", "changes_requested",
+      "changes_need_input", "retried", "skipped", "interrupted", "resumed", "completed", "failed", "cancelled"
+    ],
+    "run_reason": [
+      "approval", "check_failed", "budget_exhausted", "call_failed", "changes_requested", "worker_gave_up",
+      "card_closed", "no_progress", "card_superseded", "error", "user"
+    ]
   },
   "labels": {
     "draft": "초안",

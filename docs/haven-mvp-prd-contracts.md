@@ -2,8 +2,8 @@
 
 > [haven-mvp-prd.md](haven-mvp-prd.md)의 짝 문서. Enum, 상태 전이, 파일 구조, 해시 규격, 계산 공식의 원본이다.
 > **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
-> **잠금에서 뺀 것 (미확정)**: ① C.1의 "사유 없는 `blocked`는 실행을 `interrupted`로 기록" (실행 상태 전이는 m1-runner가 정한다). ② B절 채팅 3축의 "프로젝트 축은 `ThreadLink`" (대안 미검증). 저장 형식은 어느 쪽으로도 갈 수 있게 뒀다: 스레드 연결은 프로젝트별 로그의 `thread.linked` 줄이라 프로젝트가 줄에 따로 적히지 않고, 실행 상태는 이 노드의 로그·인덱스에 없다.
-> **문장으로만 정해진 것**: REST 경로(F절), C.1·C.4·C.5의 표, I·K·L절은 그것을 읽는 코드가 아직 없어 테스트로 묶이지 않았다. 만드는 노드(m1-runner, m2 이후)가 같은 방식으로 묶는다.
+> **잠금 추가 (M1 실행기, 2026-12-12)**: 실행 전이 표·원인·사유 Enum·재시도 예산(C.4), 플레이북 목록(C.5), REST 경로(F절의 "M1 경로와 페이로드" 표), 계산기 목록(L절)도 같은 방식으로 묶였다(`test_appendix_lock.py`, `test_rest_api.py`, `test_calc.py`). 미확정이던 2건은 실제 Hermes에서 확인해 확정했다(`scripts/e2e-kanban.sh`): ① 사유 없는 `blocked`(Hermes가 포기한 카드)는 실행을 `interrupted`로 옮긴다(C.1, C.4의 끊김 판정). ② 채팅의 프로젝트 축은 `ThreadLink`다(B절).
+> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절, L절의 M3 이후 계산기는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -25,13 +25,13 @@
     ├── contracts/                   # 프로젝트 계약 (E절)
     ├── artifacts/<type>/<artifact_id>/v<n>/   # data.json · view.md · 첨부(이미지 등)
     ├── evidence/<evidence_id>/      # snapshot.html · text.txt · meta.json 또는 원본 CSV
-    ├── runs/<run_id>/               # run.json · steps/<step_key>.json
+    ├── runs/<run_id>/               # steps/<step_key>.json (단계의 출력)
     ├── exports/                     # CSV · HTML
     └── state_log.jsonl              # 추가 전용. 상태 변화의 원본 (J절)
 ```
 
 - **내용의 원본은 파일**이다. `data.json`이 원본이고 `view.md`는 거기서 생성하는 읽기 전용 파일이다.
-- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`): 상태를 담는 표(Project, Artifact, ArtifactVersion, Approval, ThreadLink)는 이 로그만으로 다시 만들고, 내용에서 뽑는 표(Claim, Assumption, Evidence, Run, StepResult)는 그 표를 만드는 노드가 파일에서 다시 채운다. 복원되지 않는 상태는 없어야 한다.
+- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 실행과 단계의 상태, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`): 상태를 담는 표(Project, Artifact, ArtifactVersion, Approval, ThreadLink, Run, StepResult, TaskExtra)는 이 로그만으로 다시 만들고, 내용에서 뽑는 표(Claim, Assumption, Evidence)는 그 표를 만드는 노드가 파일에서 다시 채운다. 복원되지 않는 상태는 없어야 한다. 실행의 인자는 생성 줄에 실리고, 단계의 출력(내용)은 `runs/<run_id>/steps/<step_key>.json` 파일이다.
 - 소재 이미지는 `artifacts/asset/<creative_code>/v<n>/`에 둔다. 소재 1개가 산출물 1개다.
 - 모든 `data.json`은 `schema_version`, `playbook_version`, `contract_versions{}`를 가진다.
 - 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다. 버전 폴더는 임시 폴더에 다 쓴 뒤 `v<n>`으로 이름을 바꾼다.
@@ -48,22 +48,22 @@
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
-- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `run_id`, `read_at(nullable)`, `created_at`
+- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
-- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `status`(C.4), `current_step`, `kanban_task_id`, `started_at`, `ended_at`
+- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`
 - **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`, `input_hash`, `output_path`, `attempt`, `error`
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
-- **TaskExtra**: `kanban_task_id`, `stage`, `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
+- **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
 - **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`. 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
-채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`(프로젝트 축은 미확정: 대안을 검증하지 않았다. 잠금에서 뺀다). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0).
+채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`다(M1 확정). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0). 연결은 Haven이 `thread.linked` 줄로 남긴다: ① 화면이 프로젝트 안에서 채팅 세션을 만들 때(`POST /projects/{id}/threads`), ② 에이전트가 그 세션에서 Haven 도구를 부를 때(`haven_start`는 실행을, `haven_read`는 읽은 산출물 버전을, 작업자의 `haven_next`·`haven_submit`은 맡은 실행을 잇는다). 도구 처리 함수가 받는 `session_id`와 활성 프로필 이름은 앱 채팅(`/api/ws`)·CLI 채팅·칸반 작업자에서 모두 맞는 값이다(M1 확인됨). 어느 프로젝트에도 이어지지 않은 세션은 프로젝트 축에 나타나지 않는다.
 
 ## C. 상태 전이
 
@@ -71,7 +71,11 @@
 
 Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, review, done`이고 `blocked`의 사유는 `dependency, needs_input, capability, transient`다. Haven은 `review`를 설정하지 않는다.
 
-**Haven 실행에 연결된 카드는 실행 상태(C.4)가 판정의 원본이다.** Hermes 카드 상태만으로는 "내 차례"를 가릴 수 없는 경우가 둘 있다(M0 확인됨). ① 같은 카드가 같은 사유로 두 번째 막히면 Hermes가 `blocked` 대신 `triage`로 보낸다(게이트가 둘 이상인 플레이북의 두 번째 게이트부터). ② 작업자가 종료 도구 없이 3번 끝나면 사유 없는 `blocked`가 된다. 승인되면 Haven이 카드를 `ready`로 올린다(`blocked`는 풀기, `triage`는 `todo`를 거쳐서).
+**Haven 실행에 연결된 카드는 실행 상태(C.4)가 판정의 원본이다.** Hermes 카드 상태만으로는 "내 차례"를 가릴 수 없는 경우가 둘 있다(M0 확인됨). ① 같은 카드가 같은 사유로 두 번째 막히면 Hermes가 `blocked` 대신 `triage`로 보낸다(게이트가 둘 이상인 플레이북의 두 번째 게이트부터). ② 작업자가 종료 도구 없이 3번 끝나면 Hermes가 그 카드를 포기한다(`gave_up`): 사유 없는 `blocked`가 되고 자동으로 다시 뜨지 않는다. 승인되면 Haven이 카드를 `ready`로 올린다(`blocked`는 풀기, `triage`는 `todo`를 거쳐서).
+
+**카드 상태는 Haven만 바꾼다.** Haven 실행이 실린 카드의 작업자가 종료 도구(`kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes`)를 직접 부르면 차단 훅이 거부한다(실행을 건너뛰고 카드를 닫을 수 없다). 작업자의 막힘·완료는 `haven_next`·`haven_submit` 안에서 Haven이 Hermes의 같은 도구를 대신 부른다. 작업자 밖에서 끝난 실행(마지막 단계가 게이트인 실행의 승인, 취소)의 카드는 Haven이 직접 닫는다.
+
+**칸반 카드가 없는 실행도 있다.** 카드는 사람이 시킨 실행(`origin=user`)과 `judge` 단계가 있는 플레이북에 만든다. `judge` 단계가 없는 무인 실행(루틴의 추적 표 등)은 카드 없이 시작한 프로세스 안에서 돌고 모델을 부르지 않는다. 이런 실행은 칸반에는 없고 인박스와 실행 목록에만 나타난다.
 
 | Haven 화면 | Hermes 상태 | 추가 조건 | 인박스 태그 |
 |---|---|---|---|
@@ -80,13 +84,13 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 | 내 차례 | `blocked` + `needs_input` | `approval_id`의 승인이 `pending` | `approval` |
 | 내 차례 | `blocked` + `needs_input` | 그 밖 전부: 입력 요청, 재시도 소진, 연동 오류, LLM 오류, 중단된 실행 | `input_needed` |
 | 내 차례 | `triage` | 연결된 실행이 `waiting_human`(두 번째 이후 게이트) | 위 두 줄과 같은 기준 |
-| 내 차례 | `blocked` (사유 없음) | 작업자가 단계를 진행하지 못하고 끝남. 실행을 `interrupted`로 기록 (미확정: PoC 코드는 이렇게 하지 않는다. m1-runner가 정한다) | `input_needed` |
+| 내 차례 | `blocked` (사유 없음) | 작업자가 단계를 진행하지 못하고 끝남. 실행은 `interrupted`가 된다(C.4의 끊김 판정) | `input_needed` |
 | 내 차례 | `review` | 사용자가 Hermes에서 직접 옮긴 경우 | `approval` |
 | 내 차례 | `running` | 정체 재시도까지 실패(`stall_retry_done=true`) | `stalled` |
 | 막힘 | `blocked` + `dependency`, `capability`, `transient` | | — |
 | 완료 | `done` | | — |
 
-실행 상태와의 대응: `queued`→`ready`, `running`→`running`, `waiting_human`→`blocked`+`needs_input`(같은 카드의 두 번째부터는 `triage`), `interrupted`→`blocked`+`needs_input`, `succeeded`→`done`, `failed`→`blocked`+`needs_input`, `cancelled`→`done`(사유 기록).
+실행 상태와의 대응: `queued`→`ready`, `running`→`running`, `waiting_human`→`blocked`+`needs_input`(같은 카드의 두 번째부터는 `triage`), `interrupted`→`blocked`+`needs_input`, `succeeded`→`done`, `failed`→`blocked`+`needs_input`(작업자가 몰던 실행), `cancelled`→`done`(사유 기록).
 
 정체 임계치(단계 유형별 무응답): `code` 2분, `call` 5분, `judge` 10분.
 
@@ -101,15 +105,16 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 | `in_review → approved` | 승인 | `approved` |
 | `in_review → checked` | 수정 요청 | `changes_requested` |
 | `in_review → checked` | 카드 `drifted` | `card_drifted` |
+| `in_review → checked` | 이 버전의 대기 카드가 같은 산출물의 새 카드로 대체됨 | `card_superseded` |
 | `checked → approved` | `drifted` 카드를 그대로 승인할 때만 | `approved_as_is` |
-| `draft`·`checked`·`in_review`·`approved` `→ superseded` | 같은 산출물에서 더 새로운 버전이 **유효 버전**이 됨 | `new_effective` |
+| `draft`·`checked`·`approved` `→ superseded` | 같은 산출물에서 더 새로운 버전이 **유효 버전**이 됨. `in_review` 버전은 새 카드가 생길 때 먼저 `checked`로 돌아가므로 여기서 출발하지 않는다 | `new_effective` |
 
-- 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
+- 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | card_superseded | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
 - **내용 불변**: 버전은 저장한 순간부터 내용이 바뀌지 않는다(초안도 덮어쓰지 않는다). 고친 내용은 새 버전이다. 검사를 통과하지 못한 초안은 `draft`로 남았다가, 더 새로운 버전이 유효 버전이 되면 `superseded`가 된다. 실패한 시도를 버전으로 남기지 않으려면 실행기가 검사를 통과한 결과만 저장한다.
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
 - **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
 - **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되면 "완료·안 읽음"에 나타난다.
-- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 그 산출물의 새 버전을 만들면 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 가장 최근 버전에만 건다(더 새로운 버전이 있는 버전은 꺼진 채로 둔다). 다만 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
+- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 **가장 최근 버전과 유효 버전**에 건다(PRD §7.3: 하위 산출물이 읽는 것은 유효 버전이라 더 새로운 초안이 있어도 유효 버전의 낡음은 보여야 한다). 둘 다 아닌 버전은 꺼진 채로 둔다. 꺼지는 때: 그 산출물의 새 버전을 만들면 유효 버전이 아닌 이전 버전의 것이 꺼지고, 유효 버전의 것은 그 버전이 대체될 때(`superseded`) 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
 
 ### C.3 승인
@@ -120,14 +125,15 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 |---|---|---|---|
 | 승인 | `pending → approved` | `in_review → approved` | `approve` |
 | 수정 요청 (코멘트 필수) | `pending → rejected` | `in_review → checked` | `request_changes` |
-| 같은 산출물의 새 버전 카드 생성 | `pending`·`drifted` `→ superseded` | 그대로 | `new_card` |
+| 같은 산출물의 새 카드 생성 | `pending`·`drifted` `→ superseded` | `in_review`·`checked` `→ checked` | `new_card` |
 | 근거 변경 | `pending → drifted` | `in_review → checked` + `stale` | `basis_changed` |
 | 그대로 승인 (`drifted` 카드만) | `drifted → approved` | `checked → approved` | `approve_as_is` |
 
 - 표에 없는 전이는 일어나지 않는다. **사건 키 Enum (전부)**: `approve | request_changes | new_card | basis_changed | approve_as_is`. 로그의 `approval.resolved` 줄에 `event`로 남는다.
+- **결정은 사람만 한다**: 승인, 수정 요청, 그대로 승인(`approve`, `request_changes`, `approve_as_is`)은 `actor`가 `user`인 줄로만 일어난다. 에이전트·시스템이 낸 줄은 코어가 거부한다(에이전트 도구가 승인 함수에 닿아도 승인되지 않는다). 카드 생성, 대체, 근거 변경은 실행기와 코어가 일으킨다.
 - 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드다.
 - 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
-- **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 그대로 있다가 새 유효 버전이 생길 때 `superseded`가 된다(C.2).
+- **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 `checked`로 돌아갔다가(`pending` 카드의 버전은 `in_review → checked`, `drifted` 카드의 버전은 이미 `checked`) 새 유효 버전이 생길 때 `superseded`가 된다(C.2). 카드 없는 `in_review` 버전은 없다.
 - 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다.
 - **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 카드를 만드는 순간, 상위 유효 버전이 바뀌는 순간, 승인 버튼을 누르는 순간에 확인한다. 상위 유효 버전이 바뀌어도 참조한 필드의 해시가 같으면 카드는 `pending`으로 남는다. 승인 버튼을 누른 순간 달라져 있으면 승인하지 않고 `drifted`로 바꾼다.
 - `drifted` 카드는 바뀐 필드의 차이(카드가 기록한 값과 지금 유효 버전의 값)를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행. 새 카드가 이 카드를 대체한다) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인. 카드와 버전의 `deps_hash_map`을 지금의 해시로 다시 적고 상위 때문에 켜진 `stale`을 끈다).
@@ -139,8 +145,30 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 ```text
 queued → running ⇄ waiting_human → succeeded | failed | cancelled
-              └─(재시작)→ interrupted ─(재개)→ running
+              └─(끊김)→ interrupted ─(재개)→ running
 ```
+
+| 전이 | 일어나는 때 | 원인 키 |
+|---|---|---|
+| `(없음) → queued` | 실행 생성. 인자가 스키마에 맞고 선행 조건(C.5)을 통과했다 | `created` |
+| `queued → running` | 첫 단계를 돌리기 시작한다(담당 작업자의 첫 `haven_next`, 카드 없는 실행은 생성 직후) | `started` |
+| `running → running` | 현재 단계가 바뀐다: 다음 단계로 넘어가거나, 실패한 `code` 단계가 입력을 만든 `judge` 단계로 되돌린다 | `step_changed` |
+| `running → waiting_human` | `gate` 단계가 승인 카드를 만들었다 | `gate_reached` |
+| `running → waiting_human` | 입력 필요: 재시도 예산 소진, 되돌릴 `judge`가 없는 `code` 실패, 연동 오류, 단계 코드의 오류 | `input_needed` |
+| `waiting_human → running` | 그 게이트의 카드가 모두 승인됐다 | `gate_approved` |
+| `waiting_human → running` | 수정 요청. 그 게이트 앞의 가장 가까운 `judge` 단계로 돌아간다(새 예산, 코멘트 전달) | `changes_requested` |
+| `waiting_human → waiting_human` | 수정 요청인데 돌아갈 `judge` 단계가 없다. 입력 필요로 바뀌어 인자를 고친 재개를 기다린다 | `changes_need_input` |
+| `waiting_human → running` | 사용자가 재시도(`retry-step`)하거나 인자를 고쳐 재개(`resume`)했다 | `retried` |
+| `waiting_human → running` | 사용자가 건너뛰기(`skip-step`)를 했다 | `skipped` |
+| `queued`·`running`·`waiting_human` `→ interrupted` | 끊김(아래 판정) | `interrupted` |
+| `interrupted → running` | 재개(`resume`), 또는 그 카드의 작업자가 다시 `haven_next`를 불렀다 | `resumed` |
+| `running → succeeded` | 마지막 단계까지 끝났다 | `completed` |
+| `queued`·`running` `→ failed` | 사람이 이어 갈 수 없는 오류: 칸반 카드 생성 실패(시작한 쪽에 바로 오류로 돌아간다), 플레이북 정의가 사라짐 | `failed` |
+| `queued`·`running`·`waiting_human`·`interrupted` `→ cancelled` | 사용자가 취소했다. 또는 기다리던 승인 카드가 다른 실행의 새 카드로 대체됐다 | `cancelled` |
+
+- 표에 없는 전이는 일어나지 않는다. **실행 원인 키 Enum (전부)**: `created | started | step_changed | gate_reached | input_needed | gate_approved | changes_requested | changes_need_input | retried | skipped | interrupted | resumed | completed | failed | cancelled`. 로그의 `run.updated` 줄에 `cause`로 남는다.
+- **멈춘 사유**(`Run.reason`, `run.updated` 줄의 `reason`): `{ "kind", "message", "step", … }`. **사유 Enum (전부)**: `approval | check_failed | budget_exhausted | call_failed | changes_requested | worker_gave_up | card_closed | no_progress | card_superseded | error | user`. `approval`은 `approval_ids[]`와 `artifact_ids[]`를, 검사 실패는 `violations[]`를, 수정 요청은 `comment`를 함께 가진다. 인박스 태그: `approval`은 그 카드들이 `approval`로, 그 밖에 `waiting_human`·`interrupted`인 실행은 `input_needed`로 나타난다. `failed`는 끝난 상태라 인박스에 없고 실행 목록에 사유와 함께 남는다.
+- **끊김 판정**: Haven이 실행을 칸반과 맞춰 볼 때 정한다(인박스·실행 읽기, `doctor`). ① 카드가 사유 없는 `blocked`다(Hermes가 포기한 카드, C.1) → `worker_gave_up`. ② 카드가 실행 밖에서 닫혔거나 없어졌다 → `card_closed`. ③ 카드 없는 실행이 10분 넘게 `running`에서 움직이지 않는다(돌리던 프로세스가 죽었다) → `no_progress`. 게이트웨이 재시작만으로는 끊기지 않는다: Hermes가 죽은 작업자의 카드를 다시 배정하고, 새 작업자는 `haven_next`로 현재 단계부터 잇는다.
 
 재시도 예산 (실행기가 소유한다. 에이전트는 재시도를 결정하지 않는다)
 
@@ -152,11 +180,14 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 모든 단계 | 정체(임계치 초과) | 1회 (위 예산과 별개) | 인박스 `stalled` |
 
 - `judge` 단계의 결과는 에이전트가 `haven_submit`으로 낸다. 검증과 재시도 횟수는 Haven이 센다(Hermes 위임의 자체 재시도 1회와 무관하다).
-- `code`·`call` 단계는 같은 `input_hash`면 결과를 재사용한다.
-- 재개는 마지막으로 완료된 단계 다음부터다.
+- `code` 단계가 실패하면 앞쪽에서 가장 가까운 `judge` 단계로 위반 내용을 돌려 다시 내게 하고, 그 `judge`의 예산을 하나 쓴다. 앞에 `judge` 단계가 없으면(전부 코드인 플레이북) 곧바로 `waiting_human`(입력 필요)이다.
+- `code`·`call` 단계는 같은 `input_hash`면 결과를 재사용한다. `input_hash`는 플레이북 버전, 단계 키, 인자, 앞 단계들의 출력, 계약 버전, 그리고 단계가 인자 밖에서 읽는다고 선언한 것(상위 유효 버전 등)의 해시다.
+- 재개는 마지막으로 완료된 단계 다음부터다. 재시도(`retry-step`)는 멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행의 재시도는 첫 단계부터 다시 만든다(`drifted` 카드의 "다시 만들기"): 입력이 그대로인 단계는 재사용되고, 새 버전이 나오면 새 카드가 앞 카드를 대체한다. 인자를 고친 재개(`resume`에 `args`)도 첫 단계부터다.
+- **게이트**: 그 단계가 가리키는 버전마다 승인 카드를 만든다. 이미 승인된 버전은 카드를 만들지 않고, 전부 승인돼 있으면 멈추지 않고 지나간다. 카드가 여러 장이면 전부 승인돼야 이어지고(일부만 승인되면 계속 기다린다), 하나라도 수정 요청이면 그때 되돌아간다. 승인된 카드의 버전은 그대로 유효하다.
 - **건너뛰기**는 플레이북이 `skippable: true`로 선언한 단계만 된다. `code` 검사와 `gate`는 건너뛸 수 없다.
-- `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다.
+- `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다. 자동 승인은 어떤 `origin`에도 없다.
 - `call` 단계의 연동 권한은 그 단계에 선언된 `agent`의 권한으로 확인한다(무인 실행도 같다).
+- 정체 감지와 정체 재시도(표의 마지막 줄)는 M2에서 넣는다. M1의 실행기는 `stalled`를 만들지 않는다.
 
 ### C.5 플레이북 목록과 선행 조건
 
@@ -173,15 +204,19 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
 | `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가 들어 있다.
+
+- `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
+- `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
 
 ## D. 해시 규격
 
 - SHA-256.
 - **정규화 JSON**: UTF-8, NFC(키와 문자열 값 모두), 키 사전순(유니코드 코드 포인트 순), 공백 없음, 수는 스키마가 정한 자릿수의 십진 문자열.
   - 수 표기: 정수는 십진수 그대로 쓴다. 정수가 아닌 수는 그 자리의 스키마가 `x-haven-scale: n`으로 자릿수를 정한 경우에만 쓸 수 있고, 소수 n자리 고정 표기로 쓴다(지수 표기 없음, 따옴표 없음, 예: `12.50`). 자릿수 선언이 없는 소수와 자릿수를 넘는 값은 거부한다. 반올림은 값을 만드는 쪽(계산기)이 한다.
-  - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다.
-- `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`에 적는다.
+  - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다. UTF-8로 쓸 수 없는 글자(짝 없는 서로게이트)가 든 값도 거부한다.
+  - **자릿수 선언은 버전에 남긴다.** 버전을 저장할 때 그 유형 스키마의 자릿수 선언과 거기에 닿는 구조만 추린 사본(`number_scales`, 선언이 없으면 `{}`)을 `artifact.version_created` 줄에 적는다. 그 버전의 `content_hash`와 그 버전에서 뽑는 필드 해시는 지금 스키마가 아니라 이 사본으로 다시 계산한다. 나중에 스키마의 자릿수가 바뀌어도 과거 버전의 해시는 변하지 않는다.
+- `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`의 `attachments`에 적는다. 그 목록은 함께 저장하는 파일과 같아야 한다(파일 없이 해시만 적으면 거부).
 - `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다. 값은 버전을 저장하는 순간 상위 산출물 **유효 버전**의 그 필드(JSON 포인터, RFC 6901)의 정규화 JSON 해시이고, 그 필드가 없으면 `null`이다.
 - 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
 
@@ -201,8 +236,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 프로젝트 파일은 전역 파일을 키 단위로 덮어쓴다: 객체는 키마다 합치고, 값이 `null`이면 그 키를 지우고, 그 밖(배열·문자열·수)은 통째로 바꾼다. 어휘 표는 코드가 키인 객체(`{ "<코드>": { "label" } }`)라서 프로젝트가 값 하나만 더하거나 뺄 수 있다. 스키마 검증은 병합한 결과에 한다.
 - `data.json`의 `contract_versions`는 `{ "<계약 이름>": { "global": n, "project": n } }`이고 저장할 때 Haven이 채운다. 그 범위에 파일이 없으면 `null`이다(전역 파일이 없으면 기본값의 버전).
 - **어휘 참조**: `<계약 이름>#<json_pointer>` (예: `naming_rules#/codes/channel/meta`). 버전을 저장할 때 그 내용이 쓴 어휘 참조를 `vocab_refs`로 기록한다.
+- 계약을 읽고 고쳐 쓰는 일(저장, 어휘 추가)은 한 잠금 안에서 한다: 프로젝트 계약은 그 프로젝트 잠금, 전역 계약은 전역 계약 폴더 잠금. 동시에 더한 어휘가 서로를 지우지 않는다.
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
 - **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
+- **UTM 최종 주소**: UTM 표의 `final_url`은 `landing_url`에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 저장된다(`utm.build`가 만드는 값, 원본은 `contracts/rules.py`의 `utm_final_url`). 붙이는 방법: 원래 쿼리 뒤에 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` 순서로, 빈 값은 빼고, `#` 조각은 맨 뒤. `landing_url`은 `https`이고 사용자 정보와 `utm_*` 쿼리(쿼리 충돌)가 없어야 한다.
+- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 소재 코드 토큰과 같아야 한다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
 - 네이밍 규칙 추론: 이름 예시(한 줄에 하나 또는 CSV의 첫 열)에서 구분자, 토큰 수와 순서, 대소문자, 한글 여부, 자리별 종류(날짜·일련번호·코드·자유값)를 뽑아 제안으로 돌려준다. 맞지 않은 예시는 목록으로 알린다. 사용자가 확인한 뒤 계약으로 저장한다.
 
@@ -234,43 +272,111 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 묶음 | 경로 |
 |---|---|
-| 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}` |
+| 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결) |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
 | 증거 | `GET /evidence/{id}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
-| 실행 | `POST /runs`, `GET /runs/{id}`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}` |
-| 인박스·승인 | `GET /inbox`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
-| 내보내기 | `POST /projects/{id}/exports` (형식: csv, html) |
+| 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
+| 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
+| 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
 | 계약 | `GET/PUT /contracts/{name}?project=`, `POST /contracts/naming/infer`, `POST /contracts/{name}/vocab` (어휘 추가) |
 | 설정 | `GET/PUT /settings`, `GET/PUT /agents/{name}/settings`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
 | 연동 | `GET /connectors`, `POST /connectors/{id}/{connect, test, disconnect}`, `GET/PUT /connectors/{id}/domains`, `GET/PUT /access` |
-| 계산 | `POST /calc/{calculator_id}` |
+| 계산 | `GET /calc`, `POST /calc/{calculator_id}` |
+| 상태·Enum | `GET /health`, `GET /enums` |
 | 이벤트 | `WS /events` |
 
-화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`.
+화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
+
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. 증거·가져오기·연동·권한·에이전트 추가는 M2 이후 노드가 이 표에 더한다)
+
+- 본문과 응답은 JSON이다. 실패는 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 ID·본문), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다)다.
+- 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
+- 이 경로의 쓰기는 전부 `actor=user`로 기록된다. 승인·수정 요청은 이 경로로만 된다(C.3).
+- **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, read_at, created_at, archived, origin_kind }`.
+- **카드**(`Card`): `{ id, artifact_id, version, batch_id, status, deps_hash_map, origin, comment, created_at, resolved_at }`.
+- **실행 응답**(`RunReply`): `{ run_id, project, playbook, status, step, reason, kanban_task_id }`. `reason`은 C.4의 멈춘 사유다.
+- **실행**(`Run`): `{ id, project_id, playbook_id, playbook_version, args, origin, agent, status, current_step, reason, kanban_task_id, started_at, updated_at, ended_at }`. `GET /runs/{id}`는 여기에 `steps[]`(`{ step_key, type, status, agent, input_hash, output_path, attempt, error }`, 플레이북 순서)를 더한다.
+
+| 메서드와 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /health` | — | `{ ok, plugin, version, hermes{version, commit, minimum}, haven_home, problems[] }` |
+| `GET /enums` | — | `{ enums{이름: 값[]}, labels{값: 화면 표기} }` (`enums.json` 그대로) |
+| `GET /playbooks` | — | `{ playbooks[] }` (`catalog.json` 그대로: `id, version, title, agent, produces[], requires[], args_schema, steps[]`) |
+| `GET /projects` | — | `{ projects[Project] }`. `Project`: `{ id, slug, name, status, market, currency, timezone, created_at, settings }` |
+| `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
+| `GET /projects/{id}` | — | `Project` |
+| `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기) | `Project` |
+| `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id }] }` |
+| `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }` | `{ session_id, project_id, events[] }` |
+| `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, read_at, created_at }] }] }` |
+| `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
+| `POST /artifacts/{id}/versions/{n}/read` | — | `{ artifact_id, version, read_at, events[] }` |
+| `POST /artifacts/{id}/archive` | `{ archived? }` (기본 true) | `{ artifact_id, archived, events[] }` |
+| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
+| `GET /projects/{id}/runs` | — | `{ runs[Run] }` (최근 것부터) |
+| `GET /runs/{id}` | — | `Run` + `steps[]` |
+| `POST /runs/{id}/resume` | `{ args? }` | `RunReply` |
+| `POST /runs/{id}/cancel` | — | `RunReply` |
+| `POST /runs/{id}/retry-step` | — | `RunReply` |
+| `POST /runs/{id}/skip-step` | — | `RunReply` |
+| `GET /inbox` | 쿼리 `project?` | `{ items[] }` (오래 기다린 것부터). `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }` |
+| `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }] }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이) |
+| `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
+| `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
+| `POST /approvals/{id}/approve-drifted` | — | `{ id, status, deps_hash_map, events[], run }` |
+| `POST /approvals/batch/{batch_id}/approve` | `{ approval_ids[] }` | `{ batch_id, results[{ id, status, changed[] }], events[], runs[RunReply] }` |
+| `POST /projects/{id}/exports` | `{ artifact_id, version?, format? }` (`version` 기본 유효 버전, `format` 기본 `csv`) | `{ file, path, format, bytes, artifact_id, version, events[] }` |
+| `GET /projects/{id}/exports` | — | `{ files[{ file, bytes, format }] }` |
+| `GET /projects/{id}/exports/{file}` | — | 파일 내용 (`text/csv` 또는 `text/html`) |
+| `GET /contracts/{name}` | 쿼리 `project?` | `{ name, project, scopes[], effective, global, project_layer, default, versions{global, project}, schema }`. `effective`는 병합된 계약, `global`·`project_layer`는 그 범위의 파일(없으면 null) |
+| `PUT /contracts/{name}` | 쿼리 `project?`(주면 프로젝트 덮어쓰기), `{ content, expected_version? }` | `{ name, scope, version, content, events[], pending_projects[] }` |
+| `POST /contracts/{name}/vocab` | 쿼리 `project?`, `{ table, code, label? }` (`table`은 어휘 표의 JSON 포인터, 예: `/codes/channel`) | `PUT`과 같다 |
+| `POST /contracts/naming/infer` | `{ examples[] 또는 text, level?, project? }` | `{ rules, report{ level, examples, matched, unmatched[], separator, token_count, notes[], changes[], problems[] } }`. 저장하지 않는다 |
+| `GET /settings` | — | `{ response_format }` (H절) |
+| `PUT /settings` | `{ response_format }` (키 전부) | `{ response_format }` |
+| `GET /agents/{name}/settings` | — | `{ response_format, effective }`. `response_format`은 그 에이전트가 덮어쓴 키만, `effective`는 전역에 덮은 결과. `name`은 로스터의 에이전트 ID |
+| `PUT /agents/{name}/settings` | `{ response_format }` (키 일부) | `GET`과 같다 |
+| `GET /calc` | — | `{ calculators[{ id, version, title, input_schema, output_schema }] }` |
+| `POST /calc/{calculator_id}` | `{ input, project? }` | `{ calculator, output }` |
+| `WS /events` | — | 이벤트 봉투의 흐름 |
 
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
-`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`.
+로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. `task.stalled`와 `connector.status_changed`는 M2에서 낸다.
 
-칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)이며 세션 만들기까지 확인했고 메시지 전송은 미검증이다(M1에서 확인).
+칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
 
 **에이전트 도구** (플러그인이 등록, 프로필별로 허용)
 
 | 도구 | 쓰는 에이전트 | 하는 일 |
 |---|---|---|
-| `haven_start` | CMO | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다 |
+| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
 | `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다 |
-| `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다 |
+| `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록 |
 | `haven_research_open` | 연동 읽기 권한이 있는 에이전트 | K절의 `open` |
+
+**막는 도구** (Haven 프로필 4개 모두. `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. 사용자의 다른 프로필은 건드리지 않는다)
+
+| 묶음 | 도구 | 프로필 설정 |
+|---|---|---|
+| 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
+| MVP 기본 차단 | `delegate_task`, `cronjob_manage`, `skill_manage`, `memory`, `kanban_create` | 도구셋 `delegation`, `cronjob`, `memory`를 끈다. `skills`·`kanban` 도구셋은 필요한 도구가 함께 있어 끄지 않고 훅만 막는다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이라 위임과 같이 막는다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
+| Hermes 데스크톱 도구 (앱 채팅 세션 `source=gui`에 Hermes가 넣는다) | 도구셋 `project`(`desktop_project`), `catalog`(`manage_catalog`), `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구 전부 | `project`, `catalog`는 끈다. `desktop_ui`는 Hermes가 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다 |
+| Haven 실행이 실린 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다(Haven이 대신 부른다, C.1). Haven 실행이 아닌 카드의 작업자는 평소대로 쓴다 |
+
+위임은 `haven_start` 하나로 한다: CMO가 실행을 만들면 담당 에이전트의 칸반 카드가 생기고 Hermes 디스패처가 그 에이전트를 띄운다. Hermes의 `delegate_task`는 Haven 실행 밖에서 하위 에이전트를 만들어 계약 검사와 승인을 비켜 가므로 쓰지 않는다.
 
 ## G. 실패 복구
 
 | 상황 | 동작 |
 |---|---|
-| 게이트웨이·앱 재시작 | `running` 실행은 `interrupted`. 인박스(입력 필요)에 재개 버튼. 완료된 단계는 다시 돌지 않음 |
+| 게이트웨이·앱 재시작 | 칸반 카드에 실린 실행은 Hermes가 카드를 다시 배정하면 새 작업자가 현재 단계부터 잇는다. 이어지지 못한 실행은 끊김 판정(C.4)으로 `interrupted`가 되어 인박스(입력 필요)에 재개 버튼이 뜬다. 완료된 단계는 다시 돌지 않음 |
 | 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도. 버전 폴더는 생겼는데 로그 줄이 붙기 전에 끊겼으면 그 폴더는 버전이 아니다: 같은 번호를 다시 만들 때 치우고 `doctor --reindex`는 보고만 한다 |
 | 로그 쓰기 도중 끊김 | 파일 끝의 줄바꿈 없는 줄과 `txn_len`보다 짧은 마지막 묶음은 없던 것으로 읽고, 다음 쓰기가 잠금 안에서 잘라낸다. 끝이 아닌 곳의 손상(읽을 수 없는 줄, 건너뛴 번호)은 재생을 멈추는 오류다 |
-| DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절) |
+| 로그에 붙이다 실패 (디스크에 내리지 못함 포함) | 붙인 바이트를 걷어내고 그 쓰기를 실패로 돌린다. 만든 버전 폴더도 치운다. 폴더 없는 버전이 로그에 남지 않는다 |
+| 전역 계약 저장 도중 끊김, 또는 읽을 수 없는 프로젝트 | 전역 계약 변경은 의도 기록(`config/contracts/.journal.json`) → 전역 파일 → 프로젝트마다 `contract.changed` 줄 순서로 쓴다. 의도 기록이 확정 지점이다. 줄을 남기지 못한 프로젝트만 기록에 남고(나머지 프로젝트는 반영된다), 다음 전역 계약 쓰기·게이트웨이 기동·`doctor`가 이어서 끝낸다. 같은 줄은 프로젝트마다 한 번만 남는다. 저장 결과의 `pending_projects`가 남은 프로젝트다 |
+| DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절). 폴더가 사라진 프로젝트의 행은 지운다(같은 이름으로 다시 만들 때도 지운다) |
 | 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
 | 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
 | LLM 오류·한도 | `waiting_human`(입력 필요), 사유 표시. 무한 재시도 없음 |
@@ -285,9 +391,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 ```
 
 - 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+- 저장 자리: 전역 값은 `settings.json`의 `response_format`, 에이전트의 덮어쓰기는 같은 파일의 `agents.<에이전트 ID>.response_format`, 프로젝트의 덮어쓰기는 `project.json`의 `settings.response_format`. 덮어쓰기는 바꿀 키만 가진다. `custom_instructions`는 2000자 이내다.
+- 프로젝트 설정은 그 프로젝트에 이어진 세션(B절의 ThreadLink)에 적용된다. 어느 프로젝트에도 이어지지 않은 세션은 전역과 에이전트 설정만 따른다.
 - 구현: 플러그인 시스템 프롬프트 섹션. 세션 시작 시 고정되므로 변경은 새 세션부터 적용된다.
 - 어휘: `fact | inference | open`. 화면 표기는 확인된 사실, 추론, 미확인. 리서치 산출물과 같다.
-- 코드 검사: 답변의 `[E:<id>]`가 `Evidence`에 있는지 확인한다. 없으면 "깨진 출처" 표시와 로그 기록. 답변을 막지는 않는다.
+- 코드 검사: 답변의 `[E:<id>]`가 그 세션이 이어진 프로젝트의 증거 저장소(`evidence/<id>/meta.json`)에 있는지 턴이 끝날 때 확인한다. 없으면 "깨진 출처" 표시와 로그 기록(`citation.broken`. `target`: 세션, `detail`: `evidence_ids[]`, `agent`). 답변을 막지는 않는다.
 - 적용 제외: 100자 미만의 확인·진행 응답.
 - 산출물의 구조·검사(본문 §5)에는 영향이 없다.
 
@@ -329,6 +437,15 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 검증 오류(가져오기 즉시): 필수 열 없음, 집단 누락, 음수, 날짜 형식, 한 지역이 두 집단에 소속. 경고: 사전·사후 기간 길이 불일치, 표본 부족.
 
+**(4) 내보내기** — 표 산출물의 버전 하나를 `exports/<type>-<artifact_id>-v<n>.csv`로 쓴다. UTF-8(BOM 있음), 줄 끝 CRLF, 첫 줄은 열 이름이다. `=`, `+`, `-`, `@`로 시작하는 칸은 앞에 `'`를 붙인다(스프레드시트 수식 방지).
+
+| 산출물 | 열 |
+|---|---|
+| `naming_table` | `level`, `name`, 이어서 토큰 이름들(이름순. 그 단계에 없는 토큰은 빈 칸), 끝에 `creative_code`(연결 키). `creative_code`라는 토큰이 있으면 그 토큰 열이 연결 키이므로 끝의 열은 두지 않는다 |
+| `utm_table` | `landing_url`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `final_url`, `creative_code` |
+
+그 밖의 유형은 CSV로 내보낼 수 없고 HTML(`.html`)로 내보낸다. HTML은 모든 유형이 된다. 내보내기는 `export.completed` 줄로 남는다(`target`: 산출물 + 버전, `detail`: `format`, `file`, `bytes`).
+
 ## J. 상태 로그
 
 `state_log.jsonl` 한 줄(JSON 객체 하나, 줄바꿈으로 끝난다): `{ "seq", "txn", "txn_len", "ts", "actor"(agent|user|system), "agent", "origin", "action", "target", "run_id", "hashes", "result", "detail" }`.
@@ -341,28 +458,35 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `result` Enum (전부): `ok | refused | failed`. 상태를 바꾸는 줄은 `ok`다.
 - 쓰는 순서: 프로젝트 잠금 → 파일 쓰기 → 줄 묶음을 붙이고 디스크에 내림(여기가 확정 지점) → 인덱스 DB 반영. 상태를 담는 표는 줄을 순서대로 적용해서만 바뀌므로 지우고 재생하면 같은 내용이 된다. 그 적용은 줄에 적힌 것만 쓴다(시계, 새 ID, 그때의 파일·계약을 읽지 않는다).
 - 연쇄 효과(대체됨, 근거 낡음, 카드 `drifted`)는 쓰는 쪽이 계산해 같은 묶음의 줄로 남긴다.
+- 인덱스에 반영되는 줄은 반영 전에 검사한다: 상태·원인·사건 값이 Enum에 있는지, 전이가 C.2·C.3·C.4의 표에 있는지, 출발 상태가 지금 상태와 같은지, 사람만 하는 결정이 `actor=user`인지. 맞지 않는 줄은 쓰기에서는 거부되어 아무것도 남지 않고, 재생에서는 깨진 로그로 재생을 멈춘다.
 - 전역 계약의 변경은 각 프로젝트의 로그에 `contract.changed` 줄로 남긴다(전역 로그는 없다).
 
-**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | approval.created | approval.resolved | task.linked | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
+**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | approval.created | approval.resolved | run.updated | step.updated | task.linked | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
 
 | action | target | hashes | detail | 인덱스 |
 |---|---|---|---|---|
 | `project.created`, `project.updated` | `project` | — | `name`, `status`, `market`, `currency`, `timezone` | Project |
-| `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]` | Artifact, ArtifactVersion(`draft`) |
+| `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]`, `number_scales` | Artifact, ArtifactVersion(`draft`) |
 | `artifact.status_changed` | `artifact` + `version` | — | `from`, `to`, `cause`(C.2의 원인 키) | ArtifactVersion.`status`, Artifact.`effective_version` |
 | `artifact.read` | `artifact` + `version` | — | — | ArtifactVersion.`read_at` |
 | `artifact.stale` | `artifact` + `version` | `deps_hash_map`(그대로 승인할 때만) | `stale`, `reasons[]` | ArtifactVersion.`stale`, `stale_reason` |
 | `artifact.archived` | `artifact` | — | `archived` | Artifact.`archived` |
 | `approval.created` | `approval` | `deps_hash_map` | `artifact_id`, `version`, `batch_id` | Approval(`pending`) |
 | `approval.resolved` | `approval` | `deps_hash_map`(그대로 승인할 때만) | `status`, `event`(C.3의 사건 키), `comment` | Approval.`status`, `comment`, `resolved_at` |
-| `thread.linked` | `thread`(Hermes 세션 ID) | — | `agent`, `artifact_id`, `version` | ThreadLink |
-| `task.linked` | `task`(칸반 카드 ID) | — | 실행기(m1-runner)가 정한다 | TaskExtra (m1-runner) |
+| `thread.linked` | `thread`(Hermes 세션 ID) | — | `agent`, `artifact_id`, `version` (실행은 줄의 `run_id`) | ThreadLink |
+| `run.updated` | `run` | — | `from`, `to`, `cause`(C.4의 원인 키), `current_step`, `reason`(C.4). 생성 줄에는 `playbook_id`, `playbook_version`, `args`, `agent`. 인자를 고친 재개에는 `args` | Run |
+| `step.updated` | `step`(`<run_id>/<step_key>`) | `input_hash`(code·call) | `type`, `status`, `agent`, `attempt`, `output_path`, `error` | StepResult, Run.`updated_at` |
+| `task.linked` | `task`(칸반 카드 ID) | — | `run_id`, `stage`, `artifact_ids[]`, `approval_id` | TaskExtra, Run.`kanban_task_id` |
 | `contract.changed` | `contract`(계약 이름) | `content_hash` | `scope`, `from_version`, `to_version`, `added[]`, `removed[]`, `changed[]` | — (근거 낡음은 `artifact.stale` 줄로 따로 남는다) |
-| `check.failed`, `citation.broken`, `tool.denied`, `connector.connected`, `connector.disconnected`, `access.changed`, `import.completed`, `export.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
+| `check.failed` | `step`(`<run_id>/<step_key>`) | — | `message`, `violations[]`, `step`(되돌린 judge에 남길 때) | — (감사 기록) |
+| `citation.broken` | `thread`(Hermes 세션 ID) | — | `evidence_ids[]`, `agent` | — (감사 기록) |
+| `tool.denied` | `tool`(도구 이름) | — | `session_id` | — (감사 기록. 그 세션이 이어진 프로젝트의 로그에 남는다) |
+| `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
+| `connector.connected`, `connector.disconnected`, `access.changed`, `import.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 
-마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 비밀 값을 뜻하는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
+마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 이름이 비밀 값을 뜻하는 말로 끝나는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등. `access_token`은 가리고 `tokens`·`token_count`는 가리지 않는다)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
 
 ## K. 리서치 브라우저 도구 (읽기 전용)
 
@@ -383,12 +507,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ## L. 계산기 카탈로그
 
-모든 계산기는 `id`, `version`, 입력·출력 JSON 스키마를 가진다. 출력의 수는 스키마가 정한 자릿수로 반올림한다.
+모든 계산기는 `id`, `version`, 입력·출력 JSON 스키마를 가진다(`GET /calc`). 출력의 수는 스키마가 정한 자릿수로 반올림한다. 계산기는 결정론적이고 모델을 부르지 않는다. 위반 한 건의 모양은 저장 검사와 같다: `{ field, value, kind, message, allowed[], contract, vocab }`. M1에는 `naming.*`과 `utm.*`이 들어 있다.
 
 | ID | 하는 일 |
 |---|---|
-| `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사 |
-| `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사 |
+| `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사. `compose`: `{ items[{ level, tokens, creative_code? }] }` → `{ rows[{ …, name }], violations[] }`(조합할 수 없는 줄은 `name`이 null). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 이름 중복을 더해 본다 |
+| `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사. `build`: `{ items[{ landing_url, utm_source, utm_medium, utm_campaign?, utm_content?, utm_term?, creative_code? }] }` → `{ rows[{ …, final_url }], violations[] }`. 값을 계약의 인코딩 규칙으로 바꾸고(앞뒤 공백 제거, 소문자, 공백은 정한 글자, 나머지는 퍼센트 인코딩) 최종 주소를 붙인다(E절). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 최종 주소 중복을 더해 본다 |
 | `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인 |
 | `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용 |
 | `lift.design` | 2집단 홀드아웃 표본·기간 산출 |

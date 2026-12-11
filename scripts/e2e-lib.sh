@@ -27,9 +27,10 @@ e2e_prepare() {
     "$E2E_SCRIPTS/hermes-install.sh"
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
     find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
-    if [ ! -e "$HERMES_HOME/plugins/haven-marketing" ]; then
-        mkdir -p "$HERMES_HOME/plugins"
-        ln -s "$HAVEN_REPO_ROOT/plugin" "$HERMES_HOME/plugins/haven-marketing"
+    # 같은 설치를 다른 체크아웃이 쓰고 갔을 수 있다. 연결이 이 저장소의 플러그인을 가리키게 한다.
+    mkdir -p "$HERMES_HOME/plugins"
+    if [ -L "$HERMES_HOME/plugins/haven-marketing" ] || [ ! -e "$HERMES_HOME/plugins/haven-marketing" ]; then
+        ln -sfn "$HAVEN_REPO_ROOT/plugin" "$HERMES_HOME/plugins/haven-marketing"
     fi
     hermes plugins enable haven-marketing >/dev/null
     hermes haven uninstall >/dev/null
@@ -45,3 +46,18 @@ require_gateway() {
 
 card_status() { hermes kanban show "$1" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["task"]["status"])'; }
 card_is() { [ "$(card_status "$1")" = "$2" ]; }
+
+# 실행 중인 게이트웨이의 Haven REST 를 부른다: api <METHOD> <경로> [JSON 본문] → {"status", "body"}
+HAVEN_API=/api/plugins/haven-marketing
+api() { node "$HAVEN_REPO_ROOT/desktop/src/attach-cli.js" request "$1" "$HAVEN_API$2" ${3+"$3"}; }
+# api 응답의 본문에서 값을 꺼낸다: … | pick reason.approval_ids.0
+pick() {
+    python3 -c '
+import json, sys
+value = json.load(sys.stdin)["body"]
+for key in [part for part in sys.argv[1].split(".") if part]:
+    value = value[int(key)] if isinstance(value, list) else value[key]
+print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))' "$1"
+}
+run_status() { api GET "/runs/$1" | pick status; }
+run_is() { [ "$(run_status "$1")" = "$2" ]; }

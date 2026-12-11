@@ -100,6 +100,11 @@ def _card_drifted(acme, source):
     return strategy, version, lambda: change_upstream(acme, brief)
 
 
+def _card_superseded(acme, source):
+    artifact_id, version, _ = in_review(acme)
+    return artifact_id, version, lambda: in_review(acme, artifact_id=artifact_id)
+
+
 def _approved_as_is(acme, source):
     _, strategy, version, card = drifted_card(acme)
     return strategy, version, lambda: cards.approve_as_is(acme, USER, card)
@@ -107,15 +112,14 @@ def _approved_as_is(acme, source):
 
 def _new_effective(acme, source):
     """v1 을 source 상태로 두고 v2 를 유효 버전으로 만든다."""
-    artifact_id, version = {"draft": save, "checked": checked, "approved": approved,
-                            "in_review": lambda acme: in_review(acme)[:2]}[source](acme)
+    artifact_id, version = {"draft": save, "checked": checked, "approved": approved}[source](acme)
     return artifact_id, version, lambda: approved(acme, artifact_id=artifact_id, data=brief_data(constraints=[]))
 
 
 VERSION_SCENARIOS = {
     "checks_passed": _checks_passed, "card_created": _card_created, "approved": _approved,
-    "changes_requested": _changes_requested, "card_drifted": _card_drifted, "approved_as_is": _approved_as_is,
-    "new_effective": _new_effective,
+    "changes_requested": _changes_requested, "card_drifted": _card_drifted, "card_superseded": _card_superseded,
+    "approved_as_is": _approved_as_is, "new_effective": _new_effective,
 }
 
 
@@ -264,6 +268,52 @@ def test_every_approval_transition_outside_the_table_is_refused(acme, loose_type
     assert layout.state_log_file("acme").read_bytes() == lines_before
 
 
+def test_a_line_emitted_directly_cannot_leave_the_tables_or_the_enums(acme, loose_types):
+    """발견 9: 리듀서가 표·Enum 을 검사한다. Tx.emit 으로 줄을 직접 내도 표 밖 전이는 일어나지 않고 아무것도 남지 않는다."""
+    draft, version = save(acme)
+    _, _, card = in_review(acme)
+    log_before = layout.state_log_file("acme").read_bytes()
+    target = {"kind": "artifact", "id": draft, "version": version}
+    bad_lines = [
+        ("artifact.status_changed", target, {"from": "draft", "to": "approved", "cause": "approved"}),  # 표 밖 전이
+        ("artifact.status_changed", target, {"from": "draft", "to": "없는상태", "cause": "checks_passed"}),  # Enum 밖 상태
+        ("artifact.status_changed", target, {"from": "draft", "to": "checked", "cause": "manual"}),  # 없는 원인 키
+        ("artifact.status_changed", target, {"from": "checked", "to": "in_review", "cause": "card_created"}),  # 출발 상태가 다름
+        ("artifact.status_changed", {**target, "version": 9}, {"from": "draft", "to": "checked", "cause": "checks_passed"}),
+        ("approval.resolved", {"kind": "approval", "id": card}, {"status": "approved", "event": "approve_as_is", "comment": None}),
+        ("approval.resolved", {"kind": "approval", "id": card}, {"status": "executed", "event": "approve", "comment": None}),
+        ("approval.resolved", {"kind": "approval", "id": "apr_missing"}, {"status": "approved", "event": "approve", "comment": None}),
+        ("approval.created", {"kind": "approval", "id": "apr_direct"}, {"artifact_id": draft, "version": version, "batch_id": None}),
+        ("artifact.version_created", {"kind": "artifact", "id": draft, "version": 7},
+         {"type": "brief", "title": "건너뛴 번호", "origin_kind": "generated", "vocab_refs": []}),
+        ("artifact.version_created", {"kind": "artifact", "id": "art_new", "version": 1},
+         {"type": "없는유형", "title": "x", "origin_kind": "generated", "vocab_refs": []}),
+    ]
+    for action, where, detail in bad_lines:
+        with pytest.raises(StateError), acme.write(USER) as tx:
+            tx.emit(action, where, detail=detail, hashes={"content_hash": "0" * 64, "deps_hash_map": {}})
+    assert status_of(acme, draft, version) == "draft" and cards.get(acme, card)["status"] == "pending"
+    assert layout.state_log_file("acme").read_bytes() == log_before
+
+
+def test_replay_stops_at_a_logged_line_that_is_outside_the_tables(acme):
+    """발견 9: 로그에 표 밖 전이가 적혀 있으면(코어를 거치지 않고 쓴 줄) 재생은 그 줄을 반영하지 않고 깨진 로그로 멈춘다."""
+    from haven_marketing.state.log import LogCorrupt
+
+    draft, version = save(acme)
+    path = layout.state_log_file("acme")
+    last = json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+    forged = {**last, "seq": last["seq"] + 1, "txn": last["seq"] + 1, "txn_len": 1, "action": "artifact.status_changed",
+              "target": {"kind": "artifact", "id": draft, "version": version}, "hashes": {},
+              "detail": {"from": "draft", "to": "approved", "cause": "approved"}}
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(forged, ensure_ascii=False) + "\n")
+    with pytest.raises(LogCorrupt, match="전이 표"):
+        index.reindex()
+    with pytest.raises(LogCorrupt, match="전이 표"):
+        versions.get(acme, draft, version)
+
+
 # ---- 재생: 모든 action 을 쓴 로그에서 DB 가 같게 돌아온다 ----
 
 def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_types):
@@ -282,9 +332,15 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     changes.put("naming_rules", {"codes": {"channel": {"kakao": None}}}, USER, project="acme")  # contract.changed + stale
     with acme.write(Ctx(actor="agent", agent="haven-cmo", run_id="run_9")) as tx:
         tx.emit("thread.linked", {"kind": "thread", "id": "session-1"}, detail={"agent": "haven-cmo", "artifact_id": brief, "version": 1})
-        for action in ("task.linked", "check.failed", "citation.broken", "tool.denied", "connector.connected",
+        for action in ("check.failed", "citation.broken", "tool.denied", "connector.connected",
                        "connector.disconnected", "access.changed", "import.completed", "export.completed"):
             tx.emit(action, {"kind": "audit", "id": action})  # 감사 기록만 남는 줄
+    from conftest import FakeBoard
+
+    from haven_marketing.runner import engine
+
+    engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=FakeBoard())  # run.updated, task.linked
+    engine.start("brief.create", "acme", {"request": "y"}, engine.Caller(actor="agent", agent="haven-cmo"))  # step.updated
 
     lines = [json.loads(line) for line in layout.state_log_file("acme").read_text(encoding="utf-8").splitlines()]
     assert {line["action"] for line in lines} == set(enums.values("log_action"))
@@ -292,7 +348,8 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     assert {line["detail"]["event"] for line in lines if line["action"] == "approval.resolved"} == set(enums.values("approval_event"))
 
     live = dump_index()
-    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor"))
+    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "run",
+                                         "step_result", "task_extra", "log_cursor"))
     delete_index()
     assert index.reindex()["projects"] == {"acme": len(lines)}
     assert dump_index() == live

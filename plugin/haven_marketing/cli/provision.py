@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .. import LOCKED_TOOLSETS, PLUGIN_NAME, manifest, plugin_dir
+from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, manifest, plugin_dir
 from ..roster import Roster
 from ..state import layout
 from . import install_record
@@ -95,7 +95,7 @@ def _profile_plugin_link(profiles: Profiles, name: str) -> Path:
 
 def _profile_writes(skills_dir: Path | None) -> ConfigWrites:
     writes = ConfigWrites(
-        list_adds={"plugins.enabled": [PLUGIN_NAME], "agent.disabled_toolsets": list(LOCKED_TOOLSETS)},
+        list_adds={"plugins.enabled": [PLUGIN_NAME], "agent.disabled_toolsets": [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]},
         # Hermes는 플러그인 도구를 기본으로 "필요할 때 불러오는 도구"로 돌려 모델의 도구 목록에서 뺀다.
         # Haven 에이전트는 Haven 도구를 매번 써야 하므로 목록에 바로 보이게 한다.
         sets={"tools.tool_search.enabled": "off"},
@@ -140,7 +140,7 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
         _link_plugin(_profile_plugin_link(profiles, agent.profile))
         install_record.apply_writes(profiles.profile_dir(agent.profile) / "config.yaml", _profile_writes(skills_dir))
         _carry_managed_marker(root, profiles.profile_dir(agent.profile))
-        report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join(LOCKED_TOOLSETS)})")
+        report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join((*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS))})")
 
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)

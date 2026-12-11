@@ -23,6 +23,16 @@ def _nfc(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
+def _text(text: str, where: str) -> str:
+    """NFC 로 맞춘 문자열. UTF-8 로 쓸 수 없는 글자(짝 없는 서로게이트)는 거부한다."""
+    normalized = _nfc(text)
+    try:
+        normalized.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise HashError(f"{where or '/'}: UTF-8 로 쓸 수 없는 글자가 있다 (짝 없는 서로게이트)") from error
+    return normalized
+
+
 def _child_schema(schema: object, token: str | None) -> object:
     """객체 속성(token) 또는 배열 원소(token=None)의 스키마. 선언이 없으면 None."""
     if not isinstance(schema, dict):
@@ -61,7 +71,7 @@ def _encode(value: object, schema: object, where: str) -> str:
     if isinstance(value, (int, float)):
         return _number(value, schema, where)
     if isinstance(value, str):
-        return json.dumps(_nfc(value), ensure_ascii=False)
+        return json.dumps(_text(value, where), ensure_ascii=False)
     if isinstance(value, (list, tuple)):
         items = (_encode(item, _child_schema(schema, None), f"{where}/{index}") for index, item in enumerate(value))
         return "[" + ",".join(items) + "]"
@@ -70,7 +80,7 @@ def _encode(value: object, schema: object, where: str) -> str:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise HashError(f"{where or '/'}: 객체의 키는 문자열이어야 한다")
-            name = _nfc(key)
+            name = _text(key, where)
             if name in members:
                 raise HashError(f"{where or '/'}: NFC 로 맞추면 같은 키가 둘이다: {name!r}")
             members[name] = _encode(item, _child_schema(schema, name), f"{where}/{name}")
@@ -82,6 +92,32 @@ def canonical_json(value: object, schema: object = None) -> bytes:
     """정규화 JSON: UTF-8, NFC, 키는 코드 포인트 순, 공백 없음.
     정수는 십진수 그대로, 그 밖의 수는 스키마가 정한 자릿수의 고정 소수(지수 표기 없음)."""
     return _encode(value, schema, "").encode("utf-8")
+
+
+def _skeleton(schema: object) -> dict:
+    if not isinstance(schema, dict):
+        return {}
+    kept: dict = {}
+    if SCALE_KEYWORD in schema:
+        kept[SCALE_KEYWORD] = schema[SCALE_KEYWORD]
+    if isinstance(schema.get("properties"), dict):
+        kept["properties"] = {name: _skeleton(child) for name, child in schema["properties"].items()}
+    for key in ("items", "additionalProperties"):
+        if isinstance(schema.get(key), dict):
+            kept[key] = _skeleton(schema[key])
+    return kept
+
+
+def _declares_scale(skeleton: dict) -> bool:
+    children = [*skeleton.get("properties", {}).values(), *(skeleton[key] for key in ("items", "additionalProperties") if key in skeleton)]
+    return SCALE_KEYWORD in skeleton or any(_declares_scale(child) for child in children)
+
+
+def scale_schema(schema: object) -> dict:
+    """스키마에서 수의 자릿수 선언과 거기에 닿는 구조만 남긴 사본. 자릿수 선언이 하나도 없으면 빈 객체다.
+    버전을 저장할 때 로그에 남긴다(부록 D): 나중에 스키마가 바뀌어도 그 버전의 해시는 저장할 때의 표기로 다시 계산한다."""
+    skeleton = _skeleton(schema)
+    return skeleton if _declares_scale(skeleton) else {}
 
 
 def sha256_hex(data: bytes) -> str:

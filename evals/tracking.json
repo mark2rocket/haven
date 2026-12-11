@@ -1,0 +1,190 @@
+{
+  "$comment": "추적 표 회귀 세트: 고정 입력 5개. names 와 final_urls 는 기본 계약(naming_rules v1, utm_rules v1)으로 손으로 계산한 기준값이다. 모델 호출이 없다.",
+  "playbook": "tracking.build",
+  "brief": {
+    "goal": {
+      "statement": "가을 신제품 구매 전환을 늘린다",
+      "kpi": "구매 전환"
+    },
+    "period": {
+      "start": "2026-12-15",
+      "end": "2027-01-15"
+    },
+    "budget": {
+      "amount": 30000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "할인 문구 금지"
+    ]
+  },
+  "keys": {
+    "naming_table": [
+      "brief_id",
+      "contract_versions",
+      "playbook_version",
+      "rows",
+      "schema_version"
+    ],
+    "utm_table": [
+      "brief_id",
+      "contract_versions",
+      "playbook_version",
+      "rows",
+      "schema_version"
+    ]
+  },
+  "cases": [
+    {
+      "id": "one-campaign",
+      "items": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "meta",
+            "objective": "conv",
+            "date": "261215"
+          },
+          "landing_url": "https://acme.example/fall",
+          "utm_source": "meta",
+          "utm_medium": "paid_social"
+        }
+      ],
+      "names": [
+        "acme_meta_conv_261215"
+      ],
+      "final_urls": [
+        "https://acme.example/fall?utm_source=meta&utm_medium=paid_social&utm_campaign=acme_meta_conv_261215"
+      ]
+    },
+    {
+      "id": "three-levels",
+      "items": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "google",
+            "objective": "traffic",
+            "date": "261215"
+          },
+          "landing_url": "https://acme.example/fall?ref=search",
+          "utm_source": "google",
+          "utm_medium": "cpc"
+        },
+        {
+          "level": "ad_set",
+          "tokens": {
+            "audience": "women2534",
+            "placement": "search",
+            "date": "261215"
+          }
+        },
+        {
+          "level": "ad",
+          "tokens": {
+            "creative_code": "cr0001",
+            "format": "vid",
+            "date": "261215"
+          },
+          "creative_code": "cr0001"
+        }
+      ],
+      "names": [
+        "acme_google_traffic_261215",
+        "women2534_search_261215",
+        "cr0001_vid_261215"
+      ],
+      "final_urls": [
+        "https://acme.example/fall?ref=search&utm_source=google&utm_medium=cpc&utm_campaign=acme_google_traffic_261215"
+      ]
+    },
+    {
+      "id": "fragment-and-term",
+      "items": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "naver",
+            "objective": "conv",
+            "date": "270105"
+          },
+          "landing_url": "https://acme.example/sale#hero",
+          "utm_source": "naver",
+          "utm_medium": "cpc",
+          "utm_term": "Running Shoes"
+        }
+      ],
+      "names": [
+        "acme_naver_conv_270105"
+      ],
+      "final_urls": [
+        "https://acme.example/sale?utm_source=naver&utm_medium=cpc&utm_campaign=acme_naver_conv_270105&utm_term=running-shoes#hero"
+      ]
+    },
+    {
+      "id": "display-with-content",
+      "items": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "kakao",
+            "objective": "aware",
+            "date": "261220"
+          },
+          "landing_url": "https://acme.example/brand",
+          "utm_source": "kakao",
+          "utm_medium": "display",
+          "utm_content": "배너 A"
+        }
+      ],
+      "names": [
+        "acme_kakao_aware_261220"
+      ],
+      "final_urls": [
+        "https://acme.example/brand?utm_source=kakao&utm_medium=display&utm_campaign=acme_kakao_aware_261220&utm_content=%EB%B0%B0%EB%84%88-a"
+      ]
+    },
+    {
+      "id": "two-channels",
+      "items": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "meta",
+            "objective": "lead",
+            "date": "270110"
+          },
+          "landing_url": "https://acme.example/lead",
+          "utm_source": "meta",
+          "utm_medium": "paid_social"
+        },
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "kakao",
+            "objective": "lead",
+            "date": "270110"
+          },
+          "landing_url": "https://acme.example/lead",
+          "utm_source": "kakao",
+          "utm_medium": "paid_social"
+        }
+      ],
+      "names": [
+        "acme_meta_lead_270110",
+        "acme_kakao_lead_270110"
+      ],
+      "final_urls": [
+        "https://acme.example/lead?utm_source=meta&utm_medium=paid_social&utm_campaign=acme_meta_lead_270110",
+        "https://acme.example/lead?utm_source=kakao&utm_medium=paid_social&utm_campaign=acme_kakao_lead_270110"
+      ]
+    }
+  ]
+}

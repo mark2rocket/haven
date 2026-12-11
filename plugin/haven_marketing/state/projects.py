@@ -64,3 +64,23 @@ def update(slug: str, changes: dict, ctx: Ctx) -> dict:
         tx.on_rollback(lambda: _write_file(before))
         tx.emit("project.updated", {"kind": "project", "id": slug}, detail={field: meta[field] for field in _FIELDS})
     return meta
+
+
+def list_all() -> list[dict]:
+    """모든 프로젝트의 메타(project.json). 이름순."""
+    root = layout.workspaces_dir()
+    slugs = sorted(path.name for path in root.iterdir() if (path / "project.json").is_file()) if root.is_dir() else []
+    return [load(slug) for slug in slugs]
+
+
+def owner_of(table: str, item_id: str) -> str:
+    """ID 로 그것이 속한 프로젝트를 찾는다(REST 경로에 프로젝트가 없는 것: 산출물, 승인 카드, 실행)."""
+    if table not in ("artifact", "approval", "run"):
+        raise ValueError(table)
+    layout.check_id(item_id, "ID")
+    for meta in list_all():
+        with Workspace(meta["slug"]).read() as db:
+            if db.execute(f"SELECT 1 FROM {table} WHERE project_id=? AND id=?", (meta["slug"], item_id)).fetchone():
+                return meta["slug"]
+    label = {"artifact": "산출물", "approval": "승인 카드", "run": "실행"}[table]
+    raise StateError(f"없는 {label}: {item_id}")

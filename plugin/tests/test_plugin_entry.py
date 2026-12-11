@@ -14,6 +14,7 @@ class RecordingContext:
         self.cli: list[dict] = []
         self.hooks: list[str] = []
         self.tools: list[str] = []
+        self.sections: list[str] = []
 
     def register_cli_command(self, **kwargs) -> None:
         self.cli.append(kwargs)
@@ -23,6 +24,10 @@ class RecordingContext:
 
     def register_tool(self, **kwargs) -> None:
         self.tools.append(kwargs["name"])
+
+    def register_system_prompt_section(self, section_id, content, **_) -> None:
+        assert callable(content)
+        self.sections.append(section_id)
 
     def dispatch_tool(self, *_a, **_k) -> str:
         return "{}"
@@ -39,8 +44,9 @@ def test_a_compatible_hermes_gets_the_command_the_hook_and_the_tools(hermes):
     ctx = RecordingContext()
     _register(ctx)
     assert [entry["name"] for entry in ctx.cli] == ["haven"]
-    assert ctx.hooks == ["pre_tool_call"]
-    assert ctx.tools == ["haven_start", "haven_next", "haven_submit"]
+    assert ctx.hooks == ["pre_tool_call", "post_llm_call"]
+    assert ctx.tools == ["haven_start", "haven_next", "haven_submit", "haven_read"]
+    assert ctx.sections == ["haven_response_format"]
 
 
 def test_an_old_hermes_only_gets_the_command_so_doctor_can_explain(hermes):
@@ -48,7 +54,7 @@ def test_an_old_hermes_only_gets_the_command_so_doctor_can_explain(hermes):
     ctx = RecordingContext()
     _register(ctx)
     assert [entry["name"] for entry in ctx.cli] == ["haven"]
-    assert ctx.hooks == [] and ctx.tools == []
+    assert ctx.hooks == [] and ctx.tools == [] and ctx.sections == []
 
 
 def test_the_manifest_lists_what_the_plugin_registers(hermes):

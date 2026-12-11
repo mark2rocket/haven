@@ -68,3 +68,39 @@ def test_a_record_from_another_hermes_home_fails_the_check(profiles, hermes, hom
     checks = {check.name: check for check in doctor.run_checks(other, load_roster())}
     assert not checks["설치 기록"].ok
     assert str(profiles.root()) in checks["설치 기록"].detail
+
+
+def test_blocked_toolsets_and_plugin_isolation_are_checked_per_profile(profiles, hermes):
+    from ruamel.yaml import YAML
+
+    provision.setup(profiles, load_roster(), SetupOptions())
+    config_path = profiles.profile_dir("haven-cmo") / "config.yaml"
+    config = YAML(typ="safe").load(config_path.read_text(encoding="utf-8"))
+    assert {"terminal", "code_execution", "file", "delegation", "cronjob", "memory"} <= set(config["agent"]["disabled_toolsets"])
+    config["agent"]["disabled_toolsets"].remove("delegation")
+    config["plugins"]["isolation"] = "host"
+    with config_path.open("w", encoding="utf-8") as file:
+        YAML(typ="safe").dump(config, file)
+
+    (failed,) = [check for check in doctor.run_checks(profiles, load_roster()) if not check.ok]
+    assert failed.name == "프로필 haven-cmo" and "delegation" in failed.detail and "plugins.isolation" in failed.detail
+
+
+def test_project_state_and_unfinished_global_contract_changes_are_checked(profiles, hermes, acme):
+    import json
+
+    from conftest import approved_brief
+
+    from haven_marketing.state import layout
+
+    provision.setup(profiles, load_roster(), SetupOptions())
+    brief = approved_brief(acme)
+    checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
+    assert checks["프로젝트 acme"].ok and checks["전역 계약 변경"].ok
+
+    data_file = layout.version_dir("acme", "brief", brief, 1) / "data.json"
+    data = json.loads(data_file.read_text(encoding="utf-8"))
+    data["budget"]["amount"] = 1
+    data_file.write_text(json.dumps(data), encoding="utf-8")  # 승인된 버전의 파일을 누가 고쳤다
+    broken = {check.name: check for check in doctor.run_checks(profiles, load_roster())}["프로젝트 acme"]
+    assert not broken.ok and "content_hash 와 다르다" in broken.detail

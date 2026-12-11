@@ -69,6 +69,19 @@ def test_secrets_are_masked_before_they_reach_the_log(workspace):
     assert line["detail"]["note"] == "see https://example.com/?token=***&q=1"
 
 
+def test_masking_goes_by_the_end_of_the_key_so_token_lists_and_counts_stay_readable(workspace):
+    """사소 17: `tokens`, `token_count` 처럼 비밀 값이 아닌 키는 가리지 않는다. 비밀 값 키는 접두가 붙어도 가린다."""
+    with workspace.write(SYSTEM) as tx:
+        tx.emit("check.failed", {"kind": "step", "id": "compose"}, result="failed", detail={
+            "tokens": {"brand": "acme", "channel": "meta"}, "token_count": 4, "cookies_enabled": True,
+            "accessToken": "a1", "client_secret": "s1", "refresh-token": "r1", "password": "p1", "session_cookie": "c1",
+        })
+    detail = read_log("acme")[-1]["detail"]
+    assert detail["tokens"] == {"brand": "acme", "channel": "meta"} and detail["token_count"] == 4
+    assert detail["cookies_enabled"] is True
+    assert {detail[key] for key in ("accessToken", "client_secret", "refresh-token", "password", "session_cookie")} == {"***"}
+
+
 def test_a_failed_write_leaves_no_line_and_no_index_row(workspace):
     with pytest.raises(RuntimeError), workspace.write(SYSTEM) as tx:
         tx.emit("thread.linked", {"kind": "thread", "id": "session-x"}, detail={})
@@ -130,7 +143,7 @@ def test_damage_before_the_end_stops_replay(workspace):
     with workspace.read():
         pass
     path.write_bytes(rows[0])
-    with pytest.raises(log.LogCorrupt, match="줄었다"), workspace.read():
+    with pytest.raises(log.LogCorrupt, match="줄었다.*doctor --reindex"), workspace.read():  # 검증 발견 2: 고치는 방법을 알린다
         pass
 
 

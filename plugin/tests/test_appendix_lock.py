@@ -46,6 +46,8 @@ ANCHORS = {
     "log_result": r"`result` Enum \(전부\): `([^`]+)`",
     "version_cause": r"\*\*원인 키 Enum \(전부\)\*\*: `([^`]+)`",
     "approval_event": r"\*\*사건 키 Enum \(전부\)\*\*: `([^`]+)`",
+    "run_cause": r"\*\*실행 원인 키 Enum \(전부\)\*\*: `([^`]+)`",
+    "run_reason": r"\*\*사유 Enum \(전부\)\*\*: `([^`]+)`",
 }
 
 
@@ -116,7 +118,7 @@ def test_log_line_fields_and_reducers_equal_the_appendix():
     for row in rows:
         actions = values(row[0])
         assert set(actions) <= set(enums.values("log_action"))
-        if not row[4].startswith("—") and "m1-runner" not in row[4]:
+        if not row[4].startswith("—"):
             indexed.update(actions)
     assert {action for row in rows for action in values(row[0])} == set(enums.values("log_action"))
     assert indexed == set(index.REDUCERS)
@@ -128,7 +130,8 @@ def test_index_tables_carry_the_appendix_fields(home):
     connection = index.connect()
     try:
         for entity, table in (("Project", "project"), ("Artifact", "artifact"), ("ArtifactVersion", "artifact_version"),
-                              ("Approval", "approval"), ("ThreadLink", "thread_link")):
+                              ("Approval", "approval"), ("ThreadLink", "thread_link"), ("Run", "run"),
+                              ("StepResult", "step_result"), ("TaskExtra", "task_extra")):
             line = re.search(rf"- \*\*{entity}\*\*: ([^\n]*)", model).group(1)
             documented = {re.match(r"\w+", item).group(0) for item in re.findall(r"`([^`]+)`", line) if "→" not in item}
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
@@ -141,3 +144,40 @@ def test_the_enum_source_is_one_plain_json_file_the_ui_can_read():
     source = json.loads((layout.Path(enums.__file__).with_name("enums.json")).read_text(encoding="utf-8"))
     assert set(source) == {"$comment", "enums", "labels"}
     assert all(isinstance(item, list) and all(isinstance(value, str) for value in item) for item in source["enums"].values())
+
+
+# ---- C.4: 실행 전이 표와 재시도 예산 ----
+
+BUDGET_HEADING = "\n재시도 예산 (실행기가 소유한다"
+
+
+def test_run_transitions_are_the_c4_table():
+    from appendix import transition
+
+    from haven_marketing.state.transitions import ENDED_RUN, RUN_TRANSITIONS
+
+    rows = table_rows(section("### C.4 실행 (Run)").split(BUDGET_HEADING)[0])
+    documented = {}
+    for cell, _when, cause in rows:
+        sources, target = transition(cell)
+        documented[cause.strip("`")] = (frozenset(None if source == "(없음)" else source for source in sources), target)
+    assert documented == RUN_TRANSITIONS
+    assert [cause.strip("`") for _, _, cause in rows] == list(enums.values("run_cause"))  # 표의 순서가 Enum 의 순서다
+    statuses = {status for sources, target in RUN_TRANSITIONS.values() for status in (*sources, target)} - {None}
+    assert statuses == set(enums.values("run_status"))
+    assert ENDED_RUN == {status for status in statuses if not any(status in sources for sources, _ in RUN_TRANSITIONS.values())}
+
+
+def test_the_retry_budget_is_the_c4_budget_table():
+    from haven_marketing.state.transitions import RETRY_BUDGET
+
+    counts = {"없음": 0}
+    rows = table_rows(section("### C.4 실행 (Run)").split(BUDGET_HEADING)[1])
+    documented = {}
+    for step, _kind, retries, _after in rows:
+        if step == "모든 단계":  # 정체 재시도는 M2(운영 화면)에서 만든다
+            continue
+        found = re.search(r"(\d+)회", retries)
+        documented[step.strip("`")] = int(found.group(1)) if found else counts[retries]
+    assert documented == RETRY_BUDGET
+    assert set(RETRY_BUDGET) | {"gate"} == set(enums.values("step_type"))

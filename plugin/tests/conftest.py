@@ -16,6 +16,12 @@ TOOLSET_TOOLS = {
     "terminal": ["terminal", "process_manage"],
     "code_execution": ["execute_code"],
     "file": ["read_file", "write_file", "patch", "search_files"],
+    "delegation": ["delegate_task"],
+    "cronjob": ["cronjob_manage"],
+    "memory": ["memory"],
+    "project": ["desktop_project"],
+    "catalog": ["manage_catalog"],
+    "desktop_ui": ["read_terminal", "close_terminal", "desktop_preview", "read_window_below", "focus_pane", "set_theme"],
 }
 
 
@@ -179,7 +185,9 @@ def utm_row(**changes) -> dict:
         "utm_campaign": "acme_meta_conv_261215", "utm_content": None, "utm_term": None,
         **changes,
     }
-    row.setdefault("final_url", f"{row['landing_url']}?utm_source={row['utm_source']}&utm_medium={row['utm_medium']}")
+    params = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term")
+    query = "&".join(f"{param}={row[param]}" for param in params if row.get(param))
+    row.setdefault("final_url", f"{row['landing_url']}?{query}")
     return row
 
 
@@ -207,3 +215,79 @@ def acme():
 
     projects.create("acme", "Acme 가을 캠페인", Ctx(actor="user"))
     return Workspace("acme")
+
+
+class FakeBoard:
+    """Hermes 칸반 흉내(부록 C.1). 카드의 상태와, 누가 무엇을 불렀는지를 적어 둔다."""
+
+    def __init__(self) -> None:
+        self.cards: dict[str, dict] = {}
+        self.calls: list[tuple] = []
+        self.worker_task: str | None = None  # 지금 도구를 부르는 작업자가 맡은 카드
+
+    def create_card(self, *, title: str, body: str, assignee: str, idempotency_key: str) -> str:
+        task_id = f"t_{len(self.cards) + 1:04d}"
+        self.cards[task_id] = {"status": "ready", "block_kind": None, "title": title, "body": body, "assignee": assignee,
+                               "key": idempotency_key, "blocks": 0}
+        self.calls.append(("create", task_id, assignee))
+        return task_id
+
+    def card_status(self, task_id: str) -> dict | None:
+        card = self.cards.get(task_id)
+        return None if card is None else {"status": card["status"], "block_kind": card["block_kind"]}
+
+    def release_card(self, task_id: str) -> bool:
+        card = self.cards[task_id]
+        self.calls.append(("release", task_id))
+        if card["status"] not in ("blocked", "triage"):
+            return False
+        card.update(status="ready", block_kind=None)
+        return True
+
+    def close_card(self, task_id: str, summary: str) -> bool:
+        self.calls.append(("close", task_id, summary))
+        self.cards[task_id].update(status="done", block_kind=None)
+        return True
+
+    def block_own_card(self, reason: str) -> None:
+        card = self.cards[self.worker_task]
+        card["blocks"] += 1
+        # 같은 카드가 같은 사유로 두 번째 막히면 Hermes는 triage 로 보낸다.
+        card.update(status="blocked" if card["blocks"] == 1 else "triage", block_kind="needs_input")
+        self.calls.append(("block", self.worker_task, reason))
+
+    def complete_own_card(self, summary: str) -> None:
+        self.cards[self.worker_task].update(status="done", block_kind=None)
+        self.calls.append(("complete", self.worker_task, summary))
+
+    def claim(self, task_id: str) -> None:
+        """디스패처가 ready 카드에 작업자를 띄운 것."""
+        assert self.cards[task_id]["status"] == "ready", self.cards[task_id]
+        self.cards[task_id]["status"] = "running"
+        self.worker_task = task_id
+
+
+@pytest.fixture
+def board() -> FakeBoard:
+    return FakeBoard()
+
+
+def approved_brief(workspace, **changes) -> str:
+    """승인된 브리프 하나를 만들고 그 산출물 ID 를 돌려준다."""
+    from haven_marketing.approvals import cards
+    from haven_marketing.state import versions
+    from haven_marketing.state.workspace import Ctx
+
+    agent, user = Ctx(actor="agent", agent="haven-cmo"), Ctx(actor="user")
+    saved = versions.save_draft(workspace, agent, artifact_type="brief", title="가을 캠페인 브리프", data=brief_data(**changes))
+    versions.mark_checked(workspace, agent, saved["artifact_id"], saved["version"])
+    cards.approve(workspace, user, cards.create(workspace, agent, saved["artifact_id"], saved["version"])["id"])
+    return saved["artifact_id"]
+
+
+def read_log(project: str = "acme") -> list[dict]:
+    import json
+
+    from haven_marketing.state import layout
+
+    return [json.loads(line) for line in layout.state_log_file(project).read_text(encoding="utf-8").splitlines()]

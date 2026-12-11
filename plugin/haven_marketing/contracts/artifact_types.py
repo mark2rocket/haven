@@ -20,7 +20,7 @@ from . import rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
-UTM_PARAMS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term")
+UTM_PARAMS = rules.UTM_PARAMS
 
 
 class ContractViolation(Exception):
@@ -66,9 +66,14 @@ def _packaged_schema(name: str) -> Callable[[ContractSet], dict]:
 
 
 def _check_brief(data: dict, check: Check) -> None:
-    period = data["period"]
+    # 브리프 스키마는 사용자가 고치는 계약이다. 기간이 부록의 모양(start·end 문자열)일 때만 날짜를 본다.
+    period = data.get("period")
+    if not isinstance(period, dict):
+        return
     days = {}
     for edge in ("start", "end"):
+        if not isinstance(period.get(edge), str):
+            continue
         try:
             days[edge] = date.fromisoformat(period[edge])
         except ValueError:
@@ -109,6 +114,10 @@ def _check_naming_table(data: dict, check: Check) -> None:
             rule = naming["creative_code"]
             check.fail(f"{base}/creative_code", code, "format", "소재 코드 모양이 아니다",
                        [f"{rule['prefix']} + 숫자 {rule['digits']}자리"], "naming_rules", "/creative_code")
+        elif code is not None:
+            in_name = [tokens[token] for token in order if naming["tokens"][token]["kind"] == "creative_code"]
+            if in_name and code not in in_name:  # 줄이 가리키는 소재와 이름에 든 소재 코드가 다르다
+                check.fail(f"{base}/creative_code", code, "link_mismatch", "이름의 소재 코드와 다르다", in_name, "naming_rules")
 
 
 def _check_utm_table(data: dict, check: Check) -> None:
@@ -116,6 +125,7 @@ def _check_utm_table(data: dict, check: Check) -> None:
     allowed_chars = rules.utm_allowed(utm)
     for index, row in enumerate(data["rows"]):
         base = f"/rows/{index}"
+        before = len(check.violations)
         for param in utm["required_params"]:
             if row.get(param) in (None, ""):
                 check.fail(f"{base}/{param}", row.get(param), "required", "필수 UTM 파라미터가 비었다", [], "utm_rules",
@@ -129,6 +139,15 @@ def _check_utm_table(data: dict, check: Check) -> None:
                 check.fail(f"{base}/{param}", value, "forbidden_char", problem, allowed_chars, "utm_rules", "/encoding")
         if not bad and check.vocab(f"{base}/utm_source", row["utm_source"], "utm_rules", "source_medium"):
             check.vocab(f"{base}/utm_medium", row["utm_medium"], "utm_rules", "source_medium", row["utm_source"])
+        landing_problem = rules.utm_landing_problem(row["landing_url"])
+        if landing_problem:
+            check.fail(f"{base}/landing_url", row["landing_url"], "query_conflict", landing_problem, [], "utm_rules")
+        if len(check.violations) == before:
+            # 값이 모두 맞을 때만 주소를 대조한다. 최종 주소는 코드가 만든 것과 글자까지 같아야 한다(`utm.build`).
+            expected = rules.utm_final_url(row["landing_url"], row)
+            if row["final_url"] != expected:
+                check.fail(f"{base}/final_url", row["final_url"], "url_mismatch",
+                           "최종 주소가 랜딩 주소에 이 줄의 UTM 값을 붙인 것과 다르다", [expected], "utm_rules")
 
 
 @dataclass(frozen=True)
@@ -176,3 +195,10 @@ def check(artifact_type: str, data: object, contracts: ContractSet) -> list[str]
     if result.violations:
         raise ContractViolation(result.violations)
     return sorted(result.refs)
+
+
+def violations(artifact_type: str, data: dict, contracts: ContractSet) -> list[dict]:
+    """그 유형의 어휘·글자 검사만 돌려 위반 목록을 돌려준다(스키마는 보지 않는다). 계산기의 lint 가 저장 검사와 같은 규칙을 쓴다."""
+    result = Check(contracts)
+    TYPES[artifact_type].check(data, result)
+    return result.violations

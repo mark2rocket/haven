@@ -32,6 +32,11 @@ def read_data(project: str, artifact_type: str, artifact_id: str, version: int) 
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def scales(row: sqlite3.Row) -> dict:
+    """그 버전을 저장할 때의 자릿수 선언(부록 D). 이 버전의 해시는 지금 스키마가 아니라 이것으로 다시 계산한다."""
+    return json.loads(row["number_scales"])
+
+
 def as_dict(artifact: sqlite3.Row, row: sqlite3.Row) -> dict:
     """ArtifactVersion 한 행을 API 가 돌려주는 모양으로."""
     return {

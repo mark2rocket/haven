@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""산출물 유형별 회귀 세트를 돌린다(PRD §5.4, AC 10). 플레이북·프롬프트·계약 검사를 바꿀 때마다 돌린다.
+
+  python3 evals/run.py                       # 가짜 공급자(scripts/fake-llm.py)로: 실키 없이 구조와 검사를 본다
+  python3 evals/run.py --base-url <OpenAI 호환 주소> --model <이름> --api-key-env <환경 변수 이름>   # 기준 모델로
+
+같은 입력으로 사례마다 N번(기본 5) 돌려 확인하는 것
+  - 실행이 게이트(승인 대기)까지 간다: 저장된 버전은 코드 검사를 통과한 것이다.
+  - N번 모두 data.json 의 키 집합이 세트의 keys 와 같다. 섹션을 빼라는 요청에도 유지된다.
+  - 브리프: 요청에 적힌 사실(facts)이 그대로 들어 있다. 재작성 횟수(검사 반려 뒤 다시 낸 횟수)를 함께 적는다.
+  - 추적 표: 이름과 최종 주소가 손으로 계산한 기준값과 같다(모델 호출 없음).
+
+Hermes 없이 실행기를 직접 돈다(judge 지시를 모델에 그대로 보내고 답을 haven_submit 자리에 넣는다). 모델이
+도구를 고르는 과정까지 보는 것은 scripts/e2e-kanban.sh 다. 임시 HOME 에서 돌고 끝나면 지운다.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EVALS = ROOT / "evals"
+RUNS = 5
+SYSTEM = "너는 Haven의 에이전트다. 사용자 메시지는 한 단계의 지시다. schema 에 맞는 결과를 JSON 객체 하나로만 답한다. 설명을 붙이지 않는다."
+
+
+class Provider:
+    """OpenAI 호환 chat completions 로 judge 단계의 결과를 받는다."""
+
+    def __init__(self, base_url: str, model: str, api_key: str) -> None:
+        self.url, self.model, self.api_key = base_url.rstrip("/") + "/chat/completions", model, api_key
+
+    def judge(self, instruction: dict, case_key: str) -> object:
+        body = {"model": self.model, "user": f"haven-eval:{case_key}", "messages": [
+            {"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(instruction, ensure_ascii=False)}]}
+        request = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST", headers={
+            "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            text = json.load(response)["choices"][0]["message"]["content"] or ""
+        text = text.strip()
+        if text.startswith("```"):  # 코드 울타리로 감싼 답
+            text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text  # 읽을 수 없는 답도 그대로 낸다: 검사가 반려하고 재작성 횟수에 잡힌다
+
+
+def _at(data: object, pointer: str) -> object:
+    for part in [part for part in pointer.split("/") if part]:
+        data = data[int(part)] if isinstance(data, list) else data[part]
+    return data
+
+
+def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
+    from haven_marketing.runner import engine
+    from haven_marketing.state import versions
+    from haven_marketing.state.workspace import Workspace
+
+    agent = engine.Caller(actor="agent", agent="haven-cmo")
+    key = f"{spec['playbook']}/{spec['judge_step']}#{case['id']}"
+    reply = engine.start(spec["playbook"], project, {"request": case["request"]}, agent)
+    rewrites = 0
+    reply = engine.next_step(project, reply["run_id"], agent)
+    while reply["status"] == "running" and reply.get("type") == "judge":
+        instruction = {name: reply[name] for name in ("title", "instruction", "input", "schema", "feedback", "how")}
+        reply = engine.submit(project, reply["run_id"], provider.judge(instruction, key), agent)
+        if reply["status"] == "rejected":
+            rewrites += 1
+            reply = engine.next_step(project, reply["run_id"], agent)
+    problems = []
+    keys: list[str] = []
+    if reply["status"] != "waiting_human" or (reply["reason"] or {}).get("kind") != "approval":
+        problems.append(f"게이트까지 가지 못했다: {reply['status']} {json.dumps(reply.get('reason'), ensure_ascii=False)}")
+    else:
+        (artifact_id,) = reply["reason"]["artifact_ids"]
+        data = versions.read_data(Workspace(project), artifact_id, 1)
+        keys = sorted(data)
+        for pointer, expected in case["facts"].items():
+            try:
+                found = _at(data, pointer)
+            except (KeyError, IndexError):
+                found = "(없음)"
+            if found != expected:
+                problems.append(f"{pointer}: {found!r} (요청의 사실은 {expected!r})")
+    return {"keys": keys, "rewrites": rewrites, "problems": problems}
+
+
+def _approved_brief(project: str, brief: dict) -> None:
+    from haven_marketing.approvals import cards
+    from haven_marketing.runner import engine
+    from haven_marketing.state.workspace import Ctx, Workspace
+
+    agent = engine.Caller(actor="agent", agent="haven-cmo")
+    started = engine.start("brief.create", project, {"request": "회귀 세트의 고정 브리프"}, agent)
+    engine.next_step(project, started["run_id"], agent)
+    waiting = engine.submit(project, started["run_id"], brief, agent)
+    (approval_id,) = waiting["reason"]["approval_ids"]
+    cards.approve(Workspace(project), Ctx(actor="user"), approval_id)
+    engine.after_decision(project, approval_id)
+
+
+def _tracking_once(case: dict, spec: dict, project: str) -> dict:
+    from haven_marketing.runner import engine
+    from haven_marketing.state import versions
+    from haven_marketing.state.workspace import Workspace
+
+    _approved_brief(project, spec["brief"])
+    reply = engine.start(spec["playbook"], project, {"items": case["items"]}, engine.Caller(actor="system"), origin="routine")
+    problems = []
+    keys: list = []
+    if reply["status"] != "waiting_human" or (reply["reason"] or {}).get("kind") != "approval":
+        return {"keys": keys, "rewrites": 0, "problems": [
+            f"게이트까지 가지 못했다: {reply['status']} {json.dumps(reply.get('reason'), ensure_ascii=False)}"]}
+    workspace = Workspace(project)
+    tables = {}
+    for artifact_id in reply["reason"]["artifact_ids"]:
+        found = versions.get(workspace, artifact_id, 1)
+        tables[found["type"]] = versions.read_data(workspace, artifact_id, 1)
+    keys = sorted((name, tuple(sorted(data))) for name, data in tables.items())
+    for name, expected in spec["keys"].items():
+        if sorted(tables.get(name, {})) != expected:
+            problems.append(f"{name} 의 키 집합: {sorted(tables.get(name, {}))}")
+    names = [row["name"] for row in tables.get("naming_table", {}).get("rows", [])]
+    urls = [row["final_url"] for row in tables.get("utm_table", {}).get("rows", [])]
+    if names != case["names"]:
+        problems.append(f"이름: {names} (기준값 {case['names']})")
+    if urls != case["final_urls"]:
+        problems.append(f"최종 주소: {urls} (기준값 {case['final_urls']})")
+    return {"keys": keys, "rewrites": 0, "problems": problems}
+
+
+def run_set(name: str, provider: Provider | None, runs: int = RUNS) -> list[dict]:
+    """세트 하나를 돌려 사례별 결과를 돌려준다: {set, case, passed, runs, rewrites, problems}."""
+    from haven_marketing.state import projects
+    from haven_marketing.state.workspace import Ctx
+
+    spec = json.loads((EVALS / f"{name}.json").read_text(encoding="utf-8"))
+    results = []
+    for index, case in enumerate(spec["cases"]):
+        outcomes = []
+        for attempt in range(runs):
+            project = f"ev-{name}-{index}-{attempt}-{secrets.token_hex(3)}"  # 실행마다 새 프로젝트: 앞 실행의 버전을 다시 쓰지 않는다
+            projects.create(project, f"회귀 {name} {case['id']} {attempt + 1}", Ctx(actor="user"))
+            outcomes.append(_brief_once(case, spec, provider, project) if name == "brief" else _tracking_once(case, spec, project))
+        problems = [f"{number + 1}번째: {problem}" for number, outcome in enumerate(outcomes) for problem in outcome["problems"]]
+        key_sets = {json.dumps(outcome["keys"]) for outcome in outcomes}
+        if len(key_sets) != 1:
+            problems.append(f"키 집합이 실행마다 다르다: {sorted(key_sets)}")
+        elif name == "brief" and outcomes[0]["keys"] != spec["keys"]:
+            problems.append(f"키 집합: {outcomes[0]['keys']} (세트의 keys 는 {spec['keys']})")
+        results.append({"set": name, "case": case["id"], "passed": not problems, "runs": runs,
+                        "rewrites": sum(outcome["rewrites"] for outcome in outcomes), "problems": problems})
+    return results
+
+
+def start_fake_provider(folder: Path) -> tuple[subprocess.Popen, Provider]:
+    """scripts/fake-llm.py 를 띄운다. 돌려받은 프로세스는 부른 쪽이 끝낸다."""
+    port_file = folder / "fake-llm.port"
+    process = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "fake-llm.py"), "--port-file", str(port_file),
+                                "--log", str(folder / "fake-llm.jsonl")], stdout=subprocess.DEVNULL)
+    deadline = time.monotonic() + 10
+    while not (port_file.is_file() and port_file.read_text().strip()):
+        if time.monotonic() > deadline or process.poll() is not None:
+            process.kill()
+            raise RuntimeError("가짜 공급자가 뜨지 않았다")
+        time.sleep(0.05)
+    return process, Provider(f"http://127.0.0.1:{port_file.read_text().strip()}/v1", "haven-fake", "not-a-real-key")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Haven 회귀 세트")
+    parser.add_argument("--set", choices=["brief", "tracking", "all"], default="all")
+    parser.add_argument("--runs", type=int, default=RUNS)
+    parser.add_argument("--base-url", help="OpenAI 호환 주소(…/v1). 없으면 가짜 공급자를 띄운다")
+    parser.add_argument("--model", default="haven-fake")
+    parser.add_argument("--api-key-env", default="HAVEN_EVAL_API_KEY", help="키를 담은 환경 변수의 이름")
+    options = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="hv-eval-") as folder:
+        os.environ["HOME"] = os.environ["USERPROFILE"] = folder  # 실제 ~/.haven 을 건드리지 않는다
+        sys.path.insert(0, str(ROOT / "plugin"))
+        fake = None
+        if options.base_url:
+            provider = Provider(options.base_url, options.model, os.environ.get(options.api_key_env, ""))
+        else:
+            fake, provider = start_fake_provider(Path(folder))
+        try:
+            results = [result for name in (["brief", "tracking"] if options.set == "all" else [options.set])
+                       for result in run_set(name, provider, options.runs)]
+        finally:
+            if fake is not None:
+                fake.terminate()
+                fake.wait(timeout=5)
+    for result in results:
+        mark = "✓" if result["passed"] else "✗"
+        print(f"{mark} {result['set']}/{result['case']}: {result['runs']}번 · 재작성 {result['rewrites']}회")
+        for problem in result["problems"]:
+            print(f"    {problem}")
+    failed = [result for result in results if not result["passed"]]
+    print(f"회귀 세트: {'통과' if not failed else f'{len(failed)}개 사례 실패'} (모델 {options.model})")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -9,5 +9,7 @@ provides_tools:
   - haven_start
   - haven_next
   - haven_submit
+  - haven_read
 provides_hooks:
   - pre_tool_call
+  - post_llm_call

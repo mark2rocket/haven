@@ -1,0 +1,173 @@
+"""실행 기록(부록 B의 Run·StepResult·TaskExtra): 읽기와 로그 줄 쓰기. 상태를 옮기는 판단은 engine 이 한다.
+
+실행 상태의 원본은 state_log 의 `run.updated`·`step.updated`·`task.linked` 줄이고, 여기의 읽기는 그 줄에서 만든 인덱스를 본다.
+단계의 출력은 `runs/<run_id>/steps/<step_key>.json` 파일이다.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from typing import Protocol
+
+from .. import playbooks
+from ..state import layout, projects
+from ..state.atomic import atomic_write
+from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
+from ..state.workspace import Ctx, StateError, Tx, Workspace
+from .playbook import Playbook, Step
+
+
+class RunError(StateError):
+    """호출자에게 그대로 돌려줄 거부 사유."""
+
+
+class Board(Protocol):
+    """실행기가 칸반에 대해 쓰는 동작. 실제 구현은 hermes_host.KanbanBoard."""
+
+    def create_card(self, *, title: str, body: str, assignee: str, idempotency_key: str) -> str: ...
+    def card_status(self, task_id: str) -> dict | None: ...
+    def release_card(self, task_id: str) -> bool: ...  # 막힌 카드를 다시 ready 로
+    def close_card(self, task_id: str, summary: str) -> bool: ...  # 작업자 밖에서 카드를 done 으로
+    def block_own_card(self, reason: str) -> None: ...  # 작업자 세션 안에서. 안 되면 예외
+    def complete_own_card(self, summary: str) -> None: ...  # 작업자 세션 안에서. 안 되면 예외
+
+
+@dataclass(frozen=True)
+class Caller:
+    """누가 실행기를 불렀는가."""
+
+    actor: str = "system"  # agent | user | system
+    agent: str | None = None  # actor 가 agent 일 때의 프로필 이름
+    worker_task: str | None = None  # 칸반 작업자 세션이면 맡은 카드 ID
+
+    def ctx(self, run: dict) -> Ctx:
+        return Ctx(actor=self.actor, agent=self.agent, origin=run["origin"], run_id=run["id"])
+
+
+USER = Caller(actor="user")
+
+
+# ---- 읽기 ----
+
+
+def as_run(row: sqlite3.Row) -> dict:
+    run = dict(row)
+    run["args"] = json.loads(run.pop("args_json"))
+    run["reason"] = json.loads(run["reason"]) if run["reason"] else None
+    return run
+
+
+def as_step(row: sqlite3.Row) -> dict:
+    step = {key: row[key] for key in ("step_key", "type", "status", "agent", "input_hash", "output_path", "attempt")}
+    step["error"] = json.loads(row["error"]) if row["error"] else None
+    return step
+
+
+def run_in(db: sqlite3.Connection, project: str, run_id: str) -> dict:
+    row = db.execute("SELECT * FROM run WHERE project_id=? AND id=?", (project, run_id)).fetchone()
+    if row is None:
+        raise RunError(f"없는 실행: {run_id}")
+    return as_run(row)
+
+
+def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dict]:
+    rows = db.execute("SELECT * FROM step_result WHERE project_id=? AND run_id=?", (project, run_id)).fetchall()
+    return {row["step_key"]: as_step(row) for row in rows}
+
+
+def get(project: str, run_id: str) -> dict:
+    """실행 하나와 그 단계들(플레이북 순서)."""
+    with Workspace(project).read() as db:
+        run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+        recorded = steps_in(db, project, run_id)
+    playbook = playbooks.find(run["playbook_id"])
+    order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
+    types = {step.key: step.type for step in playbook.steps} if playbook else {}
+    run["steps"] = [
+        recorded.get(key) or {"step_key": key, "type": types[key], "status": "pending", "agent": None, "input_hash": None,
+                              "output_path": None, "attempt": 0, "error": None}
+        for key in order
+    ]
+    return run
+
+
+def list_runs(project: str, *, active_only: bool = False) -> list[dict]:
+    with Workspace(project).read() as db:
+        rows = db.execute("SELECT * FROM run WHERE project_id=? ORDER BY started_at DESC, id", (project,)).fetchall()
+    runs = [as_run(row) for row in rows]
+    return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
+
+
+def locate(run_id: str) -> str:
+    """실행 ID 로 프로젝트를 찾는다(REST 경로에 프로젝트가 없다)."""
+    return projects.owner_of("run", run_id)
+
+
+def find_by_task(task_id: str) -> tuple[str, dict] | None:
+    """칸반 카드에 실린 실행(프로젝트, 실행). 없으면 None."""
+    for meta in projects.list_all():
+        with Workspace(meta["slug"]).read() as db:
+            row = db.execute(
+                "SELECT * FROM run WHERE project_id=? AND kanban_task_id=? ORDER BY started_at DESC", (meta["slug"], task_id)
+            ).fetchone()
+        if row is not None:
+            return meta["slug"], as_run(row)
+    return None
+
+
+# ---- 로그 줄 쓰기 ----
+
+
+def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | None = None, **extra) -> None:
+    sources, to = RUN_TRANSITIONS[cause]
+    if run["status"] not in sources:
+        raise RunError(f"실행 {run['id']} 은 {run['status']} 상태라 이 동작을 할 수 없다 ({cause})")
+    tx.emit("run.updated", {"kind": "run", "id": run["id"]},
+            detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
+    run.update(status=to, current_step=step, reason=reason)
+
+
+def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,
+          input_hash: str | None = None, output_path: str | None = None, agent: str | None = None) -> None:
+    tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
+            hashes={"input_hash": input_hash} if input_hash else None,
+            detail={"type": step.type, "status": status, "agent": agent, "attempt": attempt, "output_path": output_path,
+                    "error": error})
+
+
+def reset_steps_from(tx: Tx, run: dict, playbook: Playbook, first: str) -> None:
+    """그 단계부터 뒤를 `pending` 으로 돌린다. 입력 해시와 출력 경로는 남긴다(입력이 같으면 다시 돌지 않는다)."""
+    recorded = steps_in(tx.db, tx.project, run["id"])
+    keys = [step.key for step in playbook.steps]
+    for step in playbook.steps[keys.index(first):]:
+        row = recorded.get(step.key)
+        if row is not None and row["status"] != "pending":
+            mark_step(tx, run, step, "pending", attempt=0, input_hash=row["input_hash"], output_path=row["output_path"])
+
+
+def _output_file(project: str, run_id: str, step_key: str):
+    return layout.run_dir(project, run_id) / "steps" / f"{step_key}.json"
+
+
+def write_output(project: str, run_id: str, step_key: str, input_hash: str | None, output: dict) -> str:
+    path = _output_file(project, run_id, step_key)
+    body = {"run_id": run_id, "step_key": step_key, "input_hash": input_hash, "output": output}
+    atomic_write(path, (json.dumps(body, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    return str(path.relative_to(layout.workspace_dir(project)))
+
+
+def read_output(project: str, run_id: str, step_key: str) -> dict | None:
+    path = _output_file(project, run_id, step_key)
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def link_task(tx: Tx, task_id: str, run_id: str, stage: str | None, artifact_ids: list[str] | None = None,
+               approval_id: str | None = None) -> None:
+    tx.emit("task.linked", {"kind": "task", "id": task_id},
+            detail={"run_id": run_id, "stage": stage, "artifact_ids": artifact_ids or [], "approval_id": approval_id})
+
+
+def run_reply(run: dict, **more) -> dict:
+    return {"run_id": run["id"], "project": run["project_id"], "playbook": run["playbook_id"], "status": run["status"],
+            "step": run["current_step"], "reason": run["reason"], "kanban_task_id": run["kanban_task_id"], **more}

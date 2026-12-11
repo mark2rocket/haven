@@ -56,7 +56,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 4. **같은 카드가 같은 사유로 두 번째 막히면 `triage`로 간다**(`hermes_cli/kanban_db.py:116` `BLOCK_RECURRENCE_LIMIT = 2`, 완료해야 초기화). 게이트가 둘 이상인 플레이북은 반드시 겪는다. 승인 때 Haven이 `triage → todo → ready`로 올린다(`hermes_host.KanbanBoard.release_card`). 디스패처는 `triage` 카드를 건드리지 않는다(코드 확인: `kanban_db_dispatch.py`에 triage 처리 없음).
 5. **Haven이 카드를 대신 막으면 Hermes가 작업자를 재촉한다.** Hermes는 "모델이 종료 도구를 직접 불렀는가"를 대화 기록에서 본다(`agent/kanban_stop.py:22-37`). 재촉 2번이 모델 호출 2번을 낭비해서, 그 작업자 프로세스에 한해 `HERMES_KANBAN_STOP_NUDGE=0`으로 끈다. 끄는 것은 Hermes가 카드 변경을 받아들인 뒤뿐이다. 거부하면 Haven 도구가 오류를 돌려주고 재촉은 켜 둔다(단위 테스트 `test_kanban_board.py`, `test_runner_poc.py`. 실제 Hermes가 거부하는 경우는 실행으로 만들지 못했다).
 
-**남는 위험 (m1-runner가 닫을 것)**
+**남는 위험 (m1-runner가 닫을 것)** — M1에서 닫은 것: 아래 첫 항목의 도구들은 차단 훅이 막는다(부록 F "막는 도구". `kanban_create`와 앱 채팅 세션의 데스크톱 도구 포함). 지금의 `scripts/e2e-kanban.sh`는 실제 플레이북(`brief.create`, `tracking.build`)으로 이 절을 다시 돌린다. 아래 기록은 M0 때의 것이다.
 - 작업자에게 보인 도구 전체: `browser_vault, clarify, cronjob_manage, delegate_task, haven_next, haven_submit, kanban_attach, kanban_attach_url, kanban_attachments, kanban_block, kanban_comment, kanban_complete, kanban_create, kanban_heartbeat, kanban_link, kanban_request_changes, kanban_request_review, kanban_schedule, kanban_show, manage_connections, memory, session_search, skill_manage, skill_view, skills_list, text_to_speech, todo_list, vision_analyze, web_extract, web_search`. 모델이 `kanban_complete`를 직접 부르면 Haven 실행을 건너뛰고 카드가 끝난다. `delegate_task`, `cronjob_manage`, `skill_manage`, `memory`도 Haven 쓰기 경로 밖이다. 금지 도구셋 3개만으로는 "쓰기 경로 = Haven 도구만"이 닫히지 않는다.
 - Hermes 내부에 기대는 곳(고정 버전에 묶임, 올릴 때마다 재확인): `hermes_cli.kanban_db`의 `create_task · get_task · unblock_task · specify_triage_task · promote_task`, `hermes_cli.kanban_db_connect.connect_closing`, `hermes_cli.web_server_chat._ws_auth_ok · _ws_request_is_allowed`(플러그인 WS 인증의 공개 함수가 없음), `hermes_cli.profiles.get_active_profile_name`, `hermes_cli.version_info.get_version_info`, `hermes_constants.get_default_hermes_root`, `hermes_cli.main`(프로필 만들기·지우기를 명령으로 부름), `tools.toolsets.resolve_toolset`, `tools.registry.no_cache_check_fn`, 칸반 도구의 결과 모양(`{"ok": true}` / `{"error": …}`), 환경 변수 `HERMES_HOME · HERMES_KANBAN_TASK · HERMES_KANBAN_STOP_NUDGE`, 설치기의 완료 표시 파일(`scripts/hermes-install.sh`가 읽는다). 전부 `plugin/haven_marketing/hermes_host.py` 한 파일에 모았다.
 - 실제 모델의 순응은 미검증이다(실키 필요).
@@ -93,7 +93,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 | 18 | 이전 빌드 재사용 판정 | §6 |
 | 19 | 서명·공증·Gatekeeper, 자동 업데이트 | 미검증(인증서 없음). 서명 없는 묶음은 만들어 실행함. §7 |
 
-**저장소에 재현이 있는 것과 없는 것.** `scripts/e2e-*.sh`가 다시 돌리는 것은 1, 3, 4(등록·setup·doctor·uninstall), 6, 8(CLI 채팅의 CMO와 칸반 작업자), 9의 도구 제한, 17이다. 다음은 격리 HOME에서 손으로 한 번 돌려 본 결과이고 저장소에 다시 돌릴 스크립트가 없다: 2의 홈 두 개 동시 기동, 4의 `hermes plugins install`, 5의 데스크톱 쪽 파일 배치, 7, 9의 차단 훅(설정에서 `terminal`을 다시 켠 경우. 가짜 모델에 그 호출을 시키는 스위치 `HAVEN_POC_TERMINAL`만 `scripts/fake-llm.py`에 남아 있다), 11 ~ 14, 16. 훅의 판정 자체는 단위 테스트(`test_tool_guard.py`)가 있다. M1의 계약 테스트가 이 항목들을 스크립트로 옮긴다.
+**저장소에 재현이 있는 것과 없는 것.** `scripts/e2e-*.sh`가 다시 돌리는 것은 1, 3, 4(등록·setup·doctor·uninstall), 6, 8(CLI 채팅의 CMO와 칸반 작업자), 9의 도구 제한, 17이다. 다음은 격리 HOME에서 손으로 한 번 돌려 본 결과이고 저장소에 다시 돌릴 스크립트가 없다: 2의 홈 두 개 동시 기동, 4의 `hermes plugins install`, 5의 데스크톱 쪽 파일 배치, 7, 9의 차단 훅(설정에서 `terminal`을 다시 켠 경우. M1부터 `scripts/e2e-kanban.sh`가 가짜 모델에 금지 도구를 부르게 해(`HAVEN_CALL`) 훅의 거부를 확인한다. 설정을 다시 켠 경우는 여전히 단위 테스트뿐이다), 11 ~ 14, 16. 훅의 판정 자체는 단위 테스트(`test_tool_guard.py`)가 있다. M1의 계약 테스트가 이 항목들을 스크립트로 옮긴다.
 
 ### 5.1 고정 커밋과 `.managed`
 
@@ -250,5 +250,5 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 
 **이 PoC에 남긴 임시 장치 (출시 전에 걷을 것)**
 - 앱의 검증 모드(`HAVEN_DESKTOP_E2E_OUT`): 창을 띄우지 않고 결과 파일과 화면 그림을 남긴다. 묶인 앱에서도 켜진다(`e2e-desktop.sh`가 묶인 앱을 그렇게 검증한다). 서명 빌드에서는 빼거나 개발 빌드로 한정한다(M5).
-- `hermes haven poc-approve`, 플레이북 `poc.*`, 도구 결과의 관찰 기록(`probe`): m1-runner가 실제 실행기로 바꾼다.
+- `hermes haven poc-approve`, 플레이북 `poc.*`, 도구 결과의 관찰 기록(`probe`): m1-runner가 실제 실행기로 바꿨다(M1에서 걷음).
 

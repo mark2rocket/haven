@@ -122,6 +122,34 @@ def test_a_failure_after_the_folder_was_written_removes_the_folder(acme, monkeyp
     assert [item["version"] for item in versions.list_versions(acme)] == [1]
 
 
+def test_a_log_append_that_fails_at_fsync_leaves_no_phantom_version(acme, monkeypatch):
+    """발견 2: 줄을 다 쓴 뒤 디스크에 내리다 실패하면 저장은 실패로 돌아가고, 폴더도 줄도 남지 않는다."""
+    import os
+
+    from haven_marketing.state import log as state_log
+
+    versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
+    log_before = layout.state_log_file("acme").read_bytes()
+
+    class FailingFsync:  # 로그 모듈이 보는 os 만 바꾼다: 줄은 다 쓰이고 디스크에 내리는 데서 실패한다
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        def fsync(self, descriptor):
+            assert os.fstat(descriptor).st_size > len(log_before)
+            raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(state_log, "os", FailingFsync())
+    with pytest.raises(OSError):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="두 번째", data=brief_data())
+    monkeypatch.setattr(state_log, "os", os)
+
+    assert layout.state_log_file("acme").read_bytes() == log_before
+    assert [item["version"] for item in versions.list_versions(acme)] == [1]  # 다음 접근이 유령 버전을 되살리지 않는다
+    assert versions.verify(acme) == []
+    assert len(list((layout.workspace_dir("acme") / "artifacts" / "brief").glob("*/v*"))) == 1
+
+
 def test_a_folder_left_by_a_crash_before_the_log_line_is_not_a_version(acme):
     first = versions.save_draft(acme, AGENT, artifact_type="brief", title="가을 브리프", data=brief_data())
     orphan = layout.version_dir("acme", "brief", first["artifact_id"], 2)
@@ -210,15 +238,54 @@ def test_a_changed_upstream_field_turns_stale_on_and_a_new_version_turns_it_off(
     assert stale["stale_reason"] == [f"upstream:{upstream}#/summary"]
     assert "artifact.stale" in [event["action"] for event in changed["events"]]
 
-    again = versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON},
-                                deps=[f"{upstream}#/summary"])
-    assert versions.get(acme, plan, 1)["stale"] is False and versions.get(acme, plan, 2)["stale"] is False
-    assert again["events"][-1]["detail"] == {"stale": False, "reasons": []}
+    # 새 버전을 만들어도 유효 버전(v1)의 근거 낡음은 남는다. 새 버전은 지금 상위를 읽었으므로 낡지 않았다.
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON}, deps=[f"{upstream}#/summary"])
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, False]
 
-    # 상위가 또 바뀌면 가장 최근 버전에만 켜진다. 새 버전이 생겨 꺼진 v1 은 다시 켜지지 않는다.
+    # 상위가 또 바뀌면 가장 최근 버전(v2)에도 켜진다.
     versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="후기가 핵심"))
     versions.mark_checked(acme, AGENT, upstream, 4)
-    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [False, True]
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, True]
+
+    # 더 새로운 초안이 생기면 유효 버전도 가장 최근 버전도 아닌 v2 의 것은 꺼진다.
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON}, deps=[f"{upstream}#/summary"])
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2, 3)] == [True, False, False]
+
+    # v3 이 유효 버전이 되면 대체된 v1 의 근거 낡음이 꺼진다.
+    replaced = versions.mark_checked(acme, AGENT, plan, 3)
+    assert [(versions.get(acme, plan, version)["status"], versions.get(acme, plan, version)["stale"]) for version in (1, 2, 3)] == [
+        ("superseded", False), ("superseded", False), ("checked", False)]
+    assert {"stale": False, "reasons": []} in [event["detail"] for event in replaced["events"]]
+
+
+def test_the_effective_version_shows_stale_even_when_a_newer_draft_exists(acme):
+    """발견 4(지휘자 결정): 근거 낡음은 가장 최근 버전뿐 아니라 유효 버전에도 건다. 초안을 먼저 만들었든 나중에 만들었든 같다."""
+    from haven_marketing.approvals import cards
+
+    def approve(artifact_type, data, artifact_id=None, deps=(), title="산출물"):
+        saved = versions.save_draft(acme, AGENT, artifact_type=artifact_type, artifact_id=artifact_id, title=title, data=data, deps=deps)
+        versions.mark_checked(acme, AGENT, saved["artifact_id"], saved["version"])
+        cards.approve(acme, USER, cards.create(acme, AGENT, saved["artifact_id"], saved["version"])["id"])
+        return saved["artifact_id"]
+
+    brief = approve("brief", brief_data())
+    deps = [f"{brief}#/budget/amount"]
+    changed_budget = brief_data(budget={"amount": 55000000, "currency": "KRW"})
+
+    # 순서 1: 표 v1 승인 → 같은 근거로 v2 초안 → 브리프 예산 변경 승인. 유효 버전 v1 과 초안 v2 가 모두 낡는다.
+    first = approve("naming_table", naming_data(brief_id=brief), deps=deps, title="표 1")
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=first, data=naming_data(brief_id=brief), deps=deps)
+    # 순서 2: 표 v1 승인 → 브리프 예산 변경 승인 → v2 초안. 유효 버전 v1 은 낡은 채로 남고 v2 는 새 근거라 낡지 않는다.
+    second = approve("naming_table", naming_data(brief_id=brief), deps=deps, title="표 2")
+
+    approve("brief", changed_budget, artifact_id=brief)
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=second, data=naming_data(brief_id=brief), deps=deps)
+
+    reason = [f"upstream:{brief}#/budget/amount"]
+    assert [(item["version"], item["effective"], item["stale"], item["stale_reason"]) for item in versions.list_versions(acme, first)] == [
+        (1, True, True, reason), (2, False, True, reason)]
+    assert [(item["version"], item["effective"], item["stale"]) for item in versions.list_versions(acme, second)] == [
+        (1, True, True), (2, False, False)]
 
 
 def test_read_and_archive_are_marks_not_states_and_are_logged_once(acme, loose_types):
@@ -310,3 +377,98 @@ def test_processes_saving_the_same_artifact_get_consecutive_version_numbers(acme
     delete_index()
     index.reindex()
     assert dump_index() == live
+
+
+def _brief_contract_with_ratio(scale: int) -> dict:
+    content = {key: value for key, value in store.default("brief").items() if key != "version"}
+    content["properties"] = {**content["properties"], "ratio": {"type": "number", "x-haven-scale": scale}}
+    return content
+
+
+@pytest.mark.parametrize("later_scale", [1, 3])
+def test_a_stored_version_hashes_the_same_after_its_schema_changes(acme, later_scale):
+    """발견 7: 버전의 해시는 저장할 때의 자릿수 선언으로 계산한다. 나중에 스키마의 자릿수가 바뀌어도
+    verify 가 통과하고, 내용이 안 바뀐 상위를 읽은 카드가 drifted 가 되지 않는다."""
+    from haven_marketing.approvals import cards
+
+    changes.put("brief", _brief_contract_with_ratio(2), USER)
+    brief = versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(ratio=0.25))["artifact_id"]
+    versions.mark_checked(acme, AGENT, brief, 1)
+    cards.approve(acme, USER, cards.create(acme, AGENT, brief, 1)["id"])
+    table = versions.save_draft(acme, AGENT, artifact_type="naming_table", title="표", data=naming_data(brief_id=brief),
+                                deps=[f"{brief}#/ratio"])
+    versions.mark_checked(acme, AGENT, table["artifact_id"], 1)
+    card = cards.create(acme, AGENT, table["artifact_id"], 1)
+    recorded = versions.get(acme, brief, 1)["content_hash"]
+    assert recorded == hashing.sha256_hex(hashing.canonical_json(
+        artifacts_data(acme, brief), {"properties": {"ratio": {"x-haven-scale": 2}}}))
+
+    changes.put("brief", _brief_contract_with_ratio(later_scale), USER)
+
+    assert versions.verify(acme) == []
+    assert cards.approve(acme, USER, card["id"])["status"] == "approved"
+    assert versions.get(acme, brief, 1)["content_hash"] == recorded
+    delete_index()
+    index.reindex()  # 자릿수 선언은 로그 줄에 있어서 재생해도 같다
+    assert versions.verify(acme) == []
+
+
+def artifacts_data(acme, artifact_id: str) -> dict:
+    return versions.read_data(acme, artifact_id, 1)
+
+
+def test_the_scale_skeleton_is_empty_without_scales_and_exact_with_them():
+    assert hashing.scale_schema(store.default("brief")) == {}
+    schema = {"type": "object", "properties": {"name": {"type": "string"}, "rows": {"type": "array", "items": {
+        "type": "object", "properties": {"share": {"type": "number", "x-haven-scale": 2}, "label": {"type": "string"}}}}},
+        "additionalProperties": {"type": "number", "x-haven-scale": 1}}
+    skeleton = hashing.scale_schema(schema)
+    assert skeleton == {"properties": {"name": {}, "rows": {"items": {"properties": {"share": {"x-haven-scale": 2}, "label": {}}}}},
+                        "additionalProperties": {"x-haven-scale": 1}}
+    value = {"name": "x", "rows": [{"share": 0.5, "label": "a"}], "extra": 1.5}
+    assert hashing.canonical_json(value, skeleton) == hashing.canonical_json(value, schema)
+
+
+def test_text_that_cannot_be_written_as_utf8_is_refused_as_a_hash_error(acme):
+    """검증 발견 1: 짝 없는 서로게이트가 든 값은 UnicodeEncodeError 가 아니라 HashError 로 거부되고 아무것도 남지 않는다."""
+    for bad in ({"a": "\ud800"}, {"\udfff": 1}):
+        with pytest.raises(hashing.HashError, match="UTF-8"):
+            hashing.canonical_json(bad)
+    log_before = layout.state_log_file("acme").read_bytes()
+    with pytest.raises(hashing.HashError):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프",
+                            data=brief_data(goal={"statement": "잘린 이모지 \ud83d"}))
+    assert layout.state_log_file("acme").read_bytes() == log_before
+    assert not (layout.workspace_dir("acme") / "artifacts").exists() or not list((layout.workspace_dir("acme") / "artifacts").glob("*/*/v*"))
+
+
+def test_declared_attachment_hashes_need_the_files(acme, loose_types):
+    """사소 12: data.json 의 attachments 에 해시만 적고 파일을 주지 않으면 저장하지 않는다."""
+    with pytest.raises(StateError, match="attachments"):
+        versions.save_draft(acme, AGENT, artifact_type="asset", title="배너", data={**COMMON, "attachments": {"a.png": "0" * 64}})
+
+
+def test_a_brief_contract_that_reshapes_the_period_is_checked_without_crashing(acme):
+    """사소 14: 브리프 계약에서 기간의 모양을 바꿔도 저장 검사가 TypeError 로 죽지 않는다."""
+    content = {key: value for key, value in store.default("brief").items() if key != "version"}
+    content["properties"] = {**content["properties"], "period": {"type": "string", "minLength": 1}}
+    changes.put("brief", content, USER)
+    saved = versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(period="2027년 1분기"))
+    assert saved["version"] == 1
+    with pytest.raises(artifact_types.ContractViolation):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data(period=""))
+
+
+def test_a_project_folder_that_was_removed_can_be_made_again(acme):
+    """사소 13: 폴더가 사라진 프로젝트의 인덱스 행은 재색인이 지우고, 같은 이름으로 다시 만들 수 있다."""
+    import shutil
+
+    versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
+    shutil.rmtree(layout.workspace_dir("acme"))
+
+    again = projects.create("acme", "다시 만든 프로젝트", USER)  # 재색인 없이도 된다
+
+    assert again["name"] == "다시 만든 프로젝트" and versions.list_versions(Workspace("acme")) == []
+    shutil.rmtree(layout.workspace_dir("acme"))
+    assert index.reindex()["forgotten"] == ["acme"]
+    assert dump_index()["project"] == []

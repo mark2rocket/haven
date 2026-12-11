@@ -53,7 +53,10 @@ class Tx:
             seq=self._next_seq, ts=self.ts, actor=self.ctx.actor, agent=self.ctx.agent, origin=self.ctx.origin,
             action=action, target=target, run_id=self.ctx.run_id, hashes=hashes, result=result, detail=detail,
         )
-        index.apply(self.db, self.project, line)
+        try:
+            index.apply(self.db, self.project, line)
+        except index.RejectedLine as rejected:
+            raise StateError(str(rejected)) from rejected
         self._next_seq += 1
         self.lines.append(line)
         return line
@@ -83,6 +86,8 @@ class Workspace:
             try:
                 db.execute("BEGIN IMMEDIATE")
                 try:
+                    if creating and not log_path.exists():
+                        index.forget(db, self.project)  # 지워진 프로젝트의 행이 남아 있으면 같은 이름으로 다시 만들 수 없다
                     last_seq, end = index.catch_up(db, self.project)
                     log.truncate(log_path, end)
                     tx = Tx(self.project, db, ctx, last_seq)

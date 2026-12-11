@@ -17,8 +17,10 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 from .. import enums
 
 MASK = "***"
+# 키 이름의 끝이 비밀 값을 뜻할 때만 가린다(access_token, apiKey, client_secret). 부분 일치로 잡으면
+# 네이밍 표의 `tokens`, `token_count` 같은 값이 가려진다.
 _SECRET_KEY = re.compile(
-    r"(?i)(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|authorization|signature|credential|cookie)"
+    r"(?i)(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|authorization|signature|credentials?|cookies?)$"
 )
 _SECRET_PARAM = re.compile(r"(?i)^(key|sig|auth|code|session|jwt)$")
 _URL = re.compile(r"https?://[^\s\"'<>]+")
@@ -108,10 +110,17 @@ def append(path: Path, lines: list[dict]) -> int:
     )
     descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        written = 0
-        while written < len(payload):
-            written += os.write(descriptor, payload[written:])
-        os.fsync(descriptor)
+        start = os.fstat(descriptor).st_size
+        try:
+            written = 0
+            while written < len(payload):
+                written += os.write(descriptor, payload[written:])
+            os.fsync(descriptor)
+        except BaseException:
+            # 붙이다 실패했다(디스크에 내리지 못한 경우 포함). 호출자는 이 쓰기를 실패로 돌리고 만든 파일을 치우므로,
+            # 붙인 바이트도 걷어낸다. 남겨 두면 다음 접근이 파일 없는 버전을 로그에서 되살린다.
+            os.ftruncate(descriptor, start)
+            raise
         return os.fstat(descriptor).st_size
     finally:
         os.close(descriptor)
@@ -127,7 +136,10 @@ def read_from(path: Path, offset: int, last_seq: int) -> tuple[list[dict], int]:
     with path.open("rb") as file:
         size = os.fstat(file.fileno()).st_size
         if size < offset:
-            raise LogCorrupt(f"{path}: 로그가 줄었다 (기록 {offset}바이트, 지금 {size}바이트)")
+            raise LogCorrupt(
+                f"{path}: 로그가 줄었다 (기록 {offset}바이트, 지금 {size}바이트). "
+                "남은 줄이 온전하면 `hermes haven doctor --reindex` 로 인덱스를 다시 만든다"
+            )
         file.seek(offset)
         data = file.read()
 

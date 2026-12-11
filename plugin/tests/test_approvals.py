@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import COMMON, brief_data, delete_index, dump_index
+from conftest import COMMON, brief_data, delete_index, dump_index, naming_data
 
 from haven_marketing.approvals import cards, drift
 from haven_marketing.state import hashing, index, layout, versions
@@ -95,7 +95,7 @@ def test_a_new_card_for_the_same_artifact_supersedes_the_one_that_was_waiting(ac
     _, _, second = submit(acme, "brief", brief_data(constraints=[]), artifact_id=brief)
     assert cards.get(acme, first["id"])["status"] == "superseded"
     assert [card["id"] for card in open_cards_of(acme, brief)] == [second["id"]]
-    assert status(acme, brief, 1) == "in_review"  # 버전은 새 유효 버전이 생길 때 대체됨이 된다
+    assert status(acme, brief, 1) == "checked"  # 카드를 잃은 버전은 검토 중이 아니다. 새 유효 버전이 생기면 대체됨이 된다
     cards.approve(acme, USER, second["id"])
     assert (status(acme, brief, 1), status(acme, brief, 2)) == ("superseded", "approved")
     with pytest.raises(StateError, match="superseded 상태라"):
@@ -180,9 +180,10 @@ def test_the_basis_is_checked_again_when_approve_is_pressed(acme, loose_types):
     # 연쇄 효과 없이 상위의 유효 버전만 바뀐 상황을 만든다(끊긴 쓰기 등으로 카드가 뒤처진 경우).
     saved = versions.save_draft(acme, AGENT, artifact_type="brief", artifact_id=brief, data=brief_data(market="KR", budget={"amount": 7, "currency": "KRW"}))
     with Workspace("acme").write(USER) as tx:
-        for from_, to in (("draft", "checked"), ("checked", "in_review"), ("in_review", "approved")):
+        for from_, to, cause in (("draft", "checked", "checks_passed"), ("checked", "in_review", "card_created"),
+                                 ("in_review", "approved", "approved")):
             tx.emit("artifact.status_changed", {"kind": "artifact", "id": brief, "version": saved["version"]},
-                    detail={"from": from_, "to": to, "cause": "approved"})
+                    detail={"from": from_, "to": to, "cause": cause})
     assert cards.get(acme, card["id"])["status"] == "pending"
 
     result = cards.approve(acme, USER, card["id"])
@@ -287,3 +288,64 @@ def test_replaying_the_log_restores_cards_exactly(acme, loose_types):
     delete_index()
     index.reindex()
     assert dump_index() == live
+
+
+def test_a_batch_survives_one_approval_drifting_a_later_card_of_the_same_batch(acme):
+    """발견 1: 묶음 안에서 앞 카드의 승인이 뒤 카드의 근거를 바꾸면, 뒤 카드만 drifted 가 되고 묶음은 반영된다."""
+    brief = approved_brief(acme)
+    saved = versions.save_draft(acme, AGENT, artifact_type="brief", artifact_id=brief, data=brief_data(
+        budget={"amount": 77000000, "currency": "KRW"}))
+    versions.mark_checked(acme, AGENT, brief, saved["version"])
+    table = versions.save_draft(acme, AGENT, artifact_type="naming_table", title="네이밍 표", data=naming_data(brief_id=brief),
+                                deps=[f"{brief}#/budget/amount"])
+    versions.mark_checked(acme, AGENT, table["artifact_id"], 1)
+    batch = cards.create_batch(acme, AGENT, [(brief, saved["version"]), (table["artifact_id"], 1)])
+    ids = [card["id"] for card in batch["cards"]]
+
+    result = cards.approve_batch(acme, USER, batch["batch_id"], ids)
+
+    assert [(item["status"], item["changed"]) for item in result["results"]] == [
+        ("approved", []), ("drifted", [f"{brief}#/budget/amount"])]
+    assert [cards.get(acme, approval_id)["status"] for approval_id in ids] == ["approved", "drifted"]
+    assert status(acme, brief, saved["version"]) == "approved" and status(acme, table["artifact_id"], 1) == "checked"
+    assert versions.get(acme, table["artifact_id"], 1)["stale"] is True
+
+
+@pytest.mark.parametrize("ctx", [AGENT, Ctx(actor="system")], ids=["agent", "system"])
+def test_only_a_person_can_decide_a_card(acme, loose_types, ctx):
+    """발견 10: 승인·수정 요청·그대로 승인은 사람(actor=user)만 한다. 에이전트·시스템의 호출과 줄은 코어가 거부한다."""
+    brief = approved_brief(acme)
+    strategy, version, card = strategy_on(acme, brief)
+    batch = cards.create_batch(acme, AGENT, make_assets(acme, 1))
+    log_before = layout.state_log_file("acme").read_bytes()
+
+    for act in (lambda: cards.approve(acme, ctx, card["id"]), lambda: cards.request_changes(acme, ctx, card["id"], "다시"),
+                lambda: cards.approve_as_is(acme, ctx, card["id"]),
+                lambda: cards.approve_batch(acme, ctx, batch["batch_id"], [batch["cards"][0]["id"]])):
+        with pytest.raises(StateError, match="사람만"):
+            act()
+    # 승인 함수를 거치지 않고 줄을 직접 내도 같다.
+    with pytest.raises(StateError, match="사람만"), acme.write(ctx) as tx:
+        tx.emit("approval.resolved", {"kind": "approval", "id": card["id"]},
+                detail={"status": "approved", "event": "approve", "comment": None})
+    with pytest.raises(StateError, match="사람만"), acme.write(ctx) as tx:
+        tx.emit("artifact.status_changed", {"kind": "artifact", "id": strategy, "version": version},
+                detail={"from": "in_review", "to": "approved", "cause": "approved"})
+
+    assert cards.get(acme, card["id"])["status"] == "pending" and status(acme, strategy, version) == "in_review"
+    assert layout.state_log_file("acme").read_bytes() == log_before
+    assert cards.approve(acme, USER, card["id"])["status"] == "approved"
+
+
+def test_a_version_whose_card_was_replaced_is_not_stuck_in_review(acme):
+    """사소 11: 새 카드가 이전 카드를 대체하면 이전 버전은 checked 로 돌아간다. 새 카드가 반려돼도 이전 버전에 다시 카드를 만들 수 있다."""
+    brief, _, first = submit(acme, "brief", brief_data())
+    _, _, second = submit(acme, "brief", brief_data(constraints=[]), artifact_id=brief)
+    cards.request_changes(acme, USER, second["id"], "제약을 지우지 마세요")
+    assert (status(acme, brief, 1), status(acme, brief, 2)) == ("checked", "checked")
+
+    again = cards.create(acme, AGENT, brief, 1)
+
+    assert again["status"] == "pending" and status(acme, brief, 1) == "in_review"
+    assert cards.approve(acme, USER, again["id"])["status"] == "approved"
+    assert versions.get(acme, brief)["version"] == 1

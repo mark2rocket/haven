@@ -40,8 +40,8 @@ def hermes_root() -> Path:
 
 
 def active_profile() -> str:
-    """지금 도구를 부른 에이전트의 프로필 이름. CLI 채팅과 칸반 작업자에서 맞는 값을 주는 것을 확인했다.
-    게이트웨이가 처리하는 채팅 턴에서는 확인하지 못했다(docs/m0-findings.md §5.8). 내부: hermes_cli.profiles."""
+    """지금 도구를 부른 에이전트의 프로필 이름. 칸반 작업자, CLI 채팅(`hermes chat` 도 게이트웨이가 턴을 돈다),
+    앱 채팅(`/api/ws`)에서 맞는 값을 주는 것을 확인했다(scripts/e2e-kanban.sh). 내부: hermes_cli.profiles."""
     from hermes_cli.profiles import get_active_profile_name
 
     return get_active_profile_name()
@@ -183,6 +183,23 @@ class KanbanBoard:
                 kanban_db.promote_task(conn, task_id, actor="haven", reason="Haven 승인")
             return kanban_db.get_task(conn, task_id).status == "ready"
 
+    def close_card(self, task_id: str, summary: str) -> bool:
+        """작업자 밖에서 카드를 `done` 으로 닫는다(마지막 단계가 게이트인 실행의 승인, 취소).
+        Hermes는 `triage` 카드를 바로 닫지 않으므로 `ready` 로 올린 뒤 닫는다. 살아 있는 작업자가 있어도 닫는다."""
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            if kanban_db.complete_task(conn, task_id, summary=summary, force=True):
+                return True
+            task = kanban_db.get_task(conn, task_id)
+            if task is None or task.status == "done":
+                return task is not None
+            if task.status == "triage":
+                kanban_db.specify_triage_task(conn, task_id, author="haven")
+            if kanban_db.get_task(conn, task_id).status == "todo":
+                kanban_db.promote_task(conn, task_id, actor="haven", reason="Haven 실행 종료")
+            return bool(kanban_db.complete_task(conn, task_id, summary=summary, force=True))
+
     def block_own_card(self, reason: str) -> None:
         """작업자 세션 안에서: 맡은 카드를 `blocked`(needs_input)로 바꾼다. 안 되면 KanbanError."""
         self._worker_tool("kanban_block", {"reason": reason, "kind": "needs_input"})
@@ -220,12 +237,3 @@ def tool_refusal(result: object) -> str | None:
     if body.get("error"):
         return str(body["error"])
     return None if body.get("ok") else f"성공 표시가 없는 결과: {str(result)[:200]}"
-
-
-def worker_process_facts() -> dict:
-    """PoC 관찰용: 이 프로세스에 Hermes가 준 환경(작업자인지, 어느 프로필 홈인지)."""
-    return {
-        "pid": os.getpid(),
-        "hermes_home_env": os.environ.get("HERMES_HOME"),
-        "kanban_task_env": os.environ.get("HERMES_KANBAN_TASK"),
-    }
