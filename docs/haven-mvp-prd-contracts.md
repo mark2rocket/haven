@@ -31,7 +31,7 @@
 ```
 
 - **내용의 원본은 파일**이다. `data.json`이 원본이고 `view.md`는 거기서 생성하는 읽기 전용 파일이다.
-- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 실행과 단계의 상태, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`): 상태를 담는 표(Project, Artifact, ArtifactVersion, Approval, ThreadLink, Run, StepResult, TaskExtra)는 이 로그만으로 다시 만들고, 내용에서 뽑는 표(Claim, Assumption, Evidence)는 그 표를 만드는 노드가 파일에서 다시 채운다. 복원되지 않는 상태는 없어야 한다. 실행의 인자는 생성 줄에 실리고, 단계의 출력(내용)은 `runs/<run_id>/steps/<step_key>.json` 파일이다.
+- **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 실행과 단계의 상태, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`): 상태를 담는 표(Project, Artifact, ArtifactVersion, Evidence, Approval, ThreadLink, Run, StepResult, TaskExtra)는 이 로그만으로 다시 만들고, 내용에서 뽑는 표(Claim, Assumption, Evidence)는 그 표를 만드는 노드가 파일에서 다시 채운다. 복원되지 않는 상태는 없어야 한다. 실행의 인자는 생성 줄에 실리고, 단계의 출력(내용)은 `runs/<run_id>/steps/<step_key>.json` 파일이다.
 - 소재 이미지는 `artifacts/asset/<creative_code>/v<n>/`에 둔다. 소재 1개가 산출물 1개다.
 - 모든 `data.json`은 `schema_version`, `playbook_version`, `contract_versions{}`를 가진다.
 - 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다. 버전 폴더는 임시 폴더에 다 쓴 뒤 `v<n>`으로 이름을 바꾼다.
@@ -50,7 +50,10 @@
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
-- **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`
+- **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
+  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 `text.txt` 바이트의 해시이고 `snapshot_path`는 워크스페이스 기준 폴더 경로다.
+  - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어난다.
+  - Claim은 M2에서 인덱스 표로 두지 않는다. 리서치 버전의 `data.json`(`facts[]`, `inferences[]`, `open_questions[]`)이 원본이고 읽을 때 뽑는다.
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
 - **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`
@@ -346,7 +349,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `WS /events` | — | 이벤트 봉투의 흐름 |
 
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
-`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
 로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. `task.stalled`와 `connector.status_changed`는 M2에서 낸다.
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
@@ -470,7 +473,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 인덱스에 반영되는 줄은 반영 전에 검사한다: 상태·원인·사건 값이 Enum에 있는지, 전이가 C.2·C.3·C.4의 표에 있는지, 출발 상태가 지금 상태와 같은지, 사람만 하는 결정이 `actor=user`인지. 맞지 않는 줄은 쓰기에서는 거부되어 아무것도 남지 않고, 재생에서는 깨진 로그로 재생을 멈춘다.
 - 전역 계약의 변경은 각 프로젝트의 로그에 `contract.changed` 줄로 남긴다(전역 로그는 없다).
 
-**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | approval.created | approval.resolved | run.updated | step.updated | task.linked | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
+**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | evidence.saved | evidence.level_changed | approval.created | approval.resolved | run.updated | step.updated | task.linked | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
 
 | action | target | hashes | detail | 인덱스 |
 |---|---|---|---|---|
@@ -480,6 +483,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `artifact.read` | `artifact` + `version` | — | — | ArtifactVersion.`read_at` |
 | `artifact.stale` | `artifact` + `version` | `deps_hash_map`(그대로 승인할 때만) | `stale`, `reasons[]` | ArtifactVersion.`stale`, `stale_reason` |
 | `artifact.archived` | `artifact` | — | `archived` | Artifact.`archived` |
+| `evidence.saved` | `evidence` | `content_hash`(실패한 수집은 null) | `source_type`, `source_uri`, `via`, `sensitive`, `event`(`saved`, `failed`), `level`, `snapshot_path`, `title` | Evidence |
+| `evidence.level_changed` | `evidence` | — | `event`(`matched`, `confirmed`), `from`, `to` | Evidence.`level` |
 | `approval.created` | `approval` | `deps_hash_map` | `artifact_id`, `version`, `batch_id` | Approval(`pending`) |
 | `approval.resolved` | `approval` | `deps_hash_map`(그대로 승인할 때만) | `status`, `event`(C.3의 사건 키), `comment` | Approval.`status`, `comment`, `resolved_at` |
 | `thread.linked` | `thread`(Hermes 세션 ID) | — | `agent`, `artifact_id`, `version` (실행은 줄의 `run_id`) | ThreadLink |
@@ -518,7 +523,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ## L. 계산기 카탈로그
 
-모든 계산기는 `id`, `version`, 입력·출력 JSON 스키마를 가진다(`GET /calc`). 출력의 수는 스키마가 정한 자릿수로 반올림한다. 계산기는 결정론적이고 모델을 부르지 않는다. 위반 한 건의 모양은 저장 검사와 같다: `{ field, value, kind, message, allowed[], contract, vocab }`. M1에는 `naming.*`과 `utm.*`이 들어 있다.
+모든 계산기는 `id`, `version`, 입력·출력 JSON 스키마를 가진다(`GET /calc`). 출력의 수는 스키마가 정한 자릿수로 반올림한다. 계산기는 결정론적이고 모델을 부르지 않는다. 위반 한 건의 모양은 저장 검사와 같다: `{ field, value, kind, message, allowed[], contract, vocab }`. M1에는 `naming.*`과 `utm.*`이, M2에는 `evidence.match`가 들어 있다.
 
 | ID | 하는 일 |
 |---|---|
@@ -529,7 +534,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `lift.design` | 2집단 홀드아웃 표본·기간 산출 |
 | `lift.two_group` | 2집단 분석 |
 | `lift.geo_did` | 지역 전후 비교 |
-| `evidence.match` | 인용구·수치 대조 (L2 판정) |
+| `evidence.match` | 인용구·수치 대조 (L2 판정). `{ quote, text, claim? }` → `{ matched, quote_found, quote_long_enough, numbers_missing[], violations[] }`. `text`는 증거 스냅샷의 글(`text.txt`)이고, `claim`(주장 문장)을 주면 거기 든 수치가 인용구 안에 있는지도 본다. 위반의 `kind`는 `quote_too_short`, `quote_not_found`, `number_not_in_quote`다. 계산기는 상태를 바꾸지 않는다(등급은 증거 저장소가 올린다) |
 | `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
 | `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
 

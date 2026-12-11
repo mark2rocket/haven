@@ -21,6 +21,7 @@
     "evidence_source_type": ["web_url", "local_file", "calc", "user_input"],
     "evidence_via": ["aside", "ego", "builtin"],
     "evidence_level": ["L0", "L1", "L2", "L3"],
+    "evidence_event": ["failed", "saved", "matched", "confirmed"],
     "assumption_source": ["imported", "user_input", "benchmark", "measured", "llm_guess"],
     "inbox_tag": ["approval", "input_needed", "stalled"],
     "connector_kind": ["tool", "media"],
@@ -36,11 +37,13 @@
       "run.updated", "step.updated", "artifact.version_created", "artifact.status_changed", "artifact.stale",
       "approval.created", "approval.resolved", "inbox.changed", "task.stalled", "connector.status_changed",
       "access.changed", "project.created", "project.updated", "artifact.read", "artifact.archived", "task.linked",
-      "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed"
+      "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed",
+      "evidence.saved", "evidence.level_changed", "connector.connected", "connector.disconnected"
     ],
     "log_action": [
       "project.created", "project.updated",
       "artifact.version_created", "artifact.status_changed", "artifact.read", "artifact.stale", "artifact.archived",
+      "evidence.saved", "evidence.level_changed",
       "approval.created", "approval.resolved",
       "run.updated", "step.updated", "task.linked", "thread.linked",
       "contract.changed",

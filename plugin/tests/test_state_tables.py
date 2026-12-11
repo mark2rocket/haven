@@ -335,6 +335,12 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
         for action in ("check.failed", "citation.broken", "tool.denied", "connector.connected",
                        "connector.disconnected", "access.changed", "import.completed", "export.completed"):
             tx.emit(action, {"kind": "audit", "id": action})  # 감사 기록만 남는 줄
+    from haven_marketing.evidence import store as evidence
+
+    page = evidence.save_page("acme", Ctx(actor="agent", agent="haven-researcher"), url="https://example.com/a",
+                              final_url="https://example.com/a", title="A", text="본문에 있는 스무 자가 넘는 인용구 한 줄이다.",
+                              links=[], via="builtin", sensitive=False)  # evidence.saved
+    evidence.match_claim("acme", Ctx(actor="system"), page["evidence_id"], "본문에 있는 스무 자가 넘는 인용구 한 줄이다", None)  # level_changed
     from conftest import FakeBoard
 
     from haven_marketing.runner import engine
@@ -348,7 +354,7 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     assert {line["detail"]["event"] for line in lines if line["action"] == "approval.resolved"} == set(enums.values("approval_event"))
 
     live = dump_index()
-    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "run",
+    assert all(live[table] for table in ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run",
                                          "step_result", "task_extra", "log_cursor"))
     delete_index()
     assert index.reindex()["projects"] == {"acme": len(lines)}

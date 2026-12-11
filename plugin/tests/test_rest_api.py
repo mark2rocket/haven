@@ -89,7 +89,8 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     source = json.loads(Path(enums.__file__).with_name("enums.json").read_text(encoding="utf-8"))
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
     assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
-    assert [item["id"] for item in api.get("/calc")["calculators"]] == ["naming.compose", "naming.lint", "utm.build", "utm.lint"]
+    assert [item["id"] for item in api.get("/calc")["calculators"]] == [
+        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match"]
 
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():

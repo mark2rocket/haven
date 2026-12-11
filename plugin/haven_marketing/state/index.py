@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -76,6 +76,20 @@ CREATE TABLE approval (
     PRIMARY KEY (project_id, id)
 );
 CREATE INDEX approval_by_artifact ON approval (project_id, artifact_id, status);
+CREATE TABLE evidence (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    source_uri TEXT NOT NULL,
+    via TEXT,
+    sensitive INTEGER NOT NULL DEFAULT 0,
+    captured_at TEXT NOT NULL,
+    snapshot_path TEXT NOT NULL,
+    content_hash TEXT,
+    level TEXT NOT NULL,
+    title TEXT,
+    PRIMARY KEY (project_id, id)
+);
 CREATE TABLE thread_link (
     project_id TEXT NOT NULL,
     session_id TEXT NOT NULL,
@@ -138,7 +152,7 @@ def _enum(name: str, value: object) -> None:
         raise RejectedLine(f"{name} 에 없는 값: {value!r}")
 
 
-_PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "run", "step_result",
+_PROJECT_TABLES = ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run", "step_result",
                    "task_extra", "log_cursor")
 
 
@@ -271,6 +285,41 @@ def _archived(connection: sqlite3.Connection, project_id: str, line: dict) -> No
     )
 
 
+def _evidence_saved(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, evidence_id = line["detail"], line["target"]["id"]
+    _enum("evidence_source_type", detail.get("source_type"))
+    _enum("evidence_level", detail.get("level"))
+    if detail.get("event") not in ("saved", "failed"):
+        raise RejectedLine(f"증거를 만드는 사건은 saved 또는 failed 다: {detail.get('event')!r}")
+    if detail.get("via") is not None:
+        _enum("evidence_via", detail["via"])
+    if connection.execute("SELECT 1 FROM evidence WHERE project_id=? AND id=?", (project_id, evidence_id)).fetchone():
+        raise RejectedLine(f"이미 있는 증거: {evidence_id}")
+    connection.execute(
+        "INSERT INTO evidence (project_id, id, source_type, source_uri, via, sensitive, captured_at, snapshot_path,"
+        " content_hash, level, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (project_id, evidence_id, detail["source_type"], detail["source_uri"], detail.get("via"), 1 if detail.get("sensitive") else 0,
+         line["ts"], detail["snapshot_path"], line["hashes"].get("content_hash"), detail["level"], detail.get("title")),
+    )
+
+
+def _evidence_level_changed(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    """등급은 사건으로만, 위로만 바뀐다. 사람 확인(confirmed)은 사람만 한다(부록 B)."""
+    detail, evidence_id = line["detail"], line["target"]["id"]
+    row = connection.execute("SELECT level FROM evidence WHERE project_id=? AND id=?", (project_id, evidence_id)).fetchone()
+    if row is None:
+        raise RejectedLine(f"없는 증거: {evidence_id}")
+    _enum("evidence_level", detail.get("to"))
+    levels = enums.values("evidence_level")
+    if detail.get("event") not in ("matched", "confirmed"):
+        raise RejectedLine(f"등급을 올리는 사건은 matched 또는 confirmed 다: {detail.get('event')!r}")
+    if detail.get("from") != row["level"] or levels.index(detail["to"]) <= levels.index(row["level"]):
+        raise RejectedLine(f"증거 {evidence_id} 는 {row['level']} 등급이라 {detail.get('to')} 로 바꿀 수 없다")
+    if detail["event"] == "confirmed" and line["actor"] != "user":
+        raise RejectedLine(f"확인함은 사람만 한다 (actor={line['actor']})")
+    connection.execute("UPDATE evidence SET level=? WHERE project_id=? AND id=?", (detail["to"], project_id, evidence_id))
+
+
 def _approval_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     version = connection.execute(
@@ -399,6 +448,8 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "artifact.read": _read,
     "artifact.stale": _stale,
     "artifact.archived": _archived,
+    "evidence.saved": _evidence_saved,
+    "evidence.level_changed": _evidence_level_changed,
     "approval.created": _approval_created,
     "approval.resolved": _approval_resolved,
     "thread.linked": _thread_linked,
