@@ -106,6 +106,19 @@ def test_a_fact_that_cannot_be_traced_to_a_snapshot_is_refused(acme, change, exp
     assert expected in kinds(refused.value)
 
 
+def test_a_fact_resting_on_evidence_changed_after_it_matched_is_not_saved(acme):
+    """대조를 통과해 L2 가 된 뒤에 파일이 바뀐 증거로는 사실을 저장할 수 없다."""
+    evidence_id = page()
+    store.match_claim("acme", AGENT, evidence_id, SHARE, None)
+    path = layout.evidence_dir("acme", evidence_id) / "text.txt"
+    path.write_text(TEXT + " 점유율은 99%라고도 한다.", encoding="utf-8")
+
+    with pytest.raises(ContractViolation) as refused:
+        save(research([fact("a", "점유율은 12.5% 다", SHARE, evidence_id)]))
+    assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "snapshot_changed")]
+    assert versions.list_versions(Workspace("acme")) == []
+
+
 def test_a_fact_that_cites_no_evidence_is_not_saved(acme):
     """증거를 하나도 들지 않은 사실은 대조할 것이 없다: 저장되지 않는다(스키마가 막는다)."""
     with pytest.raises(ContractViolation) as refused:

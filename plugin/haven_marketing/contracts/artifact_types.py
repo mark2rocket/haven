@@ -178,6 +178,9 @@ def _check_research(data: dict, check: Check) -> None:
             if found is None:
                 check.fail(field, evidence_id, "evidence_missing", "없는 증거다", [], "evidence_rules")
                 continue
+            if not found["intact"]:
+                check.fail(field, evidence_id, "snapshot_changed", "이 증거의 파일이 저장한 뒤에 바뀌었다", [], "evidence_rules")
+                continue
             if found["text"] is None:
                 check.fail(field, evidence_id, "no_snapshot", "이 증거에는 대조할 스냅샷 글이 없다", [], "evidence_rules")
                 continue

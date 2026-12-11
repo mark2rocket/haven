@@ -11,6 +11,7 @@ import shutil
 
 from .. import enums
 from ..contracts import artifact_types, store
+from ..evidence import store as evidence_store
 from . import artifacts, hashing, layout, machine
 from .atomic import sync_dir, write_durable
 from .workspace import Ctx, StateError, Workspace, new_id
@@ -47,15 +48,6 @@ def _check_attachments(data: dict, attachments: dict[str, bytes]) -> None:
         raise StateError("data.json 의 attachments 는 함께 저장하는 첨부 파일의 바이트 해시와 같아야 한다 (부록 D)")
 
 
-def _evidence(tx, evidence_id: str) -> dict | None:
-    """저장 검사가 읽는 증거: 같은 쓰기 안의 인덱스에서 등급을, 파일에서 스냅샷 글을 읽는다."""
-    row = tx.db.execute("SELECT level FROM evidence WHERE project_id=? AND id=?", (tx.project, evidence_id)).fetchone()
-    if row is None:
-        return None
-    path = layout.evidence_dir(tx.project, evidence_id) / "text.txt"
-    return {"level": row["level"], "text": path.read_text(encoding="utf-8") if path.is_file() else None}
-
-
 def save_draft(
     workspace: Workspace,
     ctx: Ctx,
@@ -85,7 +77,8 @@ def save_draft(
         # 계약은 잠금 안에서 읽는다: 검사한 계약과 저장 사이에 계약이 바뀌는 틈이 없다.
         contracts = store.load(workspace.project)
         data = {**data, "contract_versions": contracts.versions()}
-        vocab_refs = artifact_types.check(artifact_type, data, contracts, evidence=lambda evidence_id: _evidence(tx, evidence_id))
+        vocab_refs = artifact_types.check(
+            artifact_type, data, contracts, evidence=lambda evidence_id: evidence_store.for_check(tx.db, tx.project, evidence_id))
         _check_attachments(data, attachments)
         number_scales = hashing.scale_schema(artifact_types.schema_for(artifact_type, contracts))
         content_hash = hashing.json_hash(data, number_scales)

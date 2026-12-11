@@ -103,7 +103,8 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
         meta = found["meta"]
         # 제목·글·링크는 페이지가 정한 것이다: 신뢰할 수 없는 데이터로 표시해 준다(부록 K).
         return {"evidence_id": evidence_id, "level": found["level"], "source_uri": found["source_uri"], "via": found["via"],
-                "sensitive": found["sensitive"], "captured_at": found["captured_at"], "error": meta.get("error"),
+                "sensitive": found["sensitive"], "captured_at": found["captured_at"], "intact": found["intact"],
+                "error": meta.get("error"),
                 "content": evidence.untrusted(meta.get("final_url") or found["source_uri"], title=found["title"],
                                               text=found["text"], links=meta.get("links", []))}
     if artifact_id:

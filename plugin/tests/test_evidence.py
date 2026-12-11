@@ -79,7 +79,9 @@ def test_a_page_is_saved_as_files_and_an_index_row_at_level_one(acme):
     meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
     found = store.get("acme", saved["evidence_id"])
     assert (found["level"], found["source_type"], found["via"], found["sensitive"]) == ("L1", "web_url", "builtin", False)
-    assert found["content_hash"] == meta["content_hash"] == hashing.sha256_hex(TEXT.encode("utf-8"))
+    files = {"snapshot.html": hashing.sha256_hex("<p>원문</p>".encode("utf-8")), "text.txt": hashing.sha256_hex(TEXT.encode("utf-8"))}
+    assert found["content_hash"] == meta["content_hash"] == hashing.json_hash(files)
+    assert found["intact"] is True
     assert found["snapshot_path"] == f"evidence/{saved['evidence_id']}" and found["has_snapshot"] is True
     assert (found["meta"]["links"], found["text"], found["title"]) == (PAGE["links"], TEXT, "Acme 연간 보고")
     assert [line["action"] for line in saved["events"]] == ["evidence.saved"]
@@ -123,6 +125,29 @@ def test_the_level_rises_only_by_a_match_and_by_a_person_confirming(acme):
                for line in read_log() if line["action"] == "evidence.level_changed"]
     assert changes == [("agent", "matched", "L1", "L2"), ("user", "confirmed", "L2", "L3")]
     assert store.levels_of("acme", [evidence_id, "ev_missing"]) == {evidence_id: "L3"}
+
+
+@pytest.mark.parametrize("tamper", [
+    lambda folder: (folder / "text.txt").write_text(TEXT + " 끼워 넣은 문장.", encoding="utf-8"),
+    lambda folder: (folder / "snapshot.html").write_text("<p>바꾼 원문</p>", encoding="utf-8"),
+    lambda folder: (folder / "snapshot.html").unlink(),
+    lambda folder: (folder / "screenshot.png").write_bytes(b"png"),
+    lambda folder: (folder / "text.txt").write_bytes(b"\xff\xfe"),
+])
+def test_evidence_whose_files_changed_after_saving_no_longer_matches(acme, tamper):
+    """저장한 뒤 글이나 원문이 바뀐 증거는 인용구가 그대로 있어도 대조를 통과하지 못한다(등급도 오르지 않는다)."""
+    evidence_id = store.save_page("acme", AGENT, **PAGE)["evidence_id"]
+    quote = "국내 러닝화 시장에서 점유율 12.5%를 기록했다"
+    assert store.check_quote("acme", evidence_id, quote, None)["matched"] is True
+
+    tamper(layout.evidence_dir("acme", evidence_id))
+
+    result = store.match_claim("acme", AGENT, evidence_id, quote, None)
+    assert (result["matched"], [item["kind"] for item in result["violations"]]) == (False, ["snapshot_changed"])
+    with pytest.raises(StateError, match="바뀌어"):
+        store.confirm("acme", USER, evidence_id)
+    found = store.get("acme", evidence_id)
+    assert (found["intact"], found["level"]) == (False, "L1")
 
 
 def test_a_log_line_that_lowers_a_level_or_confirms_as_an_agent_is_rejected(acme):
