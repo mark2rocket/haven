@@ -110,15 +110,21 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 **Enum**: `pending | approved | rejected | superseded | drifted`. Phase 2 예약: `executing | executed | uncertain`.
 
-| 사건 | 결과 |
-|---|---|
-| 승인 | `approved`, 버전 `approved` |
-| 수정 요청 (코멘트 필수) | `rejected`, 버전 `checked`. 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드 |
-| 같은 산출물의 새 버전 카드 생성 | 이전 카드 `superseded` |
-| 근거 변경 | `drifted`, 버전 `checked` + `stale`. 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다 |
+| 사건 | 카드 | 버전 | 사건 키 |
+|---|---|---|---|
+| 승인 | `pending → approved` | `in_review → approved` | `approve` |
+| 수정 요청 (코멘트 필수) | `pending → rejected` | `in_review → checked` | `request_changes` |
+| 같은 산출물의 새 버전 카드 생성 | `pending`·`drifted` `→ superseded` | 그대로 | `new_card` |
+| 근거 변경 | `pending → drifted` | `in_review → checked` + `stale` | `basis_changed` |
+| 그대로 승인 (`drifted` 카드만) | `drifted → approved` | `checked → approved` | `approve_as_is` |
 
-- **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 상위 유효 버전이 바뀌는 순간과 승인 버튼을 누르는 순간에 확인한다.
-- `drifted` 카드는 바뀐 필드의 차이를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인).
+- 표에 없는 전이는 일어나지 않는다. **사건 키 Enum (전부)**: `approve | request_changes | new_card | basis_changed | approve_as_is`. 로그의 `approval.resolved` 줄에 `event`로 남는다.
+- 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드다.
+- 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
+- **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 그대로 있다가 새 유효 버전이 생길 때 `superseded`가 된다(C.2).
+- 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다.
+- **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 카드를 만드는 순간, 상위 유효 버전이 바뀌는 순간, 승인 버튼을 누르는 순간에 확인한다. 상위 유효 버전이 바뀌어도 참조한 필드의 해시가 같으면 카드는 `pending`으로 남는다. 승인 버튼을 누른 순간 달라져 있으면 승인하지 않고 `drifted`로 바꾼다.
+- `drifted` 카드는 바뀐 필드의 차이(카드가 기록한 값과 지금 유효 버전의 값)를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행. 새 카드가 이 카드를 대체한다) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인. 카드와 버전의 `deps_hash_map`을 지금의 해시로 다시 적고 상위 때문에 켜진 `stale`을 끈다).
 - 소재 묶음: 소재마다 `Approval` 행이 하나씩이고 같은 `batch_id`를 가진다. 카드는 화면에서만 묶는다. 일부만 승인하면 나머지는 `pending`으로 남는다.
 
 ### C.4 실행 (Run)
