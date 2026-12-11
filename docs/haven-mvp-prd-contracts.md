@@ -202,6 +202,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 프로젝트 파일은 전역 파일을 키 단위로 덮어쓴다: 객체는 키마다 합치고, 값이 `null`이면 그 키를 지우고, 그 밖(배열·문자열·수)은 통째로 바꾼다. 어휘 표는 코드가 키인 객체(`{ "<코드>": { "label" } }`)라서 프로젝트가 값 하나만 더하거나 뺄 수 있다. 스키마 검증은 병합한 결과에 한다.
 - `data.json`의 `contract_versions`는 `{ "<계약 이름>": { "global": n, "project": n } }`이고 저장할 때 Haven이 채운다. 그 범위에 파일이 없으면 `null`이다(전역 파일이 없으면 기본값의 버전).
 - **어휘 참조**: `<계약 이름>#<json_pointer>` (예: `naming_rules#/codes/channel/meta`). 버전을 저장할 때 그 내용이 쓴 어휘 참조를 `vocab_refs`로 기록한다.
+- 계약을 읽고 고쳐 쓰는 일(저장, 어휘 추가)은 한 잠금 안에서 한다: 프로젝트 계약은 그 프로젝트 잠금, 전역 계약은 전역 계약 폴더 잠금. 동시에 더한 어휘가 서로를 지우지 않는다.
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
 - **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
@@ -271,6 +272,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 게이트웨이·앱 재시작 | `running` 실행은 `interrupted`. 인박스(입력 필요)에 재개 버튼. 완료된 단계는 다시 돌지 않음 |
 | 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도. 버전 폴더는 생겼는데 로그 줄이 붙기 전에 끊겼으면 그 폴더는 버전이 아니다: 같은 번호를 다시 만들 때 치우고 `doctor --reindex`는 보고만 한다 |
 | 로그 쓰기 도중 끊김 | 파일 끝의 줄바꿈 없는 줄과 `txn_len`보다 짧은 마지막 묶음은 없던 것으로 읽고, 다음 쓰기가 잠금 안에서 잘라낸다. 끝이 아닌 곳의 손상(읽을 수 없는 줄, 건너뛴 번호)은 재생을 멈추는 오류다 |
+| 로그에 붙이다 실패 (디스크에 내리지 못함 포함) | 붙인 바이트를 걷어내고 그 쓰기를 실패로 돌린다. 만든 버전 폴더도 치운다. 폴더 없는 버전이 로그에 남지 않는다 |
+| 전역 계약 저장 도중 끊김, 또는 읽을 수 없는 프로젝트 | 전역 계약 변경은 의도 기록(`config/contracts/.journal.json`) → 전역 파일 → 프로젝트마다 `contract.changed` 줄 순서로 쓴다. 의도 기록이 확정 지점이다. 줄을 남기지 못한 프로젝트만 기록에 남고(나머지 프로젝트는 반영된다), 다음 전역 계약 쓰기·게이트웨이 기동·`doctor`가 이어서 끝낸다. 같은 줄은 프로젝트마다 한 번만 남는다. 저장 결과의 `pending_projects`가 남은 프로젝트다 |
 | DB와 파일 불일치 | `doctor --reindex`로 DB 재생성: 상태는 `state_log.jsonl`에서, 내용에서 뽑는 표는 파일에서(A절) |
 | 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
 | 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
@@ -364,7 +367,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 
-마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 비밀 값을 뜻하는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
+마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 이름이 비밀 값을 뜻하는 말로 끝나는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등. `access_token`은 가리고 `tokens`·`token_count`는 가리지 않는다)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
 
 ## K. 리서치 브라우저 도구 (읽기 전용)
 

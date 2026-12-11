@@ -122,6 +122,28 @@ def test_a_failure_after_the_folder_was_written_removes_the_folder(acme, monkeyp
     assert [item["version"] for item in versions.list_versions(acme)] == [1]
 
 
+def test_a_log_append_that_fails_at_fsync_leaves_no_phantom_version(acme, monkeypatch):
+    """발견 2: 줄을 다 쓴 뒤 디스크에 내리다 실패하면 저장은 실패로 돌아가고, 폴더도 줄도 남지 않는다."""
+    import os
+
+    versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
+    log_before = layout.state_log_file("acme").read_bytes()
+    real_fsync = os.fsync
+
+    def failing_fsync(descriptor):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError):
+        versions.save_draft(acme, AGENT, artifact_type="brief", title="두 번째", data=brief_data())
+    monkeypatch.setattr(os, "fsync", real_fsync)
+
+    assert layout.state_log_file("acme").read_bytes() == log_before
+    assert [item["version"] for item in versions.list_versions(acme)] == [1]  # 다음 접근이 유령 버전을 되살리지 않는다
+    assert versions.verify(acme) == []
+    assert len(list((layout.workspace_dir("acme") / "artifacts" / "brief").glob("*/v*"))) == 1
+
+
 def test_a_folder_left_by_a_crash_before_the_log_line_is_not_a_version(acme):
     first = versions.save_draft(acme, AGENT, artifact_type="brief", title="가을 브리프", data=brief_data())
     orphan = layout.version_dir("acme", "brief", first["artifact_id"], 2)
