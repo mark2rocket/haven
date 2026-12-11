@@ -17,9 +17,9 @@ def catalog() -> list[dict]:
 
 @cache
 def _registry() -> dict[str, Playbook]:
-    from . import brief_create, tracking_build
+    from . import brief_create, research_run, tracking_build
 
-    implementations = {"brief.create": brief_create.STEPS, "tracking.build": tracking_build.STEPS}
+    implementations = {"brief.create": brief_create.STEPS, "research.run": research_run.STEPS, "tracking.build": tracking_build.STEPS}
     registry = {}
     for entry in catalog():
         bound = implementations[entry["id"]]

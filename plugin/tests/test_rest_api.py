@@ -103,7 +103,10 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
         assert entry["produces"] == [item.strip("` ") for item in produces.split(",")]
         expected = [] if requires == "—" else [{"type": requires.split("`")[1], "state": "approved"}]
         assert entry["requires"] == expected
-        assert [step["type"] for step in entry["steps"]].count("gate") == 1 and entry["steps"][-1]["type"] == "gate"
+        # 게이트 유형(C.2)을 만드는 플레이북은 승인 게이트 하나로 끝나고, 비게이트 유형만 만드는 플레이북에는 게이트가 없다.
+        gated = any(enums.is_gate_type(name) for name in entry["produces"])
+        types = [step["type"] for step in entry["steps"]]
+        assert types.count("gate") == (1 if gated else 0) and (types[-1] == "gate") == gated
         assert playbooks.find(entry["id"]).version == entry["version"]
 
 

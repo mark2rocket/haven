@@ -201,7 +201,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - **게이트**: 그 단계가 가리키는 버전마다 승인 카드를 만든다. 이미 승인된 버전은 카드를 만들지 않고, 전부 승인돼 있으면 멈추지 않고 지나간다. 카드가 여러 장이면 전부 승인돼야 이어지고(일부만 승인되면 계속 기다린다), 하나라도 수정 요청이면 그때 되돌아간다. 승인된 카드의 버전은 그대로 유효하다. 승인받을 버전을 하나도 내지 않은 게이트는 지나가지 않고 입력 필요(`error`)로 멈춘다(전부 이미 승인된 게이트와 다르다). 같은 카드를 기다리는 실행이 여럿이면(승인 전에 같은 루틴이 다시 뜬 경우) 결정은 그 실행 모두에 닿는다. 결정이 났는데 플레이북 정의가 사라졌거나 버전이 달라진 실행은 `failed`로 끝난다(승인된 버전은 그대로 유효하다).
 - **건너뛰기**는 플레이북이 `skippable: true`로 선언한 단계만 된다. `code` 검사와 `gate`는 건너뛸 수 없다.
 - `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다. 자동 승인은 어떤 `origin`에도 없다.
-- `call` 단계의 연동 권한은 그 단계에 선언된 `agent`의 권한으로 확인한다(무인 실행도 같다).
+- `call` 단계의 연동 권한은 그 단계에 선언된 `agent`(따로 적지 않으면 플레이북의 담당)의 권한으로 확인한다(무인 실행도 같다). 단계를 몰고 있는 작업자의 프로필과는 무관하다.
 - **취소된 실행의 승인 카드는 남는다.** 카드는 실행이 아니라 산출물 버전의 것이다. 실행이 취소돼도 그 카드는 인박스에 `run_id`가 `null`인 `approval` 항목으로 남고, 승인하면 그 버전이 유효해진다(취소된 실행은 다시 살아나지 않는다). 버리려면 수정 요청으로 닫거나 새 버전의 카드로 대체한다.
 - 정체 감지와 정체 재시도(표의 마지막 줄)의 규칙은 C.1의 "정체 판정"에 있다.
 
@@ -220,9 +220,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
 | `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가 들어 있다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이 들어 있다.
 
 - `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
+- `research.run`: `scope`(judge, 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 리서처가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다.
+  - `fetch`의 권한은 플레이북의 담당(리서처)의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
+  - `verify`: 사실의 인용구가 가리킨 증거 각각의 스냅샷에 있으면 그 증거를 L2로 올린다. 통과하지 못한 사실은 `open_questions`로 내리고(`demoted.from=fact`, 까닭), 그 사실을 근거로 든 추론도 내린다(`demoted.from=inference`). 다시 쓰게 하지 않는다(재시도 예산을 쓰지 않는다).
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
 
 ## D. 해시 규격
