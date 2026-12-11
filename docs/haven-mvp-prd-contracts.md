@@ -180,9 +180,26 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `evidence_rules.json` | 등급 규칙, 대조 정규화, 스냅샷 규격 | 전역 |
 | `brand_kit.json` | 로고, 폰트, 색, 세이프존, 톤 규칙, 금지어, 기준 예시 | 프로젝트 |
 
-- 모든 계약에 `version`(정수)이 있다. 프로젝트 파일은 전역 파일을 키 단위로 덮어쓴다.
-- 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`).
-- 각 계약의 JSON 스키마는 M0에서 이 절에 추가한다.
+- **계약 이름 Enum (전부)**: `brief | channel_vocab | naming_rules | utm_rules | evidence_rules | brand_kit`. API 경로, 어휘 참조, `contract_versions`의 키로 쓴다. 파일 이름은 위 표와 같다. **범위 Enum (전부)**: `global | project`.
+- 모든 계약에 `version`(정수)이 있다. 저장할 때 Haven이 1씩 올린다. 전역 파일(`config/contracts/`)이 없으면 배포된 기본값을 전역으로 쓴다.
+- 프로젝트 파일은 전역 파일을 키 단위로 덮어쓴다: 객체는 키마다 합치고, 값이 `null`이면 그 키를 지우고, 그 밖(배열·문자열·수)은 통째로 바꾼다. 어휘 표는 코드가 키인 객체(`{ "<코드>": { "label" } }`)라서 프로젝트가 값 하나만 더하거나 뺄 수 있다. 스키마 검증은 병합한 결과에 한다.
+- `data.json`의 `contract_versions`는 `{ "<계약 이름>": { "global": n, "project": n } }`이고 저장할 때 Haven이 채운다. 그 범위에 파일이 없으면 `null`이다(전역 파일이 없으면 기본값의 버전).
+- **어휘 참조**: `<계약 이름>#<json_pointer>` (예: `naming_rules#/codes/channel/meta`). 버전을 저장할 때 그 내용이 쓴 어휘 참조를 `vocab_refs`로 기록한다.
+- 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
+- **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
+- **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
+- 네이밍 규칙 추론: 이름 예시(한 줄에 하나 또는 CSV의 첫 열)에서 구분자, 토큰 수와 순서, 대소문자, 한글 여부, 자리별 종류(날짜·일련번호·코드·자유값)를 뽑아 제안으로 돌려준다. 맞지 않은 예시는 목록으로 알린다. 사용자가 확인한 뒤 계약으로 저장한다.
+
+**계약 JSON 스키마** — 원본은 `plugin/haven_marketing/contracts/schemas/<계약 이름>.schema.json`이고 기본값은 `contracts/defaults/<파일>`이다. 아래는 요약이다.
+
+| 계약 | 키 |
+|---|---|
+| `brief` | 브리프 `data.json`의 JSON 스키마 자체다. `goal{statement, kpi, target}`, `period{start, end}`, `budget{amount(정수), currency}`, `market`, `constraints[]`. 기본값의 통화·시장은 `KRW`·`KR` |
+| `channel_vocab` | 코드 표 `channels`, `targeting_keys`, `placements`(채널 → 게재위치), `bid_strategies`, `cta`. `text_limits`(채널 → 게재위치 → 필드 → 최대 글자 수) |
+| `naming_rules` | `separator`(`_`, `-`, `.`, 세로선 가운데 하나), `case`(`lower`, `upper`, `any`), `charset`(`ascii`, `ascii_korean`), `levels`(단계 `campaign`·`ad_set`·`ad` → 토큰 순서), `tokens`(토큰 → `kind`: `code`, `free`, `date`, `creative_code`, `seq`), `codes`(토큰 → 코드 표), `creative_code{prefix, digits}`(소재 코드 = 접두 + 일련번호) |
+| `utm_rules` | `source_medium`(source → 그 source에 허용된 medium), `required_params[]`, `encoding{case, space}` |
+| `evidence_rules` | `levels`(증거 종류 → 사건 `failed`·`saved`·`matched`·`confirmed` → 등급), `match{normalize[], min_quote_chars, numbers_must_be_in_quote}`, `snapshot{files[], hash}`. 값은 L절의 증거 대조 규칙과 같다 |
+| `brand_kit` | `logo{file, placement}`, `fonts{heading, body}`, `colors{primary, secondary, background, text}`, `safe_zone{top_pct, right_pct, bottom_pct, left_pct}`, `tone_rules[]`, `banned_words[]`, `reference_examples[]` |
 
 **고정 목록** (Haven이 배포하는 `catalog.json`, 사용자가 바꾸지 않는다)
 - `angle_type`: `problem | benefit | proof | comparison | story | offer | how_to | trend`

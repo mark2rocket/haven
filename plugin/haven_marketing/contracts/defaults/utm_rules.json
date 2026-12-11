@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "source_medium": {
+    "meta": {"paid_social": {}},
+    "google": {"cpc": {}, "display": {}},
+    "naver": {"cpc": {}, "display": {}},
+    "kakao": {"paid_social": {}, "display": {}},
+    "newsletter": {"email": {}}
+  },
+  "required_params": ["utm_source", "utm_medium", "utm_campaign"],
+  "encoding": {"case": "lower", "space": "-"}
+}

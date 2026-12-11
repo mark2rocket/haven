@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:artifact:utm_table",
+  "title": "UTM 표 data.json: 랜딩 주소마다 붙이는 UTM 값과 최종 주소",
+  "type": "object",
+  "required": ["schema_version", "playbook_version", "contract_versions", "brief_id", "rows"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "playbook_version": {"type": "string", "minLength": 1},
+    "contract_versions": {"type": "object"},
+    "brief_id": {"type": ["string", "null"], "description": "연결 키: 이 표가 따르는 브리프 산출물"},
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["landing_url", "utm_source", "utm_medium", "final_url"],
+        "additionalProperties": false,
+        "properties": {
+          "landing_url": {"type": "string", "pattern": "^https://"},
+          "utm_source": {"type": "string"},
+          "utm_medium": {"type": "string"},
+          "utm_campaign": {"type": ["string", "null"]},
+          "utm_content": {"type": ["string", "null"]},
+          "utm_term": {"type": ["string", "null"]},
+          "final_url": {"type": "string", "pattern": "^https://"},
+          "creative_code": {"type": ["string", "null"], "description": "연결 키: 이 줄이 가리키는 소재"}
+        }
+      }
+    }
+  }
+}

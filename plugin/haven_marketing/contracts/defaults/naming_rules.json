@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "separator": "_",
+  "case": "lower",
+  "charset": "ascii",
+  "levels": {
+    "campaign": ["brand", "channel", "objective", "date"],
+    "ad_set": ["audience", "placement", "date"],
+    "ad": ["creative_code", "format", "date"]
+  },
+  "tokens": {
+    "brand": {"kind": "free"},
+    "channel": {"kind": "code"},
+    "objective": {"kind": "code"},
+    "audience": {"kind": "free"},
+    "placement": {"kind": "code"},
+    "creative_code": {"kind": "creative_code"},
+    "format": {"kind": "code"},
+    "date": {"kind": "date", "format": "YYMMDD"}
+  },
+  "codes": {
+    "channel": {
+      "meta": {"label": "Meta"},
+      "google": {"label": "Google"},
+      "naver": {"label": "네이버"},
+      "kakao": {"label": "카카오"}
+    },
+    "objective": {
+      "conv": {"label": "전환"},
+      "traffic": {"label": "유입"},
+      "aware": {"label": "인지"},
+      "lead": {"label": "리드"},
+      "app": {"label": "앱 설치"}
+    },
+    "placement": {
+      "feed": {"label": "피드"},
+      "story": {"label": "스토리"},
+      "reels": {"label": "릴스"},
+      "search": {"label": "검색"},
+      "display": {"label": "디스플레이"}
+    },
+    "format": {
+      "img": {"label": "이미지"},
+      "vid": {"label": "영상"}
+    }
+  },
+  "creative_code": {"prefix": "cr", "digits": 4}
+}

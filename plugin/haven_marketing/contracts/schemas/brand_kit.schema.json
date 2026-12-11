@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:contract-schema:brand_kit",
+  "title": "brand_kit.json: 로고, 폰트, 색, 세이프존, 톤 규칙, 금지어, 기준 예시",
+  "type": "object",
+  "required": [
+    "version",
+    "logo",
+    "fonts",
+    "colors",
+    "safe_zone",
+    "tone_rules",
+    "banned_words",
+    "reference_examples"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "logo": {
+      "type": "object",
+      "required": [
+        "file",
+        "placement"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "placement": {
+          "enum": [
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right"
+          ]
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "required": [
+        "heading",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "heading": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "colors": {
+      "type": "object",
+      "required": [
+        "primary",
+        "secondary",
+        "background",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "primary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "secondary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "safe_zone": {
+      "type": "object",
+      "required": [
+        "top_pct",
+        "right_pct",
+        "bottom_pct",
+        "left_pct"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "top_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "right_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "bottom_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "left_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      }
+    },
+    "tone_rules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "banned_words": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "reference_examples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
