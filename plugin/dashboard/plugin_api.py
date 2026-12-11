@@ -238,7 +238,7 @@ def get_inbox(project: str | None = None):
     if project is not None:
         projects.load(project)
     reconcile(rest.board())
-    return {"items": inbox.items(project)}
+    return {"items": inbox.items(project), "unread": inbox.unread(project)}
 
 
 def _decided(project: str, approval_id: str, result: dict) -> dict:

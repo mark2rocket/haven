@@ -1,9 +1,10 @@
-"""인박스(부록 B의 InboxItem, C.1): 사람의 차례인 것들. 저장하지 않고 승인 카드와 실행 상태에서 그때그때 뽑는다."""
+"""인박스(부록 B의 InboxItem, C.1): 사람의 차례인 것들(`items`)과 완료·안 읽음(`unread`, PRD §6.1).
+저장하지 않고 승인 카드·실행 상태·버전 상태에서 그때그때 뽑는다."""
 from __future__ import annotations
 
 import json
 
-from .. import playbooks, settings
+from .. import enums, playbooks, settings
 from ..state import projects
 from ..state.workspace import Workspace
 from . import records
@@ -64,6 +65,28 @@ def items(project: str | None = None) -> list[dict]:
                 "actions": ["retry-step", *(["skip-step"] if _skippable(run) else []), "cancel"], "since": row["stalled_since"],
                 "stall": {"step_type": _step_type(run), "threshold_seconds": _threshold(run)},
             })
+    return sorted(found, key=lambda item: item["since"])
+
+
+def unread(project: str | None = None) -> list[dict]:
+    """완료·안 읽음: 승인이 필요 없는 유형의 `checked` 버전 가운데 아직 열어 보지 않은 것(오래된 것부터).
+    보관한 산출물은 뺀다. 내 차례가 아니므로 알림을 보내지 않는다."""
+    types = enums.values("non_gate_artifact_type")
+    found: list[dict] = []
+    for meta in projects.list_all():
+        slug = meta["slug"]
+        if project is not None and slug != project:
+            continue
+        with Workspace(slug).read() as db:
+            rows = db.execute(
+                "SELECT v.artifact_id, v.version, v.run_id, v.created_at, a.type, a.title FROM artifact_version v"
+                " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
+                " WHERE v.project_id=? AND v.status='checked' AND v.read_at IS NULL AND a.archived=0"
+                f" AND a.type IN ({','.join('?' * len(types))}) ORDER BY v.created_at, v.artifact_id, v.version",
+                (slug, *types),
+            ).fetchall()
+        found.extend({"project_id": slug, "artifact_id": row["artifact_id"], "version": row["version"], "type": row["type"],
+                      "title": row["title"], "run_id": row["run_id"], "since": row["created_at"]} for row in rows)
     return sorted(found, key=lambda item: item["since"])
 
 

@@ -288,6 +288,29 @@ def test_the_board_lists_every_run_with_its_inbox_tag_and_what_it_made(api, web,
     assert api.get("/projects/nope/board", status=404)["error"]
 
 
+def test_a_finished_research_shows_up_as_done_unread_until_it_is_opened(api, web, acme, board):
+    """AC4: 리서치 완료물은 내 차례(`items`)가 아니라 완료·안 읽음(`unread`)에만 나타나고, 열면 사라진다."""
+    brief = api.get("/inbox")
+    assert (brief["items"], brief["unread"]) == ([], []), "승인된 브리프는 게이트 유형이라 완료·안 읽음에 오지 않는다"
+    run_id, _ = researched()
+
+    listed = api.get("/inbox")
+    assert listed["items"] == []
+    (item,) = listed["unread"]
+    made = api.get(f"/artifacts/{item['artifact_id']}/versions/1")
+    assert (made["type"], made["status"], made["read_at"]) == ("research", "checked", None)
+    assert item == {"project_id": "acme", "artifact_id": made["artifact_id"], "version": 1, "type": "research",
+                    "title": made["title"], "run_id": run_id, "since": made["created_at"]}
+    api.post("/projects", {"slug": "other", "name": "다른 프로젝트"})
+    assert api.get("/inbox", project="other")["unread"] == [] and len(api.get("/inbox", project="acme")["unread"]) == 1
+
+    api.post(f"/artifacts/{item['artifact_id']}/archive")
+    assert api.get("/inbox")["unread"] == [], "보관한 산출물은 뺀다"
+    api.post(f"/artifacts/{item['artifact_id']}/archive", {"archived": False})
+    api.post(f"/artifacts/{item['artifact_id']}/versions/1/read")
+    assert api.get("/inbox")["unread"] == []
+
+
 def test_threads_are_listed_along_the_three_chat_axes(api, acme):
     api.post("/projects", {"slug": "other", "name": "다른 프로젝트"})
     brief = approved_brief(acme)

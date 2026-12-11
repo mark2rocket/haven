@@ -201,9 +201,16 @@ assert (card["status"], card["tag"], card["agent"], [made["type"] for made in ca
 print("칸반 뷰: 완료 · 산출물 research v1")' "$research_run"
 api GET "/inbox?project=$project" | python3 -c '
 import json, sys
-assert json.load(sys.stdin)["body"]["items"] == []
-print("인박스: 비어 있다(승인 카드 없음). 산출물 목록의 완료·안 읽음에 나타난다")'
+inbox = json.load(sys.stdin)["body"]
+assert inbox["items"] == [], inbox["items"]
+(unread,) = inbox["unread"]
+assert (unread["artifact_id"], unread["version"], unread["type"], unread["run_id"]) == (sys.argv[1], 1, "research", sys.argv[2]), unread
+print("인박스: 내 차례는 비어 있고(승인 카드 없음) 완료·안 읽음에 research v1 한 건")' "$research_artifact" "$research_run"
 api POST "/artifacts/$research_artifact/versions/1/read" | pick read_at >/dev/null
+api GET "/inbox?project=$project" | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["body"]["unread"] == []
+print("열어 읽음 처리하면 완료·안 읽음에서 빠진다")'
 api GET "/projects/$project/trust" | python3 -c '
 import json, sys
 trust = json.load(sys.stdin)["body"]
