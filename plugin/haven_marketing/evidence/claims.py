@@ -1,11 +1,10 @@
 """주장과 증거의 관계를 읽는다(부록 B의 Claim, L의 신뢰 지표). 원본은 리서치 버전의 data.json 이고 저장하지 않는다."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 
 from .. import enums
-from ..state import layout, versions
+from ..state import layout, log, versions
 from ..state.workspace import Workspace
 from . import store
 
@@ -48,11 +47,8 @@ def checks(project: str, run_id: str | None) -> dict:
         passed = db.execute("SELECT COUNT(*) FROM step_result WHERE project_id=? AND run_id=? AND type IN ('judge', 'code')"
                             " AND status='succeeded'", (project, run_id)).fetchone()[0]
     failures, items = 0, []
-    path = layout.state_log_file(project)
-    for raw in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
-        if '"check.failed"' not in raw:
-            continue
-        line = json.loads(raw)
+    lines, _ = log.read_from(layout.state_log_file(project), 0, 0)
+    for line in lines:
         if line["action"] != "check.failed" or line["run_id"] != run_id:
             continue
         failures += 1
