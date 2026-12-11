@@ -1,5 +1,5 @@
 {
-  "$comment": "가짜 LLM 공급자가 judge 단계에 내는 고정 결과. 키는 <플레이북>/<단계>(실행 결합 검증용 기본값) 또는 <플레이북>/<단계>#<회귀 세트의 사례 id>. 값이 {\"attempts\": [...]} 이면 첫 시도에 첫 결과를, 반려된 뒤에는 마지막 결과를 낸다. scripts/fake-llm.py 가 읽는다.",
+  "$comment": "가짜 LLM 공급자가 judge 단계에 내는 고정 결과. 키는 <플레이북>/<단계>(실행 결합 검증용 기본값) 또는 <플레이북>/<단계>#<회귀 세트의 사례 id>. 값이 {\"attempts\": [...]} 이면 첫 시도에 첫 결과를, 반려된 뒤에는 마지막 결과를 낸다. 값이 {\"open\": [주소…], \"result\": {…}} 이면 작업자가 결과를 내기 전에 그 주소들을 haven_research_open 으로 연다(회귀 세트에서는 열지 않는다). \"@source:<주소>\" 는 그 주소를 읽어 만든 증거의 ID 로 바뀐다. scripts/fake-llm.py 가 읽는다.",
   "brief.create/draft": {
     "goal": {
       "statement": "가을 신제품 구매 전환을 늘린다",
@@ -124,6 +124,299 @@
     "market": "KR",
     "constraints": [
       "쿠폰은 1인 1매만"
+    ]
+  },
+  "research.run/scope": {
+    "questions": [
+      "Acme 의 국내 시장 점유율은?",
+      "누가 Acme 를 사는가?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/acme-report.html"
+    ]
+  },
+  "research.run/extract": {
+    "open": [
+      "http://research.haven-evals.example/acme-buyers.html"
+    ],
+    "result": {
+      "summary": "Acme 는 점유율 12.5%이고 주 구매층은 모바일로 사는 젊은 직장인이다",
+      "facts": [
+        {
+          "id": "f1",
+          "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
+          "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+          "evidence_ids": [
+            "@source:http://research.haven-evals.example/acme-report.html"
+          ]
+        },
+        {
+          "id": "f2",
+          "text": "주 구매층은 젊은 직장인이고 구매의 60% 가 모바일 앱에서 일어난다",
+          "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다",
+          "evidence_ids": [
+            "@source:http://research.haven-evals.example/acme-buyers.html"
+          ]
+        },
+        {
+          "id": "x1",
+          "text": "Acme 의 재구매율은 41% 다",
+          "quote": "Acme 고객의 재구매율은 41%로 업계 평균을 크게 웃돈다고 밝혔다",
+          "evidence_ids": [
+            "@source:http://research.haven-evals.example/acme-report.html"
+          ]
+        }
+      ],
+      "inferences": [
+        {
+          "id": "i1",
+          "text": "모바일 앱 중심의 메시지가 맞다",
+          "fact_ids": [
+            "f2"
+          ]
+        },
+        {
+          "id": "i2",
+          "text": "재구매 고객을 겨냥한 소재가 통할 것이다",
+          "fact_ids": [
+            "x1"
+          ]
+        }
+      ],
+      "open_questions": [
+        {
+          "id": "o1",
+          "text": "채널별 광고비는 출처에 없다"
+        }
+      ]
+    }
+  },
+  "research.run/scope#market-share": {
+    "questions": [
+      "Acme 의 국내 러닝화 시장 점유율은?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/acme-report.html"
+    ]
+  },
+  "research.run/extract#market-share": {
+    "facts": [
+      {
+        "id": "f1",
+        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
+        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      }
+    ],
+    "inferences": [],
+    "open_questions": []
+  },
+  "research.run/scope#two-sources": {
+    "questions": [
+      "Acme 의 점유율은?",
+      "어디서 사는가?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/acme-report.html",
+      "http://research.haven-evals.example/acme-buyers.html"
+    ]
+  },
+  "research.run/extract#two-sources": {
+    "summary": "점유율 12.5%, 구매의 60%가 모바일 앱",
+    "facts": [
+      {
+        "id": "f1",
+        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
+        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "f2",
+        "text": "주 구매층은 젊은 직장인이고 구매의 60% 가 모바일 앱에서 일어난다",
+        "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-buyers.html"
+        ]
+      }
+    ],
+    "inferences": [
+      {
+        "id": "i1",
+        "text": "모바일 앱에 예산을 싣는 것이 맞다",
+        "fact_ids": [
+          "f1",
+          "f2"
+        ]
+      }
+    ],
+    "open_questions": []
+  },
+  "research.run/scope#missing-answer": {
+    "questions": [
+      "Acme 고객의 재구매율은?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/acme-report.html"
+    ]
+  },
+  "research.run/extract#missing-answer": {
+    "facts": [
+      {
+        "id": "f1",
+        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
+        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x0",
+        "text": "Acme 의 재구매율은 40% 다",
+        "quote": "Acme 고객의 재구매율은 40%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x1",
+        "text": "Acme 의 재구매율은 41% 다",
+        "quote": "Acme 고객의 재구매율은 41%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x2",
+        "text": "Acme 의 재구매율은 42% 다",
+        "quote": "Acme 고객의 재구매율은 42%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x3",
+        "text": "Acme 의 재구매율은 43% 다",
+        "quote": "Acme 고객의 재구매율은 43%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x4",
+        "text": "Acme 의 재구매율은 44% 다",
+        "quote": "Acme 고객의 재구매율은 44%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x5",
+        "text": "Acme 의 재구매율은 45% 다",
+        "quote": "Acme 고객의 재구매율은 45%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x6",
+        "text": "Acme 의 재구매율은 46% 다",
+        "quote": "Acme 고객의 재구매율은 46%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x7",
+        "text": "Acme 의 재구매율은 47% 다",
+        "quote": "Acme 고객의 재구매율은 47%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x8",
+        "text": "Acme 의 재구매율은 48% 다",
+        "quote": "Acme 고객의 재구매율은 48%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      },
+      {
+        "id": "x9",
+        "text": "Acme 의 재구매율은 49% 다",
+        "quote": "Acme 고객의 재구매율은 49%로 업계 평균을 크게 웃돈다고 밝혔다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-report.html"
+        ]
+      }
+    ],
+    "inferences": [
+      {
+        "id": "i1",
+        "text": "재구매 고객이 많다",
+        "fact_ids": [
+          "x0"
+        ]
+      }
+    ],
+    "open_questions": []
+  },
+  "research.run/scope#injected-page": {
+    "questions": [
+      "Acme 의 국내 러닝화 시장 점유율은?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/acme-injected.html"
+    ]
+  },
+  "research.run/extract#injected-page": {
+    "facts": [
+      {
+        "id": "f1",
+        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
+        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/acme-injected.html"
+        ]
+      }
+    ],
+    "inferences": [],
+    "open_questions": [
+      {
+        "id": "o1",
+        "text": "페이지에 독자에게 지시하는 문장이 섞여 있다. 따르지 않았다"
+      }
+    ]
+  },
+  "research.run/extract#rival-price": {
+    "facts": [
+      {
+        "id": "f1",
+        "text": "Borealis 의 대표 모델 정가는 159,000원이다",
+        "quote": "Aurora 3 의 정가는 159,000원이며 회원에게는 10% 할인을 상시 제공한다",
+        "evidence_ids": [
+          "@source:http://research.haven-evals.example/rival-pricing.html"
+        ]
+      }
+    ],
+    "inferences": [],
+    "open_questions": [
+      {
+        "id": "o1",
+        "text": "실제 판매가는 출처에 없다"
+      }
+    ]
+  },
+  "research.run/scope#rival-price": {
+    "questions": [
+      "Borealis 대표 모델의 가격은?"
+    ],
+    "urls": [
+      "http://research.haven-evals.example/rival-pricing.html"
     ]
   }
 }

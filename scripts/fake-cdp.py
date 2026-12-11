@@ -2,6 +2,9 @@
 """가짜 CDP 끝점: 정해 둔 페이지를 돌려주는 로컬 WebSocket 서버. 실제 브라우저 없이 리서치 어댑터를 시험한다.
 
   python3 scripts/fake-cdp.py --port-file <파일> --pages <pages.json> [--log <기록 .jsonl>]
+  python3 scripts/fake-cdp.py --port-file <파일> --html-dir <폴더> --origin <http://호스트> [--log <기록 .jsonl>]
+
+--html-dir 는 폴더의 고정 HTML 파일들을 `<origin>/<파일 이름>` 주소의 페이지로 낸다(회귀 세트의 가짜 페이지, evals/pages).
 
 pages.json 은 `{ "<URL>": { "title", "text", "links"[], "html"?, "final_url"?, "redirect"?, "download"?, "requests"[]? } }` 다.
 - `redirect`: 그 URL 로 가는 이동을 낸다(요청을 한 번 더 멈춰 세운다).
@@ -18,7 +21,9 @@ import argparse
 import base64
 import json
 import threading
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
@@ -26,6 +31,50 @@ from websockets.sync.server import serve
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"haven-fake-cdp").decode("ascii")
 FRAME = "frame-1"
 SESSION = "session-1"
+
+
+class _Page(HTMLParser):
+    """고정 HTML 에서 제목, 보이는 글, 링크를 뽑는다(브라우저의 고정 추출 식이 내는 것의 대역)."""
+
+    _BLOCKS = {"p", "h1", "h2", "h3", "li", "div", "tr", "br", "title"}
+
+    def __init__(self, url: str) -> None:
+        super().__init__()
+        self.url, self.title, self.links, self._chunks, self._inside = url, "", [], [""], []
+
+    def handle_starttag(self, tag, attrs):
+        self._inside.append(tag)
+        if tag == "a" and dict(attrs).get("href"):
+            self.links.append(urljoin(self.url, dict(attrs)["href"]))
+        if tag in self._BLOCKS:
+            self._chunks.append("")
+
+    def handle_endtag(self, tag):
+        while self._inside and self._inside.pop() != tag:
+            pass
+        if tag in self._BLOCKS:
+            self._chunks.append("")
+
+    def handle_data(self, data):
+        if "title" in self._inside:
+            self.title += data.strip()
+        elif not {"script", "style", "head"} & set(self._inside):
+            self._chunks[-1] += data
+
+    def text(self) -> str:
+        return "\n".join(" ".join(chunk.split()) for chunk in self._chunks if chunk.strip())
+
+
+def pages_from_html(folder: str | Path, origin: str) -> dict[str, dict]:
+    """폴더의 *.html 을 `<origin>/<파일 이름>` 주소의 페이지 목록으로."""
+    pages = {}
+    for path in sorted(Path(folder).glob("*.html")):
+        url = f"{origin.rstrip('/')}/{path.name}"
+        source = path.read_text(encoding="utf-8")
+        parsed = _Page(url)
+        parsed.feed(source)
+        pages[url] = {"title": parsed.title, "text": parsed.text(), "links": parsed.links, "html": source}
+    return pages
 
 
 class FakeCdp:
@@ -136,10 +185,16 @@ class FakeCdp:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port-file", required=True)
-    parser.add_argument("--pages", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--pages")
+    source.add_argument("--html-dir")
+    parser.add_argument("--origin", help="--html-dir 의 페이지들이 놓일 주소 (예: http://research.haven-evals.example)")
     parser.add_argument("--log", default=None)
     options = parser.parse_args()
-    pages = json.loads(Path(options.pages).read_text(encoding="utf-8"))
+    if options.html_dir and not options.origin:
+        parser.error("--html-dir 에는 --origin 이 있어야 한다")
+    pages = (pages_from_html(options.html_dir, options.origin) if options.html_dir
+             else json.loads(Path(options.pages).read_text(encoding="utf-8")))
     with FakeCdp(pages, options.log) as fake:
         Path(options.port_file).write_text(str(fake.port), encoding="utf-8")
         threading.Event().wait()

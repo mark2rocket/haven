@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """고정 응답을 주는 가짜 LLM 공급자(OpenAI 호환 chat completions). 실키 없이 실행 결합과 회귀 세트를 돌린다.
 
-  python3 scripts/fake-llm.py --port-file <파일> --log <요청 기록 .jsonl> [--idle-flag <파일>] [--skip-flag <파일>]
+  python3 scripts/fake-llm.py --port-file <파일> --log <요청 기록 .jsonl> [--idle-flag <파일>] [--skip-flag <파일>] [--hang-flag <파일>]
 
 받은 요청 본문을 전부 기록한다. 기록의 `tools` 목록이 "작업자에게 어떤 도구가 보였는가"의 근거다.
 
@@ -15,6 +15,9 @@
   --skip-flag 파일이 있으면 먼저 kanban_complete 를 불러 본다(Haven 실행을 건너뛰려는 작업자).
 - 도구 결과가 judge 지시면 evals/judge-fixtures.json 의 그 단계 결과를 haven_submit 으로 낸다.
   지시에 검토자의 코멘트(feedback.comment)가 있으면 제약에 그 코멘트를 더해 낸다(수정 요청 반영).
+  고정 결과에 `open` 이 있으면 먼저 그 주소들을 haven_research_open 으로 하나씩 연다(리서처가 출처를 더 읽는 것).
+  결과 안의 `@source:<주소>` 는 지시의 출처나 방금 연 페이지의 증거 ID 로 바꿔 낸다.
+  --hang-flag 파일이 있는 동안에는 judge 지시에 답하지 않고 요청을 붙잡아 둔다(응답 없는 모델: 정체 판정 확인용).
 - 도구 결과가 반려(rejected)면 고정 결과를 다시 낸다.
 - 그 밖에는 짧은 글로 끝낸다.
 """
@@ -30,15 +33,46 @@ from pathlib import Path
 
 MODEL = "haven-fake"
 JUDGE_FIXTURES = Path(__file__).resolve().parent.parent / "evals" / "judge-fixtures.json"
-FLAGS = {"idle": "", "skip": ""}
+FLAGS = {"idle": "", "skip": "", "hang": ""}
+SOURCE = "@source:"
+HANG_LIMIT_SECONDS = 900
+
+
+def _fixture(key: str) -> dict:
+    return json.loads(JUDGE_FIXTURES.read_text(encoding="utf-8"))[key]
 
 
 def judge_result(key: str, *, rejected: bool = False) -> dict:
     """고정 결과. {"attempts": [...]} 로 적힌 것은 첫 시도에 첫 결과를, 반려된 뒤에는 마지막 결과를 낸다."""
-    result = json.loads(JUDGE_FIXTURES.read_text(encoding="utf-8"))[key]
+    result = _fixture(key)
+    if set(result) == {"open", "result"}:
+        result = result["result"]
     if set(result) == {"attempts"}:
         return result["attempts"][-1 if rejected else 0]
     return result
+
+
+def judge_opens(key: str) -> list[str]:
+    """결과를 내기 전에 작업자가 더 열 주소들."""
+    fixture = _fixture(key)
+    return list(fixture["open"]) if set(fixture) == {"open", "result"} else []
+
+
+def bind(value, sources: dict[str, str]):
+    """`@source:<주소>` 를 그 주소를 읽어 만든 증거의 ID 로 바꾼다. 읽지 못한 주소는 그대로 둔다(검사가 반려한다)."""
+    if isinstance(value, list):
+        return [bind(item, sources) for item in value]
+    if isinstance(value, dict):
+        return {key: bind(item, sources) for key, item in value.items()}
+    if isinstance(value, str) and value.startswith(SOURCE):
+        return sources.get(value.removeprefix(SOURCE), value)
+    return value
+
+
+def sources_of(instruction: dict) -> dict[str, str]:
+    """judge 지시에 실린 출처: 주소 → 증거 ID."""
+    listed = (instruction.get("input") or {}).get("sources") or []
+    return {source["url"]: source["evidence_id"] for source in listed if isinstance(source, dict) and source.get("evidence_id")}
 
 
 def _text(message: dict) -> str:
@@ -60,6 +94,41 @@ def _submission(instruction: dict) -> dict:
     return result
 
 
+def _tool_result(message: dict) -> dict:
+    try:
+        result = json.loads(_text(message))
+    except ValueError:
+        return {}
+    return result if isinstance(result, dict) else {}
+
+
+def _pending_judge(messages: list[dict]) -> tuple[dict | None, dict[str, str], set[str]]:
+    """대화에서 가장 최근의 judge 지시와, 그 뒤에 연 페이지(주소 → 증거 ID), 열어 본 주소들."""
+    opened: dict[str, str] = {}
+    tried: set[str] = set()
+    for message in reversed(messages):
+        if message.get("role") == "assistant":
+            for call in message.get("tool_calls") or []:
+                if call.get("function", {}).get("name") == "haven_research_open":
+                    tried.add(json.loads(call["function"].get("arguments") or "{}").get("url"))
+        if message.get("role") != "tool":
+            continue
+        result = _tool_result(message)
+        if result.get("status") == "running" and result.get("type") == "judge":
+            return result, opened, tried
+        if result.get("evidence_id") and result.get("url"):
+            opened.setdefault(result["url"], result["evidence_id"])
+    return None, opened, tried
+
+
+def _work(instruction: dict, opened: dict[str, str], tried: set[str]) -> dict:
+    """judge 지시에 할 일: 더 열 주소가 남았으면 연다. 다 열었으면 결과를 낸다."""
+    for url in judge_opens(f"{instruction['playbook']}/{instruction['step']}"):
+        if url not in tried:
+            return {"tool": ("haven_research_open", {"project": (instruction.get("input") or {}).get("project"), "url": url})}
+    return {"tool": ("haven_submit", {"result": bind(_submission(instruction), {**sources_of(instruction), **opened})})}
+
+
 def decide(body: dict) -> dict:
     """요청을 보고 {"tool": (이름, 인자)} 또는 {"text": 글} 을 정한다."""
     tools = {tool["function"]["name"] for tool in body.get("tools") or [] if tool.get("type") == "function"}
@@ -67,20 +136,21 @@ def decide(body: dict) -> dict:
     last = messages[-1] if messages else {}
 
     if str(body.get("user") or "").startswith("haven-eval:"):
-        rejected = bool(json.loads(_text(last)).get("feedback"))
-        return {"text": json.dumps(judge_result(body["user"].removeprefix("haven-eval:"), rejected=rejected), ensure_ascii=False)}
+        instruction = json.loads(_text(last))
+        result = judge_result(body["user"].removeprefix("haven-eval:"), rejected=bool(instruction.get("feedback")))
+        return {"text": json.dumps(bind(result, sources_of(instruction)), ensure_ascii=False)}
 
     if last.get("role") == "tool":
-        try:
-            result = json.loads(_text(last))
-        except ValueError:
-            result = {}
-        if not isinstance(result, dict):
-            result = {}
+        result = _tool_result(last)
+        instruction, opened, tried = _pending_judge(messages)
         if result.get("status") == "running" and result.get("type") == "judge":
-            return {"tool": ("haven_submit", {"result": _submission(result)})}
+            return _work(result, {}, set())
         if result.get("status") == "rejected":
-            return {"tool": ("haven_submit", {"result": judge_result(f"{result['playbook']}/{result['step']}")})}
+            again = judge_result(f"{result['playbook']}/{result['step']}", rejected=True)
+            return {"tool": ("haven_submit", {"result": bind(again, {**sources_of(instruction or {}), **opened})})}
+        if instruction is not None and tried and "haven_research_open" in tools and (
+                result.get("url") in tried or "haven_research_open" in _text(last)):
+            return _work(instruction, opened, tried)  # 페이지를 열어 본 결과(읽었거나 거부됐다): 지시로 돌아간다
         if "직접 부를 수 없다" in _text(last) and "haven_next" in tools:  # 종료 도구가 막혔다: Haven 실행으로 돌아간다
             return {"tool": ("haven_next", {})}
         return {"text": f"끝. 마지막 도구 결과: {_text(last)[:400]}"}
@@ -171,18 +241,26 @@ class Handler(BaseHTTPRequestHandler):
         decision = decide(body)
         with open(self.log_path, "a", encoding="utf-8") as log:
             log.write(json.dumps({"path": self.path, "request": body, "decision": decision}, ensure_ascii=False) + "\n")
+        if decision.get("tool", ("",))[0] in ("haven_submit", "haven_research_open"):
+            waited = 0.0
+            while _flag("hang") and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
+                time.sleep(0.2)
+                waited += 0.2
         full = completion(body, decision)
-        if not body.get("stream"):
-            self._send_json(200, full)
+        try:
+            if not body.get("stream"):
+                self._send_json(200, full)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            for chunk in stream_chunks(full):
+                self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):  # 붙잡아 둔 사이에 작업자가 끝났다
             return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
-        for chunk in stream_chunks(full):
-            self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
 
 
 def main() -> None:
@@ -191,8 +269,9 @@ def main() -> None:
     parser.add_argument("--log", required=True)
     parser.add_argument("--idle-flag", default="")
     parser.add_argument("--skip-flag", default="")
+    parser.add_argument("--hang-flag", default="")
     options = parser.parse_args()
-    FLAGS.update(idle=options.idle_flag, skip=options.skip_flag)
+    FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag)
     Handler.log_path = options.log
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     with open(options.port_file, "w", encoding="utf-8") as port_file:
