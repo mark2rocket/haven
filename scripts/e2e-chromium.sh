@@ -126,6 +126,8 @@ PY
 
 say "3. 실제 Chromium 으로 공개 페이지를 읽는다 (https://example.com/)"
 curl -s -o /dev/null -m 15 https://example.com/ || fail "외부 접속이 없어 공개 페이지 읽기를 볼 수 없다"
+# 시험용 이름 풀이 규칙을 뺀다: 이제 Chromium 의 이름 풀이 규칙은 Haven 이 거는 주소 고정 하나뿐이다(그 고정으로도 읽힌다).
+hermes -p haven-researcher config set browser.chromium_args '["--no-sandbox"]' >/dev/null
 open_page "https://example.com/" | head -2
 evidence_id="$(api GET "/projects/$project/evidence" | pick evidence.1.id)"
 api GET "/evidence/$evidence_id" | python3 -c '

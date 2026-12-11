@@ -7,7 +7,7 @@
 # 가짜 CDP 끝점(scripts/fake-cdp.py)을 둔다. 그 끝점은 ego 연동의 끝점 설정으로 Haven 에 알려 준다: 운영자의 Aside·ego 에는
 # 붙지 않는다. 필요한 것: uv(가짜 CDP 의 websockets). 확인하는 것:
 #   1. 권한(AC 11): 권한 없는 에이전트(CMO)의 haven_research_open 은 거부되고 로그에 남는다. 차단 도메인도 그렇다.
-#      회수는 바로 통하고, 다시 주면 새 세션부터 읽힌다.
+#      회수는 바로 통하고, 다시 주면 새 세션부터 읽힌다(전부터 있던 세션을 이어서 부르면 not_yet 이다).
 #   2. research.run(AC 4·5): CMO가 시작 → 리서처 작업자가 질문을 정하고, 출처를 읽고, 페이지를 하나 더 열고, 사실을 낸다
 #      → 인용구가 스냅샷에 없는 사실과 거기 기댄 추론은 미확인으로 내려간다 → 게이트 없이 끝나 "완료·안 읽음"에 나타난다.
 #   3. 정체(AC 12): 모델이 응답하지 않으면 한 번 다시 시키고(Hermes 카드 reclaim), 그래도 그대로면 인박스에 stalled 카드가 생긴다.
@@ -134,7 +134,10 @@ ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\",
 echo "거부 3건이 로그에 남았고 브라우저는 아무 페이지도 열지 않았다"
 
 say "회수는 바로 통한다. 다시 주면 새 세션부터 읽힌다"
-ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\", \"url\": \"$origin/rival-pricing.html\"}" | head -2
+first_turn="$(ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\", \"url\": \"$origin/rival-pricing.html\"}" 2>&1)"
+echo "$first_turn" | head -2
+earlier_session="$(echo "$first_turn" | sed -n 's/^session_id: //p' | head -1)"
+[ -n "$earlier_session" ] || fail "첫 읽기의 세션 ID 를 알 수 없다"
 [ "$(log_count evidence.saved "line['agent'] == 'haven-researcher'")" = 1 ] || fail "권한 있는 리서처가 페이지를 읽지 못했다"
 api PUT /access '{"agent": "researcher", "connector_id": "ego_browser", "level": "none"}' | pick level
 ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\", \"url\": \"$origin/rival-pricing.html\"}" | head -2
@@ -142,9 +145,15 @@ ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\",
     || fail "회수한 뒤의 호출이 거부되지 않았다"
 [ "$(log_count evidence.saved)" = 1 ] || fail "회수한 뒤에 페이지가 읽혔다"
 api PUT /access '{"agent": "researcher", "connector_id": "ego_browser", "level": "read"}' | pick level
+# 권한을 받기 전에 시작한 세션을 이어서 부른다(다른 프로세스다: 세션의 시작은 그 프로젝트에 처음 이어진 때로 안다).
+require_gateway
+hermes -p haven-researcher chat --resume "$earlier_session" -q "HAVEN_CALL haven_research_open {\"project\": \"$project\", \"url\": \"$origin/rival-pricing.html\"}" --oneshot -Q | head -3
+[ "$(log_count tool.denied "line['agent'] == 'haven-researcher' and line['detail'].get('reason') == 'not_yet'")" = 1 ] \
+    || fail "권한을 받기 전에 시작한 세션의 호출이 not_yet 으로 거부되지 않았다"
+[ "$(log_count evidence.saved)" = 1 ] || fail "권한을 받기 전에 시작한 세션이 페이지를 읽었다"
 ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\", \"url\": \"$origin/rival-pricing.html\"}" | head -2
 [ "$(log_count evidence.saved)" = 2 ] || fail "다시 준 뒤의 새 세션이 페이지를 읽지 못했다"
-echo "access.changed $(log_count access.changed)줄 · 회수 직후 거부 · 다시 준 뒤 새 세션에서 읽음"
+echo "access.changed $(log_count access.changed)줄 · 회수 직후 거부 · 다시 준 뒤: 전부터 있던 세션은 not_yet, 새 세션은 읽음"
 
 say "2. research.run: CMO가 시작한다 → 리서처 작업자가 끝까지 돈다 (게이트 없음)"
 ask haven-cmo "HAVEN_START research.run $project {\"request\": \"Acme 의 시장 위치와 구매층을 조사해 줘\"}" | head -1
