@@ -1,0 +1,42 @@
+/* Haven 페이지 스타일. Hermes 화면 안에 들어가므로 클래스와 변수에 모두 hv- 접두를 붙인다.
+   값은 docs/design.md §6 의 초안이고, M1에서 토큰 파일로 대체한다. */
+.hv-root {
+  --hv-bg: #ffffff;
+  --hv-line: #e3e2de;
+  --hv-ink: #1a1a18;
+  --hv-muted: #6b6a64;
+  --hv-ok: #1f7a4d;
+  --hv-danger: #b42318;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px;
+  background: var(--hv-bg);
+  color: var(--hv-ink);
+  font: 13px/1.5 -apple-system, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .hv-root {
+    --hv-bg: #0e0f0e;
+    --hv-line: #2a2b28;
+    --hv-ink: #f2f1ec;
+    --hv-muted: #9c9b94;
+    --hv-ok: #7fd6a4;
+    --hv-danger: #f08a8a;
+  }
+}
+.hv-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hv-status {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--hv-line);
+  color: var(--hv-muted);
+}
+.hv-status[data-state="ok"] { color: var(--hv-ok); }
+.hv-status[data-state="error"] { color: var(--hv-danger); }
+/* haven.html 로 단독으로 뜰 때: 창 전체를 채운다 */
+body:has(> #haven) { margin: 0; }
+body > #haven.hv-root { min-height: 100vh; }

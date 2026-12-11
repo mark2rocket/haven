@@ -1,0 +1,217 @@
+"""`hermes haven setup · update · uninstall` 의 본체.
+
+setup 이 Hermes에 쓰는 것 (PRD §2.1)
+- 루트 설정 파일: 플러그인 활성화, 스킬 경로, (지정하면) 칸반 디스패처 주기. state.json 에 기록한다.
+- 프로필 4개: 로스터에서 만든다. 프로필마다 플러그인을 연결·활성화하고 금지 도구셋을 끈다.
+  플러그인의 도구와 훅은 프로필 단위로 로드되므로 프로필마다 필요하다.
+
+uninstall 은 state.json 에 적힌 것만 되돌린다. Haven 데이터(~/.haven/workspaces 등)는 건드리지 않는다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from .. import LOCKED_TOOLSETS, PLUGIN_NAME, manifest, plugin_dir
+from ..roster import Roster
+from ..state import layout
+from . import install_record
+from .install_record import ConfigWrites
+
+
+class Profiles(Protocol):
+    """setup 이 Hermes 프로필에 대해 쓰는 동작. 실제 구현은 hermes_host.ProfileHost."""
+
+    def root(self) -> Path: ...
+    def profile_dir(self, name: str) -> Path: ...
+    def profile_exists(self, name: str) -> bool: ...
+    def create_profile(self, name: str, description: str) -> None: ...
+    def delete_profile(self, name: str) -> None: ...
+
+
+class ProfileConflict(Exception):
+    """Haven이 만들지 않은 같은 이름의 프로필이 이미 있다(PRD §2.2: 멈추고 묻는다)."""
+
+    def __init__(self, names: list[str]):
+        super().__init__(
+            "같은 이름의 프로필이 이미 있고 Haven이 만든 것이 아니다: "
+            + ", ".join(names)
+            + ". 그 프로필을 지우거나 이름을 바꾼 뒤 다시 실행한다."
+        )
+        self.names = names
+
+
+class WrongHermesHome(RuntimeError):
+    """state.json 이 다른 Hermes 홈에 설치한 기록이다. 이 홈에서는 설치도 제거도 하지 않는다."""
+
+    def __init__(self, recorded: str, current: Path):
+        self.recorded = recorded
+        if Path(recorded).is_dir():
+            how = f"그 홈({recorded})을 쓰는 Hermes 에서 `hermes haven uninstall` 을 실행한다."
+        else:
+            how = "그 홈은 이제 없다. 여기서 `hermes haven uninstall` 을 실행하면 기록만 치운다(이 홈은 건드리지 않는다)."
+        super().__init__(
+            f"Haven 설치 기록({layout.state_file()})은 다른 Hermes 홈의 것이다: {recorded}\n"
+            f"지금 Hermes 홈은 {current} 이다. 여기서는 아무것도 바꾸지 않았다.\n{how}"
+        )
+
+
+def same_hermes_home(recorded: str, root: Path) -> bool:
+    """같은 폴더인지 본다. 심볼릭 링크(/tmp 와 /private/tmp)나 끝의 슬래시 차이는 같은 홈이다."""
+    return Path(recorded).resolve() == root.resolve()
+
+
+def require_same_hermes_home(state: dict, root: Path) -> None:
+    if not same_hermes_home(state["hermes_root"], root):
+        raise WrongHermesHome(state["hermes_root"], root)
+
+
+@dataclass
+class SetupOptions:
+    skills_dir: Path | None = None  # skills.external_dirs 에 등록할 스킬 폴더
+    dispatch_interval: int | None = None  # Path A: 칸반 디스패처 주기(초)를 줄인다
+
+
+@dataclass
+class Report:
+    lines: list[str] = field(default_factory=list)
+
+    def add(self, line: str) -> None:
+        self.lines.append(line)
+
+
+def packaged_skills_dir() -> Path | None:
+    """기본 스킬 팩 폴더. 배포 묶음은 플러그인 폴더 안, 저장소에서는 그 옆에 있다."""
+    for candidate in (plugin_dir() / "skills", plugin_dir().parent / "skills"):
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _profile_plugin_link(profiles: Profiles, name: str) -> Path:
+    return profiles.profile_dir(name) / "plugins" / PLUGIN_NAME
+
+
+def _profile_writes(skills_dir: Path | None) -> ConfigWrites:
+    writes = ConfigWrites(
+        list_adds={"plugins.enabled": [PLUGIN_NAME], "agent.disabled_toolsets": list(LOCKED_TOOLSETS)},
+        # Hermes는 플러그인 도구를 기본으로 "필요할 때 불러오는 도구"로 돌려 모델의 도구 목록에서 뺀다.
+        # Haven 에이전트는 Haven 도구를 매번 써야 하므로 목록에 바로 보이게 한다.
+        sets={"tools.tool_search.enabled": "off"},
+    )
+    if skills_dir is not None:
+        writes.list_adds["skills.external_dirs"] = [str(skills_dir.resolve())]  # 스킬 경로는 프로필별 설정이다
+    return writes
+
+
+def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
+    """설치와 갱신이 같은 길을 탄다. 여러 번 돌려도 결과가 같다."""
+    report = Report()
+    root = profiles.root()
+    state = install_record.load_state() or install_record.new_state(str(manifest()["version"]), root)
+    require_same_hermes_home(state, root)
+
+    # 쓰기 전에 충돌을 먼저 본다. 충돌이 있으면 아무것도 쓰지 않는다.
+    conflicts = [
+        agent.profile
+        for agent in roster.agents
+        if profiles.profile_exists(agent.profile) and not state["profiles"].get(agent.profile, {}).get("created")
+    ]
+    if conflicts:
+        raise ProfileConflict(conflicts)
+
+    root_writes = ConfigWrites(list_adds={"plugins.enabled": [PLUGIN_NAME]})
+    skills_dir = options.skills_dir or packaged_skills_dir()
+    if skills_dir is not None:
+        root_writes.list_adds["skills.external_dirs"] = [str(skills_dir.resolve())]
+    if options.dispatch_interval is not None:
+        root_writes.sets["kanban.dispatch_interval_seconds"] = options.dispatch_interval
+    install_record.write_root_config(state, root / "config.yaml", root_writes)
+    report.add(f"설정 기록: {root / 'config.yaml'}")
+
+    for agent in roster.agents:
+        if not profiles.profile_exists(agent.profile):
+            # 만들기 전에 기록한다. 도중에 끊겨도 다음 실행이 이 프로필을 Haven 것으로 안다.
+            state["profiles"][agent.profile] = {"created": True}
+            install_record.save_state(state)
+            profiles.create_profile(agent.profile, agent.description)
+            report.add(f"프로필 생성: {agent.profile}")
+        _link_plugin(_profile_plugin_link(profiles, agent.profile))
+        install_record.apply_writes(profiles.profile_dir(agent.profile) / "config.yaml", _profile_writes(skills_dir))
+        _carry_managed_marker(root, profiles.profile_dir(agent.profile))
+        report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join(LOCKED_TOOLSETS)})")
+
+    state["plugin_version"] = str(manifest()["version"])
+    install_record.save_state(state)
+    return report
+
+
+def _link_plugin(link: Path) -> None:
+    """프로필의 플러그인 연결이 지금 실행 중인 플러그인 폴더를 가리키게 한다.
+    플러그인 자리가 바뀌면(앱을 옮김, 다른 경로로 다시 설치) 예전 연결은 끊긴 채 남으므로 다시 잇는다.
+    연결이 아니라 실제 폴더가 있으면 사용자가 둔 것이라 건드리지 않는다."""
+    if link.is_symlink():
+        if link.resolve() == plugin_dir():
+            return
+        link.unlink()
+    elif link.exists():
+        return
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(plugin_dir(), target_is_directory=True)
+
+
+def _carry_managed_marker(root: Path, profile_dir: Path) -> None:
+    """Haven 전용 Hermes(루트에 `.managed` 표식)라면 프로필에도 같은 표식을 둔다.
+    Hermes는 표식을 프로필 홈에서 찾기 때문에, 없으면 `hermes -p <프로필> update` 가 막히지 않는다."""
+    marker = root / ".managed"
+    if marker.is_file() and not (profile_dir / ".managed").exists():
+        (profile_dir / ".managed").write_bytes(marker.read_bytes())
+
+
+def uninstall(profiles: Profiles) -> Report:
+    report = Report()
+    state = install_record.load_state()
+    if state is None:
+        report.add("되돌릴 기록이 없다 (state.json 없음).")
+        return report
+    # 기록은 계정에 하나다. 다른 Hermes 홈의 기록으로 이 홈의 프로필을 지우면 남의 것을 지운다.
+    if not same_hermes_home(state["hermes_root"], profiles.root()):
+        if Path(state["hermes_root"]).is_dir():
+            raise WrongHermesHome(state["hermes_root"], profiles.root())
+        # 기록된 홈이 통째로 지워졌다. 되돌릴 대상이 없으니 기록만 치운다. 막아 두면 다시 설치할 길이 없다.
+        install_record.clear_state()
+        report.add(f"기록된 Hermes 홈이 이제 없다: {state['hermes_root']}")
+        report.add("설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다.")
+        return report
+
+    for name, entry in state["profiles"].items():
+        if not entry.get("created"):
+            continue
+        if profiles.profile_exists(name):
+            _delete_profile_keeping_foreign_wrapper(profiles, name)
+            report.add(f"프로필 삭제: {name}")
+
+    restored = install_record.restore_root_config(state)
+    if restored["result"] == "restored":
+        report.add("설정 파일을 설치 전 내용 그대로 복원했다.")
+    elif restored["result"] == "merged":
+        report.add("설정 파일이 설치 뒤에 바뀌어서 Haven이 쓴 값만 뺐다.")
+        for dotted in restored["kept"]:
+            report.add(f"  사용자가 바꾼 값이라 그대로 둠: {dotted}")
+    elif restored["result"] == "missing":
+        report.add("설정 파일이 없어 되돌릴 것이 없다.")
+
+    install_record.clear_state()
+    return report
+
+
+def _delete_profile_keeping_foreign_wrapper(profiles: Profiles, name: str) -> None:
+    """Hermes의 프로필 삭제는 ~/.local/bin/<이름> 래퍼도 지운다. Haven은 래퍼를 만들지 않으므로
+    그 자리에 파일이 있으면 남의 것이다. 지워졌으면 되살린다."""
+    wrapper = Path.home() / ".local" / "bin" / name
+    saved = (wrapper.read_bytes(), wrapper.stat().st_mode & 0o7777) if wrapper.is_file() else None
+    profiles.delete_profile(name)
+    if saved is not None and not wrapper.exists():
+        wrapper.write_bytes(saved[0])
+        wrapper.chmod(saved[1])

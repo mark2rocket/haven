@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 이 저장소의 단위 테스트를 격리 HOME에서 돌린다. 완료 전 점검의 한 줄 진입점이다.
+#
+#   bash scripts/check.sh
+#
+# Hermes 설치가 필요한 검증은 여기 없다. scripts/e2e-*.sh 가 따로 한다.
+# 필요한 것: uv, node(22 이상). 이후 노드는 자기 테스트를 여기에 더한다.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# uv 가 내려받은 것은 평소 자리의 캐시를 쓴다. 테스트 프로세스의 HOME만 임시 폴더로 바꾼다.
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
+
+home="$("$root/scripts/new-home.sh")"
+trap 'rm -rf "${home:?}"' EXIT
+
+echo "== 플러그인 단위 테스트 (pytest)"
+HOME="$home" uv run --no-project --python 3.14 --with-requirements "$root/plugin/tests/requirements.txt" \
+    pytest "$root/plugin/tests" -q -p no:cacheprovider
+
+echo "== 데스크탑 셸 단위 테스트 (node --test)"
+HOME="$home" node --test "$root/desktop/test/"*.test.js
+
+echo "== 셸 스크립트 문법"
+for script in "$root"/scripts/*.sh; do
+    bash -n "$script"
+done
+echo "check: 통과"

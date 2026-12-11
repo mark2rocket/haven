@@ -17,6 +17,7 @@
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
 ├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
+├── app/                             # Haven 앱(셸) 자체 데이터: 웹 캐시·로그·크래시 덤프. 지워도 다시 생긴다
 └── workspaces/<project_slug>/
     ├── project.json                 # 메타 + 프로젝트 설정 덮어쓰기
     ├── contracts/                   # 프로젝트 계약 (E절)
@@ -54,7 +55,7 @@
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
-채팅 3축: 프로젝트·에이전트 축은 Hermes 세션의 `project_id`, `profile_name`(M0 확인). 산출물 축은 `ThreadLink`.
+채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`. Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0).
 
 ## C. 상태 전이
 
@@ -62,18 +63,22 @@
 
 Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, review, done`이고 `blocked`의 사유는 `dependency, needs_input, capability, transient`다. Haven은 `review`를 설정하지 않는다.
 
+**Haven 실행에 연결된 카드는 실행 상태(C.4)가 판정의 원본이다.** Hermes 카드 상태만으로는 "내 차례"를 가릴 수 없는 경우가 둘 있다(M0 확인됨). ① 같은 카드가 같은 사유로 두 번째 막히면 Hermes가 `blocked` 대신 `triage`로 보낸다(게이트가 둘 이상인 플레이북의 두 번째 게이트부터). ② 작업자가 종료 도구 없이 3번 끝나면 사유 없는 `blocked`가 된다. 승인되면 Haven이 카드를 `ready`로 올린다(`blocked`는 풀기, `triage`는 `todo`를 거쳐서).
+
 | Haven 화면 | Hermes 상태 | 추가 조건 | 인박스 태그 |
 |---|---|---|---|
-| 대기 | `triage`, `todo`, `scheduled`, `ready` | | — |
+| 대기 | `triage`, `todo`, `scheduled`, `ready` | 연결된 실행이 `waiting_human`·`interrupted`·`failed`가 아님 | — |
 | 진행 | `running` | 정체 기록 없음, 또는 실행기가 정체 재시도 중(`stall_retry_done=false`) | — |
 | 내 차례 | `blocked` + `needs_input` | `approval_id`의 승인이 `pending` | `approval` |
 | 내 차례 | `blocked` + `needs_input` | 그 밖 전부: 입력 요청, 재시도 소진, 연동 오류, LLM 오류, 중단된 실행 | `input_needed` |
+| 내 차례 | `triage` | 연결된 실행이 `waiting_human`(두 번째 이후 게이트) | 위 두 줄과 같은 기준 |
+| 내 차례 | `blocked` (사유 없음) | 작업자가 단계를 진행하지 못하고 끝남. 실행을 `interrupted`로 기록 | `input_needed` |
 | 내 차례 | `review` | 사용자가 Hermes에서 직접 옮긴 경우 | `approval` |
 | 내 차례 | `running` | 정체 재시도까지 실패(`stall_retry_done=true`) | `stalled` |
 | 막힘 | `blocked` + `dependency`, `capability`, `transient` | | — |
 | 완료 | `done` | | — |
 
-실행 상태와의 대응: `queued`→`ready`, `running`→`running`, `waiting_human`→`blocked`+`needs_input`, `interrupted`→`blocked`+`needs_input`, `succeeded`→`done`, `failed`→`blocked`+`needs_input`, `cancelled`→`done`(사유 기록).
+실행 상태와의 대응: `queued`→`ready`, `running`→`running`, `waiting_human`→`blocked`+`needs_input`(같은 카드의 두 번째부터는 `triage`), `interrupted`→`blocked`+`needs_input`, `succeeded`→`done`, `failed`→`blocked`+`needs_input`, `cancelled`→`done`(사유 기록).
 
 정체 임계치(단계 유형별 무응답): `code` 2분, `call` 5분, `judge` 10분.
 
@@ -188,7 +193,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ## F. 인터페이스
 
-기준 경로: `/api/plugins/haven-marketing/`. 인증은 Hermes 대시보드 세션 토큰을 따른다(M0 확인).
+기준 경로: `/api/plugins/haven-marketing/`. 인증: Haven 앱은 게이트웨이 제어 소켓에서 받은 1회용 티켓을 요청마다 `X-Hermes-Gateway-Ticket` 헤더로 붙인다(REST와 이벤트 WS 모두, M0 확인됨). Hermes 화면 안에서 열릴 때는 Hermes 대시보드 세션을 따른다(M0 미검증, M1에서 확인).
 
 | 묶음 | 경로 |
 |---|---|
@@ -209,7 +214,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
 `type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `connector.status_changed`, `access.changed`.
 
-칸반과 채팅 스트림은 Hermes API를 그대로 쓴다(M0 확인).
+칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)이며 세션 만들기까지 확인했고 메시지 전송은 미검증이다(M1에서 확인).
 
 **에이전트 도구** (플러그인이 등록, 프로필별로 허용)
 
@@ -306,7 +311,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 캡처는 고정된 추출 식으로만 한다. 가드: 페이지 스크립트 실행 끔, 다운로드 거부.
 - URL 검사(열기 전과 캡처 후): 연동별 허용·차단 도메인, 비밀 값이 실린 URL, 사용자 정보가 든 URL, 내부 주소.
 - 반환 텍스트와 링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다.
-- **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정을 따른다. `auto`는 로그인 세션을 쓰지 않는 쪽을 먼저 고른다. 로그인 세션을 쓰는 연동은 사용자가 명시적으로 골랐을 때만 쓴다(각 브라우저의 세션 공유 여부는 M0 확인).
+- **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정을 따른다. `auto`는 로그인 세션을 쓰지 않는 쪽을 먼저 고른다. 로그인 세션을 쓰는 연동은 사용자가 명시적으로 골랐을 때만 쓴다(각 브라우저의 세션 공유 여부는 M0에서 보지 못했다. M2에서 확인).
 - 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다.
 - 기본 차단 도메인 범주: 메일, 결제·은행, 광고 관리자, 내부 주소. 목록은 M2에서 확정하고 연동 상세 화면에서 편집한다.
 - 근거: 이전 빌드의 `haven_marketing/browser` 구조(core, cdp, repl, settings)를 따른다.

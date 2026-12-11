@@ -1,0 +1,6 @@
+# 단위 테스트 환경. 플러그인이 쓰는 패키지는 Hermes v1.0.2 환경에 있는 버전에 맞춘다.
+ruamel.yaml==0.18.16
+jsonschema==4.26.0
+fastapi==0.133.1
+httpx==0.28.1
+pytest>=8
