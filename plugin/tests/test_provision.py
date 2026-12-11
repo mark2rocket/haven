@@ -67,6 +67,33 @@ def test_setup_is_idempotent(profiles):
     assert (profiles.profile_dir("haven-cmo") / "config.yaml").read_bytes() == profile_after_first
 
 
+def test_setup_repairs_a_plugin_link_left_pointing_at_an_old_location(profiles, tmp_path):
+    """앱을 옮기거나 다른 경로로 다시 설치하면 프로필의 예전 연결은 끊긴 채 남는다."""
+    provision.setup(profiles, load_roster(), OPTIONS)
+    link = profiles.profile_dir("haven-planner") / "plugins" / PLUGIN_NAME
+    link.unlink()
+    link.symlink_to(tmp_path / "Haven.app" / "Contents" / "Resources" / "haven" / "plugin")
+    assert not (link / "plugin.yaml").is_file()
+
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert link.resolve() == plugin_dir()
+    assert (link / "plugin.yaml").is_file()
+
+
+def test_setup_leaves_a_real_plugin_folder_in_a_profile_alone(profiles):
+    provision.setup(profiles, load_roster(), OPTIONS)
+    link = profiles.profile_dir("haven-planner") / "plugins" / PLUGIN_NAME
+    link.unlink()
+    link.mkdir()
+    (link / "mine.txt").write_text("사용자가 둔 폴더", encoding="utf-8")
+
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert not link.is_symlink()
+    assert (link / "mine.txt").is_file()
+
+
 def test_a_foreign_profile_with_the_same_name_stops_setup_before_any_write(profiles):
     profiles.create_profile("haven-planner", "사용자가 직접 만든 프로필")
     profiles.created.clear()

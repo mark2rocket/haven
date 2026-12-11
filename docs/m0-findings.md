@@ -16,7 +16,7 @@
 
 | 명령 | 보는 것 | 시간 |
 |---|---|---|
-| `bash scripts/check.sh` | 단위 테스트(pytest 78, node 16), 스크립트 문법. Hermes 설치 없음 | 수 초 |
+| `bash scripts/check.sh` | 단위 테스트(pytest 80, node 16), 스크립트 문법. Hermes 설치 없음 | 수 초 |
 | `HOME=$(scripts/new-home.sh) scripts/e2e-install.sh` | 설치 → 플러그인 → setup → 잠금 → 기동 → 플러그인 API (완료선 c1) | 첫 실행 약 8분, 3.2GB |
 | `HOME=<같은 HOME> scripts/e2e-setup.sh` | setup·uninstall과 설정 파일 바이트 비교 (완료선 c3) | 약 2분 |
 | `HOME=<같은 HOME> scripts/e2e-kanban.sh` | 실행 결합: 게이트 2개 플레이북을 끝까지 | 약 2분 |
@@ -209,7 +209,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 
 서명 전에 고칠 것 두 가지(확인됨):
 - **플러그인이 앱 묶음 안을 가리킨다.** Python이 묶음 안에 `__pycache__` 폴더 8개를 썼다. 서명된 묶음의 내용이 바뀌면 서명 검증이 깨진다. 첫 실행 때 플러그인을 묶음 밖(`~/.haven` 아래)으로 복사해 거기를 연결한다.
-- **앱을 옮기면 연결이 끊긴다.** 지금은 앱을 열 때 다시 잇지 않는다(설치 기록이 있으면 기동만 한다).
+- **앱을 옮기면 연결이 끊긴다.** `hermes haven setup`(= `update`)을 다시 돌리면 루트와 프로필의 연결을 새 자리로 잇지만, 지금 앱은 열 때 그것을 돌리지 않는다(설치 기록이 있으면 기동만 한다).
 
 자동 업데이트는 미검증이다. electron-updater는 서명된 앱이 전제다. Hermes 고정 버전은 앱 릴리스에 묶여 있으니 앱 업데이트 뒤 첫 실행에서 `scripts/haven-bootstrap.sh`를 다시 돌리는 흐름이 된다.
 

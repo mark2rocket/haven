@@ -115,10 +115,7 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
             install_record.save_state(state)
             profiles.create_profile(agent.profile, agent.description)
             report.add(f"프로필 생성: {agent.profile}")
-        link = _profile_plugin_link(profiles, agent.profile)
-        if not link.is_symlink() and not link.exists():
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(plugin_dir(), target_is_directory=True)
+        _link_plugin(_profile_plugin_link(profiles, agent.profile))
         install_record.apply_writes(profiles.profile_dir(agent.profile) / "config.yaml", _profile_writes(skills_dir))
         _carry_managed_marker(root, profiles.profile_dir(agent.profile))
         report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join(LOCKED_TOOLSETS)})")
@@ -126,6 +123,20 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)
     return report
+
+
+def _link_plugin(link: Path) -> None:
+    """프로필의 플러그인 연결이 지금 실행 중인 플러그인 폴더를 가리키게 한다.
+    플러그인 자리가 바뀌면(앱을 옮김, 다른 경로로 다시 설치) 예전 연결은 끊긴 채 남으므로 다시 잇는다.
+    연결이 아니라 실제 폴더가 있으면 사용자가 둔 것이라 건드리지 않는다."""
+    if link.is_symlink():
+        if link.resolve() == plugin_dir():
+            return
+        link.unlink()
+    elif link.exists():
+        return
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(plugin_dir(), target_is_directory=True)
 
 
 def _carry_managed_marker(root: Path, profile_dir: Path) -> None:
