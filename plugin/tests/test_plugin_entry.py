@@ -44,7 +44,7 @@ def test_a_compatible_hermes_gets_the_command_the_hook_and_the_tools(hermes):
     ctx = RecordingContext()
     _register(ctx)
     assert [entry["name"] for entry in ctx.cli] == ["haven"]
-    assert ctx.hooks == ["pre_tool_call", "post_llm_call"]
+    assert ctx.hooks == ["pre_tool_call", "on_session_start", "post_llm_call"]
     assert ctx.tools == ["haven_start", "haven_next", "haven_submit", "haven_read", "haven_research_open"]
     assert ctx.sections == ["haven_response_format"]
 

@@ -116,16 +116,17 @@ def _read(connector_id: str, url: str, key: str, screenshot: bool) -> Page:
 
 
 def open_page(project: str, url: object, ctx: Ctx, *, agent: str | None, session_id: str | None = None,
-              session_started: str | None = None, screenshot: bool = False) -> dict:
+              session_started: str | None = None, in_session: bool = False, screenshot: bool = False) -> dict:
     """URL 하나를 읽어 증거로 저장하고, 신뢰할 수 없는 데이터로 표시한 내용을 돌려준다.
 
-    agent 는 로스터의 에이전트 ID(권한표의 행)다. session_started 뒤에 받은 권한은 이 호출에 통하지 않는다.
+    agent 는 로스터의 에이전트 ID(권한표의 행)다. in_session 은 에이전트 세션의 호출인가(플레이북의 call 단계는 아니다):
+    세션의 호출이면 session_started 뒤에 받은 권한은 통하지 않고, 시작을 모르면 바뀐 적 있는 권한은 통하지 않는다.
     거부는 Refused(로그에 남는다), 쓸 브라우저가 없으면 ConnectorDown, 그 페이지만 못 읽었으면 L0 증거와 `error` 를 돌려준다."""
     connector_id, fallback = chosen(project)
     for attempt in (connector_id, BUILTIN):
         # 권한은 실제로 쓰는 연동마다 본다: 대신 쓰는 내장 브라우저의 권한도 있어야 한다.
         try:
-            access.require_read(agent, attempt, session_started=session_started)
+            access.require_read(agent, attempt, session_started=session_started, in_session=in_session)
         except access.AccessDenied as denied:
             raise _deny(project, ctx, session_id, denied.reason, attempt, url, str(denied)) from denied
         try:

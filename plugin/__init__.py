@@ -53,14 +53,18 @@ def register(ctx) -> None:
             with Workspace(project).write(Ctx(actor="agent", agent=profile, run_id=found[1]["id"] if found else None)) as tx:
                 tx.emit("tool.denied", {"kind": "tool", "id": tool_name}, result="refused", detail={"session_id": session_id})
 
-    ctx.register_hook(
-        "pre_tool_call",
-        make_tool_guard(
-            hermes_host.active_profile, agents.standing,
-            frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
-            kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
-        ),
+    guard = make_tool_guard(
+        hermes_host.active_profile, agents.standing,
+        frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
+        kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
     )
+
+    def on_pre_tool_call(tool_name: str = "", session_id: str | None = None, **context):
+        threads.note_session(session_id)  # 세션을 처음 본 때: 권한 부여가 "다음 세션부터"인지 가린다(부록 B)
+        return guard(tool_name=tool_name, session_id=session_id, **context)
+
+    ctx.register_hook("pre_tool_call", on_pre_tool_call)
+    ctx.register_hook("on_session_start", lambda session_id=None, **_context: threads.note_session(session_id))
     ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, agents.standing))
     ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(lambda profile: load_roster().id_of(profile)))
     agent_tools.register(ctx, roster)

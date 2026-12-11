@@ -86,12 +86,13 @@ def forget(agent: str) -> None:
         atomic_write(layout.access_file(), (json.dumps(stored, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
-def require_read(agent: str | None, connector_id: str, *, session_started: str | None = None) -> None:
+def require_read(agent: str | None, connector_id: str, *, session_started: str | None = None, in_session: bool = False) -> None:
     """그 에이전트가 그 연동으로 읽을 수 있는지 지금 확인한다. 안 되면 AccessDenied.
-    session_started 를 주면, 그 시각 뒤에 받은 권한은 아직 통하지 않는다(부여는 다음 세션부터)."""
+    in_session(에이전트 세션의 호출)이면 부여는 다음 세션부터다: session_started 뒤에 받은 권한은 아직 통하지 않고,
+    세션의 시작을 모르면(None) 한 번이라도 바뀐 권한은 통하지 않는다. 세션이 아닌 호출(call 단계)은 지금의 권한표만 본다."""
     grant = _grant(_read(), agent or "", connector_id)
     title = registry.entry(connector_id).title
     if grant["level"] not in ("read", "write"):
         raise AccessDenied(f"{agent or '이 에이전트'} 에게는 {title} 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.", "no_access")
-    if session_started and grant["updated_at"] and grant["updated_at"] > session_started:
+    if in_session and grant["updated_at"] and (session_started is None or grant["updated_at"] > session_started):
         raise AccessDenied(f"{title} 읽기 권한은 이 세션이 시작한 뒤에 받았다. 다음 세션부터 쓸 수 있다.", "not_yet")

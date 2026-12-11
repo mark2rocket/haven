@@ -129,6 +129,57 @@ def test_a_grant_reaches_sessions_that_start_after_it_not_the_one_already_runnin
     assert "다음 세션부터" in open_as(tools, hermes, "haven-planner", session="old")["error"]
 
 
+@pytest.mark.parametrize("seen_by", ["session_start", "an_earlier_tool_call"])
+def test_a_session_that_began_before_the_grant_cannot_use_it_even_on_its_first_touch_of_the_project(hermes, web, board, monkeypatch, seen_by):
+    """검토 M3: 권한을 받기 전에 시작한 세션이 그 프로젝트에 처음 닿아도 새 권한으로 열지 못한다.
+    Haven 은 세션을 Hermes 의 세션 시작 알림이나 그 세션의 도구 호출에서 처음 본다."""
+    import importlib.util
+    from pathlib import Path
+
+    from haven_marketing import hermes_host
+
+    spec = importlib.util.spec_from_file_location("haven_plugin_entry", Path(hermes_host.__file__).parent.parent / "__init__.py")
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    hooks: dict[str, list] = {}
+    handlers: dict[str, object] = {}
+
+    class Context:
+        def register_hook(self, name, hook) -> None:
+            hooks.setdefault(name, []).append(hook)
+
+        def register_tool(self, **tool) -> None:
+            handlers[tool["name"]] = tool["handler"]
+
+        def register_cli_command(self, **_) -> None: ...
+        def register_system_prompt_section(self, *_, **__) -> None: ...
+        def dispatch_tool(self, name, args, **_):
+            raise AssertionError
+
+    entry.register(Context())
+    hermes.profile = "haven-planner"
+
+    def call(session: str | None) -> dict:
+        """Hermes 가 도구를 부르는 순서: 훅 먼저, 그다음 처리 함수."""
+        for hook in hooks["pre_tool_call"]:
+            assert hook(tool_name="haven_research_open", args={}, session_id=session) is None
+        return json.loads(handlers["haven_research_open"]({"project": "acme", "url": PAGE}, session_id=session))
+
+    if seen_by == "session_start":
+        for hook in hooks["on_session_start"]:
+            hook(session_id="before")
+    else:
+        for hook in hooks["pre_tool_call"]:
+            hook(tool_name="clarify", args={}, session_id="before")
+    access.set_level("planner", "builtin_chromium", "read", USER)
+
+    assert "다음 세션부터" in call("before")["error"] and web.calls == []
+    assert "다음 세션부터" in call(None)["error"] and "다음 세션부터" in call("")["error"], "세션을 알 수 없는 호출"
+    assert [line["detail"]["reason"] for line in denied()] == ["not_yet"] * 3
+    assert call("after")["level"] == "L1", "권한을 받은 뒤에 시작한 세션은 첫 호출부터 읽는다"
+
+
 def test_a_login_session_browser_is_used_only_when_the_project_names_it(tools, hermes, web, fake_cdp):
     """부록 K: Aside·ego 는 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 연결돼 있어도 기본은 내장이다."""
     ego = fake_cdp(PAGES)

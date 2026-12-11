@@ -66,6 +66,16 @@ def no_dns(monkeypatch):
     monkeypatch.setattr(urls, "resolve", lambda host: [PUBLIC_IP])
 
 
+@pytest.fixture(autouse=True)
+def fresh_process_memory(monkeypatch):
+    """프로세스 안에만 두는 기억(본 세션, 마지막으로 읽은 에이전트 목록)은 테스트마다 비운다."""
+    from haven_marketing import agents
+    from haven_marketing.runner import threads
+
+    monkeypatch.setattr(threads, "_noted", {})
+    monkeypatch.setattr(agents, "_last_read", {})
+
+
 BROWSER_CLIS = ("aside", "ego-browser")
 
 

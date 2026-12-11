@@ -13,4 +13,5 @@ provides_tools:
   - haven_research_open
 provides_hooks:
   - pre_tool_call
+  - on_session_start
   - post_llm_call

@@ -110,7 +110,7 @@ def test_a_roster_that_cannot_be_read_keeps_the_last_known_agents_guarded(instal
 def test_a_process_that_never_read_the_files_fails_closed_when_they_are_unreadable(installed, monkeypatch, broken):
     """마지막으로 읽은 값이 없는 첫 호출(더한 직후에 뜬 프로세스)에서 파일을 읽지 못해도 Haven 프로필이 열리지 않는다."""
     agents.add(installed, agent_id="analyst", name="분석가")
-    monkeypatch.setattr(agents, "_last_read", {})
+    monkeypatch.setattr(agents, "_last_read", {})  # 새로 뜬 프로세스
     if broken in ("roster", "both"):
         layout.roster_file().write_text("agents: [깨진 YAML", encoding="utf-8")
     if broken in ("state", "both"):

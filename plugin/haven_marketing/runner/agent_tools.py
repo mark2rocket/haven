@@ -201,11 +201,11 @@ def register(ctx, roster: Roster) -> None:
         task_id = hermes_host.kanban_worker_task()
         found = engine.find_by_task(task_id) if task_id else None
         run_id = found[1]["id"] if found and found[0] == project else None
-        # 이 세션이 프로젝트에 처음 이어진 때가 세션의 시작이다. 그 뒤에 받은 권한은 이 세션에 통하지 않는다.
-        started = threads.first_seen(project, session_id) or log.now()
+        # 세션이 시작한 뒤에 받은 권한은 이 세션에 통하지 않는다. 세션을 알 수 없으면 바뀐 적 있는 권한은 통하지 않는다.
+        started = threads.session_started(project, session_id)
         threads.link(project, session_id, Ctx(actor="agent", agent=profile))
         return research.open_page(project, args.get("url"), Ctx(actor="agent", agent=profile, run_id=run_id),
-                                  agent=load_roster().id_of(profile), session_id=session_id, session_started=started,
+                                  agent=load_roster().id_of(profile), session_id=session_id, session_started=started, in_session=True,
                                   screenshot=args.get("screenshot") is True)
 
     for schema, handler, visible in (
