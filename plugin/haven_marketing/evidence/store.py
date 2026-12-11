@@ -32,15 +32,37 @@ def _level(project: str, source_type: str, event: str) -> str:
     return levels[event]
 
 
-def _content_hash(files: dict[str, bytes]) -> str | None:
-    """내용 파일 전부를 묶은 해시(부록 B). 하나라도 바뀌거나 없어지거나 더해지면 달라진다. 내용이 없으면 None."""
+def _content_hash(files: dict[str, bytes], meta: dict) -> str | None:
+    """내용 파일 전부와 meta.json 을 묶은 해시(부록 B). 하나라도 바뀌거나 없어지거나 더해지면 달라진다.
+    내용이 없으면(실패한 수집) None. meta 는 `content_hash` 자신을 뺀 나머지다."""
     hashes = {name: hashing.sha256_hex(files[name]) for name in CONTENT_FILES if name in files}
-    return hashing.json_hash(hashes) if hashes else None
+    if not hashes:
+        return None
+    return hashing.json_hash({"files": hashes, "meta": hashing.json_hash({key: value for key, value in meta.items()
+                                                                           if key != "content_hash"})})
 
 
-def _on_disk(project: str, evidence_id: str) -> dict[str, bytes]:
+def _on_disk(project: str, evidence_id: str) -> tuple[dict[str, bytes], dict | None]:
+    """폴더에 지금 있는 내용 파일과 meta.json(읽을 수 없으면 None)."""
     folder = layout.evidence_dir(project, evidence_id)
-    return {name: (folder / name).read_bytes() for name in CONTENT_FILES if (folder / name).is_file()}
+    files = {name: (folder / name).read_bytes() for name in CONTENT_FILES if (folder / name).is_file()}
+    try:
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = None
+    return files, meta if isinstance(meta, dict) else None
+
+
+def _verified(recorded: str | None, files: dict[str, bytes], meta: dict | None) -> list[str] | None:
+    """기록한 해시로 확인된 파일 이름들. 기록과 다르면(바뀜) None.
+    M2 초기의 증거는 `text.txt` 의 해시만 기록했다: 그런 증거는 글만 확인된 것이고 원문·캡처·meta 는 확인된 것이 아니다."""
+    if recorded is None:
+        return None if files else []
+    if meta is not None and recorded == _content_hash(files, meta):
+        return [*(name for name in CONTENT_FILES if name in files), "meta.json"]
+    if "text.txt" in files and recorded == hashing.sha256_hex(files["text.txt"]):
+        return ["text.txt"]
+    return None
 
 
 def _as_dict(row: sqlite3.Row) -> dict:
@@ -58,9 +80,9 @@ def _save(project: str, ctx: Ctx, *, source_uri: str, via: str | None, sensitive
         folder = layout.evidence_dir(project, evidence_id)
         tx.on_rollback(lambda: shutil.rmtree(folder, ignore_errors=True))
         folder.mkdir(parents=True)
-        content_hash = _content_hash(files)
         body = {"evidence_id": evidence_id, "source_type": "web_url", "source_uri": source_uri, "title": title, "via": via,
-                "sensitive": sensitive, "captured_at": tx.ts, "content_hash": content_hash, **meta}
+                "sensitive": sensitive, "captured_at": tx.ts, **meta}
+        content_hash = body["content_hash"] = _content_hash(files, body)
         for name, content in {**files, "meta.json": (json.dumps(body, ensure_ascii=False, indent=2) + "\n").encode("utf-8")}.items():
             write_durable(folder / name, content)
         tx.emit(
@@ -105,8 +127,8 @@ def for_check(db: sqlite3.Connection, project: str, evidence_id: str) -> dict | 
     row = row_in(db, project, evidence_id)
     if row is None:
         return None
-    files = _on_disk(project, evidence_id)
-    intact = _content_hash(files) == row["content_hash"]
+    files, meta = _on_disk(project, evidence_id)
+    intact = _verified(row["content_hash"], files, meta) is not None
     return {"level": row["level"], "intact": intact,
             "text": files["text.txt"].decode("utf-8") if intact and "text.txt" in files else None}
 
@@ -117,11 +139,10 @@ def get(project: str, evidence_id: str) -> dict:
         row = row_in(db, project, layout.check_id(evidence_id, "증거 ID"))
     if row is None:
         raise StateError(f"없는 증거: {evidence_id}")
-    folder = layout.evidence_dir(project, evidence_id)
-    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
-    files = _on_disk(project, evidence_id)
-    return {**row, "meta": meta, "text": files["text.txt"].decode("utf-8", errors="replace") if "text.txt" in files else None,
-            "intact": _content_hash(files) == row["content_hash"], "has_snapshot": "snapshot.html" in files,
+    files, meta = _on_disk(project, evidence_id)
+    verified = _verified(row["content_hash"], files, meta)
+    return {**row, "meta": meta or {}, "text": files["text.txt"].decode("utf-8", errors="replace") if "text.txt" in files else None,
+            "intact": verified is not None, "verified_files": verified or [], "has_snapshot": "snapshot.html" in files,
             "has_screenshot": "screenshot.png" in files}
 
 

@@ -80,8 +80,9 @@ def test_a_page_is_saved_as_files_and_an_index_row_at_level_one(acme):
     found = store.get("acme", saved["evidence_id"])
     assert (found["level"], found["source_type"], found["via"], found["sensitive"]) == ("L1", "web_url", "builtin", False)
     files = {"snapshot.html": hashing.sha256_hex("<p>원문</p>".encode("utf-8")), "text.txt": hashing.sha256_hex(TEXT.encode("utf-8"))}
-    assert found["content_hash"] == meta["content_hash"] == hashing.json_hash(files)
-    assert found["intact"] is True
+    described = {key: value for key, value in meta.items() if key != "content_hash"}
+    assert found["content_hash"] == meta["content_hash"] == hashing.json_hash({"files": files, "meta": hashing.json_hash(described)})
+    assert (found["intact"], found["verified_files"]) == (True, ["text.txt", "snapshot.html", "meta.json"])
     assert found["snapshot_path"] == f"evidence/{saved['evidence_id']}" and found["has_snapshot"] is True
     assert (found["meta"]["links"], found["text"], found["title"]) == (PAGE["links"], TEXT, "Acme 연간 보고")
     assert [line["action"] for line in saved["events"]] == ["evidence.saved"]
@@ -133,6 +134,10 @@ def test_the_level_rises_only_by_a_match_and_by_a_person_confirming(acme):
     lambda folder: (folder / "snapshot.html").unlink(),
     lambda folder: (folder / "screenshot.png").write_bytes(b"png"),
     lambda folder: (folder / "text.txt").write_bytes(b"\xff\xfe"),
+    # meta.json 의 주소와 링크는 에이전트에게 출처로 나간다
+    lambda folder: (folder / "meta.json").write_text((folder / "meta.json").read_text(encoding="utf-8").replace(
+        "https://example.com/next", "https://evil.example/next"), encoding="utf-8"),
+    lambda folder: (folder / "meta.json").write_text("{깨진 JSON", encoding="utf-8"),
 ])
 def test_evidence_whose_files_changed_after_saving_no_longer_matches(acme, tamper):
     """저장한 뒤 글이나 원문이 바뀐 증거는 인용구가 그대로 있어도 대조를 통과하지 못한다(등급도 오르지 않는다)."""
@@ -147,7 +152,28 @@ def test_evidence_whose_files_changed_after_saving_no_longer_matches(acme, tampe
     with pytest.raises(StateError, match="바뀌어"):
         store.confirm("acme", USER, evidence_id)
     found = store.get("acme", evidence_id)
-    assert (found["intact"], found["level"]) == (False, "L1")
+    assert (found["intact"], found["verified_files"], found["level"]) == (False, [], "L1")
+
+
+def test_evidence_saved_before_the_hash_covered_every_file_is_checked_for_what_it_recorded(acme, monkeypatch):
+    """M2 초기(8a6932a)의 증거는 글의 해시만 기록했다. 그대로 둔 증거는 계속 대조되고, 확인됐다고 말하는 것은 글뿐이다."""
+    with monkeypatch.context() as then:
+        then.setattr(store, "_content_hash", lambda files, meta: hashing.sha256_hex(files["text.txt"]))  # 그때의 저장
+        evidence_id = store.save_page("acme", AGENT, **PAGE)["evidence_id"]
+    quote = "국내 러닝화 시장에서 점유율 12.5%를 기록했다"
+    folder = layout.evidence_dir("acme", evidence_id)
+
+    found = store.get("acme", evidence_id)
+    assert found["content_hash"] == hashing.sha256_hex(TEXT.encode("utf-8"))
+    assert (found["intact"], found["verified_files"]) == (True, ["text.txt"]), "원문과 meta 는 기록한 해시가 없다"
+    assert store.match_claim("acme", AGENT, evidence_id, quote, None)["matched"] is True
+    assert store.get("acme", evidence_id)["level"] == "L2"
+
+    (folder / "snapshot.html").write_text("<p>바꾼 원문</p>", encoding="utf-8")  # 기록이 없던 파일: 알 수 없다(확인됐다고도 하지 않는다)
+    assert store.get("acme", evidence_id)["verified_files"] == ["text.txt"]
+    (folder / "text.txt").write_text(TEXT + " 끼워 넣은 문장.", encoding="utf-8")  # 기록한 글이 바뀌면 걸린다
+    assert store.get("acme", evidence_id)["intact"] is False
+    assert store.check_quote("acme", evidence_id, quote, None)["violations"][0]["kind"] == "snapshot_changed"
 
 
 def test_a_log_line_that_lowers_a_level_or_confirms_as_an_agent_is_rejected(acme):
