@@ -16,8 +16,7 @@ const { app, BrowserWindow, ipcMain } = require('electron')
 const { apiRequest } = require('./gateway-attach')
 const { connect, havenPaths } = require('./runtime')
 
-const PLUGIN_API = '/api/plugins/haven-marketing'
-const PAGE_PATH = '/dashboard-plugins/haven-marketing/dist/haven.html'
+const { apiPath, watchEvents, PAGE: PAGE_PATH } = require('./ui-bridge')
 const E2E_PAGE_WAIT_MS = 20_000
 
 const home = os.homedir()
@@ -59,12 +58,13 @@ function createWindow(connection) {
     show: !e2eOut,
     title: 'Haven',
     webPreferences: {
+      additionalArguments: [process.env.HAVEN_ATTACH_HERMES_HOME ? '--haven-attached' : '--haven-managed'],
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      offscreen: Boolean(e2eOut), // 검증 실행은 화면에 창을 띄우지 않고 그린다
-    },
+      offscreen: Boolean(e2eOut) // 검증 실행은 화면에 창을 띄우지 않고 그린다
+    }
   })
   // 창은 게이트웨이의 Haven 페이지에만 머문다.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -74,19 +74,34 @@ function createWindow(connection) {
   window.webContents.on('will-navigate', stayOnGateway)
   window.webContents.on('will-redirect', stayOnGateway)
 
-  ipcMain.handle('haven:request', async (event, requestPath) => {
-    const sender = event.senderFrame ? new URL(event.senderFrame.url) : null
-    if (!sender || sender.origin !== origin || sender.pathname !== PAGE_PATH) {
-      throw new Error('Haven 페이지가 아닌 곳의 요청이다')
+  ipcMain.handle('haven:request', async (event, requestPath, method = 'GET', body, file) => {
+    if (event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== origin + PAGE_PATH) {
+      throw new Error('Haven 페이지에서만 요청할 수 있습니다.')
     }
-    if (typeof requestPath !== 'string' || !/^\/[A-Za-z0-9_\-/]*(\?[A-Za-z0-9_\-=&%.]*)?$/.test(requestPath)) {
-      throw new Error('요청 경로가 올바르지 않다')
+    const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body })
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(response.json?.error || `Haven API 응답 ${response.status}`)
     }
-    const response = await apiRequest(connection.hermesHome, { path: PLUGIN_API + requestPath })
-    if (response.status < 200 || response.status >= 300 || response.json === undefined) {
-      throw new Error(`Haven API 응답 ${response.status}`)
+    return file ? Buffer.from(response.body, 'utf8') : response.json
+  })
+  let lastState = 'offline'
+  function sendState(state) {
+    if (!window.isDestroyed() && window.webContents.getURL() === origin + PAGE_PATH) {
+      window.webContents.send('haven:events', state)
     }
-    return response.json
+  }
+  const stop = watchEvents(connection.hermesHome, (state) => {
+    if (state !== 'change') lastState = state
+    sendState(state)
+  })
+  const replay = (event) => {
+    if (event.senderFrame === window.webContents.mainFrame) sendState(lastState)
+  }
+  ipcMain.on('haven:subscribe', replay)
+  window.on('closed', () => {
+    stop()
+    ipcMain.removeListener('haven:subscribe', replay)
+    ipcMain.removeHandler('haven:request')
   })
 
   return window.loadURL(origin + PAGE_PATH).then(() => window)
@@ -100,9 +115,11 @@ async function recordE2e(window, connection) {
     page = await window.webContents.executeJavaScript(`({
       title: document.querySelector('.hv-title') && document.querySelector('.hv-title').textContent,
       status: document.querySelector('.hv-status') && document.querySelector('.hv-status').textContent,
+      ready: !!document.querySelector('.hv-content, .hv-onboard') &&
+        !Array.from(document.querySelectorAll('.hv-app [role=status]')).some(el => el.textContent.includes('불러오는 중')),
       state: document.querySelector('.hv-status') && document.querySelector('.hv-status').dataset.state || null,
     })`)
-    if (page.state) break
+    if (page.state && page.ready) break
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   const image = await window.webContents.capturePage()
@@ -124,7 +141,7 @@ async function recordE2e(window, connection) {
       2,
     ),
   )
-  return page && page.state === 'ok'
+  return page && page.ready && page.state === 'ok'
 }
 
 async function main() {

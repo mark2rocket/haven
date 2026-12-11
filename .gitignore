@@ -4,9 +4,10 @@ __pycache__/
 *.pyc
 .venv/
 dist/
-# M0의 Haven 페이지는 빌드 없이 손으로 쓴 파일이다. ui/ 번들이 생기면(M1) 이 예외를 다시 정한다.
+# 배포되는 UI 번들만 추적한다.
 !plugin/dashboard/dist/
 build/
 .env
 .env.*
 *.log
+ui/src/enums.d.ts
