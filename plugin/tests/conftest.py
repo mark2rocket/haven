@@ -110,3 +110,38 @@ def profiles(home) -> FakeProfiles:
     fake = FakeProfiles(home / ".hermes")
     (fake.root() / "config.yaml").write_text(ROOT_CONFIG, encoding="utf-8")
     return fake
+
+
+def dump_index() -> dict[str, list[tuple]]:
+    """인덱스 DB 의 모든 표와 행. 재생 전후가 같은지 비교하는 데 쓴다."""
+    from haven_marketing.state import index
+
+    connection = index.connect()
+    try:
+        tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        return {table: sorted(tuple(row) for row in connection.execute(f'SELECT * FROM "{table}"')) for table in tables}
+    finally:
+        connection.close()
+
+
+def delete_index() -> None:
+    from haven_marketing.state import layout
+
+    for path in layout.db_file().parent.glob("haven.sqlite*"):
+        path.unlink()
+
+
+def run_workers(script: str, count: int, *args: str) -> None:
+    """같은 스크립트를 프로세스 count 개로 동시에 돌린다. 하나라도 실패하면 그 출력을 보이며 실패한다."""
+    import os
+    import subprocess
+
+    env = {**os.environ, "PYTHONPATH": str(PLUGIN_DIR)}
+    workers = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(number), *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+        for number in range(count)
+    ]
+    outputs = [(worker.communicate()[0].decode(), worker.returncode) for worker in workers]
+    assert all(code == 0 for _, code in outputs), "\n".join(output for output, _ in outputs)

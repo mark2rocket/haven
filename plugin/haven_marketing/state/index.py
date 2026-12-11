@@ -1,0 +1,324 @@
+"""인덱스 DB(부록 B). state_log 의 줄을 순서대로 적용해 만든다. 지워도 로그에서 같은 내용으로 돌아온다.
+
+DB 에 쓰는 길은 하나다: 로그의 줄 → REDUCERS. 실시간 쓰기도 재생도 같은 함수를 지난다.
+리듀서는 줄에 적힌 것만 쓴다. 시계, 새 ID, 지금의 파일·계약을 읽지 않는다.
+리듀서가 없는 action 은 감사 기록으로만 남는다. 다른 노드는 자기 표와 리듀서를 SCHEMA·REDUCERS 에 더한다.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Callable
+
+from .. import enums
+from . import layout, lock, log
+
+# 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE log_cursor (
+    project_id TEXT PRIMARY KEY,
+    last_seq INTEGER NOT NULL,
+    offset INTEGER NOT NULL
+);
+CREATE TABLE project (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    market TEXT,
+    currency TEXT,
+    timezone TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE artifact (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    effective_version INTEGER,
+    archived INTEGER NOT NULL DEFAULT 0,
+    origin_kind TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, id)
+);
+CREATE TABLE artifact_version (
+    project_id TEXT NOT NULL,
+    artifact_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    stale INTEGER NOT NULL DEFAULT 0,
+    stale_reason TEXT NOT NULL DEFAULT '[]',
+    content_hash TEXT NOT NULL,
+    deps_hash_map TEXT NOT NULL,
+    vocab_refs TEXT NOT NULL,
+    run_id TEXT,
+    read_at TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, artifact_id, version)
+);
+CREATE TABLE approval (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    artifact_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    batch_id TEXT,
+    status TEXT NOT NULL,
+    deps_hash_map TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    comment TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    PRIMARY KEY (project_id, id)
+);
+CREATE INDEX approval_by_artifact ON approval (project_id, artifact_id, status);
+CREATE TABLE thread_link (
+    project_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    agent TEXT,
+    artifact_id TEXT,
+    version INTEGER,
+    run_id TEXT,
+    PRIMARY KEY (project_id, session_id)
+);
+"""
+
+_PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "log_cursor")
+
+
+def _dump(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def connect() -> sqlite3.Connection:
+    """인덱스 DB 를 연다. 없거나 표 모양이 다르면 비어 있는 새 DB 로 만든다(내용은 catch_up 이 채운다)."""
+    path = layout.db_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=30, isolation_level=None)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        connection.execute("BEGIN EXCLUSIVE")
+        try:
+            # 기다리는 사이에 다른 프로세스가 이미 만들었을 수 있다.
+            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+                    connection.execute(f'DROP TABLE "{name}"')
+                for statement in SCHEMA.split(";"):  # executescript 는 열린 트랜잭션을 먼저 커밋해 버린다
+                    if statement.strip():
+                        connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+    return connection
+
+
+# ---- 리듀서: (connection, project_id, line) ----
+
+
+def _project(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail = line["detail"]
+    connection.execute(
+        "INSERT INTO project (id, slug, name, status, market, currency, timezone, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(id) DO UPDATE SET name=excluded.name, status=excluded.status, market=excluded.market,"
+        " currency=excluded.currency, timezone=excluded.timezone",
+        (project_id, project_id, detail["name"], detail["status"], detail["market"], detail["currency"],
+         detail["timezone"], line["ts"]),
+    )
+
+
+def _version_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    target, detail, hashes = line["target"], line["detail"], line["hashes"]
+    connection.execute(
+        "INSERT OR IGNORE INTO artifact (project_id, id, type, title, origin_kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (project_id, target["id"], detail["type"], detail["title"], detail["origin_kind"], line["ts"]),
+    )
+    connection.execute(
+        "INSERT INTO artifact_version (project_id, artifact_id, version, status, content_hash, deps_hash_map,"
+        " vocab_refs, run_id, created_at) VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)",
+        (project_id, target["id"], target["version"], hashes["content_hash"], _dump(hashes["deps_hash_map"]),
+         _dump(detail["vocab_refs"]), line["run_id"], line["ts"]),
+    )
+
+
+def _status_changed(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    target = line["target"]
+    connection.execute(
+        "UPDATE artifact_version SET status=? WHERE project_id=? AND artifact_id=? AND version=?",
+        (line["detail"]["to"], project_id, target["id"], target["version"]),
+    )
+    # 유효 버전(부록 C.2): 게이트 유형은 가장 최근 approved, 그 밖은 가장 최근 checked.
+    row = connection.execute("SELECT type FROM artifact WHERE project_id=? AND id=?", (project_id, target["id"])).fetchone()
+    effective_status = "approved" if enums.is_gate_type(row["type"]) else "checked"
+    connection.execute(
+        "UPDATE artifact SET effective_version=(SELECT MAX(version) FROM artifact_version"
+        " WHERE project_id=? AND artifact_id=? AND status=?) WHERE project_id=? AND id=?",
+        (project_id, target["id"], effective_status, project_id, target["id"]),
+    )
+
+
+def _read(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    target = line["target"]
+    connection.execute(
+        "UPDATE artifact_version SET read_at=? WHERE project_id=? AND artifact_id=? AND version=?",
+        (line["ts"], project_id, target["id"], target["version"]),
+    )
+
+
+def _stale(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    target, detail = line["target"], line["detail"]
+    key = (project_id, target["id"], target["version"])
+    connection.execute(
+        "UPDATE artifact_version SET stale=?, stale_reason=? WHERE project_id=? AND artifact_id=? AND version=?",
+        (1 if detail["stale"] else 0, _dump(detail["reasons"]), *key),
+    )
+    if "deps_hash_map" in line["hashes"]:  # 그대로 승인: 근거를 새 해시로 다시 적는다
+        connection.execute(
+            "UPDATE artifact_version SET deps_hash_map=? WHERE project_id=? AND artifact_id=? AND version=?",
+            (_dump(line["hashes"]["deps_hash_map"]), *key),
+        )
+
+
+def _archived(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    connection.execute(
+        "UPDATE artifact SET archived=? WHERE project_id=? AND id=?",
+        (1 if line["detail"]["archived"] else 0, project_id, line["target"]["id"]),
+    )
+
+
+def _approval_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail = line["detail"]
+    connection.execute(
+        "INSERT INTO approval (project_id, id, artifact_id, version, batch_id, status, deps_hash_map, origin, created_at)"
+        " VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+        (project_id, line["target"]["id"], detail["artifact_id"], detail["version"], detail["batch_id"],
+         _dump(line["hashes"]["deps_hash_map"]), line["origin"], line["ts"]),
+    )
+
+
+def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail = line["detail"]
+    key = (project_id, line["target"]["id"])
+    # drifted 는 아직 열려 있는 카드다. 닫힌 시각은 그 밖의 결정에만 적는다.
+    resolved_at = None if detail["status"] == "drifted" else line["ts"]
+    connection.execute(
+        "UPDATE approval SET status=?, comment=?, resolved_at=? WHERE project_id=? AND id=?",
+        (detail["status"], detail.get("comment"), resolved_at, *key),
+    )
+    if "deps_hash_map" in line["hashes"]:
+        connection.execute(
+            "UPDATE approval SET deps_hash_map=? WHERE project_id=? AND id=?", (_dump(line["hashes"]["deps_hash_map"]), *key)
+        )
+
+
+def _thread_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail = line["detail"]
+    connection.execute(
+        "INSERT OR REPLACE INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (project_id, line["target"]["id"], detail.get("agent"), detail.get("artifact_id"), detail.get("version"),
+         line["run_id"]),
+    )
+
+
+REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
+    "project.created": _project,
+    "project.updated": _project,
+    "artifact.version_created": _version_created,
+    "artifact.status_changed": _status_changed,
+    "artifact.read": _read,
+    "artifact.stale": _stale,
+    "artifact.archived": _archived,
+    "approval.created": _approval_created,
+    "approval.resolved": _approval_resolved,
+    "thread.linked": _thread_linked,
+}
+
+
+def apply(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    reducer = REDUCERS.get(line["action"])
+    if reducer is not None:
+        reducer(connection, project_id, line)
+
+
+def cursor(connection: sqlite3.Connection, project_id: str) -> tuple[int, int]:
+    """(마지막으로 적용한 줄 번호, 그 줄이 끝나는 바이트 위치)."""
+    row = connection.execute("SELECT last_seq, offset FROM log_cursor WHERE project_id=?", (project_id,)).fetchone()
+    return (row["last_seq"], row["offset"]) if row else (0, 0)
+
+
+def set_cursor(connection: sqlite3.Connection, project_id: str, last_seq: int, offset: int) -> None:
+    connection.execute(
+        "INSERT INTO log_cursor (project_id, last_seq, offset) VALUES (?, ?, ?)"
+        " ON CONFLICT(project_id) DO UPDATE SET last_seq=excluded.last_seq, offset=excluded.offset",
+        (project_id, last_seq, offset),
+    )
+
+
+def catch_up(connection: sqlite3.Connection, project_id: str) -> tuple[int, int]:
+    """로그에서 아직 적용하지 않은 줄을 적용한다. 열린 SQLite 트랜잭션 안에서 부른다.
+    (마지막 줄 번호, 완성된 줄이 끝나는 바이트 위치)를 돌려준다."""
+    last_seq, offset = cursor(connection, project_id)
+    lines, end = log.read_from(layout.state_log_file(project_id), offset, last_seq)
+    for line in lines:
+        apply(connection, project_id, line)
+    if lines:
+        last_seq = lines[-1]["seq"]
+        set_cursor(connection, project_id, last_seq, end)
+    return last_seq, end
+
+
+def forget(connection: sqlite3.Connection, project_id: str) -> None:
+    """한 프로젝트의 행을 모두 지운다. 다음 catch_up 이 처음부터 다시 만든다."""
+    for table in _PROJECT_TABLES:
+        column = "id" if table == "project" else "project_id"
+        connection.execute(f"DELETE FROM {table} WHERE {column}=?", (project_id,))
+
+
+def reindex() -> dict:
+    """모든 프로젝트의 인덱스를 state_log 에서 다시 만든다(`doctor --reindex`, 부록 G).
+    로그에 없는 버전 폴더(쓰다 끊긴 흔적)는 건드리지 않고 보고만 한다."""
+    report: dict = {"projects": {}, "unlogged_folders": []}
+    root = layout.workspaces_dir()
+    slugs = sorted(path.name for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
+    connection = connect()
+    try:
+        for slug in slugs:
+            with lock.locked(layout.workspace_dir(slug)):
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    forget(connection, slug)
+                    last_seq, end = catch_up(connection, slug)
+                    connection.execute("COMMIT")
+                except BaseException:
+                    connection.execute("ROLLBACK")
+                    raise
+                log.truncate(layout.state_log_file(slug), end)
+                report["projects"][slug] = last_seq
+                report["unlogged_folders"] += _unlogged_versions(connection, slug)
+    finally:
+        connection.close()
+    return report
+
+
+def _unlogged_versions(connection: sqlite3.Connection, slug: str) -> list[str]:
+    known = {
+        (row["type"], row["artifact_id"], row["version"])
+        for row in connection.execute(
+            "SELECT a.type, v.artifact_id, v.version FROM artifact_version v JOIN artifact a"
+            " ON a.project_id=v.project_id AND a.id=v.artifact_id WHERE v.project_id=?",
+            (slug,),
+        )
+    }
+    unlogged = []
+    for folder in sorted((layout.workspace_dir(slug) / "artifacts").glob("*/*/*")):
+        name = folder.name
+        version = int(name[1:]) if name.startswith("v") and name[1:].isdigit() else None
+        if folder.is_dir() and (folder.parent.parent.name, folder.parent.name, version) not in known:
+            unlogged.append(str(folder.relative_to(layout.workspace_dir(slug))))
+    return unlogged

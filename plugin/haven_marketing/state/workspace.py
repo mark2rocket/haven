@@ -1,0 +1,121 @@
+"""한 프로젝트의 상태를 읽고 쓰는 문.
+
+쓰기 한 번의 순서(부록 A·G·J):
+  프로젝트 잠금 → DB 를 로그 끝까지 따라잡고 끊긴 꼬리를 자름 → (호출자가 검증하고 파일을 쓰고 줄을 냄)
+  → 줄 묶음을 state_log 에 붙이고 디스크에 내림(여기가 확정 지점) → DB 커밋.
+로그에 붙기 전에 실패하면 DB 는 되돌리고 그 사이 만든 파일은 치운다. 붙은 뒤에 죽으면 다음 접근이 로그에서 따라잡는다.
+"""
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Callable, Iterator
+
+from . import index, layout, lock, log
+
+
+class StateError(Exception):
+    """호출자에게 그대로 돌려줄 거부 사유(없는 대상, 허용되지 않는 전이 등)."""
+
+
+@dataclass(frozen=True)
+class Ctx:
+    """누가, 어떤 경로로 일으킨 변화인가. 모든 로그 줄에 실린다(부록 J)."""
+
+    actor: str = "system"  # agent | user | system
+    origin: str = "user"  # user | routine | proactive
+    agent: str | None = None  # actor 가 agent 일 때의 프로필 이름
+    run_id: str | None = None
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+class Tx:
+    """열려 있는 쓰기 하나. emit 한 줄은 곧바로 DB(아직 커밋 전)에 적용돼 뒤따르는 검증이 그 결과를 본다."""
+
+    def __init__(self, project: str, db: sqlite3.Connection, ctx: Ctx, last_seq: int) -> None:
+        self.project = project
+        self.db = db
+        self.ctx = ctx
+        self.ts = log.now()
+        self.lines: list[dict] = []
+        self._next_seq = last_seq + 1
+        self._undo: list[Callable[[], None]] = []
+
+    def emit(
+        self, action: str, target: dict, *, hashes: dict | None = None, detail: dict | None = None, result: str = "ok"
+    ) -> dict:
+        line = log.build_line(
+            seq=self._next_seq, ts=self.ts, actor=self.ctx.actor, agent=self.ctx.agent, origin=self.ctx.origin,
+            action=action, target=target, run_id=self.ctx.run_id, hashes=hashes, result=result, detail=detail,
+        )
+        index.apply(self.db, self.project, line)
+        self._next_seq += 1
+        self.lines.append(line)
+        return line
+
+    def on_rollback(self, undo: Callable[[], None]) -> None:
+        """로그에 붙기 전에 실패하면 되돌릴 일(만든 파일 치우기)."""
+        self._undo.append(undo)
+
+    def rollback_files(self) -> None:
+        for undo in reversed(self._undo):
+            undo()
+
+
+class Workspace:
+    def __init__(self, project: str) -> None:
+        self.project = layout.check_id(project, "프로젝트")
+
+    @contextmanager
+    def write(self, ctx: Ctx, *, creating: bool = False) -> Iterator[Tx]:
+        log_path = layout.state_log_file(self.project)
+        if not creating and not layout.project_file(self.project).is_file():
+            raise StateError(f"없는 프로젝트: {self.project}")
+        with lock.locked(layout.workspace_dir(self.project)):
+            db = index.connect()
+            tx: Tx | None = None
+            appended = False
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    last_seq, end = index.catch_up(db, self.project)
+                    log.truncate(log_path, end)
+                    tx = Tx(self.project, db, ctx, last_seq)
+                    yield tx
+                    if tx.lines:
+                        size = log.append(log_path, tx.lines)
+                        appended = True
+                        index.set_cursor(db, self.project, tx.lines[-1]["seq"], size)
+                    db.execute("COMMIT")
+                except BaseException:
+                    if db.in_transaction:
+                        db.execute("ROLLBACK")
+                    if tx is not None and not appended:
+                        tx.rollback_files()
+                    raise
+            finally:
+                db.close()
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """이 프로젝트의 로그 끝까지 따라잡은 DB 연결."""
+        db = index.connect()
+        try:
+            log_path = layout.state_log_file(self.project)
+            size = log_path.stat().st_size if log_path.exists() else 0
+            if size != index.cursor(db, self.project)[1]:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    index.catch_up(db, self.project)
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+            yield db
+        finally:
+            db.close()

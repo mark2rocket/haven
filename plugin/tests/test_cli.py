@@ -13,7 +13,7 @@ from conftest import FakeProfiles
 
 
 def _run(command: str, **extra) -> int:
-    args = argparse.Namespace(haven_command=command, skills_dir=None, dispatch_interval=None, json=False, **extra)
+    args = argparse.Namespace(**{"haven_command": command, "skills_dir": None, "dispatch_interval": None, "json": False, "reindex": False, **extra})
     try:
         cli.dispatch(args)
     except SystemExit as exit_:
@@ -81,3 +81,33 @@ def test_update_without_a_record_points_at_setup(profiles, use, capsys):
     use(profiles)
     assert _run("update") == 1
     assert "hermes haven setup" in capsys.readouterr().out
+
+
+def test_doctor_reindex_rebuilds_the_index_from_the_log(profiles, use, capsys):
+    from conftest import delete_index, dump_index
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import Ctx
+
+    use(profiles)
+    projects.create("acme", "Acme", Ctx(actor="user"))
+    live = dump_index()
+    delete_index()
+    stray = layout.version_dir("acme", "brief", "art_x", 1)
+    stray.mkdir(parents=True)
+
+    assert _run("doctor", reindex=True) == 0
+
+    output = capsys.readouterr().out
+    assert "acme: 로그 1줄" in output and "artifacts/brief/art_x/v1" in output
+    assert dump_index() == live and stray.is_dir()
+
+
+def test_doctor_reindex_reports_a_damaged_log_as_exit_1(profiles, use, capsys):
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import Ctx
+
+    use(profiles)
+    projects.create("acme", "Acme", Ctx(actor="user"))
+    layout.state_log_file("acme").write_text("{broken}\n", encoding="utf-8")
+    assert _run("doctor", reindex=True) == 1
+    assert "읽을 수 없다" in capsys.readouterr().err

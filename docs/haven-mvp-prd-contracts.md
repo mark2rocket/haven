@@ -32,12 +32,14 @@
 - **상태의 원본은 `state_log.jsonl`**이다. 버전 상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결이 모두 한 줄씩 기록된다. DB는 파일과 이 로그를 재생해 다시 만든다(`doctor --reindex`). 복원되지 않는 상태는 없어야 한다.
 - 소재 이미지는 `artifacts/asset/<creative_code>/v<n>/`에 둔다. 소재 1개가 산출물 1개다.
 - 모든 `data.json`은 `schema_version`, `playbook_version`, `contract_versions{}`를 가진다.
-- 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다.
+- 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다. 버전 폴더는 임시 폴더에 다 쓴 뒤 `v<n>`으로 이름을 바꾼다.
+- 폴더 이름이 되는 ID(`project_slug`, `artifact_id`, `evidence_id`, `run_id`)는 영문 소문자·숫자로 시작하고 소문자·숫자·`_`·`-`만 쓰며 64자 이내다.
 - Path B에서도 Haven 데이터는 `~/.haven`에 둔다. Hermes 홈에는 플러그인·프로필·설정만 쓴다.
 
 ## B. 데이터 모델 (SQLite 인덱스)
 
 - **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`
+  - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason`, `content_hash`, `deps_hash_map`, `run_id`, `read_at(nullable)`, `created_at`
@@ -160,9 +162,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 ## D. 해시 규격
 
 - SHA-256.
-- **정규화 JSON**: UTF-8, NFC, 키 사전순, 공백 없음, 수는 스키마가 정한 자릿수의 십진 문자열.
+- **정규화 JSON**: UTF-8, NFC(키와 문자열 값 모두), 키 사전순(유니코드 코드 포인트 순), 공백 없음, 수는 스키마가 정한 자릿수의 십진 문자열.
+  - 수 표기: 정수는 십진수 그대로 쓴다. 정수가 아닌 수는 그 자리의 스키마가 `x-haven-scale: n`으로 자릿수를 정한 경우에만 쓸 수 있고, 소수 n자리 고정 표기로 쓴다(지수 표기 없음, 따옴표 없음, 예: `12.50`). 자릿수 선언이 없는 소수와 자릿수를 넘는 값은 거부한다. 반올림은 값을 만드는 쪽(계산기)이 한다.
+  - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다.
 - `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`에 적는다.
-- `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다.
+- `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다. 값은 버전을 저장하는 순간 상위 산출물 **유효 버전**의 그 필드(JSON 포인터, RFC 6901)의 정규화 JSON 해시이고, 그 필드가 없으면 `null`이다.
 - 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
 
 ## E. 계약과 고정 목록
@@ -231,12 +235,13 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 상황 | 동작 |
 |---|---|
 | 게이트웨이·앱 재시작 | `running` 실행은 `interrupted`. 인박스(입력 필요)에 재개 버튼. 완료된 단계는 다시 돌지 않음 |
-| 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도 |
+| 단계 도중 쓰기 실패 | 임시 파일만 남아 버전이 생기지 않음. 단계 재시도. 버전 폴더는 생겼는데 로그 줄이 붙기 전에 끊겼으면 그 폴더는 버전이 아니다: 같은 번호를 다시 만들 때 치우고 `doctor --reindex`는 보고만 한다 |
+| 로그 쓰기 도중 끊김 | 파일 끝의 줄바꿈 없는 줄과 `txn_len`보다 짧은 마지막 묶음은 없던 것으로 읽고, 다음 쓰기가 잠금 안에서 잘라낸다. 끝이 아닌 곳의 손상(읽을 수 없는 줄, 건너뛴 번호)은 재생을 멈추는 오류다 |
 | DB와 파일 불일치 | `doctor --reindex`로 파일과 `state_log.jsonl`에서 DB 재생성 |
 | 스냅샷 실패 (차단, 로그인 필요, 시간 초과) | 증거 L0으로 기록, 해당 주장은 `open`으로 내림 |
 | 연동 오류 (브라우저 미실행 등) | 내장 Chromium으로만 자동 대체하고 증거에 `via=builtin` 기록. 대체도 안 되면 `waiting_human`(입력 필요)과 연결 도우미 안내 |
 | LLM 오류·한도 | `waiting_human`(입력 필요), 사유 표시. 무한 재시도 없음 |
-| 같은 산출물 동시 쓰기 | 산출물 단위 잠금. 늦은 쪽이 다음 버전 번호를 받음 |
+| 같은 산출물 동시 쓰기 | 프로젝트 단위 잠금(한 프로젝트의 상태 쓰기는 프로세스가 여럿이어도 한 번에 하나). 늦은 쪽이 다음 버전 번호를 받음 |
 | Hermes 버전 불일치 | 플러그인이 로드 시 최소 버전을 검사해 거부하고 `doctor`로 안내 |
 
 ## H. 답변 형식 설정
@@ -293,11 +298,38 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ## J. 상태 로그
 
-`state_log.jsonl` 한 줄: `{ "ts", "actor"(agent|user|system), "origin", "action", "target", "run_id", "hashes", "result" }`.
+`state_log.jsonl` 한 줄(JSON 객체 하나, 줄바꿈으로 끝난다): `{ "seq", "txn", "txn_len", "ts", "actor"(agent|user|system), "agent", "origin", "action", "target", "run_id", "hashes", "result", "detail" }`.
 
-기록 대상: 버전 생성·상태 변경, 읽음, 근거 낡음, 승인 결정, 태스크·스레드 연결, 계약 변경, 검사 실패, 깨진 출처, 거부된 도구 호출, 연동 연결·해제, 권한 변경, 가져오기·내보내기. 감사 로그를 겸한다.
+- `seq`: 그 프로젝트 로그 안에서 1부터 빠짐없이 이어지는 줄 번호.
+- `txn`, `txn_len`: 한 동작이 낳은 줄 묶음의 첫 `seq`와 줄 수. 묶음은 한 번에 붙고, 전부 있거나 전부 없는 것으로 읽는다(G절).
+- `ts`: UTC ISO 8601(밀리초). 한 묶음의 줄은 같은 값이다. 인덱스의 `created_at`·`read_at`·`resolved_at`은 이 값이다.
+- `agent`: `actor`가 `agent`일 때의 프로필 이름, 아니면 `null`. `origin`: `user | routine | proactive`.
+- `target`: `{ "kind", "id", "version"(있으면) }`. `hashes`: 그 줄이 확정한 해시. `detail`: action별 내용.
+- `result` Enum (전부): `ok | refused | failed`. 상태를 바꾸는 줄은 `ok`다.
+- 쓰는 순서: 프로젝트 잠금 → 파일 쓰기 → 줄 묶음을 붙이고 디스크에 내림(여기가 확정 지점) → 인덱스 DB 반영. 인덱스 DB는 줄을 순서대로 적용해서만 바뀌므로 지우고 재생하면 같은 내용이 된다. 적용은 줄에 적힌 것만 쓴다(시계, 새 ID, 그때의 파일·계약을 읽지 않는다).
+- 연쇄 효과(대체됨, 근거 낡음, 카드 `drifted`)는 쓰는 쪽이 계산해 같은 묶음의 줄로 남긴다.
+- 전역 계약의 변경은 각 프로젝트의 로그에 `contract.changed` 줄로 남긴다(전역 로그는 없다).
 
-마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다.
+**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | approval.created | approval.resolved | task.linked | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
+
+| action | target | hashes | detail | 인덱스 |
+|---|---|---|---|---|
+| `project.created`, `project.updated` | `project` | — | `name`, `status`, `market`, `currency`, `timezone` | Project |
+| `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]` | Artifact, ArtifactVersion(`draft`) |
+| `artifact.status_changed` | `artifact` + `version` | — | `from`, `to`, `cause`(C.2의 원인 키) | ArtifactVersion.`status`, Artifact.`effective_version` |
+| `artifact.read` | `artifact` + `version` | — | — | ArtifactVersion.`read_at` |
+| `artifact.stale` | `artifact` + `version` | `deps_hash_map`(그대로 승인할 때만) | `stale`, `reasons[]` | ArtifactVersion.`stale`, `stale_reason` |
+| `artifact.archived` | `artifact` | — | `archived` | Artifact.`archived` |
+| `approval.created` | `approval` | `deps_hash_map` | `artifact_id`, `version`, `batch_id` | Approval(`pending`) |
+| `approval.resolved` | `approval` | `deps_hash_map`(그대로 승인할 때만) | `status`, `event`(C.3의 사건 키), `comment` | Approval.`status`, `comment`, `resolved_at` |
+| `thread.linked` | `thread`(Hermes 세션 ID) | — | `agent`, `artifact_id`, `version` | ThreadLink |
+| `task.linked` | `task`(칸반 카드 ID) | — | 실행기(m1-runner)가 정한다 | TaskExtra (m1-runner) |
+| `contract.changed` | `contract`(계약 이름) | `content_hash` | `scope`, `from_version`, `to_version`, `added[]`, `removed[]`, `changed[]` | — (근거 낡음은 `artifact.stale` 줄로 따로 남는다) |
+| `check.failed`, `citation.broken`, `tool.denied`, `connector.connected`, `connector.disconnected`, `access.changed`, `import.completed`, `export.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
+
+인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
+
+마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 비밀 값을 뜻하는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
 
 ## K. 리서치 브라우저 도구 (읽기 전용)
 
