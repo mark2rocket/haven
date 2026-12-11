@@ -1,7 +1,9 @@
 # Haven MVP PRD v2.1 — 부록: 상태·데이터·인터페이스 계약
 
 > [haven-mvp-prd.md](haven-mvp-prd.md)의 짝 문서. Enum, 상태 전이, 파일 구조, 해시 규격, 계산 공식의 원본이다.
-> M0에서 잠그고, 이후 변경은 이 문서를 먼저 고친 뒤 코드에 반영한다.
+> **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
+> **잠금에서 뺀 것 (미확정)**: ① C.1의 "사유 없는 `blocked`는 실행을 `interrupted`로 기록" (실행 상태 전이는 m1-runner가 정한다). ② B절 채팅 3축의 "프로젝트 축은 `ThreadLink`" (대안 미검증). 저장 형식은 어느 쪽으로도 갈 수 있게 뒀다: 스레드 연결은 프로젝트별 로그의 `thread.linked` 줄이라 프로젝트가 줄에 따로 적히지 않고, 실행 상태는 이 노드의 로그·인덱스에 없다.
+> **문장으로만 정해진 것**: REST 경로(F절), C.1·C.4·C.5의 표, I·K·L절은 그것을 읽는 코드가 아직 없어 테스트로 묶이지 않았다. 만드는 노드(m1-runner, m2 이후)가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -35,6 +37,10 @@
 - 쓰기는 임시 파일에 쓴 뒤 이름 변경으로 한다. 버전 폴더는 임시 폴더에 다 쓴 뒤 `v<n>`으로 이름을 바꾼다.
 - 폴더 이름이 되는 ID(`project_slug`, `artifact_id`, `evidence_id`, `run_id`)는 영문 소문자·숫자로 시작하고 소문자·숫자·`_`·`-`만 쓰며 64자 이내다.
 - Path B에서도 Haven 데이터는 `~/.haven`에 둔다. Hermes 홈에는 플러그인·프로필·설정만 쓴다.
+- Path A에서 LLM 키와 모델은 Haven이 `runtime/`의 `.env`와 설정 파일에 직접 쓴다. `.managed` 표식이 Hermes의 설정 화면·명령을 막기 때문이다(PRD §2.2).
+- 설치 기록(`state.json`)은 계정에 하나다. 한 계정에 Path A와 Path B를 함께 설치하는 것은 MVP에서 지원하지 않는다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부한다.
+- `~/.haven` 밖에 Haven 앱이 쓰는 자리: `~/Library/Preferences/com.haven.desktop.plist` (macOS가 앱마다 두는 환경설정 파일). Hermes 설치기가 `HERMES_HOME` 밖에 쓰는 경로는 PRD §2.2의 알려진 한계에 있다.
+- **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(프로필 4개, 설정 값)을 `state.json` 기록대로 되돌린다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5).
 
 ## B. 데이터 모델 (SQLite 인덱스)
 
@@ -57,7 +63,7 @@
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
-채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`. Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0).
+채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`(프로젝트 축은 미확정: 대안을 검증하지 않았다. 잠금에서 뺀다). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0).
 
 ## C. 상태 전이
 
@@ -74,7 +80,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 | 내 차례 | `blocked` + `needs_input` | `approval_id`의 승인이 `pending` | `approval` |
 | 내 차례 | `blocked` + `needs_input` | 그 밖 전부: 입력 요청, 재시도 소진, 연동 오류, LLM 오류, 중단된 실행 | `input_needed` |
 | 내 차례 | `triage` | 연결된 실행이 `waiting_human`(두 번째 이후 게이트) | 위 두 줄과 같은 기준 |
-| 내 차례 | `blocked` (사유 없음) | 작업자가 단계를 진행하지 못하고 끝남. 실행을 `interrupted`로 기록 | `input_needed` |
+| 내 차례 | `blocked` (사유 없음) | 작업자가 단계를 진행하지 못하고 끝남. 실행을 `interrupted`로 기록 (미확정: PoC 코드는 이렇게 하지 않는다. m1-runner가 정한다) | `input_needed` |
 | 내 차례 | `review` | 사용자가 Hermes에서 직접 옮긴 경우 | `approval` |
 | 내 차례 | `running` | 정체 재시도까지 실패(`stall_retry_done=true`) | `stalled` |
 | 막힘 | `blocked` + `dependency`, `capability`, `transient` | | — |

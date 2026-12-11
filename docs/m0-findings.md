@@ -244,7 +244,9 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 6. 플랜 §4 M0의 남은 종료 조건과 문서 트랙을 어느 노드가 맡는가(아래).
 7. 출시 앱이 사용자 계정에 만드는 `~/Library/Preferences/com.haven.desktop.plist`를 부록 A의 Haven이 쓰는 자리와 제거 절차에 넣을 것인가(§5.2).
 
-**M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, 부록 잠금, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음). **부록은 잠기지 않았다.** 플랜 §4 M0에 같은 내용을 적었다.
+**M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, 부록 잠금, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음). **M0에서는 부록이 잠기지 않았다.** 플랜 §4 M0에 같은 내용을 적었다.
+
+**M1에서 닫힌 것 (`m1-core`)**: 문서 트랙 세 가지(부록 E 스키마, 부록 잠금, `docs/references.md`). 위 결정 1·5·7은 지휘자가 정했고 부록 A에 적었다: ① Path A의 키·모델은 Haven이 런타임 폴더의 설정 파일에 직접 쓴다. ⑤ 한 계정에 Path A와 B를 함께 설치하는 것은 MVP에서 지원하지 않는다(설치 기록은 계정에 하나). ⑦ `~/Library/Preferences/com.haven.desktop.plist`를 Haven이 쓰는 자리와 제거 절차에 넣는다(제거 구현은 M5).
 
 **이 PoC에 남긴 임시 장치 (출시 전에 걷을 것)**
 - 앱의 검증 모드(`HAVEN_DESKTOP_E2E_OUT`): 창을 띄우지 않고 결과 파일과 화면 그림을 남긴다. 묶인 앱에서도 켜진다(`e2e-desktop.sh`가 묶인 앱을 그렇게 검증한다). 서명 빌드에서는 빼거나 개발 빌드로 한정한다(M5).
