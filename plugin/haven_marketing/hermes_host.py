@@ -105,23 +105,35 @@ class ProfileHost:
         self._profile_command("create", name, "--no-alias", "--description", description)
 
     def delete_profile(self, name: str) -> None:
-        self._profile_command("delete", name, "--yes")
+        try:
+            self._profile_command("delete", name, "--yes")
+        except RuntimeError:
+            # 게이트웨이가 꺼져 있고 프로필에 세션 저장소가 있으면 Hermes 1.0.2는 폴더를 지우고도
+            # "세션 신원 정리가 남았다"며 실패로 끝낸다. Hermes가 안내하는 재시도를 한 번 한다.
+            if self.profile_exists(name):
+                raise
+            self._profile_command("purge-identity", name)
 
     def _profile_command(self, *args: str) -> None:
-        import hermes_cli
-
-        result = subprocess.run(
-            [sys.executable, "-m", "hermes_cli.main", "-p", "default", "profile", *args],
-            cwd=Path(hermes_cli.__file__).resolve().parent.parent,
-            env={**os.environ, "HERMES_HOME": str(self.root())},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        result = _hermes_cli(self.root(), "profile", *args)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["사유 없음"]
             raise RuntimeError(f"hermes profile {' '.join(args)} 실패: {detail[0]}")
+
+
+def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
+    """Hermes CLI(공개 계약)를 기본 프로필로 부른다."""
+    import hermes_cli
+
+    return subprocess.run(
+        [sys.executable, "-m", "hermes_cli.main", "-p", "default", *args],
+        cwd=Path(hermes_cli.__file__).resolve().parent.parent,
+        env={**os.environ, "HERMES_HOME": str(root)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 class KanbanBoard:
