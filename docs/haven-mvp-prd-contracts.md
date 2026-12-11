@@ -291,14 +291,14 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 묶음 | 경로 |
 |---|---|
-| 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결) |
+| 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결), `GET /threads` (채팅 3축), `GET /projects/{id}/board` (칸반 뷰), `GET /projects/{id}/trust` (신뢰 지표) |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
-| 증거 | `GET /evidence/{id}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
+| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
 | 계약 | `GET/PUT /contracts/{name}?project=`, `POST /contracts/naming/infer`, `POST /contracts/{name}/vocab` (어휘 추가) |
-| 설정 | `GET/PUT /settings`, `GET/PUT /agents/{name}/settings`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
+| 설정 | `GET/PUT /settings`, `GET /agents`, `GET/PUT /agents/{name}/settings`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
 | 연동 | `GET /connectors`, `POST /connectors/{id}/{connect, test, disconnect}`, `GET/PUT /connectors/{id}/domains`, `GET/PUT /access` |
 | 계산 | `GET /calc`, `POST /calc/{calculator_id}` |
 | 상태·Enum | `GET /health`, `GET /enums` |
@@ -306,7 +306,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
 
-**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. 증거·가져오기·연동·권한·에이전트 추가는 M2 이후 노드가 이 표에 더한다)
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 목록은 아래 M2 표에 있다. 가져오기와 에이전트 추가는 그것을 만드는 노드가 더한다)
 
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
@@ -339,7 +339,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs/{id}/retry-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에 된다 |
 | `POST /runs/{id}/skip-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에, 그 단계가 `skippable`일 때만 된다 |
 | `GET /inbox` | 쿼리 `project?` | `{ items[] }` (오래 기다린 것부터). `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }`. `actions`는 그 항목에서 누를 수 있는 것(`retry-step`, `resume`, `skip-step`, `cancel`)이고 `skip-step`은 멈춘 단계가 `skippable`일 때만 들어 있다. `stalled` 항목(C.1의 정체 판정): `input_needed`와 같은 키에 `stall { step_type, threshold_seconds }`를 더한 것이다. `status`는 `running`, `reason`은 null, `since`는 `stalled_since`, `actions`는 `retry-step`, (`skip-step`), `cancel`이다 |
-| `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }] }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이) |
+| `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }], evidence_counts{ L0, L1, L2, L3 }, checks{ passed, failed, items[{ rule, field, message }] } }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이). `evidence_counts`는 그 버전의 사실들이 든 증거를 등급별로 센 것이다(증거를 들지 않는 유형은 전부 0). `checks`는 그 버전을 만든 실행의 검사 기록이다: `passed`는 통과한 `judge`·`code` 단계 수, `failed`는 반려된 횟수(`check.failed` 줄), `items[]`는 그때의 위반(`rule`은 `단계: 위반 종류`)이다. 저장된 버전은 검사를 모두 통과한 것이므로 `items[]`는 고쳐서 다시 내기 전의 기록이다 |
 | `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
 | `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
 | `POST /approvals/{id}/approve-drifted` | — | `{ id, status, deps_hash_map, events[], run }` |
@@ -362,6 +362,28 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
 `type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
 로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`, `task.stalled`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. 연동 상태의 변화는 `connector.connected`·`connector.disconnected` 줄로 나간다(M2. 따로 두려던 `connector.status_changed`는 없앴다).
+
+**M2 경로와 페이로드** (M2가 더한 것. M1 표와 같은 규칙이고 테스트가 같은 방식으로 라우터와 대조한다)
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /connectors` | — | `{ connectors[Connector] }`. 연동 한 개(`Connector`): `{ id, kind, provider, title, login_session, planned, status, account_label, scopes, expires_at, last_checked_at, last_used_at, last_error, command, endpoint, readers }`. 저장된 상태만 읽는다(브라우저를 찾거나 띄우지 않는다). `planned`가 true면 "준비 중"이라 연결할 수 없다. `login_session`이 true면 사용자의 로그인 세션을 쓰는 브라우저다. `readers[]`는 읽기 권한이 있는 에이전트 ID다(이 연동에 의존하는 에이전트) |
+| `POST /connectors/{id}/connect` | `{ command?, endpoint? }` (`command`는 Aside·ego CLI의 실행 인자 목록, `endpoint`는 ego의 로컬 CDP 끝점) | `Connector` + `{ hint, events[] }`. 적어 두고 바로 시험한다. 연결되지 않았으면 `hint`가 할 일을 말한다 |
+| `POST /connectors/{id}/test` | — | `connect`와 같다 |
+| `POST /connectors/{id}/disconnect` | — | `connect`와 같다. 내장 브라우저는 끊을 수 없다(`409`) |
+| `GET /connectors/{id}/domains` | — | `{ allow, block, default_block }`. `allow[]`가 비어 있지 않으면 거기 있는 도메인만 연다. `default_block[]`은 언제나 막히는 기본 차단 목록이다(K절) |
+| `PUT /connectors/{id}/domains` | `{ allow[], block[] }` (도메인 이름. 하위 도메인은 저절로 포함된다) | `GET`과 같다 |
+| `GET /access` | — | `{ grants[{ agent, connector_id, level, updated_at }], grantable[] }`. 로스터의 에이전트 × 모든 연동. `grantable[]`은 지금 줄 수 있는 수준이다(MVP는 `none`, `read`) |
+| `PUT /access` | `{ agent, connector_id, level }` | `{ agent, connector_id, level, updated_at, events[] }`. 회수는 바로, 부여는 다음 세션부터 통한다(B절) |
+| `GET /agents` | — | `{ agents[{ id, profile, name, description, installed, model, active_runs, access[{ connector_id, level }] }] }`. `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
+| `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
+| `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
+| `POST /evidence/{id}/confirm` | — | `Evidence` + `{ meta, text, has_snapshot, has_screenshot, events[] }`. 사용자의 "확인함": 등급이 L3이 된다 |
+| `GET /evidence/{id}/snapshot` | — | 저장한 원문 HTML을 `text/plain`으로(첨부. 화면이 문서로 열지 않는다). 로그인 세션으로 읽은 증거에는 없다(`404`) |
+| `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
+| `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미디어 플랜이 생기는 M3에서 채운다(그 전에는 null) |
+| `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
+| `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
 
@@ -532,7 +554,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거).
 - 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 이름과 글자로만 판정하고 DNS는 묻지 않는다. 우회 설정은 없다.
 - **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정(`project.json`의 `settings.research_browser`: `auto | builtin_chromium | aside_browser | ego_browser`, 없으면 `auto`)을 따른다. `auto`는 로그인 세션을 쓰지 않는 내장 브라우저다. 로그인 세션을 쓰는 연동(Aside, ego)은 사용자가 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다. 고른 연동을 쓸 수 없으면(끊김, 오류) 내장 브라우저로 대신하고 증거의 `fallback`에 적는다. 내장 브라우저가 안 될 때 Aside·ego로 넘어가지는 않는다. Aside·ego는 사용자의 프로필과 쿠키를 그대로 쓰는 브라우저라 세션을 공유하는 것으로 다룬다(실제 연결은 M2에서 운영자 브라우저 없이 확인하지 못했다).
-- 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다.
+- 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다: 내보낸 파일에는 그 증거에서 옮긴 인용구를 싣지 않고 뺐다는 표시를 넣는다(주장 문장과 증거 ID는 남는다). 증거의 스냅샷 자체는 어느 내보내기에도 들어가지 않는다.
 - 기본 차단 도메인 범주: 메일, 계정·로그인, 결제·은행, 광고 관리자(목록은 `connectors/default_domains.json`), 그리고 내부 주소. 기본 차단은 지울 수 없고 연동의 허용 목록으로도 풀리지 않는다. 사용자는 연동마다 차단 도메인을 더하거나 허용 목록을 둔다(허용 목록이 있으면 거기 있는 도메인만 열린다). 하위 도메인은 함께 걸린다.
 - 근거: 이전 빌드의 `haven_marketing/browser` 구조(core, cdp, repl, settings)를 따른다.
 
@@ -565,6 +587,6 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2. `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
 
 **신뢰 지표 산식** (홈 화면)
-- 계약 통과율 = 첫 시도에 모든 검사를 통과한 `judge` 단계 수 / 전체 `judge` 단계 수 (프로젝트, 최근 30일).
-- 증거 비율 = 증거 등급 L2 이상인 `fact` 주장 수 / 전체 `fact` 주장 수 (유효 버전 기준).
+- 계약 통과율 = 첫 시도에 모든 검사를 통과한 `judge` 단계 수 / 전체 `judge` 단계 수 (프로젝트, 최근 30일). 결과가 난 단계(`succeeded`, `failed`)만 세고, 기간은 그 실행이 시작된 때로 가른다. 사람이 재시도시킨 단계는 그 재시도의 시도 횟수로 본다.
+- 증거 비율 = 증거 등급 L2 이상인 `fact` 주장 수 / 전체 `fact` 주장 수 (유효 버전 기준). 주장이 든 증거가 전부 L2 이상이어야 센다. 보관한 산출물은 뺀다.
 - 미측정·추정 건수 = 유효 미디어 플랜의 `source=llm_guess` 가정치 수 + `measured`가 아닌 증분 계수 수.

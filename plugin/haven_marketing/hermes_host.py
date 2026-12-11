@@ -167,6 +167,18 @@ class ProfileHost:
             raise RuntimeError(f"hermes profile {' '.join(args)} 실패: {detail[0]}")
 
 
+def profile_model(profile_dir: Path) -> str | None:
+    """그 프로필이 쓰는 모델 이름(`config.yaml` 의 `model.default`, 공개 설정 키). 읽을 수 없으면 None."""
+    from ruamel.yaml import YAML
+
+    try:
+        config = YAML(typ="safe").load((profile_dir / "config.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:  # 없는 파일, 깨진 YAML: 모른다
+        return None
+    model = config.get("model") if isinstance(config, dict) else None
+    return model.get("default") if isinstance(model, dict) and isinstance(model.get("default"), str) else None
+
+
 def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
     """Hermes CLI(공개 계약)를 기본 프로필로 부른다."""
     import hermes_cli

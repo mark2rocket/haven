@@ -26,6 +26,10 @@ from haven_marketing import (  # noqa: E402
 from haven_marketing.approvals import cards, drift  # noqa: E402
 from haven_marketing.contracts import changes, naming_infer, store  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
+from haven_marketing.evidence import claims  # noqa: E402
+from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
+from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
+from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
@@ -38,6 +42,8 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
+for _part in (rest_connectors, rest_evidence, rest_workboard):  # M2 가 더한 경로(부록 F의 M2 표)
+    router.include_router(_part.router)
 
 
 # ---- 상태, Enum, 플레이북 ----
@@ -245,8 +251,10 @@ def get_approval(approval_id: str):
     project = projects.owner_of("approval", approval_id)
     workspace = Workspace(project)
     card = cards.get(workspace, approval_id)
-    return {**card, "project_id": project, "artifact": versions.get(workspace, card["artifact_id"], card["version"]),
-            "changes": drift.diff(workspace, approval_id)}
+    artifact = versions.get(workspace, card["artifact_id"], card["version"])
+    return {**card, "project_id": project, "artifact": artifact, "changes": drift.diff(workspace, approval_id),
+            "evidence_counts": claims.counts(project, card["artifact_id"], card["version"]),
+            "checks": claims.checks(project, artifact["run_id"])}
 
 
 @router.post("/approvals/{approval_id}/approve")

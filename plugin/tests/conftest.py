@@ -416,3 +416,45 @@ def read_log(project: str = "acme") -> list[dict]:
     from haven_marketing.state import layout
 
     return [json.loads(line) for line in layout.state_log_file(project).read_text(encoding="utf-8").splitlines()]
+
+
+# ---- REST ----
+
+DASHBOARD = Path(__file__).resolve().parent.parent / "dashboard"
+BASE = "/api/plugins/haven-marketing"
+
+
+@pytest.fixture
+def module(hermes, board, monkeypatch):
+    """Hermes가 읽는 REST 진입 파일을 그대로 올린다."""
+    import importlib.util
+
+    from haven_marketing import rest
+
+    spec = importlib.util.spec_from_file_location("haven_dashboard_api_under_test", DASHBOARD / "plugin_api.py")
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    monkeypatch.setattr(loaded, "EVENT_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(rest, "board", lambda: board)
+    return loaded
+
+
+@pytest.fixture
+def api(module):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(module.router, prefix=BASE)  # Hermes가 올리는 자리
+
+    class Client:
+        raw = TestClient(app)
+
+        def __getattr__(self, method):
+            def call(path, body=None, *, status=200, **params):
+                response = getattr(self.raw, method)(BASE + path, **({"json": body} if body is not None else {}), params=params or None)
+                assert response.status_code == status, (response.status_code, response.text)
+                return response.json() if response.headers["content-type"].startswith("application/json") else response
+            return call
+
+    return Client()
