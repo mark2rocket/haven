@@ -7,7 +7,7 @@ from conftest import approved_brief, brief_data, read_log
 
 from haven_marketing import HAVEN_TOOLS
 from haven_marketing.approvals import cards
-from haven_marketing.runner import engine, threads
+from haven_marketing.runner import controls, engine, threads
 from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
@@ -79,7 +79,7 @@ def test_the_cmo_hands_a_playbook_to_its_agent_and_that_agent_carries_it_to_the_
 
     for approval_id in waiting["reason"]["approval_ids"]:
         cards.approve(acme, USER, approval_id)
-        result = engine.after_decision("acme", approval_id, tools.board)
+        result = controls.after_decision("acme", approval_id, tools.board)
     assert result["status"] == "succeeded" and tools.board.cards[task_id]["status"] == "done"
     assert brief in [item["artifact_id"] for item in tools("haven_read", {"project": "acme"})["artifacts"]]
 

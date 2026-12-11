@@ -4,6 +4,7 @@
 - 재시도의 주인은 실행기 하나다(transitions.RETRY_BUDGET). 에이전트는 재시도를 정하지 않는다.
 - 칸반 카드가 있는 실행은 그 카드의 작업자가 `haven_next` 로 몬다. 카드가 없는 실행은 부른 프로세스 안에서 돈다.
 - 어디서 끊겨도 현재 단계는 인덱스에서 나온다. 끝난 단계는 입력 해시가 같으면 다시 돌지 않는다.
+- 승인 결정 뒤의 이어 가기와 사람이 누르는 것(재개·재시도·건너뛰기·취소)은 `controls.py` 에 있다.
 
 단계 함수는 실행기의 쓰기 밖에서 돈다(단계가 버전 저장 같은 자기 쓰기를 한다). 실행기의 쓰기는 짧은 묶음이다.
 """
@@ -21,15 +22,11 @@ from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
-    USER, Board, Caller, RunError, as_run, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
-    reset_steps_from, run_in, run_reply, steps_in, write_output,
+    USER, Board, Caller, RunError, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
+    run_in, run_reply, steps_in, write_output,
 )
 
 __all__ = ["USER", "Board", "Caller", "RunError", "find_by_task", "get", "list_runs", "locate"]  # records 에서 온 공개 이름
-
-# 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
-INPUT_REASONS = frozenset({"check_failed", "budget_exhausted", "call_failed", "changes_requested", "error"})
-
 
 def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Caller, recorded: dict[str, dict]) -> StepContext:
     """그 단계가 받는 입력: 인자와 앞 단계들의 출력."""
@@ -85,7 +82,7 @@ def unmet_requirements(project: str, playbook: Playbook) -> list[str]:
     return problems
 
 
-def _card_body(run_id: str, playbook: Playbook) -> str:
+def card_body(run_id: str, playbook: Playbook) -> str:
     return (
         f"Haven 실행 {run_id} ({playbook.title}) 의 작업 카드다.\n"
         "1. `haven_next` 를 불러 현재 단계의 지시를 받는다.\n"
@@ -122,7 +119,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     if not uses_card:
         return drive(project, run_id, caller, None)
     try:
-        task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=_card_body(run_id, playbook),
+        task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
                                     assignee=assignee or playbook.agent, idempotency_key=run_id)
     except Exception as error:
         with Workspace(project).write(caller.ctx(run)) as tx:
@@ -157,7 +154,7 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
                     move_run(tx, run, "started" if run["status"] == "queued" else "resumed", step=run["current_step"])
             continue
         if run["status"] != "running":
-            _settle_card(run, caller, board)
+            settle_card(run, caller, board)
             return run_reply(run)
         if playbook is None or playbook.version != run["playbook_version"]:
             _fail(project, run, caller, f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다")
@@ -178,7 +175,7 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
             _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
 
 
-def _settle_card(run: dict, caller: Caller, board: Board | None) -> None:
+def settle_card(run: dict, caller: Caller, board: Board | None) -> None:
     """멈춘 실행의 카드를 그 상태에 맞춘다(부록 C.1). 작업자는 제 카드를, 밖에서는 끝난 실행의 카드만 닫는다."""
     task_id = run["kanban_task_id"]
     if board is None or task_id is None:
@@ -383,166 +380,3 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
         })
         if current["kanban_task_id"]:
             link_task(tx, current["kanban_task_id"], run["id"], step.key, artifact_ids, approval_ids[0])
-
-
-def after_decision(project: str, approval_id: str, board: Board | None = None, caller: Caller = USER) -> dict | None:
-    """승인 카드의 결정 뒤에 부른다. 그 카드를 기다리던 실행을 전부 잇거나 되돌린다(같은 카드를 두 실행이 기다릴 수 있다).
-    가장 먼저 기다리기 시작한 실행의 응답을 돌려준다. 기다리던 실행이 없으면 None. 같은 카드로 다시 불러도 된다."""
-    with Workspace(project).read() as db:
-        waiting = [as_run(row) for row in db.execute(
-            "SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,))]
-    replies = [_decided(project, run, board, caller) for run in waiting
-               if (run["reason"] or {}).get("kind") == "approval" and approval_id in run["reason"]["approval_ids"]]
-    return replies[0] if replies else None
-
-
-def _decided(project: str, run: dict, board: Board | None, caller: Caller) -> dict:
-    """승인을 기다리는 실행 하나를 그 카드들의 지금 결정에 맞춘다."""
-    workspace = Workspace(project)
-    ids = run["reason"]["approval_ids"]
-    with workspace.read() as db:
-        marks = ",".join("?" for _ in ids)
-        decided = {row["id"]: row for row in db.execute(
-            f"SELECT id, status, comment FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))}
-    rejected = next((decided[item] for item in ids if decided[item]["status"] == "rejected"), None)
-    if rejected is None and not all(decided[item]["status"] == "approved" for item in ids):
-        return run_reply(run)
-    playbook = playbooks.find(run["playbook_id"])
-    if playbook is None or playbook.version != run["playbook_version"]:
-        # 결정은 이미 확정됐다. 이어 갈 정의가 없는 실행은 여기서 끝낸다(부록 C.4의 `failed`).
-        with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            move_run(tx, current, "gate_approved" if rejected is None else "changes_requested", step=current["current_step"])
-            move_run(tx, current, "failed", step=current["current_step"], reason={
-                "kind": "error", "message": f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다"})
-        return run_reply(current)
-    gate = playbook.step(run["current_step"])
-    if rejected is not None:
-        judge = playbook.judge_before(gate.key)
-        comment = {"message": "수정 요청", "comment": rejected["comment"], "approval_id": rejected["id"]}
-        with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            if judge is None:
-                move_run(tx, current, "changes_need_input", step=gate.key, reason={
-                    "kind": "changes_requested", "step": gate.key, "comment": rejected["comment"],
-                    "approval_id": rejected["id"], "message": f"수정 요청: {rejected['comment']}",
-                })
-                return run_reply(current)
-            reset_steps_from(tx, current, playbook, judge.key)
-            mark_step(tx, current, judge, "running", attempt=1, agent=playbook.agent, error=comment)
-            move_run(tx, current, "changes_requested", step=judge.key)
-        return _kick(project, run["id"], caller, board)
-    with workspace.write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
-        path = write_output(project, run["id"], gate.key, None, {"approval_ids": ids})
-        mark_step(tx, current, gate, "succeeded", attempt=1, output_path=path)
-        move_run(tx, current, "gate_approved", step=playbook.after(gate.key))
-        if current["current_step"] is None:
-            move_run(tx, current, "completed", step=None)
-    if current["status"] == "succeeded":
-        _settle_card(current, caller, board)
-        return run_reply(current)
-    return _kick(project, run["id"], caller, board)
-
-
-def _kick(project: str, run_id: str, caller: Caller, board: Board | None) -> dict:
-    """밖에서 `running` 으로 돌린 실행을 다시 움직인다: 카드가 있으면 카드를 풀어 작업자를 부르고, 없으면 여기서 돈다."""
-    run = get(project, run_id)
-    task_id = run["kanban_task_id"]
-    if board is None or task_id is None:
-        return drive(project, run_id, caller, None)
-    if board.release_card(task_id):
-        return run_reply(run)
-    status = (board.card_status(task_id) or {}).get("status")
-    if status in ("todo", "ready", "running"):
-        return run_reply(run)
-    # 카드가 닫혔거나 없어졌다: 같은 실행에 새 카드를 건다.
-    playbook = playbooks.find(run["playbook_id"])
-    new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=_card_body(run_id, playbook),
-                                 assignee=playbook.agent, idempotency_key=f"{run_id}-{new_id('card')}")
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        link_task(tx, new_task, run_id, run["current_step"])
-    return run_reply(get(project, run_id))
-
-
-# ---- 사람이 누르는 것: 재개, 재시도, 건너뛰기, 취소 ----
-
-
-def _waiting_for_input(run: dict) -> bool:
-    return run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") in INPUT_REASONS
-
-
-def resume(project: str, run_id: str, board: Board | None = None, *, args: dict | None = None, caller: Caller = USER) -> dict:
-    """끊긴 실행을 잇는다. 입력을 기다리는 실행은 인자를 고쳐 처음부터 다시 돌릴 수 있다(끝난 단계는 입력이 같으면 다시 돌지 않는다)."""
-    run = get(project, run_id)
-    if run["status"] == "interrupted":
-        with Workspace(project).write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run_id)
-            move_run(tx, current, "resumed", step=current["current_step"])
-        return _kick(project, run_id, caller, board)
-    if not _waiting_for_input(run):
-        raise RunError(f"재개할 수 있는 상태가 아니다: {run['status']}")
-    if args is None:
-        return retry_step(project, run_id, board, caller=caller)
-    playbook = _playbook_of(run)
-    problems = [error.message for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
-    if problems:
-        raise RunError(f"인자가 맞지 않는다: {'; '.join(problems)}")
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
-        reset_steps_from(tx, current, playbook, playbook.steps[0].key)
-        move_run(tx, current, "retried", step=playbook.steps[0].key, args=args)
-    return _kick(project, run_id, caller, board)
-
-
-def _playbook_of(run: dict) -> Playbook:
-    playbook = playbooks.find(run["playbook_id"])
-    if playbook is None:
-        raise RunError(f"플레이북 {run['playbook_id']} 의 정의가 없다")
-    return playbook
-
-
-def retry_step(project: str, run_id: str, board: Board | None = None, *, caller: Caller = USER) -> dict:
-    """멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행에서는 처음부터 다시 만든다(drifted 카드의 "다시 만들기")."""
-    run = get(project, run_id)
-    if run["status"] != "waiting_human":
-        raise RunError(f"재시도할 수 있는 상태가 아니다: {run['status']}")
-    playbook = _playbook_of(run)
-    kind = (run["reason"] or {}).get("kind")
-    first = playbook.steps[0].key if kind in ("approval", "changes_requested") else run["current_step"]
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
-        step = playbook.step(first)
-        row = steps_in(tx.db, project, run_id).get(first)
-        reset_steps_from(tx, current, playbook, first)
-        if step.type == "judge":  # 새 예산으로 다시 연다. 지난 위반 내용은 그대로 전한다
-            mark_step(tx, current, step, "running", attempt=1, agent=playbook.agent, error=(row or {}).get("error"))
-        move_run(tx, current, "retried", step=first)
-    return _kick(project, run_id, caller, board)
-
-
-def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: Caller = USER) -> dict:
-    """멈춘 단계를 건너뛴다. 플레이북이 `skippable` 로 선언한 단계만 된다. gate 는 건너뛸 수 없다."""
-    run = get(project, run_id)
-    playbook = _playbook_of(run)
-    step = playbook.step(run["current_step"])
-    if not _waiting_for_input(run) or step is None:
-        raise RunError(f"건너뛸 수 있는 상태가 아니다: {run['status']}")
-    if not step.skippable or step.type == "gate":
-        raise RunError(f"{step.key} 단계는 건너뛸 수 없다")
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
-        mark_step(tx, current, step, "skipped", attempt=steps_in(tx.db, project, run_id).get(step.key, {}).get("attempt", 0))
-        move_run(tx, current, "skipped", step=playbook.after(step.key))
-    return _kick(project, run_id, caller, board)
-
-
-def cancel(project: str, run_id: str, board: Board | None = None, *, message: str | None = None, caller: Caller = USER,
-           kind: str = "user") -> dict:
-    run = get(project, run_id)
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
-        move_run(tx, current, "cancelled", step=current["current_step"],
-              reason={"kind": kind, "message": message or "사용자가 취소"})
-    _settle_card(current, caller, board)
-    return run_reply(current)

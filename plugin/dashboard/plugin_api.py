@@ -26,7 +26,7 @@ from haven_marketing import (  # noqa: E402
 from haven_marketing.approvals import cards, drift  # noqa: E402
 from haven_marketing.contracts import changes, naming_infer, store  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
-from haven_marketing.runner import engine, inbox, threads  # noqa: E402
+from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
 from haven_marketing.state.workspace import Ctx, StateError, Workspace  # noqa: E402
@@ -205,22 +205,22 @@ def get_run(run_id: str):
 @router.post("/runs/{run_id}/resume")
 def resume_run(run_id: str, body: dict = Body(default={})):
     args = rest.as_object(body).get("args")
-    return engine.resume(engine.locate(run_id), run_id, rest.board(), args=None if args is None else rest.as_object(args))
+    return controls.resume(engine.locate(run_id), run_id, rest.board(), args=None if args is None else rest.as_object(args))
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(run_id: str):
-    return engine.cancel(engine.locate(run_id), run_id, rest.board())
+    return controls.cancel(engine.locate(run_id), run_id, rest.board())
 
 
 @router.post("/runs/{run_id}/retry-step")
 def retry_step(run_id: str):
-    return engine.retry_step(engine.locate(run_id), run_id, rest.board())
+    return controls.retry_step(engine.locate(run_id), run_id, rest.board())
 
 
 @router.post("/runs/{run_id}/skip-step")
 def skip_step(run_id: str):
-    return engine.skip_step(engine.locate(run_id), run_id, rest.board())
+    return controls.skip_step(engine.locate(run_id), run_id, rest.board())
 
 
 # ---- 인박스와 승인 ----
@@ -236,7 +236,7 @@ def get_inbox(project: str | None = None):
 
 def _decided(project: str, approval_id: str, result: dict) -> dict:
     """결정 뒤에 그 카드를 기다리던 실행을 잇는다. 응답의 `run` 이 그 실행의 지금 상태다(없으면 null)."""
-    return {**result, "run": engine.after_decision(project, approval_id, rest.board())}
+    return {**result, "run": controls.after_decision(project, approval_id, rest.board())}
 
 
 @router.get("/approvals/{approval_id}")
@@ -274,7 +274,7 @@ def approve_batch(batch_id: str, body: dict = Body(...)):
         raise ValueError("approval_ids 는 승인할 카드 ID 의 목록이어야 한다")
     project = projects.owner_of("approval", approval_ids[0])
     result = cards.approve_batch(Workspace(project), USER, batch_id, approval_ids)
-    runs = [engine.after_decision(project, approval_id, rest.board()) for approval_id in approval_ids]
+    runs = [controls.after_decision(project, approval_id, rest.board()) for approval_id in approval_ids]
     return {**result, "runs": [run for run in runs if run is not None]}
 
 

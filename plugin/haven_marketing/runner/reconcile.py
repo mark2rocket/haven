@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from ..state import projects
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import Workspace
-from .engine import cancel
+from .controls import cancel
 from .records import Board, Caller, list_runs, move_run, run_in, run_reply
 
 # 칸반 카드 없는 실행이 이만큼 움직이지 않으면 끊긴 것으로 본다(부록 C.4).

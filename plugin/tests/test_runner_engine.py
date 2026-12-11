@@ -9,7 +9,7 @@ from conftest import approved_brief, brief_data, delete_index, dump_index, read_
 from haven_marketing import playbooks
 from haven_marketing.approvals import cards
 from haven_marketing.contracts import changes
-from haven_marketing.runner import engine, inbox
+from haven_marketing.runner import controls, engine, inbox
 from haven_marketing.runner.engine import Caller, RunError
 from haven_marketing.runner.playbook import Playbook, Step, StepFailed, Transient
 from haven_marketing.runner.reconcile import reconcile
@@ -39,7 +39,7 @@ def approve(acme, reply, board=None) -> dict:
     """그 실행이 기다리는 카드를 모두 승인하고 마지막 결과를 돌려준다."""
     for approval_id in reply["reason"]["approval_ids"]:
         cards.approve(acme, USER, approval_id)
-        result = engine.after_decision("acme", approval_id, board)
+        result = controls.after_decision("acme", approval_id, board)
     return result
 
 
@@ -94,9 +94,9 @@ def test_a_routine_run_given_only_arguments_stops_at_the_gate_with_cards_marked_
 
     # 게이트는 스스로 지나가지 않는다. 한 장만 승인하면 계속 기다린다.
     cards.approve(acme, USER, opened[0]["id"])
-    assert engine.after_decision("acme", opened[0]["id"])["status"] == "waiting_human"
+    assert controls.after_decision("acme", opened[0]["id"])["status"] == "waiting_human"
     cards.approve(acme, USER, opened[1]["id"])
-    assert engine.after_decision("acme", opened[1]["id"])["status"] == "succeeded"
+    assert controls.after_decision("acme", opened[1]["id"])["status"] == "succeeded"
 
 
 def test_a_run_does_not_start_without_what_it_requires(acme):
@@ -137,7 +137,7 @@ def test_a_judge_result_that_fails_checks_is_returned_twice_then_goes_to_a_perso
     with pytest.raises(RunError, match="결과를 받는 단계가 아니다"):
         engine.submit("acme", opened["run_id"], DRAFT, CMO)
 
-    again = engine.retry_step("acme", opened["run_id"])  # 사람이 재시도: 새 예산, 지난 위반 내용은 그대로 전한다
+    again = controls.retry_step("acme", opened["run_id"])  # 사람이 재시도: 새 예산, 지난 위반 내용은 그대로 전한다
     assert (again["status"], again["attempt"], again["attempts_left"]) == ("running", 1, 3)
     assert again["feedback"]["violations"][0]["field"] == "/period/end"
     assert engine.submit("acme", opened["run_id"], DRAFT, CMO)["status"] == "waiting_human"
@@ -165,7 +165,7 @@ def test_a_failed_code_step_goes_back_to_the_judge_that_made_its_input_and_spend
     exhausted = engine.submit("acme", opened["run_id"], {"n": 2}, PRODUCER)  # 세 번째도 실패: 예산(2회 재시도)이 다했다
     assert (exhausted["status"], exhausted["reason"]["kind"], exhausted["step"]) == ("waiting_human", "budget_exhausted", "verify")
 
-    engine.retry_step("acme", opened["run_id"])  # verify 를 다시 돌려도 입력이 같으니 또 실패하고, judge 로 되돌아가지는 못한다
+    controls.retry_step("acme", opened["run_id"])  # verify 를 다시 돌려도 입력이 같으니 또 실패하고, judge 로 되돌아가지는 못한다
     assert engine.get("acme", opened["run_id"])["status"] == "waiting_human"
 
 
@@ -181,11 +181,11 @@ def test_a_code_failure_with_no_judge_before_it_waits_for_input_and_continues_af
     assert [item["type"] for item in versions.list_versions(acme)] == ["brief"]  # 표는 저장되지 않았다
 
     changes.add_vocab("naming_rules", "/codes/channel", "tiktok", USER, project="acme")  # 어휘를 더하고 재시도
-    still = engine.retry_step("acme", stuck["run_id"])
+    still = controls.retry_step("acme", stuck["run_id"])
     assert [item["field"] for item in still["reason"]["violations"]] == ["/rows/0/utm_source"]  # 이름은 통과했고 UTM 이 남았다
 
     fixed = [{**items[0], "utm_source": "meta"}]
-    waiting = engine.resume("acme", stuck["run_id"], args={"items": fixed})  # 인자를 고쳐 재개
+    waiting = controls.resume("acme", stuck["run_id"], args={"items": fixed})  # 인자를 고쳐 재개
     assert (waiting["status"], waiting["step"]) == ("waiting_human", "approve")
     assert engine.get("acme", stuck["run_id"])["args"] == {"items": fixed}
 
@@ -217,12 +217,12 @@ def test_a_call_step_is_retried_once_and_can_be_skipped_only_when_declared_skipp
 
     # 인박스는 건너뛰기를 그 단계가 skippable 일 때만 내놓는다(m1-ui 요청).
     assert inbox.items("acme")[0]["actions"] == ["retry-step", "resume", "skip-step", "cancel"]
-    skipped = engine.skip_step("acme", stuck["run_id"])
+    skipped = controls.skip_step("acme", stuck["run_id"])
     assert (skipped["status"], skipped["step"]) == ("waiting_human", "strict")
     assert inbox.items("acme")[0]["actions"] == ["retry-step", "resume", "cancel"]
     assert engine.get("acme", stuck["run_id"])["steps"][1]["status"] == "skipped"
     with pytest.raises(RunError, match="건너뛸 수 없다"):
-        engine.skip_step("acme", stuck["run_id"])
+        controls.skip_step("acme", stuck["run_id"])
     assert calls["flaky"] == 2  # 끝난 단계는 다시 돌지 않았다
 
 
@@ -241,7 +241,7 @@ def test_finished_steps_are_reused_when_their_input_is_the_same(acme, monkeypatc
     stuck = engine.start("test.flow", "acme", {"n": 1}, SYSTEM)
     assert (stuck["status"], stuck["step"], ran) == ("waiting_human", "b", ["a", "b"])
 
-    assert engine.retry_step("acme", stuck["run_id"])["status"] == "succeeded"
+    assert controls.retry_step("acme", stuck["run_id"])["status"] == "succeeded"
     assert ran == ["a", "b", "b", "c"]  # a 는 다시 돌지 않았다
 
 
@@ -256,8 +256,8 @@ def test_an_error_in_step_code_goes_to_a_person_instead_of_retrying_by_itself(ac
     stuck = engine.start("test.flow", "acme", {}, SYSTEM)
     assert (stuck["status"], stuck["reason"]["kind"], len(ran)) == ("waiting_human", "error", 1)
     assert "division by zero" in stuck["reason"]["message"]
-    assert engine.retry_step("acme", stuck["run_id"])["status"] == "waiting_human" and len(ran) == 2  # 사람이 누른 만큼만 다시 돈다
-    assert engine.cancel("acme", stuck["run_id"])["status"] == "cancelled"
+    assert controls.retry_step("acme", stuck["run_id"])["status"] == "waiting_human" and len(ran) == 2  # 사람이 누른 만큼만 다시 돈다
+    assert controls.cancel("acme", stuck["run_id"])["status"] == "cancelled"
 
 
 def test_a_run_whose_playbook_is_gone_fails(acme, monkeypatch):
@@ -276,7 +276,7 @@ def test_requesting_changes_sends_the_run_back_to_the_judge_with_the_comment(acm
     card = waiting["reason"]["approval_ids"][0]
 
     cards.request_changes(acme, USER, card, "예산을 5천만 원으로")
-    back = engine.after_decision("acme", card)
+    back = controls.after_decision("acme", card)
 
     assert (back["status"], back["step"], back["attempt"], back["attempts_left"]) == ("running", "draft", 1, 3)
     assert back["feedback"]["comment"] == "예산을 5천만 원으로"
@@ -291,13 +291,13 @@ def test_requesting_changes_where_no_judge_exists_waits_for_new_arguments(acme):
     naming_card, utm_card = waiting["reason"]["approval_ids"]
 
     cards.approve(acme, USER, naming_card)
-    engine.after_decision("acme", naming_card)
+    controls.after_decision("acme", naming_card)
     cards.request_changes(acme, USER, utm_card, "구글은 display 로")
-    stuck = engine.after_decision("acme", utm_card)
+    stuck = controls.after_decision("acme", utm_card)
 
     assert (stuck["status"], stuck["reason"]["kind"], stuck["reason"]["comment"]) == ("waiting_human", "changes_requested", "구글은 display 로")
     fixed = [ITEMS[0], {**ITEMS[1], "utm_medium": "display"}, ITEMS[2]]
-    again = engine.resume("acme", waiting["run_id"], args={"items": fixed})
+    again = controls.resume("acme", waiting["run_id"], args={"items": fixed})
 
     # 이름은 그대로라 네이밍 표는 승인된 채로 남고, UTM 표만 새 버전과 새 카드가 생긴다.
     assert again["status"] == "waiting_human" and len(again["reason"]["approval_ids"]) == 1
@@ -316,7 +316,7 @@ def test_retrying_a_run_whose_card_drifted_builds_new_versions_on_the_new_basis(
     cards.approve(acme, USER, cards.create(acme, Ctx(actor="agent"), brief, saved["version"])["id"])
     assert {cards.get(acme, item)["status"] for item in waiting["reason"]["approval_ids"]} == {"drifted"}
 
-    rebuilt = engine.retry_step("acme", waiting["run_id"])  # "다시 만들기"
+    rebuilt = controls.retry_step("acme", waiting["run_id"])  # "다시 만들기"
 
     fresh = [cards.get(acme, item) for item in rebuilt["reason"]["approval_ids"]]
     assert [(card["status"], card["version"]) for card in fresh] == [("pending", 2), ("pending", 2)]
@@ -409,12 +409,12 @@ def test_reconcile_marks_runs_whose_worker_gave_up_or_whose_card_was_closed_as_i
     assert engine.get("acme", healthy["run_id"])["status"] == "queued"
     assert reconcile(board) == []  # 두 번 해도 같다
 
-    resumed = engine.resume("acme", gave_up["run_id"], board)  # 재개: 카드를 풀어 작업자를 다시 부른다
+    resumed = controls.resume("acme", gave_up["run_id"], board)  # 재개: 카드를 풀어 작업자를 다시 부른다
     assert resumed["status"] == "running" and board.cards[gave_up["kanban_task_id"]]["status"] == "ready"
     again = engine.next_step("acme", gave_up["run_id"], worker(board, gave_up["kanban_task_id"], "haven-cmo"), board)
     assert (again["step"], again["type"]) == ("draft", "judge")  # 현재 단계부터 잇는다
 
-    relinked = engine.resume("acme", closed["run_id"], board)  # 닫힌 카드는 풀 수 없다: 새 카드로 잇는다
+    relinked = controls.resume("acme", closed["run_id"], board)  # 닫힌 카드는 풀 수 없다: 새 카드로 잇는다
     assert relinked["kanban_task_id"] != closed["kanban_task_id"] and board.cards[relinked["kanban_task_id"]]["status"] == "ready"
 
 
@@ -426,7 +426,7 @@ def test_a_cardless_run_that_stopped_moving_is_interrupted_and_resumes_at_its_st
     (lost,) = reconcile(now=later)
 
     assert (lost["status"], lost["reason"]["kind"]) == ("interrupted", "no_progress")
-    resumed = engine.resume("acme", opened["run_id"])
+    resumed = controls.resume("acme", opened["run_id"])
     assert (resumed["status"], resumed["step"], resumed["type"]) == ("running", "draft", "judge")
 
 
@@ -443,12 +443,12 @@ def test_a_run_waiting_on_a_card_that_another_run_replaced_is_cancelled(acme):
 
 def test_cancel_ends_the_run_and_closes_its_card(acme, board):
     queued = engine.start("brief.create", "acme", {"request": "x"}, CMO, board=board)
-    cancelled = engine.cancel("acme", queued["run_id"], board)
+    cancelled = controls.cancel("acme", queued["run_id"], board)
     assert cancelled["status"] == "cancelled" and board.cards[queued["kanban_task_id"]]["status"] == "done"
     with pytest.raises(RunError):
-        engine.cancel("acme", queued["run_id"], board)
+        controls.cancel("acme", queued["run_id"], board)
     with pytest.raises(RunError):
-        engine.resume("acme", queued["run_id"], board)
+        controls.resume("acme", queued["run_id"], board)
 
 
 # ---- 로그가 원본 ----
@@ -501,7 +501,7 @@ def test_every_run_waiting_on_the_same_cards_continues_when_they_are_approved(ac
     assert [engine.get("acme", run["run_id"])["status"] for run in (first, second)] == ["succeeded", "succeeded"]
     assert reconcile() == [] and inbox.items("acme") == []
     # 묶음 승인처럼 같은 카드로 한 번 더 불러도 아무것도 바뀌지 않는다.
-    assert engine.after_decision("acme", first["reason"]["approval_ids"][0]) is None
+    assert controls.after_decision("acme", first["reason"]["approval_ids"][0]) is None
 
 
 def test_requesting_changes_reaches_every_run_waiting_on_that_card(acme):
@@ -511,7 +511,7 @@ def test_requesting_changes_reaches_every_run_waiting_on_that_card(acme):
     rejected = first["reason"]["approval_ids"][0]
 
     cards.request_changes(acme, USER, rejected, "채널 코드를 다시 본다")
-    engine.after_decision("acme", rejected)
+    controls.after_decision("acme", rejected)
 
     for run in (first, second):
         current = engine.get("acme", run["run_id"])
@@ -536,7 +536,7 @@ def test_a_decision_on_a_run_whose_playbook_is_gone_fails_the_run_instead_of_rai
         cards.approve(acme, USER, approval_id)
     monkeypatch.setattr(playbooks, "find", lambda playbook_id: None)
 
-    ended = engine.after_decision("acme", waiting["reason"]["approval_ids"][0])
+    ended = controls.after_decision("acme", waiting["reason"]["approval_ids"][0])
 
     assert (ended["status"], ended["reason"]["kind"]) == ("failed", "error")
-    assert engine.after_decision("acme", waiting["reason"]["approval_ids"][1]) is None
+    assert controls.after_decision("acme", waiting["reason"]["approval_ids"][1]) is None

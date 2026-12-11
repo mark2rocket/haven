@@ -61,7 +61,7 @@ def _at(data: object, pointer: str) -> object:
 
 
 def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
-    from haven_marketing.runner import engine
+    from haven_marketing.runner import controls, engine
     from haven_marketing.state import versions
     from haven_marketing.state.workspace import Workspace
 
@@ -96,7 +96,7 @@ def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dic
 
 def _approved_brief(project: str, brief: dict) -> None:
     from haven_marketing.approvals import cards
-    from haven_marketing.runner import engine
+    from haven_marketing.runner import controls, engine
     from haven_marketing.state.workspace import Ctx, Workspace
 
     agent = engine.Caller(actor="agent", agent="haven-cmo")
@@ -105,11 +105,11 @@ def _approved_brief(project: str, brief: dict) -> None:
     waiting = engine.submit(project, started["run_id"], brief, agent)
     (approval_id,) = waiting["reason"]["approval_ids"]
     cards.approve(Workspace(project), Ctx(actor="user"), approval_id)
-    engine.after_decision(project, approval_id)
+    controls.after_decision(project, approval_id)
 
 
 def _tracking_once(case: dict, spec: dict, project: str) -> dict:
-    from haven_marketing.runner import engine
+    from haven_marketing.runner import controls, engine
     from haven_marketing.state import versions
     from haven_marketing.state.workspace import Workspace
 
