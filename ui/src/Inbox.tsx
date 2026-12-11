@@ -1,7 +1,7 @@
 import { useContext, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
-import { display, names, versionPath } from './model'
+import { display, fieldLabel, names, versionPath, violationMessage } from './model'
 import type { Approval, Detail, Input, Project, Run, Value } from './model'
 import { RunForm } from './RunForm'
 
@@ -103,12 +103,12 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
               <h3>바뀐 근거</h3>
               {card.data.changes.map((c) => (
                 <div key={c.key}>
-                  <strong>{names[c.pointer.split('/').at(-1)!] || c.pointer}</strong>
+                  <strong>{fieldLabel(c.pointer)}</strong>
                   <p>
-                    이전 v{c.before_version ?? '—'} · {display(c.before)}
+                    이전 v{c.before_version ?? '—'} · {display(c.before, c.pointer.split('/').at(-1))}
                   </p>
                   <p>
-                    현재 v{c.after_version ?? '—'} · {display(c.after)}
+                    현재 v{c.after_version ?? '—'} · {display(c.after, c.pointer.split('/').at(-1))}
                   </p>
                 </div>
               ))}
@@ -129,7 +129,7 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
               </summary>
               {card.data.checks.items.map((i, n) => (
                 <p key={n}>
-                  {i.rule} · {i.field} · {i.message}
+                  {i.rule} · {fieldLabel(i.field)} · {i.message}
                 </p>
               ))}
             </details>
@@ -198,8 +198,8 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
                   .map((k) => (
                     <div key={k}>
                       <strong>{names[k] || k}</strong>
-                      <p>이전 · {display(prior.data!.data[k])}</p>
-                      <p>현재 · {display(current.data!.data[k])}</p>
+                      <p>이전 · {display(prior.data!.data[k], k)}</p>
+                      <p>현재 · {display(current.data!.data[k], k)}</p>
                     </div>
                   ))}
                 <span>v{item.version - 1} 비교 완료</span>
@@ -236,7 +236,7 @@ function InputCard({ item, project }: { item: Input; project: Project }) {
       {item.reason.violations?.map((v, i) => (
         <div key={i}>
           <p>
-            {v.field} · {display(v.value)} · {v.message}
+            {fieldLabel(v.field)} · {display(v.value, v.field.split('/').at(-1))} · {violationMessage(v)}
           </p>
           {v.kind === 'vocab' && v.contract && v.vocab && typeof v.value === 'string' && (
             <button

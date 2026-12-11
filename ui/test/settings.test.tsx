@@ -1,6 +1,8 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
+import { RuleProposal } from '../src/RuleProposal'
+import naming from '../../plugin/haven_marketing/contracts/defaults/naming_rules.json'
 import { Settings } from '../src/Settings'
 import { Service } from '../src/state'
 import type { Host, Project } from '../src/model'
@@ -84,4 +86,29 @@ it('에이전트 설정은 상위 설정으로 돌린 키를 빼고 저장한다
   expect(request).toHaveBeenCalledWith('/agents/planner/settings', 'PUT', {
     response_format: { key_summary: false }
   })
+})
+
+it('규칙 제안은 바뀐 토큰 순서와 코드를 읽을 수 있게 표시하고 새 코드 원문을 보존한다', async () => {
+  const apply = vi.fn()
+  const rules = {
+    ...naming,
+    separator: '-',
+    levels: { ...naming.levels, campaign: ['channel', 'brand'] },
+    codes: { ...naming.codes, channel: { ...naming.codes.channel, campaign: { label: '직접 운영' } } }
+  }
+  const proposal = {
+    rules,
+    report: { examples: 3, matched: 2, separator: '-', level: 'campaign', unmatched: ['봄'], problems: [] }
+  }
+  await act(async () =>
+    root.render(<RuleProposal current={naming} proposal={proposal} disabled={false} apply={apply} />)
+  )
+  expect(container.textContent).toContain('캠페인 토큰 순서 · 채널 · 브랜드')
+  expect(container.textContent).toContain('브랜드 · 채널 · 목표 코드 · 날짜 → 채널 · 브랜드')
+  expect(container.textContent).toContain('허용 코드 · 채널 · campaign · 표시 이름')
+  expect(container.textContent).toContain('맞지 않는 예시 · 봄')
+  expect(container.textContent).not.toMatch(/separator|brand|channel|objective|date/)
+  expect(apply).not.toHaveBeenCalled()
+  await button('제안 적용')
+  expect(apply).toHaveBeenCalledOnce()
 })

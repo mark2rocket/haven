@@ -126,14 +126,16 @@ it('선택 승인에는 같은 묶음에서 고른 ID만 보낸다', async () =>
   db['/approvals/ap2'] = { ...approval, id: 'ap2' }
   await draw(
     inbox([
-      { ...item, batch_id: 'bundle' },
-      { ...item, batch_id: 'bundle', ref: { id: 'ap2' }, title: '다른 소재' }
+      { ...item, type: 'asset', batch_id: 'bundle' },
+      { ...item, type: 'asset', batch_id: 'bundle', ref: { id: 'ap2' }, title: '다른 소재' }
     ])
   )
   expect(button('선택 승인').disabled).toBe(true)
   await act(async () => container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1].click())
   await click('선택 승인')
   expect(request).toHaveBeenCalledWith('/approvals/batch/bundle/approve', 'POST', { approval_ids: ['ap2'] })
+  await click('묶음 전체 승인')
+  expect(request).toHaveBeenCalledWith('/approvals/batch/bundle/approve', 'POST', { approval_ids: ['ap1', 'ap2'] })
 })
 it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 어휘를 제시한다', async () => {
   db['/inbox?project=fall'] = {
@@ -149,12 +151,12 @@ it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 �
           message: '채널을 등록하세요',
           violations: [
             {
-              field: '/channel',
+              field: '/rows/0/tokens/channel',
               kind: 'vocab',
               value: 'video',
               contract: 'naming_rules',
               vocab: '/codes/channel',
-              message: '등록되지 않은 코드'
+              message: 'naming_rules 계약의 /codes/channel 에 없는 값이다'
             }
           ]
         },
@@ -164,6 +166,9 @@ it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 �
   }
   await draw(<App host={host} />)
   expect(container.textContent).not.toContain('건너뛰기')
+  expect(container.textContent).toContain('1행 · 토큰 · 채널')
+  expect(container.textContent).toContain('네이밍 규칙')
+  expect(container.textContent).not.toMatch(/naming_rules|\/codes\/|\/rows\//)
   await click('어휘에 추가')
   expect(request).toHaveBeenCalledWith('/contracts/naming_rules/vocab?project=fall', 'POST', {
     table: '/codes/channel',
@@ -240,7 +245,7 @@ it('추적 표 과거 버전·근거 낡음과 그 버전의 CSV 다운로드', 
     status: 'approved',
     effective: true,
     stale: true,
-    stale_reason: ['upstream:brief-1#/goal'],
+    stale_reason: ['upstream:brief-1#/goal', 'contract:naming_rules#/codes/channel/naver'],
     read_at: '2026-12-01',
     data: {
       rows: [
@@ -275,7 +280,9 @@ it('추적 표 과거 버전·근거 낡음과 그 버전의 CSV 다운로드', 
   })
   expect(container.querySelector('table')?.textContent).toContain('https://example.org/?utm_source=naver')
   expect(container.textContent).toContain('유효 버전')
-  expect(container.textContent).toContain('⚠ 근거 낡음')
+  expect(container.textContent).toContain(
+    '⚠ 근거 낡음 · 상위 산출물 · 목표 / 네이밍 규칙 · 허용 코드 · 채널 · naver'
+  )
   await click('CSV 내보내기')
   expect(request).toHaveBeenCalledWith('/projects/fall/exports', 'POST', {
     artifact_id: 'ut1',
@@ -337,4 +344,45 @@ it('서버가 제공한 근거 등급과 검사 요약만 승인 카드에 표�
   expect(container.textContent).toContain('출처 없음 1건')
   expect(container.textContent).toContain('검사 통과 2건 · 실패 1건')
   expect(container.textContent).toContain('주소를 확인하세요')
+})
+
+it('네이밍 버전 비교는 단계와 필드를 번역하고 입력한 코드는 보존한다', async () => {
+  const row = { level: 'campaign', tokens: { brand: 'campaign' }, name: '봄' }
+  for (const n of [1, 2]) {
+    db['/artifacts/table/versions/' + n] = {
+      ...version,
+      type: 'naming_table',
+      version: n,
+      data: { rows: [{ ...row, name: n === 1 ? '봄' : '여름' }] }
+    }
+  }
+  await draw(inbox([{ ...item, artifact_id: 'table', type: 'naming_table', version: 2 }]))
+  await click('v1와 비교')
+  expect(container.textContent).toContain('표 행')
+  expect(container.textContent).toContain('단계 캠페인')
+  expect(container.textContent).toContain('브랜드 campaign')
+  expect(container.textContent).not.toMatch(/rows|단계 campaign/)
+})
+
+it('대시보드 이벤트가 연결된 동안에도 게이트웨이 중단과 복구를 구분한다', async () => {
+  vi.useFakeTimers()
+  const status = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error()).mockResolvedValue(true)
+  host.gatewayRunning = status
+  host.subscribe = (_, connected) => {
+    connected(true)
+    return () => {}
+  }
+  try {
+    await draw(<App host={host} />)
+    expect(container.textContent).toContain('이벤트 수신 중')
+    expect(container.textContent).toContain('게이트웨이 중단')
+    await act(async () => vi.advanceTimersByTime(5000))
+    expect(container.textContent).toContain('게이트웨이 상태 확인 불가')
+    await act(async () => vi.advanceTimersByTime(5000))
+    expect(container.textContent).toContain('게이트웨이 실행 중')
+    await draw(<div />)
+    expect(status.mock.calls.at(-1)?.[0].aborted).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })

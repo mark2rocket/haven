@@ -9,19 +9,34 @@ interface SDK {
   buildWsUrl(path: string): Promise<string>
 }
 function dashboard(sdk: SDK): Host {
+  async function fetchDashboard(path: string, init: RequestInit) {
+    let response: Response
+    try {
+      response = await sdk.authedFetch(path, init)
+    } catch {
+      throw new Error('Hermes 대시보드에 연결할 수 없습니다. 연결 상태를 확인하세요.')
+    }
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}))
+      throw new Error(failure.error || '요청을 처리하지 못했습니다 (' + response.status + ').')
+    }
+    return response
+  }
   return {
+    async gatewayRunning(signal) {
+      const response = await fetchDashboard('/api/status', { signal })
+      const { gateway_running } = await response.json()
+      if (typeof gateway_running !== 'boolean') throw new Error('게이트웨이 상태를 확인할 수 없습니다.')
+      return gateway_running
+    },
     embedded: true,
     async request(path, method = 'GET', body, file) {
-      const response = await sdk.authedFetch(api + path, {
+      const response = await fetchDashboard(api + path, {
         method,
         ...(body === undefined
           ? {}
           : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       })
-      if (!response.ok) {
-        const failure = await response.json().catch(() => ({}))
-        throw new Error(failure.error || '요청을 처리하지 못했습니다 (' + response.status + ').')
-      }
       return file ? await response.arrayBuffer() : await response.json()
     },
     subscribe(event, connected) {

@@ -370,6 +370,9 @@
   overflow-wrap: anywhere;
   min-width: 6ch;
 }
+.hv-app td[data-url] {
+  min-width: 28ch;
+}
 .hv-app .hv-sheet.hv-between {
   display: flex;
 }

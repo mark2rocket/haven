@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
-import { display, names, versionPath } from './model'
+import { display, staleReason, names, versionPath } from './model'
 import type { Artifact, Detail, Dict } from './model'
 
 export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: string, n: number) => void }) {
@@ -102,8 +102,12 @@ export function Table({ detail }: { detail: Detail }) {
               {keys.map((k) => {
                 const value = r[k] ?? (r.tokens as Dict)?.[k]
                 return (
-                  <td key={k} className={typeof value === 'number' ? 'hv-number' : undefined}>
-                    {k === 'level' ? names[String(value)] || display(value) : display(value)}
+                  <td
+                    key={k}
+                    data-url={k === 'landing_url' || k === 'final_url' || undefined}
+                    className={typeof value === 'number' ? 'hv-number' : undefined}
+                  >
+                    {display(value, k)}
                   </td>
                 )
               })}
@@ -209,7 +213,7 @@ export function Viewer({
             </span>
             {detail.stale && (
               <p>
-                ⚠ {labels.stale} · {detail.stale_reason.join(' · ')}
+                ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
             {detail.type === 'brief' ? (

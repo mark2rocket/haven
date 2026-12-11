@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
-import { display, names } from './model'
+import { RuleProposal, type Suggestion } from './RuleProposal'
+import { names } from './model'
 import type { Contract, Dict, Value } from './model'
 
 interface Schema {
@@ -99,18 +100,6 @@ function Fields({ data, schema, update, path = '', tables }: FieldProps) {
         })}
     </div>
   )
-}
-interface Suggestion {
-  rules: Dict
-  report: {
-    examples: number
-    matched: number
-    separator: string
-    level: string
-    unmatched: string[]
-    changes: string[]
-    problems: string[]
-  }
 }
 function Editor({
   contract,
@@ -273,30 +262,12 @@ function Editor({
             </button>
           </div>
           {proposal && (
-            <section className="hv-sheet">
-              <h3>제안한 규칙</h3>
-              <p>
-                일치 {proposal.report.matched}/{proposal.report.examples} · 구분자 {proposal.report.separator}
-              </p>
-              <p>{display((proposal.rules.levels as Dict)[level])}</p>
-              {proposal.report.changes.map((c, i) => (
-                <p key={i}>{c}</p>
-              ))}
-              {!!proposal.report.unmatched.length && (
-                <p>맞지 않는 예시 · {proposal.report.unmatched.join(', ')}</p>
-              )}
-              {proposal.report.problems.map((m) => (
-                <p role="alert" key={m}>
-                  {m}
-                </p>
-              ))}
-              <button
-                disabled={a.busy || dirty || !!proposal.report.problems.length}
-                onClick={() => void save(proposal.rules)}
-              >
-                제안 적용
-              </button>
-            </section>
+            <RuleProposal
+              proposal={proposal}
+              current={contract.effective}
+              disabled={a.busy || dirty}
+              apply={() => void save(proposal.rules)}
+            />
           )}
         </section>
       )}

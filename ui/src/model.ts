@@ -63,6 +63,7 @@ export interface Violation {
   field: string
   value: Value
   message: string
+  allowed?: string[]
   contract: string | null
   vocab: string | null
 }
@@ -83,6 +84,7 @@ export interface Contract {
 export interface Host {
   request<T>(path: string, method?: string, body?: unknown, file?: boolean): Promise<T>
   subscribe: (event: () => void, connected: (ok: boolean) => void) => () => void
+  gatewayRunning?(signal: AbortSignal): Promise<boolean>
   embedded: boolean
   mode?: string
 }
@@ -115,6 +117,7 @@ export const names: Labels = {
   creative_code: '소재 코드',
   name: '이름',
   level: '단계',
+  rows: '표 행',
   landing_url: '랜딩 URL',
   final_url: '최종 URL',
   label: '표시 이름',
@@ -159,13 +162,38 @@ export const names: Labels = {
   code: '등록 코드',
   seq: '일련번호'
 }
-export function display(value: Value | undefined): string {
+export function fieldLabel(pointer: string): string {
+  const parts = pointer
+    .split('/')
+    .filter(Boolean)
+    .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
+  const row = ['rows', 'items'].includes(parts[0]) && /^\d+$/.test(parts[1] || '')
+  const labels = (row ? parts.slice(2) : parts).map((part) => names[part] || part)
+  if (row) labels.unshift(Number(parts[1]) + 1 + '행')
+  return labels.join(' · ') || '전체 내용'
+}
+export function staleReason(reason: string): string {
+  const [ref, path] = reason.split('#')
+  if (ref.startsWith('upstream:')) return '상위 산출물 · ' + fieldLabel(path || '')
+  if (ref.startsWith('contract:'))
+    return (names[ref.slice('contract:'.length)] || '계약') + ' · ' + fieldLabel(path || '')
+  return reason
+}
+export function violationMessage(v: Violation): string {
+  if (v.kind === 'vocab' && v.contract && v.vocab)
+    return (names[v.contract] || v.contract) + '의 ' + fieldLabel(v.vocab) + '에 등록되지 않은 값입니다.'
+  if (v.kind === 'tokens' && v.allowed?.length)
+    return '필요한 토큰 · ' + v.allowed.map((token) => names[token] || token).join(' · ')
+  return v.message
+}
+export function display(value: Value | undefined, field?: string): string {
   if (value == null) return '—'
-  if (Array.isArray(value)) return value.map(display).join(' · ') || '없음'
+  if (Array.isArray(value)) return value.map((entry) => display(entry, field)).join(' · ') || '없음'
   if (typeof value === 'object')
     return Object.entries(value)
-      .map(([k, v]) => (names[k] || k) + ' ' + display(v))
+      .map(([k, v]) => (names[k] || k) + ' ' + display(v, k))
       .join(' · ')
+  if ((field === 'level' || field === 'tokens') && typeof value === 'string') return names[value] || value
   return typeof value === 'number' ? value.toLocaleString('ko-KR') : String(value)
 }
 export const versionPath = (id: string, n: number) => '/artifacts/' + encodeURIComponent(id) + '/versions/' + n

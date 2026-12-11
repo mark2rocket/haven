@@ -3,6 +3,7 @@ import { Service, useResource, useAction, Wait } from './state'
 import { names, versionPath } from './model'
 import type { Host, Project, Approval, Artifact, Input, Labels, Run } from './model'
 import type { Enums } from './enums'
+import { GatewayStatus } from './GatewayStatus'
 import { Inbox } from './Inbox'
 import { ArtifactList, Viewer } from './Viewer'
 import { RunForm } from './RunForm'
@@ -85,6 +86,7 @@ function Bootstrap(props: Theme) {
               : health.data.problems.join(' · ')}
           </span>
         )}
+        {service.host.gatewayRunning && <GatewayStatus read={service.host.gatewayRunning} />}
         {service.host.mode && <span>{service.host.mode}</span>}
         <label>
           프로젝트
@@ -250,7 +252,7 @@ function Workspace({
             <div className="hv-between">
               <h1>{tab === '홈' ? project.name : tab}</h1>
               <span className="hv-meta">
-                {live ? '실시간 연결' : '주기적 새로고침'}
+                {live ? '이벤트 수신 중' : '주기적 새로고침'}
                 {processing !== undefined && ' · 실행 ' + processing + '건'}
                 {count !== undefined && ' · 내 차례 ' + count + '건'}
               </span>
