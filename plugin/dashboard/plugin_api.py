@@ -28,6 +28,7 @@ from haven_marketing.approvals import cards, drift  # noqa: E402
 from haven_marketing.contracts import artifact_types, changes, naming_infer, store  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
 from haven_marketing.runner import engine, inbox, threads  # noqa: E402
+from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, log, projects, versions  # noqa: E402
 from haven_marketing.state.workspace import Ctx, StateError, Workspace  # noqa: E402
 
@@ -237,7 +238,7 @@ def list_runs(project_id: str):
 @guarded
 def get_run(run_id: str):
     project = engine.locate(run_id)
-    engine.reconcile(_board())
+    reconcile(_board())
     return engine.get(project, run_id)
 
 
@@ -274,7 +275,7 @@ def skip_step(run_id: str):
 def get_inbox(project: str | None = None):
     if project is not None:
         projects.load(project)
-    engine.reconcile(_board())
+    reconcile(_board())
     return {"items": inbox.items(project)}
 
 

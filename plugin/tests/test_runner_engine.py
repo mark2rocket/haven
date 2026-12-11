@@ -12,6 +12,7 @@ from haven_marketing.contracts import changes
 from haven_marketing.runner import engine
 from haven_marketing.runner.engine import Caller, RunError
 from haven_marketing.runner.playbook import Playbook, Step, StepFailed, Transient
+from haven_marketing.runner.reconcile import reconcile
 from haven_marketing.state import index, versions
 from haven_marketing.state.workspace import Ctx, StateError
 
@@ -398,12 +399,12 @@ def test_reconcile_marks_runs_whose_worker_gave_up_or_whose_card_was_closed_as_i
     board.cards[gave_up["kanban_task_id"]].update(status="blocked", block_kind=None)  # gave_up: 사유 없는 blocked
     board.cards[closed["kanban_task_id"]].update(status="done")
 
-    changed = engine.reconcile(board)
+    changed = reconcile(board)
 
     assert {(item["run_id"], item["status"], item["reason"]["kind"]) for item in changed} == {
         (gave_up["run_id"], "interrupted", "worker_gave_up"), (closed["run_id"], "interrupted", "card_closed")}
     assert engine.get("acme", healthy["run_id"])["status"] == "queued"
-    assert engine.reconcile(board) == []  # 두 번 해도 같다
+    assert reconcile(board) == []  # 두 번 해도 같다
 
     resumed = engine.resume("acme", gave_up["run_id"], board)  # 재개: 카드를 풀어 작업자를 다시 부른다
     assert resumed["status"] == "running" and board.cards[gave_up["kanban_task_id"]]["status"] == "ready"
@@ -416,10 +417,10 @@ def test_reconcile_marks_runs_whose_worker_gave_up_or_whose_card_was_closed_as_i
 
 def test_a_cardless_run_that_stopped_moving_is_interrupted_and_resumes_at_its_step(acme):
     opened = engine.start("brief.create", "acme", {"request": "x"}, CMO)  # judge 에서 에이전트를 기다린다
-    assert engine.reconcile() == []
+    assert reconcile() == []
     later = datetime.now(timezone.utc) + timedelta(minutes=11)
 
-    (lost,) = engine.reconcile(now=later)
+    (lost,) = reconcile(now=later)
 
     assert (lost["status"], lost["reason"]["kind"]) == ("interrupted", "no_progress")
     resumed = engine.resume("acme", opened["run_id"])
@@ -431,7 +432,7 @@ def test_a_run_waiting_on_a_card_that_another_run_replaced_is_cancelled(acme):
     first = engine.start("tracking.build", "acme", {"items": ITEMS}, SYSTEM)
     second = engine.start("tracking.build", "acme", {"items": ITEMS[:2]}, SYSTEM)  # 같은 브리프의 표: 새 카드가 앞 카드를 대체한다
 
-    (cancelled,) = engine.reconcile()
+    (cancelled,) = reconcile()
 
     assert (cancelled["run_id"], cancelled["status"], cancelled["reason"]["kind"]) == (first["run_id"], "cancelled", "card_superseded")
     assert engine.get("acme", second["run_id"])["status"] == "waiting_human"

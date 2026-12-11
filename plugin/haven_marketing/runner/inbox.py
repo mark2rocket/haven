@@ -5,7 +5,7 @@ import json
 
 from ..state import projects
 from ..state.workspace import Workspace
-from . import engine
+from . import records
 
 
 def items(project: str | None = None) -> list[dict]:
@@ -37,7 +37,7 @@ def items(project: str | None = None) -> list[dict]:
                 "title": card["title"], "batch_id": card["batch_id"], "run_id": waiting.get(card["id"]), "since": card["created_at"],
             })
         for row in runs:
-            run = engine._as_run(row)
+            run = records.as_run(row)
             reason = run["reason"] or {}
             if reason.get("kind") == "approval":
                 continue
