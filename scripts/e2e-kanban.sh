@@ -42,6 +42,7 @@ done
 "$E2E_SCRIPTS/hermes-start.sh" | head -1
 
 say "CMO가 실행을 시작한다 (haven_start)"
+require_gateway
 hermes -p haven-cmo chat -q "HAVEN_POC_START poc.two_gates $project" --oneshot -Q | head -1
 [ -n "$(run_file)" ] || fail "실행 기록이 생기지 않았다"
 run_id="$(run_field id)"
@@ -78,9 +79,13 @@ print("작업자 실행 3번, 세션 3개(매번 새 세션), 프로토콜 위�
 python3 - "$log" <<'PY'
 import json, sys
 banned = {"terminal", "process_manage", "execute_code", "read_file", "write_file", "patch", "search_files"}
+# Haven이 카드를 막거나 끝낸 뒤에 Hermes가 작업자를 다시 깨워 보내는 재촉 문구
+nudge = "A plain-text reply is NOT a terminal state"
 seen = {"cmo": None, "worker": None}
 for line in open(sys.argv[1], encoding="utf-8"):
-    tools = {tool["function"]["name"] for tool in json.loads(line)["request"].get("tools") or []}
+    request = json.loads(line)["request"]
+    assert nudge not in json.dumps(request["messages"]), "Hermes가 작업자를 재촉했다(모델 호출이 낭비된다)"
+    tools = {tool["function"]["name"] for tool in request.get("tools") or []}
     role = "cmo" if "haven_start" in tools else "worker" if "haven_next" in tools else None
     if role:
         assert not (tools & banned), f"{role} 에게 금지 도구가 보였다: {sorted(tools & banned)}"
@@ -88,7 +93,8 @@ for line in open(sys.argv[1], encoding="utf-8"):
 assert seen["cmo"] and seen["worker"], "CMO와 작업자의 모델 요청이 기록되지 않았다"
 assert not ({"haven_next", "haven_submit"} & seen["cmo"]), "CMO에게 작업자 도구가 보였다"
 assert {"haven_next", "haven_submit"} <= seen["worker"] and "haven_start" not in seen["worker"]
-print("CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터미널·파일·코드 실행 도구 없음")
+print("CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터미널·파일·코드 실행 도구 없음 · 재촉 없음")
+print("작업자에게 보인 도구 전체:", ", ".join(sorted(seen["worker"])))
 PY
 
 say "정리"

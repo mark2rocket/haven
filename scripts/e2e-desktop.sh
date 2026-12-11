@@ -10,10 +10,10 @@
 # 창은 화면에 띄우지 않는다. 앱이 결과(result.json)와 화면(page.png)을 $HAVEN_HOME/e2e-desktop 에 남긴다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
-trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true' EXIT
-
 desktop="$HAVEN_REPO_ROOT/desktop"
 out="$HAVEN_HOME/e2e-desktop"
+# 묶인 앱은 실제 사용자 HOME에서도 설치를 시작하므로(HAVEN_ALLOW_REAL_HOME) 검증이 끝나면 지운다.
+trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; rm -rf "${desktop:?}/dist"' EXIT
 
 # launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 앞에 VAR=값 을 붙이면 환경으로 넘어간다.
 # CFFIXED_USER_HOME: macOS가 앱 환경설정·저장 상태를 실제 계정이 아닌 이 HOME에 쓰게 한다.
@@ -80,9 +80,18 @@ bundle="$(ls -d "$desktop"/dist/mac*/Haven.app | head -1)"
 ls "$bundle/Contents/Resources/haven"
 codesign -dv "$bundle" 2>&1 | grep -E "Signature|TeamIdentifier|Identifier=" || true
 
-say "묶인 앱 실행 → 묶음 안의 스크립트로 게이트웨이를 띄우고 페이지를 띄운다"
+say "묶인 앱 실행 → 묶음 안의 스크립트와 플러그인으로 Haven 설정부터 다시 하고 페이지를 띄운다"
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
+hermes haven uninstall >/dev/null
+rm -f "${HERMES_HOME:?}/plugins/haven-marketing"
 launch packaged "$bundle/Contents/MacOS/Haven"
-expect packaged started true
+expect packaged installed true
+link="$(readlink "$HERMES_HOME/plugins/haven-marketing")"
+echo "플러그인 연결: $link"
+[ "$link" = "$bundle/Contents/Resources/haven/plugin" ] || fail "플러그인이 앱 묶음 안을 가리키지 않는다"
+hermes haven doctor
+echo "앱 묶음 안에 생긴 __pycache__ 폴더: $(find "$bundle/Contents/Resources/haven" -name __pycache__ | wc -l | tr -d ' ')개"
 
 say "앱 데이터는 격리 HOME 안에만 생겼다"
 ls "$HAVEN_HOME/app" | head -5

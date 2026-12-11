@@ -35,5 +35,13 @@ e2e_prepare() {
     hermes haven uninstall >/dev/null
 }
 
+# 에이전트를 돌리는 명령(`hermes chat` 등) 앞에 부른다. 게이트웨이가 꺼져 있으면 macOS의 Hermes는
+# 게이트웨이를 launchd 임시 작업(com.nousresearch.hermes.runtime.*)으로 직접 띄우는데,
+# 그 작업은 격리 HOME이 아니라 실제 사용자 계정의 launchd 영역에 생긴다.
+require_gateway() {
+    node "$HAVEN_REPO_ROOT/desktop/src/attach-cli.js" identify >/dev/null 2>&1 \
+        || fail "게이트웨이가 꺼져 있다. 에이전트 명령 전에 scripts/hermes-start.sh 로 먼저 띄운다"
+}
+
 card_status() { hermes kanban show "$1" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["task"]["status"])'; }
 card_is() { [ "$(card_status "$1")" = "$2" ]; }
