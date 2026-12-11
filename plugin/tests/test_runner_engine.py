@@ -515,6 +515,16 @@ def test_requesting_changes_reaches_every_run_waiting_on_that_card(acme):
         assert (current["status"], current["reason"]["kind"]) == ("waiting_human", "changes_requested")
 
 
+def test_a_gate_that_names_no_version_does_not_pass_without_approval(acme, monkeypatch):
+    """사소 5: 카드가 0장인 게이트는 승인 없이 지나가지 않는다. 승인받을 것이 전부 이미 승인된 게이트와는 다르다."""
+    _fake(monkeypatch, Step(key="approve", type="gate", cards=lambda context: []))
+
+    stopped = engine.start("test.flow", "acme", {}, SYSTEM, origin="routine")
+
+    assert (stopped["status"], stopped["step"], stopped["reason"]["kind"]) == ("waiting_human", "approve", "error")
+    assert "승인받을 버전" in stopped["reason"]["message"]
+
+
 def test_a_decision_on_a_run_whose_playbook_is_gone_fails_the_run_instead_of_raising(acme, monkeypatch):
     """사소 6: 승인은 이미 확정됐다. 플레이북 정의가 사라진 실행은 예외 없이 `failed` 로 끝난다."""
     approved_brief(acme)

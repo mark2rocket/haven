@@ -351,6 +351,8 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     """승인 카드를 만들고 멈춘다. 이미 전부 승인된 버전이면 지나간다."""
     workspace = Workspace(project)
     wanted = [tuple(item) for item in step.cards(context)]
+    if not wanted:  # 승인받을 것이 없는 게이트는 지나가는 것이 아니라 잘못된 것이다(전부 이미 승인된 게이트와 다르다)
+        return _needs_input(project, run, step, caller, "error", f"{step.key} 게이트가 승인받을 버전을 하나도 내지 않았다", [], 1)
     waiting: list[tuple[str, int, str | None]] = []  # (산출물, 버전, 이미 있는 대기 카드)
     with workspace.read() as db:
         for artifact_id, version in wanted:
