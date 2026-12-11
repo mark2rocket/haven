@@ -269,6 +269,27 @@ def test_links_that_carry_a_secret_are_not_kept_in_the_evidence_or_given_to_the_
     assert saved["meta"]["links"] == kept and "abc123" not in json.dumps(saved["meta"])
 
 
+def test_a_link_that_cannot_be_judged_is_dropped_and_the_page_is_still_read(tools, hermes, fake_cdp, acme, monkeypatch):
+    """링크의 비밀 값 판정이 고장 나도(이상한 링크 하나) 읽기는 실패하지 않는다. 판정하지 못한 링크는 남기지 않는다."""
+    page = "https://shop.example.com/list"
+    fake = fake_cdp({page: {"title": "목록", "text": "이번 주 신상품 목록이다.", "links": ["https://shop.example.com/odd", "https://shop.example.com/next"]}})
+    hermes.chromium_endpoint = fake.endpoint
+    from haven_marketing import hermes_host
+
+    judge = hermes_host.url_carries_secret
+
+    def picky(url):
+        if url.endswith("/odd"):
+            raise RuntimeError("판정 고장")
+        return judge(url)
+
+    monkeypatch.setattr(hermes_host, "url_carries_secret", picky)
+
+    reply = open_as(tools, hermes, "haven-researcher", url=page)
+
+    assert reply["level"] == "L1" and reply["content"]["links"] == ["https://shop.example.com/next"]
+
+
 def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, hermes, monkeypatch):
     """한 번의 읽기 안에서는 이름 풀이의 답을 다시 쓴다. CLI 로 읽는 연동은 풀리지 않는 이름을 막는다(붙은 주소를 볼 수 없다)."""
     from haven_marketing.browser import research, urls

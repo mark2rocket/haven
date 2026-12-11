@@ -139,13 +139,10 @@ def public_addresses(host: str, lookup=None) -> list[str]:
 
 
 def has_secret(url: str, carries_secret=None) -> bool:
-    """그 주소에 비밀 값이 실렸는가: 로그가 가리는 쿼리 키, 또는 Hermes 의 판정. 읽을 수 없는 주소는 실린 것으로 본다."""
-    try:
-        if any(value and log.secret_param(key) for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True)):
-            return True
-        return bool(carries_secret is not None and carries_secret(url))
-    except Exception:
+    """그 주소에 비밀 값이 실렸는가: 로그가 가리는 쿼리 키, 또는 Hermes 의 판정."""
+    if any(value and log.secret_param(key) for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True)):
         return True
+    return bool(carries_secret is not None and carries_secret(url))
 
 
 def check(url: str, *, allow: list[str] | tuple[str, ...] = (), block: list[str] | tuple[str, ...] = (),

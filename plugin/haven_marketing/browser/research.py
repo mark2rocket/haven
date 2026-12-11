@@ -115,6 +115,15 @@ def _read(connector_id: str, url: str, key: str, screenshot: bool) -> Page:
     return page
 
 
+def _secret_link(link: str) -> bool:
+    """페이지에 걸린 링크에 비밀 값이 실렸는가. 판정하지 못한 링크(읽을 수 없는 주소, 판정 오류)는 실린 것으로 본다:
+    링크 하나 때문에 읽기가 실패하지 않고, 판정하지 못한 주소가 증거에 남지도 않는다."""
+    try:
+        return urls.has_secret(link, hermes_host.url_carries_secret)
+    except Exception:
+        return True
+
+
 def open_page(project: str, url: object, ctx: Ctx, *, agent: str | None, session_id: str | None = None,
               session_started: str | None = None, in_session: bool = False, screenshot: bool = False) -> dict:
     """URL 하나를 읽어 증거로 저장하고, 신뢰할 수 없는 데이터로 표시한 내용을 돌려준다.
@@ -146,7 +155,7 @@ def open_page(project: str, url: object, ctx: Ctx, *, agent: str | None, session
             fallback = f"{attempt}: {down}"
             continue
         # 페이지의 링크 가운데 비밀 값이 실린 것(로그인 세션의 토큰 링크 등)은 증거와 모델 입력에 남기지 않는다.
-        links = [link for link in page.links if not urls.has_secret(link, hermes_host.url_carries_secret)]
+        links = [link for link in page.links if not _secret_link(link)]
         saved = evidence.save_page(project, ctx, url=url, final_url=page.url, title=page.title, text=page.text,
                                    links=links, via=entry.via, sensitive=entry.login_session, html=page.html,
                                    png=page.png, fallback=fallback)

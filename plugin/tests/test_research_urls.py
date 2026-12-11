@@ -123,3 +123,12 @@ def test_a_connector_with_an_allow_list_opens_nothing_else():
 def test_the_host_check_of_hermes_is_added_not_replaced():
     assert reason("https://example.com/x", carries_secret=lambda url: True) == "secret"
     assert urls.check("https://example.com/x", carries_secret=lambda url: False)
+
+
+def test_a_failing_hermes_check_is_an_error_not_a_secret_url():
+    """Hermes 의 판정이 고장 나면 그 고장이 보여야 한다. 모든 URL 이 '비밀 값'으로 거부되면 까닭을 알 수 없다."""
+    def broken(url):
+        raise RuntimeError("Hermes 판정 고장")
+
+    with pytest.raises(RuntimeError, match="Hermes 판정 고장"):
+        urls.check("https://example.com/x", carries_secret=broken)
