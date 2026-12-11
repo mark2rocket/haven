@@ -73,15 +73,15 @@ def _load(data: bytes) -> CommentedMap:
     return document
 
 
-def _write_document(path: Path, document: CommentedMap) -> None:
-    """문서를 파일에 쓴다. 다시 읽어 같은 값이 아니면 파일을 바꾸지 않는다.
+def _dump(path: Path, document: CommentedMap) -> bytes:
+    """문서를 YAML 바이트로 만든다. 다시 읽어 같은 값이 아니면 거부한다.
     왕복 쓰기가 주석 처리 때문에 다른 값으로 읽히는 YAML을 낸 사례가 있어서다."""
     buffer = io.StringIO()
     _yaml().dump(document, buffer)
     data = buffer.getvalue().encode("utf-8")
     if _load(data) != document:
         raise ConfigConflict(f"{path} 를 다시 쓰면 값이 달라져서 쓰지 않았다. 파일을 직접 고친다.")
-    atomic_write(path, data)
+    return data
 
 
 def _find(document: CommentedMap, dotted: str) -> tuple[Any, str] | None:
@@ -112,8 +112,8 @@ def _ensure_parent(document: CommentedMap, dotted: str, created: list[str]) -> t
     return node, leaf
 
 
-def apply_writes(path: Path, writes: ConfigWrites) -> dict:
-    """설정 파일에 값을 넣고, 실제로 바꾼 것만 담은 기록을 돌려준다. 바뀐 게 없으면 파일을 건드리지 않는다."""
+def plan_writes(path: Path, writes: ConfigWrites) -> tuple[bytes | None, dict]:
+    """파일을 건드리지 않고, 쓸 내용과 "실제로 바뀔 것"의 기록을 만든다. 바뀔 게 없으면 내용은 None 이다."""
     original = path.read_bytes() if path.exists() else b""
     document = _load(original)
     applied: dict = {"list_adds": {}, "sets": {}, "containers_created": []}
@@ -140,11 +140,22 @@ def apply_writes(path: Path, writes: ConfigWrites) -> dict:
         parent[leaf] = _as_yaml_value(value)
         applied["sets"][dotted] = {"value": value, "had_previous": had_previous, "previous": previous}
 
-    if applied["list_adds"] or applied["sets"]:
-        _write_document(path, document)
-        _verify_written(path, writes)
-    else:
+    if not (applied["list_adds"] or applied["sets"]):
         applied["containers_created"] = []
+        return None, applied
+    return _dump(path, document), applied
+
+
+def _commit(path: Path, data: bytes | None, writes: ConfigWrites) -> None:
+    if data is not None:
+        atomic_write(path, data)
+        _verify_written(path, writes)
+
+
+def apply_writes(path: Path, writes: ConfigWrites) -> dict:
+    """설정 파일에 값을 넣고, 실제로 바꾼 것만 담은 기록을 돌려준다. 바뀐 게 없으면 파일을 건드리지 않는다."""
+    data, applied = plan_writes(path, writes)
+    _commit(path, data, writes)
     return applied
 
 
@@ -195,7 +206,7 @@ def revert_writes(path: Path, applied: dict) -> list[str]:
         if found and found[1] in found[0] and found[0][found[1]] in ({}, [], None):
             del found[0][found[1]]
 
-    _write_document(path, document)
+    atomic_write(path, _dump(path, document))
     return kept
 
 
@@ -231,7 +242,10 @@ def new_state(plugin_version: str, hermes_root: Path) -> dict:
 
 
 def write_root_config(state: dict, config_path: Path, writes: ConfigWrites) -> None:
-    """사용자 소유의 루트 설정 파일에 쓰고 state 에 기록한다. 여러 번 불러도 원본 기록은 처음 것을 지킨다."""
+    """사용자 소유의 루트 설정 파일에 쓰고 state.json 에 기록한다. 여러 번 불러도 원본 기록은 처음 것을 지킨다.
+
+    기록을 먼저 저장하고 그 다음에 파일을 쓴다. 도중에 끊겨도 state.json 에 원본과 "바꿀 것"이 남아
+    uninstall 이 되돌릴 수 있다(파일이 아직 원본이면 되돌릴 것이 없을 뿐이다)."""
     record = state.get("root_config")
     before = config_path.read_bytes() if config_path.exists() else None
     if record is None:
@@ -248,9 +262,13 @@ def write_root_config(state: dict, config_path: Path, writes: ConfigWrites) -> N
         untouched_since_haven = True
     else:
         # 지난번 Haven이 쓴 뒤로 사용자가 고쳤으면 원본 바이트 복원은 더 이상 맞지 않는다.
-        untouched_since_haven = before is not None and record["after_sha256"] == sha256(before)
+        # 파일이 아직 원본 그대로인 것(지난번에 기록만 하고 쓰기 전에 끊김)은 고친 것이 아니다.
+        untouched_since_haven = before is not None and sha256(before) in (
+            record["after_sha256"],
+            record["before_sha256"],
+        )
 
-    applied = apply_writes(config_path, writes)
+    data, applied = plan_writes(config_path, writes)
 
     for dotted, items in applied["list_adds"].items():
         merged = record["list_adds"].setdefault(dotted, [])
@@ -262,9 +280,11 @@ def write_root_config(state: dict, config_path: Path, writes: ConfigWrites) -> N
         if dotted not in record["containers_created"]:
             record["containers_created"].append(dotted)
 
-    after = config_path.read_bytes() if config_path.exists() else None
+    after = data if data is not None else before
     record["after_sha256"] = sha256(after) if (after is not None and untouched_since_haven) else None
     state["root_config"] = record
+    save_state(state)
+    _commit(config_path, data, writes)
 
 
 def restore_root_config(state: dict) -> dict:
@@ -276,6 +296,8 @@ def restore_root_config(state: dict) -> dict:
     if not path.exists():
         return {"result": "missing", "kept": []}
     current = path.read_bytes()
+    if record["existed"] and sha256(current) == record["before_sha256"]:
+        return {"result": "restored", "kept": []}  # 기록만 하고 쓰기 전에 끊긴 경우: 이미 원본이다
     if record["after_sha256"] is not None and sha256(current) == record["after_sha256"]:
         if record["existed"]:
             atomic_write(path, base64.b64decode(record["original_base64"]))

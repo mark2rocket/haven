@@ -105,7 +105,6 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     if options.dispatch_interval is not None:
         root_writes.sets["kanban.dispatch_interval_seconds"] = options.dispatch_interval
     install_record.write_root_config(state, root / "config.yaml", root_writes)
-    install_record.save_state(state)
     report.add(f"설정 기록: {root / 'config.yaml'}")
 
     for agent in roster.agents:
