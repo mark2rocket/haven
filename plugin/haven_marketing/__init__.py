@@ -10,7 +10,7 @@ PLUGIN_NAME = "haven-marketing"
 # 도구 정책(부록 F): Haven 프로필은 기본 거부다. 아래 두 목록과 조건부 목록(KANBAN_TERMINAL_TOOLS)에 없는 도구는
 # 차단 훅이 거부한다. Hermes가 나중에 더하는 도구, MCP 도구, 프로필 설정에서 다시 켠 도구셋의 도구도 여기 없으면 막힌다.
 # 원칙은 PRD §3.2: 워크스페이스 쓰기는 Haven 도구로만, 외부로 나가는 읽기는 Haven 리서치 도구 하나로.
-HAVEN_TOOLS = ("haven_start", "haven_next", "haven_submit", "haven_read")
+HAVEN_TOOLS = ("haven_start", "haven_next", "haven_submit", "haven_read", "haven_research_open")
 # 허용하는 Hermes 도구: 사용자에게 묻기, 세션 안의 할 일 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기.
 ALLOWED_HERMES_TOOLS = ("clarify", "todo_list", "skills_list", "skill_view", "session_search", "kanban_show", "kanban_list",
                         "kanban_heartbeat", "kanban_comment")

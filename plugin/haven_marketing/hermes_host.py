@@ -84,6 +84,50 @@ def ws_authorized(websocket) -> bool:
     return bool(web_server_chat._ws_auth_ok(websocket)) and bool(web_server_chat._ws_request_is_allowed(websocket))
 
 
+def url_carries_secret(url: str) -> bool:
+    """Hermes가 가진 비밀 값(API 키, 토큰)이 그 URL 에 실렸는가. 내부: agent.redaction.url."""
+    from agent.redaction.url import url_carries_secret as carries
+
+    return bool(carries(url))
+
+
+class ChromiumUnavailable(RuntimeError):
+    """내장 Chromium 을 띄우지 못했다(내려받지 않았거나 실행 실패). 메시지는 Hermes의 안내다."""
+
+
+def launch_chromium(key: str, *, extra_args: tuple[str, ...] = ()) -> str:
+    """Hermes가 받아 둔 Chromium 을 임시 프로필·헤드리스로 띄우고 CDP 끝점을 돌려준다. 같은 key 면 띄운 것을 다시 쓴다.
+    자식 환경에는 자격 증명이 없다. 내부: browser.launcher, browser.session."""
+    from browser.launcher import launch_chromium as launch
+    from browser.session import build_browser_env
+
+    browser, error = launch(key, headed=False, extra_args=extra_args, env=build_browser_env())
+    if browser is None:
+        raise ChromiumUnavailable(str(error or "내장 Chromium 을 시작할 수 없다"))
+    return browser.cdp_url
+
+
+def stop_chromium(key: str) -> None:
+    """launch_chromium 으로 띄운 브라우저를 닫는다. 내부: browser.launcher."""
+    from browser.launcher import stop_browser
+
+    stop_browser(key)
+
+
+def chromium_installed() -> bool:
+    """내장 Chromium 이 디스크에 있는가. 내려받기를 시작하지 않는다. 내부: browser.launcher."""
+    from browser import launcher
+
+    return bool(launcher._resolve_executable())
+
+
+def browser_child_env() -> dict:
+    """브라우저 자식 프로세스의 환경(자격 증명 없음). 내부: browser.session."""
+    from browser.session import build_browser_env
+
+    return build_browser_env()
+
+
 class ProfileHost:
     """Hermes 프로필 만들기·지우기. Hermes CLI(공개 계약)를 자식 프로세스로 부른다."""
 

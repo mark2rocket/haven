@@ -27,9 +27,20 @@ def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | N
 def list_links(project: str) -> list[dict]:
     with Workspace(project).read() as db:
         rows = db.execute(
-            "SELECT session_id, agent, artifact_id, version, run_id FROM thread_link WHERE project_id=? ORDER BY rowid", (project,)
+            "SELECT session_id, agent, artifact_id, version, run_id, created_at FROM thread_link WHERE project_id=? ORDER BY rowid",
+            (project,)
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def first_seen(project: str, session_id: str | None) -> str | None:
+    """그 세션이 이 프로젝트에 처음 이어진 때. 이어진 적이 없으면 None. 권한 부여가 "다음 세션부터"인지 가리는 데 쓴다(부록 B)."""
+    if not session_id:
+        return None
+    with Workspace(project).read() as db:
+        row = db.execute("SELECT MIN(created_at) AS first FROM thread_link WHERE project_id=? AND session_id=?",
+                         (project, session_id)).fetchone()
+    return row["first"]
 
 
 def project_of(session_id: str | None) -> str | None:

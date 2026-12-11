@@ -1,0 +1,142 @@
+"""리서치 도구 `open` 의 본체(부록 K): 권한 확인 → 브라우저 선택 → URL 관문 → 읽기 → 증거 저장.
+
+에이전트 도구(`haven_research_open`)와 플레이북의 `call` 단계가 같은 함수를 쓴다. 권한은 부를 때마다 권한표에서 읽는다.
+거부(권한 없음, 막힌 URL)는 그 프로젝트의 로그에 `tool.denied` 줄로 남는다.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Iterator
+
+from .. import connectors, hermes_host
+from ..connectors import access, registry
+from ..evidence import store as evidence
+from ..state import log, projects
+from ..state.workspace import Ctx, StateError, Workspace
+from . import cdp, repl, urls
+from .core import Browser, BrowserError, Gate, Page, PageError
+
+TOOL = "haven_research_open"
+BUILTIN = "builtin_chromium"
+SYSTEM = Ctx(actor="system")
+
+
+class Refused(StateError):
+    """이 호출은 거부됐고 로그에 남았다. reason: no_access | not_yet | 관문의 사유(blocked_domain, internal, …)."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class ConnectorDown(StateError):
+    """쓸 수 있는 브라우저가 없다(고른 연동도, 내장 브라우저도 안 된다). 사용자가 연동 화면에서 다시 연결해야 한다."""
+
+
+def chosen(project: str) -> tuple[str, str | None]:
+    """그 프로젝트에서 쓸 브라우저 연동과, 고른 것 대신 내장 브라우저를 쓰게 된 까닭(없으면 None)."""
+    wanted = registry.check_browser_choice((projects.load(project).get("settings") or {}).get("research_browser", registry.AUTO))
+    if wanted in (registry.AUTO, BUILTIN):
+        return BUILTIN, None
+    status = registry.get(wanted)["status"]
+    return (wanted, None) if status == "connected" else (BUILTIN, f"{wanted}: {status}")
+
+
+def gate_for(connector_id: str) -> Gate:
+    domains = registry.domains(connector_id)
+    block = [*domains["block"], *domains["default_block"]]
+    return lambda url: urls.check(url, allow=domains["allow"], block=block, carries_secret=hermes_host.url_carries_secret)
+
+
+@contextmanager
+def browser_for(connector_id: str, gate: Gate, key: str) -> Iterator[Browser]:
+    """그 연동의 어댑터. 내장 브라우저는 쓰고 나면 닫는다."""
+    if connector_id == BUILTIN:
+        builtin = cdp.BuiltinBrowser(key, gate)
+        try:
+            yield builtin
+        finally:
+            builtin.close()
+        return
+    record = registry.get(connector_id)
+    if record["endpoint"]:
+        yield cdp.CdpBrowser(record["endpoint"], gate)
+        return
+    command = repl.locate(connector_id, record["command"])
+    if command is None:
+        raise BrowserError(f"{record['title']} 의 CLI({repl.COMMANDS[connector_id]})를 찾을 수 없다")
+    yield (repl.AsideBrowser if connector_id == "aside_browser" else repl.EgoBrowser)(command, gate)
+
+
+def _deny(project: str, ctx: Ctx, session_id: str | None, reason: str, connector_id: str, url: object, message: str) -> Refused:
+    with Workspace(project).write(ctx) as tx:
+        tx.emit("tool.denied", {"kind": "tool", "id": TOOL}, result="refused",
+                detail={"session_id": session_id, "reason": reason, "connector_id": connector_id,
+                        "url": url if isinstance(url, str) else None})
+    return Refused(message, reason)
+
+
+def _mark(connector_id: str, status: str, error: str | None = None) -> None:
+    """연동을 쓰다가 알게 된 상태를 적는다. 연결 여부가 바뀌면 감사 줄을 남긴다."""
+    before = registry.get(connector_id)["status"]
+    registry.update(connector_id, status=status, last_error=error, last_checked_at=log.now(),
+                    **({"last_used_at": log.now()} if status == "connected" else {}))
+    if (before == "connected") != (status == "connected"):
+        connectors.record(SYSTEM, "connector.connected" if status == "connected" else "connector.disconnected",
+                          {"kind": "connector", "id": connector_id}, {"status": status, "via": "use", "error": error})
+
+
+def _read(connector_id: str, url: str, key: str, screenshot: bool) -> Page:
+    """그 연동으로 한 번 읽는다. 읽으면서 알게 된 연동의 상태를 적는다. 연동 오류는 BrowserError 다."""
+    try:
+        with browser_for(connector_id, gate_for(connector_id), key) as browser:
+            page = browser.open(url, screenshot=screenshot)
+    except PageError:
+        _mark(connector_id, "connected")  # 그 페이지만 못 읽었다. 브라우저는 멀쩡하다
+        raise
+    except hermes_host.ChromiumUnavailable as missing:
+        _mark(connector_id, "needs_setup", str(missing))
+        raise BrowserError(str(missing)) from missing
+    except BrowserError as down:
+        _mark(connector_id, "error", str(down))
+        raise
+    _mark(connector_id, "connected")
+    return page
+
+
+def open_page(project: str, url: object, ctx: Ctx, *, agent: str | None, session_id: str | None = None,
+              session_started: str | None = None, screenshot: bool = False) -> dict:
+    """URL 하나를 읽어 증거로 저장하고, 신뢰할 수 없는 데이터로 표시한 내용을 돌려준다.
+
+    agent 는 로스터의 에이전트 ID(권한표의 행)다. session_started 뒤에 받은 권한은 이 호출에 통하지 않는다.
+    거부는 Refused(로그에 남는다), 쓸 브라우저가 없으면 ConnectorDown, 그 페이지만 못 읽었으면 L0 증거와 `error` 를 돌려준다."""
+    connector_id, fallback = chosen(project)
+    for attempt in (connector_id, BUILTIN):
+        # 권한은 실제로 쓰는 연동마다 본다: 대신 쓰는 내장 브라우저의 권한도 있어야 한다.
+        try:
+            access.require_read(agent, attempt, session_started=session_started)
+        except access.AccessDenied as denied:
+            raise _deny(project, ctx, session_id, denied.reason, attempt, url, str(denied)) from denied
+        try:
+            gate_for(attempt)(url)
+        except urls.UrlBlocked as blocked:
+            raise _deny(project, ctx, session_id, blocked.reason, attempt, url, f"이 URL 은 열 수 없다: {blocked}") from blocked
+        entry = registry.entry(attempt)
+        try:
+            page = _read(attempt, url, f"haven-research:{project}", screenshot)
+        except PageError as unreadable:
+            failed = evidence.save_failure(project, ctx, url=url, via=entry.via, error=str(unreadable))
+            return {"evidence_id": failed["evidence_id"], "level": failed["level"], "url": url, "via": entry.via,
+                    "error": f"페이지를 읽지 못했다: {unreadable}"}
+        except BrowserError as down:
+            if attempt == BUILTIN:  # 내장 브라우저가 안 되면 로그인 세션 브라우저로 넘어가지 않는다
+                raise ConnectorDown(f"리서치 브라우저를 쓸 수 없다: {down}. 연동 화면에서 다시 연결한다.") from down
+            fallback = f"{attempt}: {down}"
+            continue
+        saved = evidence.save_page(project, ctx, url=url, final_url=page.url, title=page.title, text=page.text,
+                                   links=list(page.links), via=entry.via, sensitive=entry.login_session, html=page.html,
+                                   png=page.png, fallback=fallback)
+        return {"evidence_id": saved["evidence_id"], "level": saved["level"], "url": url, "final_url": page.url, "via": entry.via,
+                "sensitive": entry.login_session, "fallback": fallback,
+                "content": evidence.untrusted(page.url, title=page.title, text=page.text, links=list(page.links))}
+    raise AssertionError("닿지 않는다")  # pragma: no cover

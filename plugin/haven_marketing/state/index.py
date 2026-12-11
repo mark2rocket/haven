@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -96,7 +96,8 @@ CREATE TABLE thread_link (
     agent TEXT,
     artifact_id TEXT,
     version INTEGER,
-    run_id TEXT
+    run_id TEXT,
+    created_at TEXT
 );
 CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
 CREATE TABLE run (
@@ -367,10 +368,12 @@ def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: di
 def _thread_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     connection.execute(
-        "INSERT OR REPLACE INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0))"
+        " DO UPDATE SET agent=excluded.agent, run_id=excluded.run_id",  # created_at 은 처음 이어진 때 그대로다
         (project_id, line["target"]["id"], detail.get("agent"), detail.get("artifact_id"), detail.get("version"),
-         line["run_id"]),
+         line["run_id"], line["ts"]),
     )
 
 

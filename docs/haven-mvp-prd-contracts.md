@@ -15,7 +15,7 @@
 ├── config/
 │   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본
 │   ├── settings.json                # 전역 설정 (답변 형식 H절)
-│   ├── connectors.json              # 연동 목록, 기본 리서치 브라우저, 도메인 목록
+│   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
 ├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
@@ -62,12 +62,12 @@
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
-- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`. 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
+- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`, `created_at`(그 연결이 처음 생긴 때). 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
   - Connector와 AgentAccess는 프로젝트에 속하지 않는다. 인덱스 표가 아니라 `config/connectors.json`과 `config/access.json`이 원본이다(M2). MVP에서 연동 `id`는 `provider`와 같다. 연동 목록은 Haven이 배포하는 고정 목록이고 `meta_ads`·`google_ads`는 "준비 중"으로 목록에만 보인다(연결·권한 부여를 거부한다). 처음 상태는 내장 브라우저가 `needs_setup`(첫 사용 때 내려받는다), 나머지는 `disconnected`다.
   - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서처의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
-  - **회수는 즉시, 부여는 다음 세션부터**: Haven 도구는 호출마다 권한표를 읽는다. 회수하면 다음 호출부터 거부한다. 부여는 그 뒤에 시작한 세션에서 통한다: 세션이 시작한 뒤(Haven이 그 세션의 도구 호출을 처음 본 뒤)에 받은 권한으로는 그 세션에서 열 수 없다.
+  - **회수는 즉시, 부여는 다음 세션부터**: Haven 도구는 호출마다 권한표를 읽는다. 회수하면 다음 호출부터 거부한다. 부여는 그 뒤에 시작한 세션에서 통한다. 세션의 시작은 그 세션이 그 프로젝트에 처음 이어진 때(ThreadLink의 가장 이른 `created_at`: 그 프로젝트에서 Haven 도구를 처음 부른 때)이고, 그 뒤에 받은 권한으로는 그 세션에서 열 수 없다. 칸반 작업자는 뜰 때마다 새 세션이다. `call` 단계에서는 실행이 만들어진 때가 시작이다.
   - 연동·권한의 변화(`connector.*`, `access.changed`)는 전역 로그가 없어 프로젝트마다 그 프로젝트의 로그에 감사 줄로 남긴다(J절).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
 
@@ -315,7 +315,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
 | `GET /projects/{id}` | — | `Project` |
 | `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기), `settings.research_browser`는 K절의 브라우저 선택 | `Project` |
-| `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id }] }` |
+| `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id, created_at }] }` |
 | `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }`. `agent`는 로스터의 에이전트 ID 또는 프로필 이름, `artifact_id`·`version`은 그 프로젝트에 있는 버전이어야 한다(`version`이 없으면 유효 버전) | `{ session_id, project_id, events[] }` |
 | `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, read_at, created_at }] }] }` |
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
@@ -362,14 +362,14 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
 | `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다 |
-| `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록 |
-| `haven_research_open` | 연동 읽기 권한이 있는 에이전트 | K절의 `open` |
+| `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록. 증거는 `{ evidence_id, level, source_uri, via, sensitive, captured_at, error, content }`이고 `content`는 K절의 신뢰할 수 없는 데이터 포장이다 |
+| `haven_research_open` | 전원에게 보이고, 부를 때마다 권한표로 확인한다(읽기 권한이 없으면 거부하고 `tool.denied`를 남긴다) | K절의 `open`. `{ project, url, screenshot? }` → `{ evidence_id, level, url, final_url, via, sensitive, fallback, content }`. 그 페이지만 못 읽었으면 `{ evidence_id, level: "L0", url, via, error }` |
 
 **도구 정책** (Haven 프로필 4개 모두. **기본 거부**: 아래 "허용" 줄에 없는 도구는 `pre_tool_call` 훅이 거부하고 `tool.denied` 줄을 남긴다. Hermes가 나중에 더하는 도구, MCP 도구, 누가 프로필 설정에서 다시 켠 도구셋의 도구도 같다. 사용자의 다른 프로필은 건드리지 않는다. 목록의 원본은 `plugin/haven_marketing/__init__.py`이고 테스트가 이 표와 대조한다)
 
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|
-| 허용: Haven 도구 | `haven_start`, `haven_next`, `haven_submit`, `haven_read` | 플러그인이 등록한다. 도구마다 호출자 검사가 따로 있다(위 표) |
+| 허용: Haven 도구 | `haven_start`, `haven_next`, `haven_submit`, `haven_read`, `haven_research_open` | 플러그인이 등록한다. 도구마다 호출자 검사가 따로 있다(위 표) |
 | 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `skill_view`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기뿐이다 |
 | 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
@@ -495,7 +495,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `contract.changed` | `contract`(계약 이름) | `content_hash` | `scope`, `from_version`, `to_version`, `added[]`, `removed[]`, `changed[]` | — (근거 낡음은 `artifact.stale` 줄로 따로 남는다) |
 | `check.failed` | `step`(`<run_id>/<step_key>`) | — | `message`, `violations[]`, `step`(되돌린 judge에 남길 때) | — (감사 기록) |
 | `citation.broken` | `thread`(Hermes 세션 ID) | — | `evidence_ids[]`, `agent` | — (감사 기록) |
-| `tool.denied` | `tool`(도구 이름) | — | `session_id` | — (감사 기록. 그 세션이 이어진 프로젝트의 로그에 남는다) |
+| `tool.denied` | `tool`(도구 이름) | — | `session_id`. 리서치 도구의 거부는 `reason`(`no_access`, `not_yet`, 또는 URL 관문의 사유 `blocked_domain`, `not_allowed`, `internal`, `secret`, `userinfo`, `scheme`, `malformed`), `connector_id`, `url`(비밀 값은 가린다)도 가진다 | — (감사 기록. 훅의 거부는 그 세션이 이어진 프로젝트의 로그에, 리서치 도구의 거부는 호출이 가리킨 프로젝트의 로그에 남는다) |
 | `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
 | `connector.connected`, `connector.disconnected` | `connector`(연동 ID) | — | `status`(B절의 연동 상태), `via`(`connect`, `test`, `disconnect`, `use`), `error` | — (감사 기록. 연동이 `connected`가 되면 앞의 것, `connected`에서 벗어나거나 사용자가 끊으면 뒤의 것) |
 | `access.changed` | `access`(`<에이전트 ID>:<연동 ID>`) | — | `agent`, `connector_id`, `from`, `to`(B절의 권한 수준) | — (감사 기록. `actor`는 `user`뿐이다) |
@@ -516,10 +516,13 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 클릭, 입력, 키 입력, 파일 첨부, 다운로드, 임의 스크립트 실행은 도구에 없다. 다음 페이지는 링크 목록의 URL로 `open`을 다시 부른다.
 - 캡처는 고정된 추출 식으로만 한다. 가드: 페이지 스크립트 실행 끔, 다운로드 거부.
 - URL 검사(열기 전과 캡처 후): 연동별 허용·차단 도메인, 비밀 값이 실린 URL, 사용자 정보가 든 URL, 내부 주소.
-- 반환 텍스트와 링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다.
+- 반환하는 제목·텍스트·링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다: `content { untrusted: true, source, notice, title, text, links[] }`. 저장된 증거를 에이전트에게 다시 줄 때(`haven_read`, judge 단계의 입력)도 같은 포장을 쓴다.
+- 상한: 텍스트 16,000자, 링크 200개, 원문 HTML 500,000자, 페이지 하나에 20초.
+- 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거).
+- 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 이름과 글자로만 판정하고 DNS는 묻지 않는다. 우회 설정은 없다.
 - **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정(`project.json`의 `settings.research_browser`: `auto | builtin_chromium | aside_browser | ego_browser`, 없으면 `auto`)을 따른다. `auto`는 로그인 세션을 쓰지 않는 내장 브라우저다. 로그인 세션을 쓰는 연동(Aside, ego)은 사용자가 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다. 고른 연동을 쓸 수 없으면(끊김, 오류) 내장 브라우저로 대신하고 증거의 `fallback`에 적는다. 내장 브라우저가 안 될 때 Aside·ego로 넘어가지는 않는다. Aside·ego는 사용자의 프로필과 쿠키를 그대로 쓰는 브라우저라 세션을 공유하는 것으로 다룬다(실제 연결은 M2에서 운영자 브라우저 없이 확인하지 못했다).
 - 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다.
-- 기본 차단 도메인 범주: 메일, 결제·은행, 광고 관리자, 내부 주소. 목록은 M2에서 확정하고 연동 상세 화면에서 편집한다.
+- 기본 차단 도메인 범주: 메일, 계정·로그인, 결제·은행, 광고 관리자(목록은 `connectors/default_domains.json`), 그리고 내부 주소. 기본 차단은 지울 수 없고 연동의 허용 목록으로도 풀리지 않는다. 사용자는 연동마다 차단 도메인을 더하거나 허용 목록을 둔다(허용 목록이 있으면 거기 있는 도메인만 열린다). 하위 도메인은 함께 걸린다.
 - 근거: 이전 빌드의 `haven_marketing/browser` 구조(core, cdp, repl, settings)를 따른다.
 
 ## L. 계산기 카탈로그

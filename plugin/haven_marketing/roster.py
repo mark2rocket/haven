@@ -23,6 +23,10 @@ class Roster:
     def profile_names(self) -> frozenset[str]:
         return frozenset(agent.profile for agent in self.agents)
 
+    def id_of(self, profile: str) -> str | None:
+        """그 프로필의 에이전트 ID. Haven 프로필이 아니면 None."""
+        return next((agent.id for agent in self.agents if agent.profile == profile), None)
+
     def by_id(self, agent_id: str) -> Agent:
         for agent in self.agents:
             if agent.id == agent_id:

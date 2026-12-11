@@ -25,12 +25,13 @@ class Entry:
     title: str
     login_session: bool  # 사용자의 로그인 세션을 쓰는가: 명시적으로 고른 프로젝트에서만 쓰고 증거는 민감 표시다(부록 K)
     planned: bool = False  # 목록에만 보이는 Post-MVP 연동("준비 중"). 연결할 수 없다
+    via: str | None = None  # 이 연동으로 읽은 증거의 `via`(부록 B)
 
 
 CATALOG: tuple[Entry, ...] = (
-    Entry("aside_browser", "tool", "Aside 브라우저", login_session=True),
-    Entry("ego_browser", "tool", "ego 브라우저", login_session=True),
-    Entry("builtin_chromium", "tool", "내장 브라우저", login_session=False),
+    Entry("aside_browser", "tool", "Aside 브라우저", login_session=True, via="aside"),
+    Entry("ego_browser", "tool", "ego 브라우저", login_session=True, via="ego"),
+    Entry("builtin_chromium", "tool", "내장 브라우저", login_session=False, via="builtin"),
     Entry("meta_ads", "media", "Meta 광고", login_session=False, planned=True),
     Entry("google_ads", "media", "Google Ads", login_session=False, planned=True),
 )

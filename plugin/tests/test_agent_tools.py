@@ -1,15 +1,13 @@
 """에이전트 도구: 누가 불렀는지는 Hermes가 주는 프로필과 카드로 판정한다. 실행은 실제 실행기를 탄다."""
 from __future__ import annotations
 
-import json
 
 import pytest
 from conftest import approved_brief, brief_data, read_log
 
-from haven_marketing import hermes_host
+from haven_marketing import HAVEN_TOOLS
 from haven_marketing.approvals import cards
-from haven_marketing.roster import load_roster
-from haven_marketing.runner import agent_tools, engine, threads
+from haven_marketing.runner import engine, threads
 from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
@@ -19,39 +17,12 @@ ITEMS = [{"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "o
           "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social"}]
 
 
-class FakeContext:
-    def __init__(self) -> None:
-        self.tools: dict[str, dict] = {}
-
-    def register_tool(self, **kwargs) -> None:
-        self.tools[kwargs["name"]] = kwargs
-
-    def dispatch_tool(self, name, args, **_):
-        raise AssertionError("이 테스트는 가짜 보드를 쓴다")
+def links(project: str) -> list[tuple]:
+    return [tuple(link[key] for key in ("session_id", "agent", "artifact_id", "version", "run_id")) for link in threads.list_links(project)]
 
 
-@pytest.fixture
-def tools(hermes, board, monkeypatch):
-    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
-    ctx = FakeContext()
-    agent_tools.register(ctx, load_roster())
-
-    def call(name: str, args: dict | None = None, session: str = "s1") -> dict:
-        return json.loads(ctx.tools[name]["handler"](args or {}, session_id=session, task_id="x"))
-
-    def as_worker(profile: str, task_id: str) -> None:
-        board.claim(task_id)
-        hermes.profile, hermes.worker_task = profile, task_id
-
-    call.visible = lambda name: ctx.tools[name]["check_fn"]()
-    call.as_worker = as_worker
-    call.board = board
-    call.ctx = ctx
-    return call
-
-
-def test_four_tools_are_registered_in_the_haven_toolset(tools):
-    assert set(tools.ctx.tools) == set(ALL)
+def test_the_tools_are_registered_in_the_haven_toolset(tools):
+    assert set(tools.ctx.tools) == {*ALL, "haven_research_open"} == set(HAVEN_TOOLS)
     assert {tool["toolset"] for tool in tools.ctx.tools.values()} == {"haven"}
     assert all(tool["schema"]["name"] == name for name, tool in tools.ctx.tools.items())
     assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == ["brief.create", "tracking.build"]
@@ -93,8 +64,7 @@ def test_the_cmo_hands_a_playbook_to_its_agent_and_that_agent_carries_it_to_the_
     task_id = started["kanban_task_id"]
     assert (started["status"], started["assignee"]) == ("queued", "haven-producer")
     assert tools.board.cards[task_id]["assignee"] == "haven-producer" and "next" in started
-    assert {"session_id": "chat-1", "agent": "haven-cmo", "artifact_id": None, "version": None, "run_id": started["run_id"]} \
-        in threads.list_links("acme")
+    assert ("chat-1", "haven-cmo", None, None, started["run_id"]) in links("acme")
 
     hermes.profile, hermes.worker_task = "haven-cmo", task_id  # 다른 에이전트가 그 카드를 잡아도 실행을 몰 수 없다
     assert tools("haven_next") == {"error": "이 실행의 담당 에이전트가 아니다."}
@@ -145,8 +115,7 @@ def test_haven_read_gives_the_effective_version_and_links_the_chat_to_what_it_re
 
     assert (found["version"], found["status"], found["effective"]) == (1, "approved", True)
     assert found["data"]["goal"]["statement"] == brief_data()["goal"]["statement"]
-    assert {"session_id": "chat-7", "agent": "haven-planner", "artifact_id": brief, "version": 1, "run_id": None} \
-        in threads.list_links("acme")
+    assert ("chat-7", "haven-planner", brief, 1, None) in links("acme")
     assert "없는 산출물" in tools("haven_read", {"project": "acme", "artifact_id": "art_nope"})["error"]
     assert "없는 증거" in tools("haven_read", {"project": "acme", "evidence_id": "ev_nope"})["error"]
     before = len(read_log())

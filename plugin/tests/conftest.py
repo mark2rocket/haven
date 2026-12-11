@@ -1,6 +1,7 @@
 """단위 테스트 공통 준비. Hermes 없이 돈다: Hermes에 닿는 함수는 가짜로 바꾼다."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -53,6 +54,35 @@ def home(tmp_path, monkeypatch) -> Path:
     return home_dir
 
 
+BROWSER_CLIS = ("aside", "ego-browser")
+
+
+@pytest.fixture(autouse=True)
+def no_real_browser_cli(tmp_path, monkeypatch):
+    """운영자의 실제 Aside·ego CLI 를 찾거나 실행하면 그 테스트는 실패한다. 시험은 tmp 안의 가짜 CLI 로만 한다."""
+    import shutil
+    import subprocess
+
+    real_which, real_run = shutil.which, subprocess.run
+
+    def outside(path: object) -> bool:
+        return Path(str(path)).name in BROWSER_CLIS and not Path(str(path)).resolve().is_relative_to(tmp_path.resolve())
+
+    def which(name, *args, **kwargs):
+        found = real_which(name, *args, **kwargs)
+        if found and outside(found):
+            pytest.fail(f"테스트가 실제 브라우저 CLI 를 찾았다: {found}. PATH 를 tmp 로 돌린 뒤 찾아야 한다")
+        return found
+
+    def run(args, *rest, **kwargs):
+        if isinstance(args, (list, tuple)) and args and outside(args[0]):
+            pytest.fail(f"테스트가 실제 브라우저 CLI 를 실행하려 했다: {args[0]}")
+        return real_run(args, *rest, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", which)
+    monkeypatch.setattr(subprocess, "run", run)
+
+
 class HermesStub:
     """테스트가 바꿀 수 있는 가짜 Hermes 상태."""
 
@@ -60,6 +90,9 @@ class HermesStub:
         self.version = hermes_host.HermesVersion(version="1.0.2", commit="750c82d8")
         self.profile = "default"
         self.worker_task: str | None = None
+        self.chromium_endpoint: str | None = None  # 내장 Chromium 의 CDP 끝점. None 이면 띄우지 못한다
+        self.chromium_launches: list[tuple[str, tuple]] = []
+        self.chromium_stops: list[str] = []
 
 
 @pytest.fixture
@@ -79,7 +112,32 @@ def hermes(monkeypatch) -> HermesStub:
     monkeypatch.setattr(hermes_host, "active_profile", lambda: stub.profile)
     monkeypatch.setattr(hermes_host, "kanban_worker_task", lambda: stub.worker_task)
     monkeypatch.setattr(hermes_host, "uncached_check", lambda check: check)
+
+    def launch_chromium(key, *, extra_args=()):
+        stub.chromium_launches.append((key, tuple(extra_args)))
+        if stub.chromium_endpoint is None:
+            raise hermes_host.ChromiumUnavailable("Chromium 이 없다. `hermes pm install chromium` 으로 받는다")
+        return stub.chromium_endpoint
+
+    monkeypatch.setattr(hermes_host, "launch_chromium", launch_chromium)
+    monkeypatch.setattr(hermes_host, "stop_chromium", stub.chromium_stops.append)
+    monkeypatch.setattr(hermes_host, "chromium_installed", lambda: stub.chromium_endpoint is not None)
+    monkeypatch.setattr(hermes_host, "url_carries_secret", lambda url: False)
+    monkeypatch.setattr(hermes_host, "browser_child_env", lambda: dict(os.environ))
     return stub
+
+
+@pytest.fixture
+def fake_cdp():
+    """가짜 CDP 끝점을 띄우는 함수: `fake_cdp(pages)` → FakeCdp(scripts/fake-cdp.py). 테스트가 끝나면 닫는다."""
+    import importlib.util
+    from contextlib import ExitStack
+
+    spec = importlib.util.spec_from_file_location("fake_cdp", PLUGIN_DIR.parent / "scripts" / "fake-cdp.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with ExitStack() as stack:
+        yield lambda pages: stack.enter_context(module.FakeCdp(pages))
 
 
 class FakeProfiles:
@@ -289,6 +347,43 @@ class FakeBoard:
 @pytest.fixture
 def board() -> FakeBoard:
     return FakeBoard()
+
+
+class FakeToolContext:
+    def __init__(self) -> None:
+        self.tools: dict[str, dict] = {}
+
+    def register_tool(self, **kwargs) -> None:
+        self.tools[kwargs["name"]] = kwargs
+
+    def dispatch_tool(self, name, args, **_):
+        raise AssertionError("이 테스트는 가짜 보드를 쓴다")
+
+
+@pytest.fixture
+def tools(hermes, board, monkeypatch):
+    """등록된 Haven 에이전트 도구를 부르는 함수: `tools(이름, 인자, session=…)` → 도구가 돌려준 JSON."""
+    import json
+
+    from haven_marketing.roster import load_roster
+    from haven_marketing.runner import agent_tools
+
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    ctx = FakeToolContext()
+    agent_tools.register(ctx, load_roster())
+
+    def call(name: str, args: dict | None = None, session: str = "s1") -> dict:
+        return json.loads(ctx.tools[name]["handler"](args or {}, session_id=session, task_id="x"))
+
+    def as_worker(profile: str, task_id: str) -> None:
+        board.claim(task_id)
+        hermes.profile, hermes.worker_task = profile, task_id
+
+    call.visible = lambda name: ctx.tools[name]["check_fn"]()
+    call.as_worker = as_worker
+    call.board = board
+    call.ctx = ctx
+    return call
 
 
 def approved_brief(workspace, **changes) -> str:
