@@ -66,7 +66,8 @@ check_real_account() {
 }
 
 # launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 호출 앞에 VAR=값 을 붙이면 앱 환경으로 넘어간다.
-# CFFIXED_USER_HOME: macOS 프레임워크가 캐시 같은 계정별 파일을 이 HOME 아래에 두게 한다.
+# CFFIXED_USER_HOME: macOS 프레임워크에 홈을 알려 주는 변수다. 환경설정에는 듣지 않았고(위),
+# 다른 계정별 파일에 듣는지는 확인하지 않았다. 실제 계정을 지키는 것은 바깥 샌드박스다.
 launch() {
     local name="$1"
     shift

@@ -70,7 +70,9 @@ for name in "${profiles[@]}"; do
 done
 rm -rf "${other:?}"
 
-say "hermes haven uninstall"
+say "hermes haven uninstall (잠긴 런타임에서: Path A의 평소 상태)"
+"$E2E_SCRIPTS/hermes-lock.sh"
+[ -f "$HERMES_HOME/.managed" ] && [ -f "$HERMES_HOME/profiles/haven-cmo/.managed" ] || fail "표식이 없다"
 hermes haven uninstall
 
 say "되돌려졌는지 확인"
