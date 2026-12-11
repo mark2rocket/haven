@@ -22,7 +22,7 @@
 | `HOME=<같은 HOME> scripts/e2e-kanban.sh` | 실행 결합: 게이트 2개 플레이북을 끝까지 | 약 2분 |
 | `HOME=<같은 HOME> scripts/e2e-desktop.sh` | Electron 셸: 설치·기동·연결·페이지, 서명 없는 묶음. 앱은 바깥 샌드박스 안에서 뜬다(§5.2) | 약 3분 |
 
-리뷰 1차 수정(커밋 `40b968e`까지)을 넣은 코드로 `check.sh`와 네 스크립트가 모두 통과했다(설치된 HOME을 다시 씀). 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치, 커밋 `f8544b2`)과 `e2e-desktop`(앱이 설치, 커밋 `1ec7cf5`)이고, 그 뒤로 새 HOME 설치는 다시 돌리지 않았다. 그 뒤 설치 경로에서 바뀐 것은 두 가지다.
+리뷰 1차 수정(커밋 `01b79a3`까지)을 넣은 코드로 `check.sh`와 네 스크립트가 모두 통과했다(설치된 HOME을 다시 씀). 새 HOME에서 설치부터 돈 것은 `e2e-install`(스크립트가 설치, 커밋 `f8544b2`)과 `e2e-desktop`(앱이 설치, 커밋 `1ec7cf5`)이고, 그 뒤로 새 HOME 설치는 다시 돌리지 않았다. 그 뒤 설치 경로에서 바뀐 것은 두 가지다.
 - **끊긴 설치의 재실행**: `hermes-install.sh`는 설치기가 마지막 단계에서 남기는 완료 표시(`hermes-agent/.hermes-bootstrap-complete`의 `pinnedCommit`)가 있어야 "이미 설치됨"으로 넘긴다. 끝난 설치에서 그 표시를 지우고 다시 돌려 9단계가 끝까지 가는 것을 봤다(232초). 설치가 실제로 중간에 끊긴 상태에서의 재실행은 돌려 보지 않았다.
 - **끊긴 준비의 재실행**: 앱은 설치 기록과 루트 `.managed`가 둘 다 있어야 준비가 끝난 것으로 본다. 표식은 `haven-bootstrap.sh`의 마지막 단계(점검 뒤)가 쓴다. 설치 기록만 있고 표식이 없는 HOME에서 앱이 준비 스크립트를 다시 돌려 `installed`로 뜨는 것을 봤다.
 
@@ -101,6 +101,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 - **확인됨**: `hermes --version` → `Hermes Agent v1.0.2 (2026.9.24) · stable · local 750c82d8c6ea`. 표식(`$HERMES_HOME/.managed`, 내용 `haven`)이 있으면 `hermes update` → `Cannot update Hermes Agent: this Hermes installation is managed by haven.` (종료 코드는 0이다. 메시지로 판정해야 한다.)
 - **표식은 프로세스의 `HERMES_HOME`에서 찾는다.** 루트에만 두면 `hermes -p haven-cmo update --check`가 `✓ Up to date with the latest release`로 통과한다. 프로필 폴더에도 두면 막힌다. 그래서 `scripts/hermes-lock.sh`와 `hermes haven setup`이 루트와 프로필마다 쓴다.
 - **표식은 Hermes의 설정 쓰기를 전부 막는다.** `hermes config set` → `Cannot set configuration values…`, `PUT /api/env` → 400 `Cannot set OPENROUTER_API_KEY: this Hermes installation is managed by haven.`, `PUT /api/config` → 409, `hermes plugins enable`도 막힌다. `hermes gateway install`도 막는다(코드 확인: `hermes_cli/gateway.py:5040`). 막지 않는 것: `hermes profile create`, `hermes pm install chromium`, Haven이 설정 파일에 직접 쓰는 것, Attach.
+- **잠긴 상태에서도 `hermes haven uninstall`은 끝까지 된다**(확인됨, `scripts/e2e-setup.sh`): 프로필 4개를 지우고 설정 파일을 설치 전 바이트로 되돌린다. 루트의 `.managed`는 남는다. 그 표식은 `hermes haven setup`이 아니라 준비 스크립트(`hermes-lock.sh`)가 쓴 것이고, 다음 준비 실행이 먼저 지운다.
 - **바뀌는 문장**: PRD §2.2 Path A. ① 표식은 플러그인·프로필 설치 **뒤에** 쓴다. ② 온보딩의 LLM 키와 모델은 Hermes의 설정 화면·명령으로 저장할 수 없으므로 Haven이 Hermes의 보관 자리에 직접 쓴다. (반영함. ②는 오너 확인 필요: 표식을 쓰지 않는 대안도 있다.)
 
 ### 5.2 `HERMES_HOME` 밖에 쓰이는 경로
@@ -116,13 +117,14 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 | launchd `com.nousresearch.hermes.runtime.<해시>` | 게이트웨이가 꺼진 상태에서 에이전트 명령(`hermes chat`)을 돌리면 Hermes가 게이트웨이를 launchd 임시 작업으로 띄운다(`hermes_cli/gateway_launchd_runtime.py`) | 실제 계정의 launchd 영역에 생긴다. `HOME`을 바꿔도 격리되지 않는다 |
 | `~/Library/Preferences/<번들 ID>.plist` | Hermes가 아니라 **Haven 앱(Electron)** 이 쓴다. macOS가 앱마다 두는 환경설정 파일 | 실제 계정에 생긴다. `HOME`·`CFFIXED_USER_HOME`을 바꿔도 격리되지 않는다 |
 
+- 설치된 Hermes를 다른 홈(`HERMES_HOME`)으로 처음 부르면 Hermes가 그 홈에 쓸 Python 의존성을 다시 준비한다(`preparing dependencies for this data root`). `e2e-setup.sh`의 "다른 홈" 단계가 이것을 거친다.
 - **미검증**: 운영자의 실제 Hermes와의 충돌. 실제 `~/.hermes`를 읽지 않는 규칙이라 같은 격리 계정 안에 홈 두 개를 두고만 봤다.
 - **이후 노드가 지킬 것**: 테스트에서 에이전트 명령은 `scripts/hermes-start.sh`로 게이트웨이를 띄운 뒤에만 돌린다(`scripts/e2e-lib.sh`의 `require_gateway`). 이 PoC 중 임시 실험 한 번이 이 규칙을 어겨 launchd 작업 하나가 생겼고, 격리 HOME만 가리키는 것을 확인한 뒤 지웠다.
 - **사고: 이 PoC가 운영자의 실제 계정에 파일 2개를 남겼다.** `~/Library/Preferences/com.haven.desktop.plist`(묶인 앱, 149바이트)와 `~/Library/Preferences/com.github.Electron.plist`(개발 실행, 199바이트). 앞의 것은 2026-12-11에 `scripts/e2e-desktop.sh`가 묶인 앱을 띄울 때 생겼다(리뷰가 발견). 뒤의 것은 같은 날 개발 실행이 여러 번 다시 썼다. 다시 쓸 때마다 파일이 새로 만들어져서 그 전부터 있던 파일인지는 알 수 없다. 내용은 읽지 않았고 이 노드가 지우지도 않았다(실제 계정에 쓰는 일이라 지휘자에게 물었다). 두 파일은 같은 날 운영자 승인으로 지휘자가 지웠다(§8). `com.github.Electron`은 서명 없는 Electron 개발 실행이 모두 같이 쓰는 이름이다.
 - **원인(확인됨, Darwin 25.5)**: 환경설정은 보통 `cfprefsd` 데몬이 대신 쓴다. 데몬 조회를 막으면 앱이 같은 실제 경로에 직접 쓴다(커널 기록: `Sandbox: Electron deny(1) file-write-unlink ~/Library/Preferences/com.github.Electron.plist`). 격리 HOME 쪽에는 `Library/Preferences`가 생기지 않았다. 문서에 없는 `__CFPREFERENCES_AVOID_DAEMON=1`도 실제 경로에 썼다.
 - **막은 방법**: `scripts/e2e-desktop.sh`가 앱을 바깥 샌드박스(`sandbox-exec`) 안에서 띄운다. 규칙은 데몬 조회 거부와 실제 계정의 `~/Library`·`~/.hermes`·`~/.haven` 쓰기 거부다. 띄우기 전에 규칙이 걸리는지 시험하고, 앱을 띄울 때마다 실제 계정의 11개 경로(두 번들 ID의 `Preferences`·`Saved Application State`·`Caches`·`HTTPStorages`, `Application Support/Haven`·`haven-desktop`, `Logs/Haven`)의 존재·수정 시각·크기가 그대로인지 검사해서 바뀌면 실패한다. 검사 범위는 이 11개다. 그 밖의 실제 계정 경로는 쓰기 거부 규칙만 지킨다.
 - **이 방법의 값**: 바깥 샌드박스 안에서는 Chromium이 자기 샌드박스를 걸지 못해 `--no-sandbox`로 띄운다. 검증 실행이 출시 설정과 그 점에서 다르다. `sandbox-exec`는 폐기 예정 도구다.
-- **출시 앱에서는 정상 동작이다.** 사용자 계정의 `~/Library/Preferences/com.haven.desktop.plist`는 모든 macOS 앱이 만드는 파일이다. 부록 A의 "Haven이 쓰는 자리"와 제거 절차에 넣을지는 정하지 않았다(§8).
+- **출시 앱에서는 정상 동작이다.** 사용자 계정의 `~/Library/Preferences/com.haven.desktop.plist`는 모든 macOS 앱이 만드는 파일이다. 부록 A의 "Haven이 쓰는 자리"와 제거 절차에 넣을지는 정하지 않았다(§8의 7).
 - **바뀌는 문장**: PRD §2.2 Path A "알려진 한계"(반영함).
 
 ### 5.3 Attach
@@ -240,6 +242,7 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 4. (닫힘) 실제 계정에 남았던 환경설정 파일 2개(§5.2)는 운영자 승인으로 지휘자가 지웠다(편지 `letter-2461`). 그 뒤 파일이 없는 상태에서 `e2e-desktop.sh`를 다시 돌렸다. 앱 실행 5번이 두 파일을 만들려던 시도 10번을 커널이 거부했고(`deny(1) file-write-create`), 파일은 생기지 않았다.
 5. 설치 기록(`~/.haven/state.json`)은 계정에 하나다. 그래서 Path A와 Path B를 한 계정에 함께 설치할 수 없다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부하고(종료 코드 4), `doctor`는 실패로 보고한다. 기록된 홈이 통째로 지워진 경우만 `uninstall`이 기록을 치운다. 함께 설치를 지원하려면 기록을 홈별로 나눠야 한다(부록 A 변경).
 6. 플랜 §4 M0의 남은 종료 조건과 문서 트랙을 어느 노드가 맡는가(아래).
+7. 출시 앱이 사용자 계정에 만드는 `~/Library/Preferences/com.haven.desktop.plist`를 부록 A의 Haven이 쓰는 자리와 제거 절차에 넣을 것인가(§5.2).
 
 **M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, 부록 잠금, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음). **부록은 잠기지 않았다.** 플랜 §4 M0에 같은 내용을 적었다.
 
