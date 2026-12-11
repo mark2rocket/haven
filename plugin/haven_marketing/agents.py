@@ -42,13 +42,25 @@ def read_standing() -> dict[str, str]:
 
 
 def standing(profile: str) -> str | None:
-    """그 프로필의 지금 상태. Haven 것이 아니면 None. 예외를 내지 않는다: 읽지 못하면(손으로 고치다 깨진 파일)
-    마지막으로 읽은 값을 쓴다. 플러그인을 올릴 때 `read_standing` 을 한 번 불러 그 값을 채운다."""
+    """그 프로필의 지금 상태. Haven 것이 아니면 None. 예외를 내지 않는다.
+    로스터나 설치 기록을 읽지 못하면(손으로 고치다 깨진 파일) 닫힌 쪽으로 판정한다: 마지막으로 읽은 값에
+    배포된 기본 에이전트와, 읽을 수 있는 쪽에서 나온 프로필을 더한다. 그렇게 더한 것 가운데 기록에만 있는 프로필은 꺼진 것으로 본다.
+    그래도 모르는 프로필은 이름이 Haven 이 만드는 이름(`haven-…`)이면 꺼진 것으로 본다(파일을 고칠 때까지 도구가 막힌다)."""
     try:
         return read_standing().get(profile)
     except Exception:
-        log.exception("Haven 에이전트 목록을 읽지 못했다. 마지막으로 읽은 값을 쓴다")
-        return _last_read.get(profile)
+        log.exception("Haven 에이전트 목록을 읽지 못했다. 마지막으로 읽은 값과 기본 에이전트로 판정한다")
+    found = dict(_last_read)
+    for read in (lambda: {agent.profile: DISABLED if agent.disabled else ACTIVE for agent in rosters.load_roster().agents},
+                 lambda: {agent.profile: ACTIVE for agent in rosters.load_roster(rosters.packaged_roster_file()).agents},
+                 lambda: {name: DISABLED for name, entry in (install_record.load_state() or {"profiles": {}})["profiles"].items()
+                          if entry.get("created")}):
+        try:
+            for name, state in read().items():
+                found.setdefault(name, state)
+        except Exception:
+            continue
+    return found.get(profile) or (DISABLED if profile.startswith(PROFILE_PREFIX) else None)
 
 
 def find(agent_id: object) -> Agent:

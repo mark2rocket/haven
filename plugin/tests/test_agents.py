@@ -106,6 +106,23 @@ def test_a_roster_that_cannot_be_read_keeps_the_last_known_agents_guarded(instal
     assert blocked(guard, "terminal") and not blocked(guard, "haven_read")
 
 
+@pytest.mark.parametrize("broken", ["roster", "state", "both"])
+def test_a_process_that_never_read_the_files_fails_closed_when_they_are_unreadable(installed, monkeypatch, broken):
+    """마지막으로 읽은 값이 없는 첫 호출(더한 직후에 뜬 프로세스)에서 파일을 읽지 못해도 Haven 프로필이 열리지 않는다."""
+    agents.add(installed, agent_id="analyst", name="분석가")
+    monkeypatch.setattr(agents, "_last_read", {})
+    if broken in ("roster", "both"):
+        layout.roster_file().write_text("agents: [깨진 YAML", encoding="utf-8")
+    if broken in ("state", "both"):
+        layout.state_file().write_text("{깨진 JSON", encoding="utf-8")
+
+    for profile in ("haven-cmo", "haven-researcher"):
+        assert agents.standing(profile) == "active", "기본 에이전트는 배포된 로스터로 안다"
+    # 로스터가 읽히면 거기서, 아니면 설치 기록에서, 둘 다 아니면 이름으로 안다. 어느 쪽이든 풀리지 않는다.
+    assert agents.standing("haven-analyst") == {"roster": "disabled", "state": "active", "both": "disabled"}[broken]
+    assert agents.standing("default") is None and agents.standing("my-work") is None
+
+
 # ---- 더하기 ----
 
 
@@ -276,11 +293,16 @@ def test_uninstall_removes_the_agents_the_user_added_and_restores_the_config(api
     monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
     api.post("/agents", ANALYST)
     api.post("/agents/analyst/clone", {"id": "analyst-two", "name": "분석가 2"})
+    # 사용자가 Hermes 에서 직접 만든 프로필: 이름이 겹치는 추가는 거부되고(넘겨받지 않는다) 기록에 들어가지 않는다.
+    profiles.create_profile("haven-mine", "사용자의 프로필")
+    profiles.create_profile("my-work", "사용자의 프로필")
+    api.post("/agents", {"id": "mine", "name": "내 것"}, status=409)
     assert set(install_record.load_state()["profiles"]) == {*BUILTIN, "haven-analyst", "haven-analyst-two"}
 
     provision.uninstall(profiles)
 
     assert sorted(profiles.deleted) == sorted([*BUILTIN, "haven-analyst", "haven-analyst-two"])
+    assert profiles.profile_exists("haven-mine") and profiles.profile_exists("my-work"), "Haven 이 만들지 않은 프로필은 지우지 않는다"
     assert not (profiles.root() / "profiles" / "haven-analyst").exists()
     assert config.read_bytes() == original and install_record.load_state() is None
     # 로스터는 Haven 데이터라 남는다. 다시 설치하면 더한 에이전트까지 만든다.

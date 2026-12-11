@@ -15,7 +15,7 @@ from ..calc import CalcError
 from ..browser import research
 from ..contracts import artifact_types, store
 from ..evidence import store as evidence
-from ..roster import Roster
+from ..roster import Roster, load_roster
 from ..state import log, versions
 from ..state.log import LogCorrupt
 from ..state.workspace import Ctx, StateError, Workspace
@@ -205,7 +205,7 @@ def register(ctx, roster: Roster) -> None:
         started = threads.first_seen(project, session_id) or log.now()
         threads.link(project, session_id, Ctx(actor="agent", agent=profile))
         return research.open_page(project, args.get("url"), Ctx(actor="agent", agent=profile, run_id=run_id),
-                                  agent=roster.id_of(profile), session_id=session_id, session_started=started,
+                                  agent=load_roster().id_of(profile), session_id=session_id, session_started=started,
                                   screenshot=args.get("screenshot") is True)
 
     for schema, handler, visible in (
