@@ -1,7 +1,7 @@
 """연동 목록(PRD §4.4, 부록 B의 Connector). 원본은 `~/.haven/config/connectors.json` 이다.
 
 목록은 Haven이 배포하는 고정 목록(CATALOG)이고, 파일에는 사용자가 바꾼 것만 남는다: 연결 여부, 실행 파일·끝점,
-도메인 목록, 마지막 점검 결과, 기본 리서치 브라우저. 프로젝트에 속하지 않는다(인덱스 표가 아니다).
+도메인 목록, 마지막 점검 결과. 프로젝트에 속하지 않는다(인덱스 표가 아니다).
 이 모듈은 파일만 읽고 쓴다. 브라우저를 띄우거나 명령을 실행하지 않는다(점검은 `probe.py`).
 """
 from __future__ import annotations
@@ -137,21 +137,12 @@ def set_domains(connector_id: str, allow: object, block: object) -> dict:
     return domains(connector_id)
 
 
-# ---- 기본 리서치 브라우저 ----
-
-
-def default_browser() -> str:
-    """전역 기본값. `auto` 는 로그인 세션을 쓰지 않는 쪽(내장)을 고른다(PRD §0.2 결정 6의 기본값)."""
-    return _read().get("default_browser", AUTO)
+# ---- 프로젝트의 리서치 브라우저 ----
 
 
 def check_browser_choice(value: object) -> str:
+    """프로젝트 설정 `research_browser` 의 값(부록 K). `auto` 는 로그인 세션을 쓰지 않는 내장 브라우저다.
+    로그인 세션을 쓰는 브라우저(Aside, ego)는 프로젝트에서 이름으로 골랐을 때만 쓴다."""
     if value != AUTO and value not in BROWSERS:
         raise ValueError(f"리서치 브라우저는 {', '.join((AUTO, *BROWSERS))} 가운데 하나여야 한다: {value!r}")
     return value  # type: ignore[return-value]
-
-
-def set_default_browser(value: object) -> str:
-    choice = check_browser_choice(value)
-    _write(lambda data: data.update(default_browser=choice))
-    return choice

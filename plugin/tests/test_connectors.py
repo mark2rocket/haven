@@ -9,7 +9,7 @@ from conftest import read_log
 from haven_marketing import enums
 from haven_marketing.connectors import access, registry
 from haven_marketing.roster import load_roster
-from haven_marketing.state import layout
+from haven_marketing.state import layout, projects
 from haven_marketing.state.workspace import Ctx, StateError
 
 USER = Ctx(actor="user")
@@ -94,8 +94,12 @@ def test_domain_lists_are_kept_per_connector_and_the_default_block_list_cannot_b
         registry.set_domains("meta_ads", [], [])
 
 
-def test_the_default_research_browser_is_auto_and_only_browsers_can_be_chosen():
-    assert registry.default_browser() == "auto"
-    assert registry.set_default_browser("aside_browser") == registry.default_browser() == "aside_browser"
-    with pytest.raises(ValueError):
-        registry.set_default_browser("meta_ads")
+def test_the_research_browser_is_chosen_per_project_and_only_browsers_can_be_chosen(acme):
+    """부록 K: 로그인 세션을 쓰는 브라우저는 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다."""
+    assert "research_browser" not in projects.load("acme")["settings"]
+    assert projects.update("acme", {"settings": {"research_browser": "aside_browser"}}, USER)["settings"] == {
+        "research_browser": "aside_browser"}
+    for bad in ("meta_ads", "chrome", 3):
+        with pytest.raises(ValueError):
+            projects.update("acme", {"settings": {"research_browser": bad}}, USER)
+    assert projects.load("acme")["settings"]["research_browser"] == "aside_browser"

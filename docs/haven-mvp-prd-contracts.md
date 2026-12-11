@@ -314,7 +314,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /projects` | — | `{ projects[Project] }`. `Project`: `{ id, slug, name, status, market, currency, timezone, created_at, settings }` |
 | `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
 | `GET /projects/{id}` | — | `Project` |
-| `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기) | `Project` |
+| `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기), `settings.research_browser`는 K절의 브라우저 선택 | `Project` |
 | `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id }] }` |
 | `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }`. `agent`는 로스터의 에이전트 ID 또는 프로필 이름, `artifact_id`·`version`은 그 프로젝트에 있는 버전이어야 한다(`version`이 없으면 유효 버전) | `{ session_id, project_id, events[] }` |
 | `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, read_at, created_at }] }] }` |
@@ -517,7 +517,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 캡처는 고정된 추출 식으로만 한다. 가드: 페이지 스크립트 실행 끔, 다운로드 거부.
 - URL 검사(열기 전과 캡처 후): 연동별 허용·차단 도메인, 비밀 값이 실린 URL, 사용자 정보가 든 URL, 내부 주소.
 - 반환 텍스트와 링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다.
-- **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정을 따른다. `auto`는 로그인 세션을 쓰지 않는 쪽을 먼저 고른다. 로그인 세션을 쓰는 연동은 사용자가 명시적으로 골랐을 때만 쓴다(각 브라우저의 세션 공유 여부는 M0에서 보지 못했다. M2에서 확인).
+- **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정(`project.json`의 `settings.research_browser`: `auto | builtin_chromium | aside_browser | ego_browser`, 없으면 `auto`)을 따른다. `auto`는 로그인 세션을 쓰지 않는 내장 브라우저다. 로그인 세션을 쓰는 연동(Aside, ego)은 사용자가 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다. 고른 연동을 쓸 수 없으면(끊김, 오류) 내장 브라우저로 대신하고 증거의 `fallback`에 적는다. 내장 브라우저가 안 될 때 Aside·ego로 넘어가지는 않는다. Aside·ego는 사용자의 프로필과 쿠키를 그대로 쓰는 브라우저라 세션을 공유하는 것으로 다룬다(실제 연결은 M2에서 운영자 브라우저 없이 확인하지 못했다).
 - 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다.
 - 기본 차단 도메인 범주: 메일, 결제·은행, 광고 관리자, 내부 주소. 목록은 M2에서 확정하고 연동 상세 화면에서 편집한다.
 - 근거: 이전 빌드의 `haven_marketing/browser` 구조(core, cdp, repl, settings)를 따른다.

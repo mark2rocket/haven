@@ -57,6 +57,11 @@ def update(slug: str, changes: dict, ctx: Ctx) -> dict:
             enums.require("project_status", changes["status"])
         except ValueError as error:
             raise StateError(str(error)) from error
+    browser = (changes.get("settings") or {}).get("research_browser") if isinstance(changes.get("settings"), dict) else None
+    if browser is not None:
+        from ..connectors import registry  # 연동 목록이 프로젝트 메타를 읽으므로 여기서 가져온다
+
+        registry.check_browser_choice(browser)
     with Workspace(slug).write(ctx) as tx:
         before = load(slug)
         meta = {**before, **changes}
