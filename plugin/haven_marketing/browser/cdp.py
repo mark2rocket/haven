@@ -58,7 +58,8 @@ class _Connection:
                 return message
             paused = message["params"]
             params = {"requestId": paused["requestId"]}
-            if self.allowed is not None and self.allowed(paused):
+            # 내부 주소에서 온 응답을 본 뒤에는 그 탭의 요청을 더 보내지 않는다.
+            if self.allowed is not None and not self.internal_responses and self.allowed(paused):
                 self.send("Fetch.continueRequest", params, message["sessionId"])
             else:
                 self.send("Fetch.failRequest", {**params, "errorReason": "BlockedByClient"}, message["sessionId"])

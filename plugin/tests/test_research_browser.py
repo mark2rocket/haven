@@ -103,6 +103,15 @@ def test_a_page_served_from_an_internal_address_is_not_read(fake_cdp, spec):
     assert "Runtime.evaluate" not in fake.methods() and "Page.captureScreenshot" not in fake.methods()
 
 
+def test_once_a_response_came_from_an_internal_address_no_further_request_of_the_tab_is_sent(fake_cdp):
+    fake = fake_cdp({PAGE: {**PAGES[PAGE], "remote_ip": "127.0.0.1", "requests": [
+        {"url": "https://shop.example.com/logo.png"}, {"url": "https://shop.example.com/style.css", "type": "Stylesheet"}]}})
+    with pytest.raises(core.PageError, match="내부 주소"):
+        cdp.CdpBrowser(fake.endpoint, gate).open(PAGE)
+    assert dict(fake.decisions) == {PAGE: "continue", "https://shop.example.com/logo.png": "fail",
+                                    "https://shop.example.com/style.css": "fail"}
+
+
 def test_a_page_whose_serving_address_the_browser_does_not_tell_is_not_read(fake_cdp):
     """문서가 어느 주소에서 왔는지 모르면(알림에 주소가 없다) 읽지 않는다. 모르는 것을 공개 주소로 치지 않는다."""
     fake = fake_cdp({PAGE: {**PAGES[PAGE], "remote_ip": None}})

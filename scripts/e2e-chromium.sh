@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# 내장 브라우저 실검증(부록 K): 리서치 도구가 실제 Chromium(Hermes가 격리 경로에 받은 것)으로 고정 페이지를 읽는지 본다.
+# 내장 브라우저 실검증(부록 K): 리서치 도구가 실제 Chromium(Hermes가 격리 경로에 받은 것)으로 공개 페이지를 읽고,
+# 공개 이름이 이 컴퓨터의 주소로 이어지는 페이지는 읽지 않는지 본다.
 #
 #   HOME=/private/tmp/hv-xxxx scripts/e2e-chromium.sh
 #
-# - 페이지는 evals/pages 의 고정 HTML 을 이 스크립트의 로컬 HTTP 서버가 낸다. 외부 인터넷, 로그인, 입력이 없다.
+# - 읽는 페이지는 https://example.com/ 하나다(예시용 공개 페이지. 로그인, 입력 없음). 이 검증만 외부 접속이 필요하다.
+#   로컬 서버의 페이지는 이제 읽히면 안 되는 쪽이다: 내부 주소에서 온 응답은 읽지 않는다.
+# - 로컬 HTTP 서버는 evals/pages 의 고정 HTML 을 낸다. 이 컴퓨터의 "내부 서비스" 역할이다.
 # - 모델 자리에는 scripts/fake-llm.py 를 둔다(리서처에게 도구 한 번을 시킨다).
 # - Chromium 은 Hermes가 임시 프로필(HERMES_HOME/cache/browser/chromium)로 띄운다. macOS 앱은 HOME 을 바꿔도 환경설정을
 #   실제 계정의 ~/Library 에 쓰므로(M0 사고), scripts/e2e-desktop.sh 와 같은 바깥 샌드박스 안에서 게이트웨이와 에이전트
 #   명령을 돌리고 실행 전후로 실제 계정의 관련 경로가 그대로인지 검사한다.
 # - 격리 프로필의 Hermes 설정 browser.chromium_args 로 두 가지를 준다: --no-sandbox(바깥 샌드박스 안에서는 Chromium 이
-#   자기 샌드박스를 다시 걸 수 없다. 출시 설정과 그 점이 다르다), 시험용 호스트 이름을 로컬 서버로 잇는 이름 풀이 규칙.
-#   Haven 의 URL 검사는 그대로 돈다: 내부 주소를 적은 URL 은 Chromium 을 띄우기도 전에 거부된다.
-# 확인하는 것: 글·제목·링크·원문·화면 캡처가 증거로 남는다, 페이지 스크립트는 돌지 않는다, 요청은 그 페이지의 GET 뿐이다,
-# 끝난 뒤 Chromium 프로세스가 남지 않는다, 실제 계정의 ~/Library 는 바뀌지 않는다.
+#   자기 샌드박스를 다시 걸 수 없다. 출시 설정과 그 점이 다르다), 공개 이름 하나를 로컬 서버로 잇는 이름 풀이 규칙
+#   (브라우저만 그 이름을 127.0.0.1 로 푼다: 관문의 이름 풀이를 지나친 뒤 주소가 바뀌는 DNS 재바인딩과 같은 상황이다).
+# 확인하는 것: 내부 주소를 적은 URL 은 Chromium 을 띄우기 전에 거부된다 · 이름이 내부 주소로 이어진 페이지는 응답이 와도
+# 읽지 않고 L0 로 남는다(글·원문·캡처 없음) · 공개 페이지는 글·제목·링크·원문·화면 캡처가 증거로 남는다 ·
+# 끝난 뒤 Chromium 프로세스가 남지 않는다 · 실제 계정의 ~/Library 는 바뀌지 않는다.
+# 페이지 스크립트가 돌지 않는다는 것은 example.com 이 스크립트(/s.js: 번역 문단을 끼워 넣는다)를 싣고 있을 때만 본다.
+# 그 페이지가 바뀌어 스크립트가 없으면 "보지 못했다"고 적고 넘어간다. 가드를 거는 순서는 단위 테스트(test_research_browser.py)가 본다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 [ "$(uname)" = Darwin ] || fail "이 검증은 macOS 의 바깥 샌드박스(sandbox-exec)를 쓴다"
@@ -95,38 +101,76 @@ grep -q '"reason":"internal"' "$state_log" || fail "내부 주소의 거부가 �
 ! grep -q "GET /" "$http_log" || fail "거부된 주소인데 페이지 서버에 요청이 갔다"
 echo "거부됨(internal) · 페이지 서버에 요청 없음"
 
-say "2. 실제 Chromium 으로 고정 페이지를 읽는다"
+say "2. 공개 이름이 이 컴퓨터로 이어진 페이지: 응답이 와도 읽지 않는다 (실제 Chromium)"
 open_page "$origin/acme-report.html" | head -2
-evidence_id="$(api GET "/projects/$project/evidence" | pick evidence.0.id)"
+api GET "/projects/$project/evidence" | python3 -c '
+import json, sys
+(found,) = json.load(sys.stdin)["body"]["evidence"]
+assert (found["level"], found["content_hash"], found["source_uri"]) == ("L0", None, sys.argv[1] + "/acme-report.html"), found
+print("L0(읽지 못함)로 남았다:", found["id"])' "$origin"
+refused_id="$(api GET "/projects/$project/evidence" | pick evidence.0.id)"
+api GET "/evidence/$refused_id" | python3 -c '
+import json, sys
+found = json.load(sys.stdin)["body"]
+assert found["text"] is None and not found["has_snapshot"] and not found["has_screenshot"], found
+assert "내부 주소" in found["meta"]["error"], found["meta"]
+print("사유:", found["meta"]["error"])'
+[ -z "$(find "$HAVEN_HOME/workspaces/$project/evidence/$refused_id" -type f ! -name meta.json)" ] || fail "읽지 않은 페이지의 내용이 저장됐다"
+python3 - "$http_log" <<'PY'
+import re, sys
+requests = re.findall(r'"([A-Z]+) (\S+) HTTP', open(sys.argv[1], encoding="utf-8").read())
+# 브라우저의 이름 풀이가 바뀐 경우라 문서 요청 한 번은 로컬 서버에 닿는다(부록 K). 그 뒤의 요청은 보내지 않는다.
+assert requests == [("GET", "/acme-report.html")], requests
+print("로컬 서버가 받은 요청: GET /acme-report.html 한 번 · 응답은 읽지 않았다")
+PY
+
+say "3. 실제 Chromium 으로 공개 페이지를 읽는다 (https://example.com/)"
+curl -s -o /dev/null -m 15 https://example.com/ || fail "외부 접속이 없어 공개 페이지 읽기를 볼 수 없다"
+open_page "https://example.com/" | head -2
+evidence_id="$(api GET "/projects/$project/evidence" | pick evidence.1.id)"
 api GET "/evidence/$evidence_id" | python3 -c '
 import json, sys
-origin = sys.argv[1]
 found = json.load(sys.stdin)["body"]
-assert (found["level"], found["via"], found["sensitive"], found["source_uri"]) == ("L1", "builtin", False, f"{origin}/acme-report.html"), found
-assert found["meta"]["error"] is None and found["meta"]["final_url"] == f"{origin}/acme-report.html", found["meta"]
-assert "국내 러닝화 시장에서 점유율 12.5%를 기록했다" in found["text"], found["text"]
-# 페이지의 스크립트는 제목을 바꾸려 한다. 스크립트 실행이 꺼져 있으므로 원래 제목 그대로다.
-assert found["title"] == "Acme 연간 보고 2025", found["title"]
-assert "document.title" not in found["text"], "스크립트 본문이 글에 섞였다"
-assert set(found["meta"]["links"]) == {f"{origin}/acme-buyers.html", f"{origin}/rival-pricing.html"}, found["meta"]["links"]
-assert found["has_snapshot"] and found["has_screenshot"], found
-print("증거", found["id"], "· L1 · via builtin · 글", len(found["text"]), "자 · 링크 2개 · 원문과 화면 캡처 저장 · 페이지 스크립트는 돌지 않았다")' "$origin"
+assert (found["level"], found["via"], found["sensitive"], found["source_uri"]) == ("L1", "builtin", False, "https://example.com/"), found
+assert found["meta"]["error"] is None and found["meta"]["final_url"] == "https://example.com/", found["meta"]
+assert found["title"] == "Example Domain" and "documentation examples" in found["text"], (found["title"], found["text"])
+assert found["has_snapshot"] and found["has_screenshot"] and found["intact"], found
+assert found["verified_files"] == ["text.txt", "snapshot.html", "screenshot.png", "meta.json"], found["verified_files"]
+print("증거", found["id"], "· L1 · via builtin · 글", len(found["text"]), "자 · 링크", len(found["meta"]["links"]), "개 · 원문과 화면 캡처 저장")'
 snapshot="$HAVEN_HOME/workspaces/$project/evidence/$evidence_id"
-grep -q "<h1>Acme 연간 보고 2025</h1>" "$snapshot/snapshot.html" || fail "원문 스냅샷이 페이지의 HTML 이 아니다"
+grep -q "<title>Example Domain</title>" "$snapshot/snapshot.html" || fail "원문 스냅샷이 페이지의 HTML 이 아니다"
+python3 - "$snapshot/snapshot.html" "$snapshot/text.txt" <<'PY'
+import re, sys
+html, text = (open(path, encoding="utf-8").read() for path in sys.argv[1:3])
+if 'src="/s.js"' not in html:
+    print("참고: 이 페이지에 스크립트가 없어 '페이지 스크립트가 돌지 않는다'는 것은 이번에 보지 못했다")
+else:
+    # 그 스크립트는 첫 문단 뒤에 다른 언어의 문단들을 끼워 넣는다. 돌았다면 원문에 문단이 여럿이고 글에 한자·아랍 글자가 있다.
+    assert len(re.findall(r"<p[ >]", html)) == 1, "스크립트가 끼워 넣은 문단이 원문에 있다"
+    assert not re.search(r"[一-鿿؀-ۿ]", text), "스크립트가 끼워 넣은 글이 읽혔다"
+    print("페이지의 스크립트(/s.js)는 돌지 않았다: 스크립트가 끼워 넣는 문단이 원문에도 글에도 없다")
+PY
 [ "$(wc -c <"$snapshot/screenshot.png")" -gt 2000 ] || fail "화면 캡처가 비었다"
 [ "$(head -c 8 "$snapshot/screenshot.png" | xxd -p)" = 89504e470d0a1a0a ] || fail "화면 캡처가 PNG 가 아니다"
+[ "$(grep -c "GET /" "$http_log")" = 1 ] || fail "공개 페이지를 읽는 동안 로컬 서버에 요청이 갔다"
 
-say "3. 대조: 읽은 글에 있는 인용구는 통과하고 없는 인용구는 떨어진다(계산기)"
-api POST /calc/evidence.match "$(python3 - "$snapshot/text.txt" <<'PY'
+say "4. 대조: 읽은 글에 있는 인용구는 통과하고 없는 인용구는 떨어진다(계산기)"
+python3 - "$snapshot/text.txt" >"$out/quote.txt" <<'PY'
+import sys
+text = " ".join(open(sys.argv[1], encoding="utf-8").read().split())
+start = text.index("documentation examples")
+print(text[start:start + 60])
+PY
+api POST /calc/evidence.match "$(python3 - "$snapshot/text.txt" "$out/quote.txt" <<'PY'
 import json, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-print(json.dumps({"input": {"quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다", "text": text, "claim": "Acme 의 점유율은 12.5% 다"}}, ensure_ascii=False))
+text, quote = open(sys.argv[1], encoding="utf-8").read(), open(sys.argv[2], encoding="utf-8").read().strip()
+print(json.dumps({"input": {"quote": quote, "text": text, "claim": None}}, ensure_ascii=False))
 PY
 )" | pick output.matched
 api POST /calc/evidence.match "$(python3 - "$snapshot/text.txt" <<'PY'
 import json, sys
 text = open(sys.argv[1], encoding="utf-8").read()
-print(json.dumps({"input": {"quote": "스크립트가 바꾼 제목이라는 문장은 페이지의 글에 없다", "text": text, "claim": None}}, ensure_ascii=False))
+print(json.dumps({"input": {"quote": "이 문장은 예시 페이지의 글 어디에도 없는 지어낸 인용구다", "text": text, "claim": None}}, ensure_ascii=False))
 PY
 )" | python3 -c '
 import json, sys
@@ -134,16 +178,7 @@ output = json.load(sys.stdin)["body"]["output"]
 assert output["matched"] is False and output["violations"][0]["kind"] == "quote_not_found", output
 print("없는 인용구: quote_not_found")'
 
-say "4. 페이지 서버가 받은 요청과 남은 프로세스"
-python3 - "$http_log" <<'PY'
-import re, sys
-requests = re.findall(r'"([A-Z]+) (\S+) HTTP', open(sys.argv[1], encoding="utf-8").read())
-assert requests, "페이지 서버에 요청이 오지 않았다"
-assert all(method == "GET" for method, _ in requests), requests
-paths = sorted({path for _, path in requests})
-assert "/acme-report.html" in paths and set(paths) <= {"/acme-report.html", "/favicon.ico"}, paths
-print("페이지 서버가 받은 요청:", ", ".join(f"GET {path}" for path in paths), "· 링크된 다른 페이지는 열지 않았다")
-PY
+say "5. 리서처에게 보인 도구와 남은 프로세스"
 python3 - "$log" <<'PY'
 import json, sys
 banned = {"browser_navigate", "browser_click", "browser_type", "browser_exec", "browser_cdp", "web_search", "web_extract", "terminal"}
