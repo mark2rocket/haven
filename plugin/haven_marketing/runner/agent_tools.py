@@ -71,6 +71,9 @@ def register(ctx, roster: Roster) -> None:
             raise poc.RunError("이 실행의 담당 에이전트가 아니다.")
         return run
 
+    def probe(context: dict) -> dict:
+        return poc.probe(hermes_host.active_profile(), context.get("session_id"), hermes_host.worker_process_facts())
+
     def guarded(handler: Callable[[dict, dict], dict]) -> Callable[..., str]:
         def tool(args: dict, **context) -> str:
             try:
@@ -89,12 +92,10 @@ def register(ctx, roster: Roster) -> None:
         return {"run_id": run["id"], "status": run["status"], "kanban_task_id": run["kanban_task_id"], "assignee": assignee}
 
     def next_(args: dict, context: dict) -> dict:
-        return poc.next_step(own_run(), board, poc.probe(hermes_host.active_profile(), context.get("session_id")))
+        return poc.next_step(own_run(), board, probe(context))
 
     def submit(args: dict, context: dict) -> dict:
-        return poc.submit(
-            own_run(), args.get("result"), board, poc.probe(hermes_host.active_profile(), context.get("session_id"))
-        )
+        return poc.submit(own_run(), args.get("result"), board, probe(context))
 
     for schema, handler, visible in (
         (_START_SCHEMA, start, is_cmo),

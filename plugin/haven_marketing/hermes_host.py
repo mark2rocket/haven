@@ -8,6 +8,7 @@ Hermes 모듈은 함수 안에서 가져온다. 단위 테스트는 Hermes 없�
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -182,20 +183,49 @@ class KanbanBoard:
                 kanban_db.promote_task(conn, task_id, actor="haven", reason="Haven 승인")
             return kanban_db.get_task(conn, task_id).status == "ready"
 
-    def block_own_card(self, reason: str) -> str:
-        """작업자 세션 안에서: 맡은 카드를 `blocked`(needs_input)로 바꾼다."""
-        return self._worker_tool("kanban_block", {"reason": reason, "kind": "needs_input"})
+    def block_own_card(self, reason: str) -> None:
+        """작업자 세션 안에서: 맡은 카드를 `blocked`(needs_input)로 바꾼다. 안 되면 KanbanError."""
+        self._worker_tool("kanban_block", {"reason": reason, "kind": "needs_input"})
 
-    def complete_own_card(self, summary: str) -> str:
-        """작업자 세션 안에서: 맡은 카드를 `done`으로 바꾼다."""
-        return self._worker_tool("kanban_complete", {"summary": summary})
+    def complete_own_card(self, summary: str) -> None:
+        """작업자 세션 안에서: 맡은 카드를 `done`으로 바꾼다. 안 되면 KanbanError."""
+        self._worker_tool("kanban_complete", {"summary": summary})
 
-    def _worker_tool(self, name: str, args: dict) -> str:
+    def _worker_tool(self, name: str, args: dict) -> None:
         if self._dispatch_tool is None:
-            raise RuntimeError("작업자 세션 밖에서는 카드를 막거나 끝낼 수 없다")
-        result = self._dispatch_tool(name, args)
+            raise KanbanError("작업자 세션 밖에서는 카드를 막거나 끝낼 수 없다")
+        refusal = tool_refusal(self._dispatch_tool(name, args))
+        if refusal is not None:
+            raise KanbanError(f"{name}: {refusal}")
         # Hermes는 작업자가 끝날 때 "모델이 종료 도구를 직접 불렀는가"를 대화 기록에서 본다.
         # Haven이 대신 불렀으므로 그 기록이 없고, 그대로 두면 Hermes가 작업자를 두 번 더 재촉한다.
-        # 이 작업자 프로세스(실행 1회용)에 한해 그 재촉을 끈다. 내부: agent/kanban_stop.py 의 스위치.
+        # 카드가 실제로 바뀐 뒤에만, 이 작업자 프로세스(실행 1회용)에 한해 그 재촉을 끈다.
+        # 내부: agent/kanban_stop.py 의 스위치.
         os.environ["HERMES_KANBAN_STOP_NUDGE"] = "0"
-        return result
+
+
+class KanbanError(RuntimeError):
+    """Hermes 칸반이 카드 변경을 받아들이지 않았다."""
+
+
+def tool_refusal(result: object) -> str | None:
+    """Hermes 도구의 결과에서 거부 사유를 꺼낸다. 받아들였으면 None.
+    Hermes 도구는 성공하면 `{"ok": true, …}`, 실패하면 `{"error": "…"}` 를 JSON 문자열로 준다."""
+    try:
+        body = json.loads(result) if isinstance(result, str) else result
+    except ValueError:
+        return f"읽을 수 없는 결과: {str(result)[:200]}"
+    if not isinstance(body, dict):
+        return f"읽을 수 없는 결과: {str(result)[:200]}"
+    if body.get("error"):
+        return str(body["error"])
+    return None if body.get("ok") else f"성공 표시가 없는 결과: {str(result)[:200]}"
+
+
+def worker_process_facts() -> dict:
+    """PoC 관찰용: 이 프로세스에 Hermes가 준 환경(작업자인지, 어느 프로필 홈인지)."""
+    return {
+        "pid": os.getpid(),
+        "hermes_home_env": os.environ.get("HERMES_HOME"),
+        "kanban_task_env": os.environ.get("HERMES_KANBAN_TASK"),
+    }

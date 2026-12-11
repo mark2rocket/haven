@@ -11,6 +11,7 @@ class FakeBoard:
         self.cards: dict[str, dict] = {}
         self.calls: list[tuple] = []
         self.own: str | None = None
+        self.refusing: set[str] = set()  # Hermes가 받아들이지 않는 동작: "block" | "complete" | "release"
 
     def create_card(self, *, title, body, assignee, idempotency_key) -> str:
         task_id = f"t_{len(self.cards) + 1}"
@@ -23,19 +24,25 @@ class FakeBoard:
         return {"status": card["status"], "block_kind": card["block_kind"]}
 
     def release_card(self, task_id) -> bool:
+        if "release" in self.refusing:
+            return False
         self.cards[task_id]["status"] = "ready"
         self.calls.append(("release", task_id))
         return True
 
-    def block_own_card(self, reason) -> str:
+    def block_own_card(self, reason) -> None:
+        self._refuse_if_told("block")
         self.cards[self.own].update(status="blocked", block_kind="needs_input")
         self.calls.append(("block", reason))
-        return "{}"
 
-    def complete_own_card(self, summary) -> str:
+    def complete_own_card(self, summary) -> None:
+        self._refuse_if_told("complete")
         self.cards[self.own]["status"] = "done"
         self.calls.append(("complete", summary))
-        return "{}"
+
+    def _refuse_if_told(self, action: str) -> None:
+        if action in self.refusing:
+            raise RuntimeError(f"kanban_{action}: task is not running")
 
 
 @pytest.fixture
@@ -164,3 +171,59 @@ def test_changed_runs_reports_runs_touched_after_the_cursor(board):
     newest, changed = poc.changed_runs(cursor)
     assert [item["id"] for item in changed] == [run["id"]]
     assert poc.changed_runs(newest) == (newest, [])
+
+
+def test_a_card_hermes_refuses_to_block_is_reported_and_blocked_on_the_next_call(board):
+    run = _start(board)
+    poc.next_step(_reload(run), board)
+    board.refusing = {"block"}
+
+    with pytest.raises(poc.RunError, match="칸반 카드를 바꾸지 못했다: kanban_block"):
+        poc.submit(_reload(run), {"title": "봄 캠페인"}, board)
+    assert _reload(run)["status"] == "waiting_human"  # 게이트에 닿은 사실은 Haven이 쥔다
+    assert board.card_status(run["kanban_task_id"])["status"] == "ready"
+
+    board.refusing = set()
+    assert poc.next_step(_reload(run), board)["status"] == "waiting_human"
+    assert board.card_status(run["kanban_task_id"])["status"] == "blocked"
+
+
+def test_a_card_hermes_refuses_to_complete_is_reported_and_completed_on_the_next_call(board):
+    run = _start(board)
+    poc.next_step(_reload(run), board)
+    poc.submit(_reload(run), {"title": "봄 캠페인"}, board)
+    poc.approve_gate("demo", run["id"], board)
+    board.refusing = {"complete"}
+
+    with pytest.raises(poc.RunError, match="칸반 카드를 바꾸지 못했다: kanban_complete"):
+        poc.next_step(_reload(run), board)
+    assert _reload(run)["status"] == "succeeded"
+    assert board.card_status(run["kanban_task_id"])["status"] != "done"
+
+    board.refusing = set()
+    assert poc.next_step(_reload(run), board)["status"] == "succeeded"
+    assert board.card_status(run["kanban_task_id"])["status"] == "done"
+
+
+def test_an_approval_is_not_recorded_when_the_card_cannot_be_released(board):
+    run = _start(board)
+    poc.next_step(_reload(run), board)
+    poc.submit(_reload(run), {"title": "봄 캠페인"}, board)
+    board.refusing = {"release"}
+
+    with pytest.raises(poc.RunError, match="칸반 카드를 풀지 못해"):
+        poc.approve_gate("demo", run["id"], board)
+
+    waiting = _reload(run)
+    assert (waiting["status"], waiting["current_step"]) == ("waiting_human", "confirm")
+
+
+def test_an_approval_goes_through_when_the_card_was_already_moved_on(board):
+    """사용자가 Hermes 화면에서 카드를 직접 풀었으면 풀 것이 없다. 승인은 반영한다."""
+    run = _start(board)
+    poc.next_step(_reload(run), board)
+    poc.submit(_reload(run), {"title": "봄 캠페인"}, board)
+    board.cards[run["kanban_task_id"]]["status"] = "ready"
+    board.refusing = {"release"}
+
+    assert poc.approve_gate("demo", run["id"], board)["status"] == "running"

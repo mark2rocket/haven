@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 import uuid
@@ -31,8 +30,8 @@ class Board(Protocol):
     def create_card(self, *, title: str, body: str, assignee: str, idempotency_key: str) -> str: ...
     def card_status(self, task_id: str) -> dict | None: ...
     def release_card(self, task_id: str) -> bool: ...
-    def block_own_card(self, reason: str) -> str: ...
-    def complete_own_card(self, summary: str) -> str: ...
+    def block_own_card(self, reason: str) -> None: ...  # 안 되면 예외
+    def complete_own_card(self, summary: str) -> None: ...  # 안 되면 예외
 
 
 class RunError(Exception):
@@ -155,13 +154,16 @@ def start_run(playbook_id: str, args: dict, project: str, assignee_profile: str,
 def next_step(run: dict, board: Board, probe: dict | None = None) -> dict:
     """현재 단계의 지시를 돌려준다. 게이트에 닿으면 카드를 막고, 단계가 끝났으면 카드를 끝낸다."""
     if run["status"] in ("succeeded", "failed", "cancelled"):
+        if run["status"] == "succeeded" and (board.card_status(run["kanban_task_id"]) or {}).get("status") != "done":
+            # 지난번에 실행은 끝났는데 카드를 끝내지 못했다. 다시 끝낸다.
+            _sync_card(board.complete_own_card, f"Haven 실행 {run['id']} 완료")
         return {"status": run["status"], "message": "끝난 실행이다. 더 할 일이 없다."}
     while True:
         step = _current(run)
         if step is None:
             run.update(status="succeeded", ended_at=_now())
             _save_run(run)
-            board.complete_own_card(f"Haven 실행 {run['id']} 완료")
+            _sync_card(board.complete_own_card, f"Haven 실행 {run['id']} 완료")
             return {"status": "succeeded", "message": "모든 단계가 끝났다. 더 할 일이 없다."}
         step_state = _load_step(run, step)
         if step["type"] == "gate" and step_state["status"] == "succeeded":
@@ -175,7 +177,7 @@ def next_step(run: dict, board: Board, probe: dict | None = None) -> dict:
         _save_step(run, step_state, probe)
         run["status"] = "waiting_human"
         _save_run(run)
-        board.block_own_card(f"Haven 실행 {run['id']}: '{step['key']}' 단계가 사람의 확인을 기다린다")
+        _sync_card(board.block_own_card, f"Haven 실행 {run['id']}: '{step['key']}' 단계가 사람의 확인을 기다린다")
         return {"status": "waiting_human", "step_key": step["key"], "message": "사람의 확인을 기다린다. 지금 멈춘다."}
 
     step_state["status"] = "running"
@@ -212,7 +214,7 @@ def submit(run: dict, result: object, board: Board, probe: dict | None = None) -
             _save_step(run, step_state, probe)
             run["status"] = "waiting_human"
             _save_run(run)
-            board.block_own_card(f"Haven 실행 {run['id']}: '{step['key']}' 단계가 검사를 통과하지 못했다")
+            _sync_card(board.block_own_card, f"Haven 실행 {run['id']}: '{step['key']}' 단계가 검사를 통과하지 못했다")
             return {"status": "waiting_human", "violations": violations, "message": "재시도를 다 썼다. 지금 멈춘다."}
         step_state["attempt"] += 1
         _save_step(run, step_state, probe)
@@ -231,27 +233,33 @@ def approve_gate(project: str, run_id: str, board: Board) -> dict:
     step = _current(run)
     if run["status"] != "waiting_human" or step is None or step["type"] != "gate":
         raise RunError(f"승인을 기다리는 실행이 아니다 (status={run['status']}, step={run['current_step']})")
+    # 카드를 먼저 푼다. 풀리지 않았는데 실행만 넘기면 아무도 이어 가지 않는 실행이 남는다.
+    released = board.release_card(run["kanban_task_id"])
+    card = board.card_status(run["kanban_task_id"])
+    if not released and (card or {}).get("status") not in ("todo", "ready", "running"):
+        raise RunError(f"칸반 카드를 풀지 못해 승인을 반영하지 않았다 (카드 상태: {(card or {}).get('status')})")
     step_state = _load_step(run, step)
     step_state["status"] = "succeeded"
     _save_step(run, step_state, None)
     _advance(run)
     run["status"] = "running"
     _save_run(run)
-    released = board.release_card(run["kanban_task_id"])
-    return {"run_id": run["id"], "status": run["status"], "released": released, "card": board.card_status(run["kanban_task_id"])}
+    return {"run_id": run["id"], "status": run["status"], "released": released, "card": card}
 
 
-def probe(profile: str, session_id: object) -> dict:
-    """PoC 관찰용: 이 도구 호출이 어느 프로세스·프로필·세션에서 실행됐는지."""
-    return {
-        "at": _now(),
-        "pid": os.getpid(),
-        "profile": profile,
-        "session_id": session_id,
-        "hermes_home_env": os.environ.get("HERMES_HOME"),
-        "kanban_task_env": os.environ.get("HERMES_KANBAN_TASK"),
-        "haven_home": str(layout.haven_home()),
-    }
+def probe(profile: str, session_id: object, process_facts: dict) -> dict:
+    """PoC 관찰용: 이 도구 호출이 어느 프로세스·프로필·세션에서 실행됐는지.
+    process_facts 는 Hermes가 프로세스에 준 환경이다(hermes_host.worker_process_facts)."""
+    return {"at": _now(), "profile": profile, "session_id": session_id, **process_facts, "haven_home": str(layout.haven_home())}
+
+
+def _sync_card(change, text: str) -> None:
+    """Haven 실행 상태를 저장한 뒤 칸반 카드를 맞춘다. 카드가 안 바뀌면 숨기지 않고 알린다.
+    실행 상태는 그대로 둔다(판정의 원본은 Haven 실행 상태다). 다음 `haven_next` 가 다시 맞춘다."""
+    try:
+        change(text)
+    except Exception as error:  # 보드 구현이 던지는 예외 종류에 기대지 않는다
+        raise RunError(f"Haven 실행 상태는 기록했지만 칸반 카드를 바꾸지 못했다: {error}") from error
 
 
 def changed_runs(since_ns: int) -> tuple[int, list[dict]]:
