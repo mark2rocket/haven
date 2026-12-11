@@ -1,6 +1,7 @@
 """승인 카드(부록 C.3): 만들기, 승인, 수정 요청, 그대로 승인, 묶음.
 
-- 사람을 기다리는 카드(pending 또는 drifted)는 산출물마다 많아야 한 장이다. 새 카드를 만들면 이전 카드는 superseded 가 된다.
+- 사람을 기다리는 카드(pending 또는 drifted)는 산출물마다 많아야 한 장이다. 새 카드를 만들면 이전 카드는 superseded 가 되고
+  그 카드의 버전은 checked 로 돌아간다.
 - drift 판정: 카드를 만들 때 기록한 deps_hash_map 과 각 상위 산출물 지금 유효 버전의 같은 필드 해시를 비교한다.
   카드를 만들 때, 상위 유효 버전이 바뀔 때(state/machine.py 의 effective_changed), 승인을 누를 때 본다.
 - 소재 묶음: 소재마다 카드가 하나씩이고 같은 batch_id 를 가진다. 일부만 승인하면 나머지는 pending 으로 남는다.
@@ -49,6 +50,8 @@ def _create(tx: Tx, contracts: ContractSet, artifact_id: str, version: int, batc
     ).fetchall()
     for old in open_cards:
         machine.move_card(tx, old, "new_card")
+        if old["status"] == "pending":  # 카드를 잃은 버전은 검토 중이 아니다. drifted 카드의 버전은 이미 checked 다
+            machine.move_version(tx, artifact_id, old["version"], "card_superseded")
     approval_id = new_id("apr")
     deps_hash_map = json.loads(row["deps_hash_map"])
     tx.emit(

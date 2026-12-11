@@ -12,8 +12,9 @@ VERSION_TRANSITIONS: dict[str, tuple[frozenset[str], str]] = {
     "approved": (frozenset({"in_review"}), "approved"),
     "changes_requested": (frozenset({"in_review"}), "checked"),
     "card_drifted": (frozenset({"in_review"}), "checked"),
+    "card_superseded": (frozenset({"in_review"}), "checked"),
     "approved_as_is": (frozenset({"checked"}), "approved"),
-    "new_effective": (frozenset({"draft", "checked", "in_review", "approved"}), "superseded"),
+    "new_effective": (frozenset({"draft", "checked", "approved"}), "superseded"),
 }
 # 사건 키 → (출발 상태들, 도착 상태). 부록 C.3.
 APPROVAL_TRANSITIONS: dict[str, tuple[frozenset[str], str]] = {

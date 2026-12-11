@@ -101,12 +101,14 @@ def effective_changed(tx: Tx, artifact_id: str, contracts: ContractSet) -> None:
     이 산출물의 필드를 참조하던 버전은 해시가 달라졌으면 근거 낡음이, 그 버전의 대기 카드는 drifted 가 된다."""
     effective = artifacts.artifact_row(tx.db, tx.project, artifact_id)["effective_version"]
     older = tx.db.execute(
-        "SELECT version FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND status!='superseded'"
+        "SELECT version, stale FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND status!='superseded'"
         " ORDER BY version",
         (tx.project, artifact_id, effective),
     ).fetchall()
     for row in older:
         move_version(tx, artifact_id, row["version"], "new_effective")
+        if row["stale"]:  # 대체된 버전은 더 이상 근거 낡음을 달고 있지 않는다
+            set_stale(tx, artifact_id, row["version"], [])
 
     dependents = tx.db.execute(
         "SELECT * FROM artifact_version WHERE project_id=? AND status!='superseded' AND deps_hash_map!='{}'"
@@ -120,20 +122,22 @@ def effective_changed(tx: Tx, artifact_id: str, contracts: ContractSet) -> None:
         card = pending_card(tx, row["artifact_id"], row["version"])
         if card is not None and changed_basis(tx, json.loads(card["deps_hash_map"]), contracts, only=artifact_id):
             drift_card(tx, card, changed)
-        elif _is_latest(tx, row):
+        elif carries_stale(tx, row):
             add_stale_reasons(tx, row, [f"upstream:{key}" for key in changed])
 
 
-def _is_latest(tx: Tx, row: sqlite3.Row) -> bool:
-    """근거 낡음은 산출물의 가장 최근 버전에만 건다. 새 버전을 만들면 꺼진다는 규칙(부록 C.2)이 다음 변경에도 유지된다."""
-    latest = tx.db.execute(
-        "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (tx.project, row["artifact_id"])
-    ).fetchone()[0]
-    return row["version"] == latest
+def carries_stale(tx: Tx, row: sqlite3.Row) -> bool:
+    """근거 낡음은 산출물의 가장 최근 버전과 유효 버전에 건다(부록 C.2, PRD §7.3).
+    하위 산출물이 읽는 것은 유효 버전이라, 더 새로운 초안이 있어도 유효 버전의 낡음은 보여야 한다."""
+    latest, effective = tx.db.execute(
+        "SELECT (SELECT MAX(version) FROM artifact_version WHERE project_id=a.project_id AND artifact_id=a.id), effective_version"
+        " FROM artifact a WHERE project_id=? AND id=?", (tx.project, row["artifact_id"])
+    ).fetchone()
+    return row["version"] in (latest, effective)
 
 
 def refresh_vocab_stale(tx: Tx, contracts: ContractSet) -> None:
-    """계약에서 어휘가 지워지거나 이름이 바뀌었으면, 그 어휘를 쓴 가장 최근 버전에 근거 낡음을 건다(부록 E)."""
+    """계약에서 어휘가 지워지거나 이름이 바뀌었으면, 그 어휘를 쓴 가장 최근 버전과 유효 버전에 근거 낡음을 건다(부록 E)."""
     rows = tx.db.execute(
         "SELECT * FROM artifact_version WHERE project_id=? AND status!='superseded' AND vocab_refs!='[]'"
         " ORDER BY artifact_id, version",
@@ -141,5 +145,5 @@ def refresh_vocab_stale(tx: Tx, contracts: ContractSet) -> None:
     ).fetchall()
     for row in rows:
         missing = [f"contract:{ref}" for ref in json.loads(row["vocab_refs"]) if not contracts.has(ref)]
-        if missing and _is_latest(tx, row):
+        if missing and carries_stale(tx, row):
             add_stale_reasons(tx, row, missing)

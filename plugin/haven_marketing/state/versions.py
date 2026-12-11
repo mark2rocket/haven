@@ -106,10 +106,11 @@ def save_draft(
             hashes={"content_hash": content_hash, "deps_hash_map": deps_hash_map},
             detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs},
         )
-        # 새 버전을 만들면 이전 버전들의 근거 낡음이 꺼진다(부록 C.2).
+        # 새 버전을 만들면 이전 버전의 근거 낡음이 꺼진다. 유효 버전의 것은 그 버전이 대체될 때까지 남는다(부록 C.2).
         stale = tx.db.execute(
-            "SELECT version FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND stale=1 ORDER BY version",
-            (tx.project, artifact_id, version),
+            "SELECT version FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND stale=1"
+            " AND version IS NOT (SELECT effective_version FROM artifact WHERE project_id=? AND id=?) ORDER BY version",
+            (tx.project, artifact_id, version, tx.project, artifact_id),
         ).fetchall()
         for row in stale:
             machine.set_stale(tx, artifact_id, row["version"], [])

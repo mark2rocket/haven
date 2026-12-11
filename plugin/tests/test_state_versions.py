@@ -232,15 +232,54 @@ def test_a_changed_upstream_field_turns_stale_on_and_a_new_version_turns_it_off(
     assert stale["stale_reason"] == [f"upstream:{upstream}#/summary"]
     assert "artifact.stale" in [event["action"] for event in changed["events"]]
 
-    again = versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON},
-                                deps=[f"{upstream}#/summary"])
-    assert versions.get(acme, plan, 1)["stale"] is False and versions.get(acme, plan, 2)["stale"] is False
-    assert again["events"][-1]["detail"] == {"stale": False, "reasons": []}
+    # 새 버전을 만들어도 유효 버전(v1)의 근거 낡음은 남는다. 새 버전은 지금 상위를 읽었으므로 낡지 않았다.
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON}, deps=[f"{upstream}#/summary"])
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, False]
 
-    # 상위가 또 바뀌면 가장 최근 버전에만 켜진다. 새 버전이 생겨 꺼진 v1 은 다시 켜지지 않는다.
+    # 상위가 또 바뀌면 가장 최근 버전(v2)에도 켜진다.
     versions.save_draft(acme, AGENT, artifact_type="research", artifact_id=upstream, data=research(summary="후기가 핵심"))
     versions.mark_checked(acme, AGENT, upstream, 4)
-    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [False, True]
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2)] == [True, True]
+
+    # 더 새로운 초안이 생기면 유효 버전도 가장 최근 버전도 아닌 v2 의 것은 꺼진다.
+    versions.save_draft(acme, AGENT, artifact_type="content_plan", artifact_id=plan, data={**COMMON}, deps=[f"{upstream}#/summary"])
+    assert [versions.get(acme, plan, version)["stale"] for version in (1, 2, 3)] == [True, False, False]
+
+    # v3 이 유효 버전이 되면 대체된 v1 의 근거 낡음이 꺼진다.
+    replaced = versions.mark_checked(acme, AGENT, plan, 3)
+    assert [(versions.get(acme, plan, version)["status"], versions.get(acme, plan, version)["stale"]) for version in (1, 2, 3)] == [
+        ("superseded", False), ("superseded", False), ("checked", False)]
+    assert {"stale": False, "reasons": []} in [event["detail"] for event in replaced["events"]]
+
+
+def test_the_effective_version_shows_stale_even_when_a_newer_draft_exists(acme):
+    """발견 4(지휘자 결정): 근거 낡음은 가장 최근 버전뿐 아니라 유효 버전에도 건다. 초안을 먼저 만들었든 나중에 만들었든 같다."""
+    from haven_marketing.approvals import cards
+
+    def approve(artifact_type, data, artifact_id=None, deps=(), title="산출물"):
+        saved = versions.save_draft(acme, AGENT, artifact_type=artifact_type, artifact_id=artifact_id, title=title, data=data, deps=deps)
+        versions.mark_checked(acme, AGENT, saved["artifact_id"], saved["version"])
+        cards.approve(acme, USER, cards.create(acme, AGENT, saved["artifact_id"], saved["version"])["id"])
+        return saved["artifact_id"]
+
+    brief = approve("brief", brief_data())
+    deps = [f"{brief}#/budget/amount"]
+    changed_budget = brief_data(budget={"amount": 55000000, "currency": "KRW"})
+
+    # 순서 1: 표 v1 승인 → 같은 근거로 v2 초안 → 브리프 예산 변경 승인. 유효 버전 v1 과 초안 v2 가 모두 낡는다.
+    first = approve("naming_table", naming_data(brief_id=brief), deps=deps, title="표 1")
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=first, data=naming_data(brief_id=brief), deps=deps)
+    # 순서 2: 표 v1 승인 → 브리프 예산 변경 승인 → v2 초안. 유효 버전 v1 은 낡은 채로 남고 v2 는 새 근거라 낡지 않는다.
+    second = approve("naming_table", naming_data(brief_id=brief), deps=deps, title="표 2")
+
+    approve("brief", changed_budget, artifact_id=brief)
+    versions.save_draft(acme, AGENT, artifact_type="naming_table", artifact_id=second, data=naming_data(brief_id=brief), deps=deps)
+
+    reason = [f"upstream:{brief}#/budget/amount"]
+    assert [(item["version"], item["effective"], item["stale"], item["stale_reason"]) for item in versions.list_versions(acme, first)] == [
+        (1, True, True, reason), (2, False, True, reason)]
+    assert [(item["version"], item["effective"], item["stale"]) for item in versions.list_versions(acme, second)] == [
+        (1, True, True), (2, False, False)]
 
 
 def test_read_and_archive_are_marks_not_states_and_are_logged_once(acme, loose_types):

@@ -95,7 +95,7 @@ def test_a_new_card_for_the_same_artifact_supersedes_the_one_that_was_waiting(ac
     _, _, second = submit(acme, "brief", brief_data(constraints=[]), artifact_id=brief)
     assert cards.get(acme, first["id"])["status"] == "superseded"
     assert [card["id"] for card in open_cards_of(acme, brief)] == [second["id"]]
-    assert status(acme, brief, 1) == "in_review"  # 버전은 새 유효 버전이 생길 때 대체됨이 된다
+    assert status(acme, brief, 1) == "checked"  # 카드를 잃은 버전은 검토 중이 아니다. 새 유효 버전이 생기면 대체됨이 된다
     cards.approve(acme, USER, second["id"])
     assert (status(acme, brief, 1), status(acme, brief, 2)) == ("superseded", "approved")
     with pytest.raises(StateError, match="superseded 상태라"):
@@ -335,3 +335,17 @@ def test_only_a_person_can_decide_a_card(acme, loose_types, ctx):
     assert cards.get(acme, card["id"])["status"] == "pending" and status(acme, strategy, version) == "in_review"
     assert layout.state_log_file("acme").read_bytes() == log_before
     assert cards.approve(acme, USER, card["id"])["status"] == "approved"
+
+
+def test_a_version_whose_card_was_replaced_is_not_stuck_in_review(acme):
+    """사소 11: 새 카드가 이전 카드를 대체하면 이전 버전은 checked 로 돌아간다. 새 카드가 반려돼도 이전 버전에 다시 카드를 만들 수 있다."""
+    brief, _, first = submit(acme, "brief", brief_data())
+    _, _, second = submit(acme, "brief", brief_data(constraints=[]), artifact_id=brief)
+    cards.request_changes(acme, USER, second["id"], "제약을 지우지 마세요")
+    assert (status(acme, brief, 1), status(acme, brief, 2)) == ("checked", "checked")
+
+    again = cards.create(acme, AGENT, brief, 1)
+
+    assert again["status"] == "pending" and status(acme, brief, 1) == "in_review"
+    assert cards.approve(acme, USER, again["id"])["status"] == "approved"
+    assert versions.get(acme, brief)["version"] == 1

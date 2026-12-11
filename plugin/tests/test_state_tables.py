@@ -100,6 +100,11 @@ def _card_drifted(acme, source):
     return strategy, version, lambda: change_upstream(acme, brief)
 
 
+def _card_superseded(acme, source):
+    artifact_id, version, _ = in_review(acme)
+    return artifact_id, version, lambda: in_review(acme, artifact_id=artifact_id)
+
+
 def _approved_as_is(acme, source):
     _, strategy, version, card = drifted_card(acme)
     return strategy, version, lambda: cards.approve_as_is(acme, USER, card)
@@ -107,15 +112,14 @@ def _approved_as_is(acme, source):
 
 def _new_effective(acme, source):
     """v1 을 source 상태로 두고 v2 를 유효 버전으로 만든다."""
-    artifact_id, version = {"draft": save, "checked": checked, "approved": approved,
-                            "in_review": lambda acme: in_review(acme)[:2]}[source](acme)
+    artifact_id, version = {"draft": save, "checked": checked, "approved": approved}[source](acme)
     return artifact_id, version, lambda: approved(acme, artifact_id=artifact_id, data=brief_data(constraints=[]))
 
 
 VERSION_SCENARIOS = {
     "checks_passed": _checks_passed, "card_created": _card_created, "approved": _approved,
-    "changes_requested": _changes_requested, "card_drifted": _card_drifted, "approved_as_is": _approved_as_is,
-    "new_effective": _new_effective,
+    "changes_requested": _changes_requested, "card_drifted": _card_drifted, "card_superseded": _card_superseded,
+    "approved_as_is": _approved_as_is, "new_effective": _new_effective,
 }
 
 

@@ -101,15 +101,16 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 | `in_review → approved` | 승인 | `approved` |
 | `in_review → checked` | 수정 요청 | `changes_requested` |
 | `in_review → checked` | 카드 `drifted` | `card_drifted` |
+| `in_review → checked` | 이 버전의 대기 카드가 같은 산출물의 새 카드로 대체됨 | `card_superseded` |
 | `checked → approved` | `drifted` 카드를 그대로 승인할 때만 | `approved_as_is` |
-| `draft`·`checked`·`in_review`·`approved` `→ superseded` | 같은 산출물에서 더 새로운 버전이 **유효 버전**이 됨 | `new_effective` |
+| `draft`·`checked`·`approved` `→ superseded` | 같은 산출물에서 더 새로운 버전이 **유효 버전**이 됨. `in_review` 버전은 새 카드가 생길 때 먼저 `checked`로 돌아가므로 여기서 출발하지 않는다 | `new_effective` |
 
-- 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
+- 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | card_superseded | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
 - **내용 불변**: 버전은 저장한 순간부터 내용이 바뀌지 않는다(초안도 덮어쓰지 않는다). 고친 내용은 새 버전이다. 검사를 통과하지 못한 초안은 `draft`로 남았다가, 더 새로운 버전이 유효 버전이 되면 `superseded`가 된다. 실패한 시도를 버전으로 남기지 않으려면 실행기가 검사를 통과한 결과만 저장한다.
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
 - **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
 - **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되면 "완료·안 읽음"에 나타난다.
-- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 그 산출물의 새 버전을 만들면 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 가장 최근 버전에만 건다(더 새로운 버전이 있는 버전은 꺼진 채로 둔다). 다만 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
+- **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 **가장 최근 버전과 유효 버전**에 건다(PRD §7.3: 하위 산출물이 읽는 것은 유효 버전이라 더 새로운 초안이 있어도 유효 버전의 낡음은 보여야 한다). 둘 다 아닌 버전은 꺼진 채로 둔다. 꺼지는 때: 그 산출물의 새 버전을 만들면 유효 버전이 아닌 이전 버전의 것이 꺼지고, 유효 버전의 것은 그 버전이 대체될 때(`superseded`) 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
 
 ### C.3 승인
@@ -120,7 +121,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 |---|---|---|---|
 | 승인 | `pending → approved` | `in_review → approved` | `approve` |
 | 수정 요청 (코멘트 필수) | `pending → rejected` | `in_review → checked` | `request_changes` |
-| 같은 산출물의 새 버전 카드 생성 | `pending`·`drifted` `→ superseded` | 그대로 | `new_card` |
+| 같은 산출물의 새 카드 생성 | `pending`·`drifted` `→ superseded` | `in_review`·`checked` `→ checked` | `new_card` |
 | 근거 변경 | `pending → drifted` | `in_review → checked` + `stale` | `basis_changed` |
 | 그대로 승인 (`drifted` 카드만) | `drifted → approved` | `checked → approved` | `approve_as_is` |
 
@@ -128,7 +129,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 - **결정은 사람만 한다**: 승인, 수정 요청, 그대로 승인(`approve`, `request_changes`, `approve_as_is`)은 `actor`가 `user`인 줄로만 일어난다. 에이전트·시스템이 낸 줄은 코어가 거부한다(에이전트 도구가 승인 함수에 닿아도 승인되지 않는다). 카드 생성, 대체, 근거 변경은 실행기와 코어가 일으킨다.
 - 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드다.
 - 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
-- **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 그대로 있다가 새 유효 버전이 생길 때 `superseded`가 된다(C.2).
+- **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 `checked`로 돌아갔다가(`pending` 카드의 버전은 `in_review → checked`, `drifted` 카드의 버전은 이미 `checked`) 새 유효 버전이 생길 때 `superseded`가 된다(C.2). 카드 없는 `in_review` 버전은 없다.
 - 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다.
 - **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 카드를 만드는 순간, 상위 유효 버전이 바뀌는 순간, 승인 버튼을 누르는 순간에 확인한다. 상위 유효 버전이 바뀌어도 참조한 필드의 해시가 같으면 카드는 `pending`으로 남는다. 승인 버튼을 누른 순간 달라져 있으면 승인하지 않고 `drifted`로 바꾼다.
 - `drifted` 카드는 바뀐 필드의 차이(카드가 기록한 값과 지금 유효 버전의 값)를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행. 새 카드가 이 카드를 대체한다) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인. 카드와 버전의 `deps_hash_map`을 지금의 해시로 다시 적고 상위 때문에 켜진 `stale`을 끈다).
