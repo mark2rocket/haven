@@ -516,7 +516,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | ID | 하는 일 |
 |---|---|
 | `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사. `compose`: `{ items[{ level, tokens, creative_code? }] }` → `{ rows[{ …, name }], violations[] }`(조합할 수 없는 줄은 `name`이 null). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 이름 중복을 더해 본다 |
-| `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사. `build`: `{ items[{ landing_url, utm_source, utm_medium, utm_campaign?, utm_content?, utm_term?, creative_code? }] }` → `{ rows[{ …, final_url }], violations[] }`. 값을 계약의 인코딩 규칙으로 바꾸고(앞뒤 공백 제거, 소문자, 공백은 정한 글자, 나머지는 퍼센트 인코딩) 최종 주소를 붙인다(E절). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 최종 주소 중복을 더해 본다 |
+| `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사. `build`: `{ items[{ landing_url, utm_source, utm_medium, utm_campaign?, utm_content?, utm_term?, creative_code? }] }` → `{ rows[{ …, final_url }], violations[] }`. 값을 계약의 인코딩 규칙으로 바꾸고(NFC, 앞뒤 공백 제거, 소문자, 공백은 정한 글자, 나머지는 퍼센트 인코딩. 이미 인코딩된 `%XX`는 그대로 둔다) 최종 주소를 붙인다(E절). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 최종 주소 중복을 더해 본다 |
 | `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인 |
 | `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용 |
 | `lift.design` | 2집단 홀드아웃 표본·기간 산출 |

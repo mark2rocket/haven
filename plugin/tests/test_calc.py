@@ -108,3 +108,20 @@ def test_an_unknown_calculator_or_a_wrong_input_is_refused(acme):
     with pytest.raises(calc.CalcError) as refused:
         calc.run("utm.build", {"items": [{"landing_url": "https://a.example"}]}, store.load("acme"))
     assert any("utm_source" in problem for problem in refused.value.problems)
+
+
+def test_utm_encoding_is_the_same_for_equal_text_and_does_not_encode_twice(acme):
+    """사소 13: 같은 글자는 자모 조합 방식(NFC·NFD)과 무관하게 같은 값이 되고, 이미 인코딩된 값은 한 번 더 인코딩하지 않는다."""
+    import unicodedata
+
+    from haven_marketing.calc import utm
+
+    rules_ = store.load("acme").get("utm_rules")
+    composed, decomposed = unicodedata.normalize("NFC", "봄 세일 café"), unicodedata.normalize("NFD", "봄 세일 café")
+    assert composed != decomposed and utm.encode(composed, rules_) == utm.encode(decomposed, rules_)
+    assert utm.encode("fall%20sale", rules_) == "fall%20sale"
+    assert utm.encode("a%2fb", rules_) == "a%2Fb"
+    assert utm.encode("50% off", rules_) == "50%25-off"
+    for value in ("Spring Sale 봄", "a&b=c", "50% off", "fall%20sale", "100%zz"):
+        once = utm.encode(value, rules_)
+        assert utm.encode(once, rules_) == once, value
