@@ -5,6 +5,7 @@ import json
 
 from ..state import projects
 from ..state.workspace import Workspace
+from .. import playbooks
 from . import records
 
 
@@ -41,7 +42,8 @@ def items(project: str | None = None) -> list[dict]:
             reason = run["reason"] or {}
             if reason.get("kind") == "approval":
                 continue
-            actions = ["resume", "cancel"] if run["status"] == "interrupted" else ["retry-step", "resume", "skip-step", "cancel"]
+            actions = ["resume", "cancel"] if run["status"] == "interrupted" else [
+                action for action in ("retry-step", "resume", "skip-step", "cancel") if action != "skip-step" or _skippable(run)]
             found.append({
                 "tag": "input_needed", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
                 "status": run["status"], "playbook_id": run["playbook_id"], "step": run["current_step"], "reason": reason,
@@ -49,3 +51,10 @@ def items(project: str | None = None) -> list[dict]:
                 "since": run["updated_at"],
             })
     return sorted(found, key=lambda item: item["since"])
+
+
+def _skippable(run: dict) -> bool:
+    """건너뛰기는 플레이북이 `skippable` 로 선언한 단계에서만 된다(부록 C.4). gate 는 건너뛸 수 없다."""
+    playbook = playbooks.find(run["playbook_id"])
+    step = playbook.step(run["current_step"]) if playbook else None
+    return step is not None and step.skippable and step.type != "gate"

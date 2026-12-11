@@ -215,8 +215,11 @@ def test_a_call_step_is_retried_once_and_can_be_skipped_only_when_declared_skipp
     steps = {step["step_key"]: step for step in engine.get("acme", stuck["run_id"])["steps"]}
     assert (steps["flaky"]["status"], steps["flaky"]["attempt"], steps["down"]["status"]) == ("succeeded", 2, "failed")
 
+    # 인박스는 건너뛰기를 그 단계가 skippable 일 때만 내놓는다(m1-ui 요청).
+    assert inbox.items("acme")[0]["actions"] == ["retry-step", "resume", "skip-step", "cancel"]
     skipped = engine.skip_step("acme", stuck["run_id"])
     assert (skipped["status"], skipped["step"]) == ("waiting_human", "strict")
+    assert inbox.items("acme")[0]["actions"] == ["retry-step", "resume", "cancel"]
     assert engine.get("acme", stuck["run_id"])["steps"][1]["status"] == "skipped"
     with pytest.raises(RunError, match="건너뛸 수 없다"):
         engine.skip_step("acme", stuck["run_id"])

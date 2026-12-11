@@ -320,7 +320,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs/{id}/cancel` | — | `RunReply` |
 | `POST /runs/{id}/retry-step` | — | `RunReply` |
 | `POST /runs/{id}/skip-step` | — | `RunReply` |
-| `GET /inbox` | 쿼리 `project?` | `{ items[] }` (오래 기다린 것부터). `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }` |
+| `GET /inbox` | 쿼리 `project?` | `{ items[] }` (오래 기다린 것부터). `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }`. `actions`는 그 항목에서 누를 수 있는 것(`retry-step`, `resume`, `skip-step`, `cancel`)이고 `skip-step`은 멈춘 단계가 `skippable`일 때만 들어 있다 |
 | `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }] }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이) |
 | `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
 | `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
