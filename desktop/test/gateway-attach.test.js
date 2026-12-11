@@ -1,0 +1,149 @@
+'use strict'
+// 게이트웨이 연결(Attach): 가짜 제어 소켓과 가짜 API 서버로 절차를 검증한다.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const http = require('node:http')
+const net = require('node:net')
+const os = require('node:os')
+const path = require('node:path')
+const { test } = require('node:test')
+
+const { AttachError, TICKET_HEADER, apiRequest, controlSocketPath, identify } = require('../src/gateway-attach')
+
+// 소켓 경로 한도 때문에 짧은 폴더를 쓴다.
+function tempHome(t) {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()).length < 40 ? fs.realpathSync(os.tmpdir()) : '/tmp', 'hv-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+function listen(server, target) {
+  return new Promise((resolve) => server.listen(target, resolve))
+}
+
+// 요청 한 줄을 받아 answer(request) 의 결과 한 줄을 주고 닫는 제어 소켓.
+async function controlSocket(t, socketPath, answer) {
+  const requests = []
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8')
+    socket.once('data', (line) => {
+      const request = JSON.parse(line)
+      requests.push(request)
+      socket.end(`${JSON.stringify(answer(request))}\n`)
+    })
+  })
+  await listen(server, socketPath)
+  t.after(() => server.close())
+  return requests
+}
+
+async function apiServer(t, handler) {
+  const seen = []
+  const server = http.createServer((request, response) => {
+    seen.push({ method: request.method, url: request.url, headers: request.headers })
+    handler(request, response)
+  })
+  await listen(server, { host: '127.0.0.1', port: 0 })
+  t.after(() => server.close())
+  return { origin: `http://127.0.0.1:${server.address().port}`, seen }
+}
+
+function gateway(home, origin, overrides = {}) {
+  let tickets = 0
+  return (request) => {
+    if (request.verb === 'identify') {
+      return {
+        ok: true,
+        result: { state: 'ready', instance_id: 'inst-1', hermes_home: home, api_origin: origin, ...overrides },
+      }
+    }
+    if (request.verb === 'session-ticket') {
+      tickets += 1
+      return { ok: true, result: { ticket: `ticket-${tickets}` } }
+    }
+    return { ok: false, error: { code: 'unknown_verb' } }
+  }
+}
+
+test('플러그인 API를 부를 때마다 새 티켓을 받아 헤더로 보낸다', async (t) => {
+  const home = tempHome(t)
+  const api = await apiServer(t, (request, response) => {
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ ok: true }))
+  })
+  const requests = await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin))
+
+  const first = await apiRequest(home, { path: '/api/plugins/haven-marketing/health' })
+  const second = await apiRequest(home, { path: '/api/plugins/haven-marketing/health' })
+
+  assert.deepEqual([first.status, first.json], [200, { ok: true }])
+  assert.equal(second.status, 200)
+  assert.deepEqual(api.seen.map((entry) => entry.headers[TICKET_HEADER.toLowerCase()]), ['ticket-1', 'ticket-2'])
+  assert.equal(api.seen[0].url, '/api/plugins/haven-marketing/health')
+  assert.equal(api.seen[0].headers.origin, undefined) // 게이트웨이는 Origin 이 붙은 요청을 거부한다
+  const ticketRequest = requests.find((request) => request.verb === 'session-ticket')
+  assert.deepEqual(ticketRequest.params, { profile_id: home, instance_id: 'inst-1', purpose: 'native-http' })
+  assert.equal(ticketRequest.protocol, 1)
+})
+
+test('본문이 있으면 JSON 으로 보낸다', async (t) => {
+  const home = tempHome(t)
+  let received = ''
+  const api = await apiServer(t, (request, response) => {
+    request.on('data', (chunk) => (received += chunk))
+    request.on('end', () => response.end('{}'))
+  })
+  await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin))
+
+  await apiRequest(home, { method: 'POST', path: '/api/plugins/haven-marketing/x', body: { a: 1 } })
+
+  assert.equal(api.seen[0].method, 'POST')
+  assert.equal(api.seen[0].headers['content-type'], 'application/json')
+  assert.equal(received, '{"a":1}')
+})
+
+test('JSON 이 아닌 응답은 본문 문자열만 준다', async (t) => {
+  const home = tempHome(t)
+  const api = await apiServer(t, (request, response) => {
+    response.statusCode = 401
+    response.end('unauthorized')
+  })
+  await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin))
+
+  const reply = await apiRequest(home, { path: '/x' })
+  assert.deepEqual([reply.status, reply.body, reply.json], [401, 'unauthorized', undefined])
+})
+
+test('게이트웨이가 꺼져 있으면 gateway_not_running', async (t) => {
+  const home = tempHome(t)
+  await assert.rejects(identify(home), (error) => error instanceof AttachError && error.code === 'gateway_not_running')
+  // 소켓 파일만 남고 프로세스가 없는 경우
+  fs.writeFileSync(path.join(home, 'gateway.sock'), '')
+  await assert.rejects(identify(home), (error) => error.code === 'gateway_not_running')
+})
+
+test('준비되지 않은 게이트웨이에는 붙지 않는다', async (t) => {
+  const home = tempHome(t)
+  await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, 'http://127.0.0.1:1', { state: 'starting' }))
+  await assert.rejects(identify(home), (error) => error.code === 'gateway_not_ready')
+})
+
+test('루프백이 아닌 주소를 알려 주는 게이트웨이에는 티켓을 보내지 않는다', async (t) => {
+  const home = tempHome(t)
+  const requests = await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, 'http://203.0.113.9:8000'))
+  await assert.rejects(apiRequest(home, { path: '/x' }), (error) => error.code === 'gateway_not_loopback')
+  assert.deepEqual(requests.map((request) => request.verb), ['identify'])
+})
+
+test('소켓이 거부하면 사유를 담아 실패한다', async (t) => {
+  const home = tempHome(t)
+  await controlSocket(t, path.join(home, 'gateway.sock'), () => ({ ok: false, error: { message: 'ticket denied' } }))
+  await assert.rejects(identify(home), (error) => error.code === 'control_refused' && /ticket denied/.test(error.message))
+})
+
+test('경로가 길어 소켓이 다른 곳에 있으면 gateway.sock.path 를 따른다', async (t) => {
+  const home = tempHome(t)
+  const elsewhere = path.join(tempHome(t), 's.sock')
+  fs.writeFileSync(path.join(home, 'gateway.sock.path'), `${elsewhere}\n`)
+  assert.equal(controlSocketPath(home), elsewhere)
+})

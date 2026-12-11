@@ -1,0 +1,27 @@
+# Haven 앱 묶기 설정. M0은 서명 없이 폴더(.app)까지만 만든다: npm run pack
+appId: com.haven.desktop          # 임시값. 서명 인증서의 팀·번들 ID를 정할 때 확정한다
+productName: Haven
+directories:
+  output: dist
+files:
+  - src/**
+  - package.json
+# 앱이 실행할 설치 스크립트와 Hermes에 연결할 플러그인. scripts/hermes-env.sh 가 이 배치를 기준으로 경로를 잡는다.
+extraResources:
+  - from: ../scripts
+    to: haven/scripts
+    filter: ["hermes-*.sh", "hermes-pin.env", "haven-bootstrap.sh"]
+  - from: ../plugin
+    to: haven/plugin
+    filter: ["**/*", "!tests/**", "!**/__pycache__/**"]
+  - from: ../profiles
+    to: haven/profiles
+mac:
+  target: dir
+  category: public.app-category.business
+  # --- 서명·공증 자리 (M5). 인증서가 없는 M0은 서명하지 않는다. ---
+  identity: null                  # M5: 이 줄을 지우고 CSC_LINK·CSC_KEY_PASSWORD(Developer ID Application 인증서)를 준다
+  # hardenedRuntime: true         # M5: 공증에 필요
+  # entitlements: entitlements.mac.plist
+  # entitlementsInherit: entitlements.mac.plist
+  # notarize: true                # M5: APPLE_API_KEY·APPLE_API_KEY_ID·APPLE_API_ISSUER 를 환경으로 준다

@@ -1,0 +1,7 @@
+'use strict'
+// Haven 페이지에 주는 다리. 페이지는 경로만 넘기고, 티켓은 메인 프로세스가 요청마다 받아 붙인다.
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('havenShell', {
+  request: (path) => ipcRenderer.invoke('haven:request', path),
+})

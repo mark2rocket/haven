@@ -18,10 +18,11 @@ scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 이미 잠긴 런타임이면 풀고 다시 맞춘다(갱신).
 find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
 
+# 플러그인은 Haven 앱 안의 폴더를 가리키는 링크다. 앱이 옮겨졌으면 링크를 다시 잇는다.
 link="$HERMES_HOME/plugins/haven-marketing"
-if [ ! -e "$link" ]; then
+if [ -L "$link" ] || [ ! -e "$link" ]; then
     mkdir -p "$HERMES_HOME/plugins"
-    ln -s "$HAVEN_REPO_ROOT/plugin" "$link"
+    ln -sfn "$HAVEN_REPO_ROOT/plugin" "$link"
 fi
 "$HERMES_BIN" plugins enable haven-marketing
 # Path A는 디스패처 주기를 줄인다(PRD §3.2). 기본 60초면 카드가 늦게 시작한다.

@@ -37,5 +37,6 @@
 }
 .hv-status[data-state="ok"] { color: var(--hv-ok); }
 .hv-status[data-state="error"] { color: var(--hv-danger); }
-/* haven.html 로 단독으로 뜰 때 */
+/* haven.html 로 단독으로 뜰 때: 창 전체를 채운다 */
 body:has(> #haven) { margin: 0; }
+body > #haven.hv-root { min-height: 100vh; }

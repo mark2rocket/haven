@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# 데스크탑 셸 PoC 검증. Haven 앱(Electron)이
+#   (a) 전용 Hermes를 격리 경로에 설치·기동하고
+#   (b) 떠 있는 게이트웨이에 연결(제어 소켓 + 1회용 티켓)해 플러그인 API를 부르고
+#   (c) 플러그인 UI 페이지를 띄우는지 본다. 끝으로 서명 없는 앱 묶음을 만들어 같은 것을 확인한다.
+#
+#   HOME=$(scripts/new-home.sh) scripts/e2e-desktop.sh    # 설치부터 앱이 한다(수 분)
+#   HOME=/private/tmp/hv-xxxx   scripts/e2e-desktop.sh    # 설치된 HOME을 다시 씀
+#
+# 창은 화면에 띄우지 않는다. 앱이 결과(result.json)와 화면(page.png)을 $HAVEN_HOME/e2e-desktop 에 남긴다.
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true' EXIT
+
+desktop="$HAVEN_REPO_ROOT/desktop"
+out="$HAVEN_HOME/e2e-desktop"
+
+# launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 앞에 VAR=값 을 붙이면 환경으로 넘어간다.
+# CFFIXED_USER_HOME: macOS가 앱 환경설정·저장 상태를 실제 계정이 아닌 이 HOME에 쓰게 한다.
+launch() {
+    local name="$1"
+    shift
+    rm -rf "${out:?}/$name"
+    env CFFIXED_USER_HOME="$HOME" HAVEN_DESKTOP_E2E_OUT="$out/$name" "$@" || true
+    [ -f "$out/$name/result.json" ] || fail "$name: 앱이 결과를 남기지 않았다"
+    cat "$out/$name/result.json"
+    echo
+}
+
+# expect <이름> <연결 방식> <묶인 앱인가>
+expect() {
+    python3 - "$out/$1/result.json" "$2" "$3" "$HAVEN_HOME" <<'PY' || fail "$1: 결과가 기대와 다르다"
+import json, sys
+result = json.load(open(sys.argv[1], encoding="utf-8"))
+mode, packaged, haven_home = sys.argv[2], sys.argv[3] == "true", sys.argv[4]
+assert "error" not in result, result
+assert result["mode"] == mode, (result["mode"], mode)
+assert result["packaged"] is packaged
+assert result["page"]["title"] == "Haven" and result["page"]["state"] == "ok", result["page"]
+assert result["page"]["status"].startswith("연결됨 · Haven 0.1.0 · Hermes 1.0.2"), result["page"]
+assert result["api_origin"].startswith("http://127.0.0.1:")
+assert result["url"] == result["api_origin"] + "/dashboard-plugins/haven-marketing/dist/haven.html"
+assert result["user_data"] == haven_home + "/app", result["user_data"]
+PY
+    [ "$(wc -c <"$out/$1/page.png")" -gt 2000 ] || fail "$1: 화면 캡처가 비었다"
+}
+
+say "셸 의존성"
+[ -x "$desktop/node_modules/.bin/electron" ] || (cd "$desktop" && npm ci --no-fund --no-audit)
+electron="$desktop/node_modules/.bin/electron"
+
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+first=started
+[ -f "$HAVEN_HOME/state.json" ] || first=installed
+
+say "(a) 게이트웨이가 꺼진 상태에서 앱 실행 → 앱이 Hermes를 마련하고($first) 페이지를 띄운다"
+launch first "$electron" "$desktop"
+expect first "$first" false
+hermes --version | head -1
+[ "$(git -C "$HERMES_INSTALL_DIR" rev-parse HEAD)" = "$HERMES_PIN_COMMIT" ] || fail "앱이 깐 Hermes가 고정 커밋이 아니다"
+
+say "(b)(c) 앱을 닫아도 게이트웨이는 남는다 → 다시 실행하면 연결만 한다(attached)"
+launch second "$electron" "$desktop"
+expect second attached false
+
+say "사용자의 Hermes에 연결(Path B 흉내): 홈을 지정하면 연결만 한다"
+launch pathb HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" "$electron" "$desktop"
+expect pathb attached false
+
+say "사용자의 Hermes가 꺼져 있으면 띄우지 않고 알린다"
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+launch pathb-down HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" "$electron" "$desktop"
+grep -q '"code":"gateway_not_running"' "$out/pathb-down/result.json" || fail "꺼진 게이트웨이를 알리지 않았다"
+[ ! -S "$HERMES_HOME/gateway.sock" ] || fail "연결 전용인데 게이트웨이를 띄웠다"
+
+say "서명 없는 앱 묶음 만들기 (electron-builder, 폴더까지)"
+(cd "$desktop" && CFFIXED_USER_HOME="$HOME" CSC_IDENTITY_AUTO_DISCOVERY=false npm run pack --silent)
+bundle="$(ls -d "$desktop"/dist/mac*/Haven.app | head -1)"
+[ -d "$bundle" ] || fail "앱 묶음이 없다"
+ls "$bundle/Contents/Resources/haven"
+codesign -dv "$bundle" 2>&1 | grep -E "Signature|TeamIdentifier|Identifier=" || true
+
+say "묶인 앱 실행 → 묶음 안의 스크립트로 게이트웨이를 띄우고 페이지를 띄운다"
+launch packaged "$bundle/Contents/MacOS/Haven"
+expect packaged started true
+
+say "앱 데이터는 격리 HOME 안에만 생겼다"
+ls "$HAVEN_HOME/app" | head -5
+echo
+echo "e2e-desktop: 통과"
