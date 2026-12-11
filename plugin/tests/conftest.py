@@ -16,6 +16,12 @@ TOOLSET_TOOLS = {
     "terminal": ["terminal", "process_manage"],
     "code_execution": ["execute_code"],
     "file": ["read_file", "write_file", "patch", "search_files"],
+    "delegation": ["delegate_task"],
+    "cronjob": ["cronjob_manage"],
+    "memory": ["memory"],
+    "project": ["desktop_project"],
+    "catalog": ["manage_catalog"],
+    "desktop_ui": ["read_terminal", "close_terminal", "desktop_preview", "read_window_below", "focus_pane", "set_theme"],
 }
 
 

@@ -64,13 +64,18 @@ def test_each_tool_is_only_visible_to_its_role(tools, hermes):
     assert [tools.visible(name) for name in ALL] == [True, False, False, True]
     hermes.profile, hermes.worker_task = "haven-producer", "t_1"
     assert [tools.visible(name) for name in ALL] == [False, True, True, True]
+    hermes.profile = "haven-cmo"  # 카드를 맡은 CMO 작업자: 맡은 실행만 한다. 새 일을 맡기지 않는다
+    assert [tools.visible(name) for name in ALL] == [False, True, True, True]
 
 
 def test_calls_from_the_wrong_role_are_refused_even_if_the_tool_is_reached(tools, hermes, acme):
     hermes.profile = "haven-producer"
     assert tools("haven_start", {"playbook": "brief.create", "project": "acme", "args": {"request": "x"}}) == {
-        "error": "haven_start 는 CMO만 쓸 수 있다."}
+        "error": "haven_start 는 채팅의 CMO만 쓸 수 있다."}
     assert "칸반 작업자 세션에서만" in tools("haven_next")["error"]
+    hermes.profile, hermes.worker_task = "haven-cmo", "t_1"
+    assert "채팅의 CMO만" in tools("haven_start", {"playbook": "brief.create", "project": "acme", "args": {"request": "x"}})["error"]
+    hermes.worker_task = None
     hermes.profile = "default"
     assert tools("haven_read", {"project": "acme"}) == {"error": "Haven 에이전트만 쓸 수 있다."}
     hermes.profile, hermes.worker_task = "haven-producer", "t_9999"

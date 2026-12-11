@@ -41,7 +41,7 @@ def hermes_root() -> Path:
 
 def active_profile() -> str:
     """지금 도구를 부른 에이전트의 프로필 이름. 칸반 작업자, CLI 채팅(`hermes chat` 도 게이트웨이가 턴을 돈다),
-    앱 채팅(`/api/ws`)에서 맞는 값을 주는 것을 확인했다(scripts/e2e-runner.sh). 내부: hermes_cli.profiles."""
+    앱 채팅(`/api/ws`)에서 맞는 값을 주는 것을 확인했다(scripts/e2e-kanban.sh). 내부: hermes_cli.profiles."""
     from hermes_cli.profiles import get_active_profile_name
 
     return get_active_profile_name()

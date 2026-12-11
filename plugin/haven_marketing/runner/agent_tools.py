@@ -111,6 +111,10 @@ def register(ctx, roster: Roster) -> None:
     def is_haven_worker() -> bool:
         return is_haven_agent() and hermes_host.kanban_worker_task() is not None
 
+    def is_cmo_chat() -> bool:
+        """일을 맡기는 것은 채팅의 CMO다. 카드를 맡은 작업자는(CMO 자신이어도) 맡은 실행만 한다."""
+        return is_cmo() and hermes_host.kanban_worker_task() is None
+
     def caller() -> engine.Caller:
         return engine.Caller(actor="agent", agent=hermes_host.active_profile(), worker_task=hermes_host.kanban_worker_task())
 
@@ -139,8 +143,8 @@ def register(ctx, roster: Roster) -> None:
         return tool
 
     def start(args: dict, session_id: str | None) -> dict:
-        if not is_cmo():
-            raise engine.RunError("haven_start 는 CMO만 쓸 수 있다.")
+        if not is_cmo_chat():
+            raise engine.RunError("haven_start 는 채팅의 CMO만 쓸 수 있다.")
         playbook = playbooks.find(args.get("playbook"))
         assignee = roster.by_id(playbook.agent).profile if playbook else None
         reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board,
@@ -170,7 +174,7 @@ def register(ctx, roster: Roster) -> None:
         return found
 
     for schema, handler, visible in (
-        (_START_SCHEMA, start, is_cmo),
+        (_START_SCHEMA, start, is_cmo_chat),
         (_NEXT_SCHEMA, next_, is_haven_worker),
         (_SUBMIT_SCHEMA, submit, is_haven_worker),
         (_READ_SCHEMA, read_, is_haven_agent),

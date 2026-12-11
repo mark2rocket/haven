@@ -144,3 +144,40 @@ def test_the_enum_source_is_one_plain_json_file_the_ui_can_read():
     source = json.loads((layout.Path(enums.__file__).with_name("enums.json")).read_text(encoding="utf-8"))
     assert set(source) == {"$comment", "enums", "labels"}
     assert all(isinstance(item, list) and all(isinstance(value, str) for value in item) for item in source["enums"].values())
+
+
+# ---- C.4: 실행 전이 표와 재시도 예산 ----
+
+BUDGET_HEADING = "\n재시도 예산 (실행기가 소유한다"
+
+
+def test_run_transitions_are_the_c4_table():
+    from appendix import transition
+
+    from haven_marketing.state.transitions import ENDED_RUN, RUN_TRANSITIONS
+
+    rows = table_rows(section("### C.4 실행 (Run)").split(BUDGET_HEADING)[0])
+    documented = {}
+    for cell, _when, cause in rows:
+        sources, target = transition(cell)
+        documented[cause.strip("`")] = (frozenset(None if source == "(없음)" else source for source in sources), target)
+    assert documented == RUN_TRANSITIONS
+    assert [cause.strip("`") for _, _, cause in rows] == list(enums.values("run_cause"))  # 표의 순서가 Enum 의 순서다
+    statuses = {status for sources, target in RUN_TRANSITIONS.values() for status in (*sources, target)} - {None}
+    assert statuses == set(enums.values("run_status"))
+    assert ENDED_RUN == {status for status in statuses if not any(status in sources for sources, _ in RUN_TRANSITIONS.values())}
+
+
+def test_the_retry_budget_is_the_c4_budget_table():
+    from haven_marketing.state.transitions import RETRY_BUDGET
+
+    counts = {"없음": 0}
+    rows = table_rows(section("### C.4 실행 (Run)").split(BUDGET_HEADING)[1])
+    documented = {}
+    for step, _kind, retries, _after in rows:
+        if step == "모든 단계":  # 정체 재시도는 M2(운영 화면)에서 만든다
+            continue
+        found = re.search(r"(\d+)회", retries)
+        documented[step.strip("`")] = int(found.group(1)) if found else counts[retries]
+    assert documented == RETRY_BUDGET
+    assert set(RETRY_BUDGET) | {"gate"} == set(enums.values("step_type"))

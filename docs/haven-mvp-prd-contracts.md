@@ -2,8 +2,8 @@
 
 > [haven-mvp-prd.md](haven-mvp-prd.md)의 짝 문서. Enum, 상태 전이, 파일 구조, 해시 규격, 계산 공식의 원본이다.
 > **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
-> **잠금에서 뺀 것 (미확정)**: ① C.1의 "사유 없는 `blocked`는 실행을 `interrupted`로 기록" (실행 상태 전이는 m1-runner가 정한다). ② B절 채팅 3축의 "프로젝트 축은 `ThreadLink`" (대안 미검증). 저장 형식은 어느 쪽으로도 갈 수 있게 뒀다: 스레드 연결은 프로젝트별 로그의 `thread.linked` 줄이라 프로젝트가 줄에 따로 적히지 않고, 실행 상태는 이 노드의 로그·인덱스에 없다.
-> **문장으로만 정해진 것**: REST 경로(F절), C.1·C.4·C.5의 표, I·K·L절은 그것을 읽는 코드가 아직 없어 테스트로 묶이지 않았다. 만드는 노드(m1-runner, m2 이후)가 같은 방식으로 묶는다.
+> **잠금 추가 (M1 실행기, 2026-12-12)**: 실행 전이 표·원인·사유 Enum·재시도 예산(C.4), 플레이북 목록(C.5), REST 경로(F절의 "M1 경로와 페이로드" 표), 계산기 목록(L절)도 같은 방식으로 묶였다(`test_appendix_lock.py`, `test_rest_api.py`, `test_calc.py`). 미확정이던 2건은 실제 Hermes에서 확인해 확정했다(`scripts/e2e-kanban.sh`): ① 사유 없는 `blocked`(Hermes가 포기한 카드)는 실행을 `interrupted`로 옮긴다(C.1, C.4의 끊김 판정). ② 채팅의 프로젝트 축은 `ThreadLink`다(B절).
+> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절, L절의 M3 이후 계산기는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -350,7 +350,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 도구 | 쓰는 에이전트 | 하는 일 |
 |---|---|---|
-| `haven_start` | CMO | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
+| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
 | `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다 |
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록 |
@@ -361,7 +361,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
-| MVP 기본 차단 | `delegate_task`, `cronjob_manage`, `skill_manage`, `memory` | 도구셋 `delegation`, `cronjob`, `memory`를 끈다. `skills` 도구셋은 읽기 도구가 함께 있어 끄지 않고 훅만 막는다 |
+| MVP 기본 차단 | `delegate_task`, `cronjob_manage`, `skill_manage`, `memory`, `kanban_create` | 도구셋 `delegation`, `cronjob`, `memory`를 끈다. `skills`·`kanban` 도구셋은 필요한 도구가 함께 있어 끄지 않고 훅만 막는다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이라 위임과 같이 막는다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
+| Hermes 데스크톱 도구 (앱 채팅 세션 `source=gui`에 Hermes가 넣는다) | 도구셋 `project`(`desktop_project`), `catalog`(`manage_catalog`), `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구 전부 | `project`, `catalog`는 끈다. `desktop_ui`는 Hermes가 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다 |
 | Haven 실행이 실린 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다(Haven이 대신 부른다, C.1). Haven 실행이 아닌 카드의 작업자는 평소대로 쓴다 |
 
 위임은 `haven_start` 하나로 한다: CMO가 실행을 만들면 담당 에이전트의 칸반 카드가 생기고 Hermes 디스패처가 그 에이전트를 띄운다. Hermes의 `delegate_task`는 Haven 실행 밖에서 하위 에이전트를 만들어 계약 검사와 승인을 비켜 가므로 쓰지 않는다.

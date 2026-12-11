@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from conftest import read_log
 
-from haven_marketing import BLOCKED_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, hermes_host
+from haven_marketing import BLOCKED_TOOLS, GUARDED_TOOLSETS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, hermes_host
 from haven_marketing.hooks.tool_guard import make_tool_guard
 from haven_marketing.roster import load_roster
 from haven_marketing.runner import engine
@@ -88,6 +88,11 @@ def test_the_plugin_registers_the_guard_for_every_locked_and_blocked_tool_and_lo
     assert {"terminal", "execute_code", "write_file", "patch"} <= set(locked)
     for tool in (*locked, *BLOCKED_TOOLS):
         assert guard(tool_name=tool, args={}, session_id="s1")["action"] == "block", tool
+    # 앱 채팅 세션에 Hermes가 넣는 데스크톱 도구(끌 수 없는 desktop_ui 포함)와 다른 프로필에게 카드를 맡기는 길도 막힌다.
+    assert {"read_terminal", "close_terminal", "desktop_project", "manage_catalog"} <= hermes_host.tool_names(GUARDED_TOOLSETS)
+    for tool in ("read_terminal", "close_terminal", "read_window_below", "desktop_project", "manage_catalog", "kanban_create"):
+        assert guard(tool_name=tool, args={}, session_id="s1")["action"] == "block", tool
+    assert guard(tool_name="kanban_show", args={}) is None and guard(tool_name="skill_view", args={}) is None
     assert guard(tool_name="kanban_complete", args={}) is None  # Haven 실행이 아닌 카드의 작업자는 평소대로 닫는다
 
     started = engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)

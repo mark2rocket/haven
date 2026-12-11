@@ -6,7 +6,7 @@ Hermes는 plugin.yaml 의 requires_hermes 를 로드 전에 직접 검사한다.
 """
 from __future__ import annotations
 
-from . import LOCKED_TOOLSETS, hermes_host, manifest
+from . import GUARDED_TOOLSETS, hermes_host, manifest
 
 # 플러그인이 ctx 에서 쓰는 등록 함수. 하나라도 없으면 에이전트 표면을 올리지 않는다.
 REQUIRED_CONTEXT_METHODS = ("register_tool", "register_hook", "register_cli_command", "dispatch_tool",
@@ -48,7 +48,7 @@ def problems(ctx=None, version: hermes_host.HermesVersion | None = None) -> list
         if missing:
             found.append(f"Hermes 플러그인 API에 없는 함수: {', '.join(missing)}")
     try:
-        hermes_host.tool_names(LOCKED_TOOLSETS)
+        hermes_host.tool_names(GUARDED_TOOLSETS)
     except Exception as error:  # 도구셋 이름이 바뀌면 차단 훅이 헛돈다
         found.append(f"금지 도구셋을 Hermes에서 찾지 못했다: {error}")
     return found
