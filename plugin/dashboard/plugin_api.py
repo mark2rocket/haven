@@ -13,96 +13,31 @@ import logging
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Request, WebSocket, WebSocketDisconnect
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
-from fastapi.routing import APIRoute
+from fastapi import Body, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 
 _PLUGIN_DIR = str(Path(__file__).resolve().parent.parent)
 if _PLUGIN_DIR not in sys.path:
     sys.path.insert(0, _PLUGIN_DIR)
 
 from haven_marketing import (  # noqa: E402
-    PLUGIN_NAME, calc, compat, enums, event_stream, exports, hermes_host, manifest, playbooks, settings,
+    PLUGIN_NAME, calc, compat, enums, event_stream, exports, hermes_host, manifest, playbooks, rest, settings,
 )
 from haven_marketing.approvals import cards, drift  # noqa: E402
-from haven_marketing.contracts import artifact_types, changes, naming_infer, store  # noqa: E402
+from haven_marketing.contracts import changes, naming_infer, store  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
 from haven_marketing.runner import engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
-from haven_marketing.state import layout, log, projects, versions  # noqa: E402
+from haven_marketing.state import layout, projects, versions  # noqa: E402
 from haven_marketing.state.workspace import Ctx, StateError, Workspace  # noqa: E402
+
+USER = rest.USER
 
 logger = logging.getLogger("haven_marketing")
 
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
-USER = Ctx(actor="user")
-
-
-def _board() -> hermes_host.KanbanBoard:
-    """작업자 밖에서 쓰는 칸반(카드 풀기·닫기·상태 읽기)."""
-    return hermes_host.KanbanBoard()
-
-
-def _error(status: int, message: str, **more) -> JSONResponse:
-    return JSONResponse({"error": message, **more}, status_code=status)
-
-
-class BadRequest(ValueError):
-    """형식이 틀린 요청(400)."""
-
-
-def _refusal(error: Exception) -> JSONResponse:
-    """코어의 거부와 틀린 요청을 HTTP 응답으로 바꾼다. 본문은 언제나 `{ "error": 사유, … }` 다(부록 F)."""
-    if isinstance(error, RequestValidationError):  # 깨진 JSON, 객체가 아닌 본문, 숫자가 아닌 버전 번호
-        where = "; ".join(f"{'/'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors())
-        return _error(400, f"요청의 형식이 맞지 않는다 ({where})")
-    if isinstance(error, artifact_types.ContractViolation):
-        return _error(422, str(error), violations=error.violations)
-    if isinstance(error, (store.ContractError, calc.CalcError)):
-        return _error(422, str(error), problems=error.problems)
-    if isinstance(error, StateError):  # RunError 포함
-        return _error(404 if str(error).startswith("없는 ") else 409, str(error))
-    if isinstance(error, ValueError):  # 형식이 맞지 않는 ID·본문
-        return _error(400, str(error))
-    if isinstance(error, hermes_host.KanbanError):
-        return _error(409, str(error))
-    if isinstance(error, log.LogCorrupt):
-        return _error(500, str(error))
-    # 그 밖은 Haven 쪽의 오류다. 틀린 요청(400)으로 바꾸지 않는다.
-    logger.exception("Haven REST 처리 중 오류", exc_info=error)
-    return _error(500, f"Haven 내부 오류: {type(error).__name__}")
-
-
-class HavenRoute(APIRoute):
-    """모든 경로의 실패를 한 곳에서 `{ "error" }` 로 바꾼다. 요청 검증은 처리 함수보다 먼저 일어나므로 경로에서 잡는다."""
-
-    def get_route_handler(self):
-        handle = super().get_route_handler()
-
-        async def handler(request: Request):
-            try:
-                return await handle(request)
-            except Exception as error:
-                return _refusal(error)
-
-        return handler
-
-
-router = APIRouter(route_class=HavenRoute)
-
-
-class _Object(dict):
-    def __missing__(self, key: str):
-        raise BadRequest(f"본문에 빠진 항목: {key}")
-
-
-def _object(body: object) -> dict:
-    """본문 객체. 없는 항목을 읽으면 틀린 요청(400)이다."""
-    if not isinstance(body, dict):
-        raise BadRequest("본문은 JSON 객체여야 한다")
-    return _Object(body)
+router = rest.new_router()
 
 
 # ---- 상태, Enum, 플레이북 ----
@@ -143,7 +78,7 @@ def list_projects():
 
 @router.post("/projects")
 def create_project(body: dict = Body(...)):
-    body = _object(body)
+    body = rest.as_object(body)
     options = {key: body[key] for key in ("market", "currency", "timezone") if key in body}
     return projects.create(body["slug"], body["name"], USER, **options)
 
@@ -155,9 +90,9 @@ def get_project(project_id: str):
 
 @router.patch("/projects/{project_id}")
 def update_project(project_id: str, body: dict = Body(...)):
-    body = _object(body)
+    body = rest.as_object(body)
     if "settings" in body:
-        settings.check_response_format(_object(body["settings"]).get("response_format", {}), partial=True)
+        settings.check_response_format(rest.as_object(body["settings"]).get("response_format", {}), partial=True)
     return projects.update(project_id, body, USER)
 
 
@@ -170,23 +105,23 @@ def list_threads(project_id: str):
 @router.post("/projects/{project_id}/threads")
 def link_thread(project_id: str, body: dict = Body(...)):
     """화면이 프로젝트 안에서 만든 채팅 세션을 그 프로젝트(와 보고 있던 산출물 버전)에 잇는다."""
-    body = _object(body)
+    body = rest.as_object(body)
     projects.load(project_id)
     session_id, artifact_id, version = body["session_id"], body.get("artifact_id"), body.get("version")
     if not isinstance(session_id, str) or not session_id:
-        raise BadRequest("session_id 가 비었다")
+        raise rest.BadRequest("session_id 가 비었다")
     agent = body.get("agent")
     if agent is not None:
         roster = load_roster()
         known = {entry.id: entry.profile for entry in roster.agents} | {entry.profile: entry.profile for entry in roster.agents}
         if not isinstance(agent, str) or agent not in known:
-            raise BadRequest(f"로스터에 없는 에이전트: {agent!r}")
+            raise rest.BadRequest(f"로스터에 없는 에이전트: {agent!r}")
         agent = known[agent]
     if artifact_id is None and version is not None:
-        raise BadRequest("version 은 artifact_id 와 함께 준다")
+        raise rest.BadRequest("version 은 artifact_id 와 함께 준다")
     if artifact_id is not None:
         if version is not None and (type(version) is not int or version < 1):
-            raise BadRequest("version 은 1 이상의 정수여야 한다")
+            raise rest.BadRequest("version 은 1 이상의 정수여야 한다")
         found = versions.get(Workspace(project_id), layout.check_id(artifact_id, "산출물 ID"), version)
         version = found["version"]  # 버전을 주지 않으면 지금 유효 버전에 잇는다
     events = threads.link(project_id, session_id, Ctx(actor="user", agent=agent), artifact_id=artifact_id, version=version)
@@ -235,7 +170,7 @@ def mark_read(artifact_id: str, version: int):
 
 @router.post("/artifacts/{artifact_id}/archive")
 def archive(artifact_id: str, body: dict = Body(default={})):
-    archived = _object(body).get("archived", True)
+    archived = rest.as_object(body).get("archived", True)
     if not isinstance(archived, bool):
         raise ValueError("archived 는 true 또는 false 여야 한다")
     return versions.set_archived(Workspace(projects.owner_of("artifact", artifact_id)), USER, artifact_id, archived)
@@ -247,11 +182,11 @@ def archive(artifact_id: str, body: dict = Body(default={})):
 @router.post("/runs")
 def start_run(body: dict = Body(...)):
     """화면에서 시작한 실행(인자만으로). 담당 에이전트의 칸반 카드에 실린다."""
-    body = _object(body)
+    body = rest.as_object(body)
     playbook = playbooks.find(body["playbook"])
     assignee = load_roster().by_id(playbook.agent).profile if playbook else None
     return engine.start(body["playbook"], body["project"], body.get("args") or {}, engine.USER,
-                        origin=enums.require("origin", body.get("origin", "user")), board=_board(), assignee=assignee)
+                        origin=enums.require("origin", body.get("origin", "user")), board=rest.board(), assignee=assignee)
 
 
 @router.get("/projects/{project_id}/runs")
@@ -263,29 +198,29 @@ def list_runs(project_id: str):
 @router.get("/runs/{run_id}")
 def get_run(run_id: str):
     project = engine.locate(run_id)
-    reconcile(_board())
+    reconcile(rest.board())
     return engine.get(project, run_id)
 
 
 @router.post("/runs/{run_id}/resume")
 def resume_run(run_id: str, body: dict = Body(default={})):
-    args = _object(body).get("args")
-    return engine.resume(engine.locate(run_id), run_id, _board(), args=None if args is None else _object(args))
+    args = rest.as_object(body).get("args")
+    return engine.resume(engine.locate(run_id), run_id, rest.board(), args=None if args is None else rest.as_object(args))
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(run_id: str):
-    return engine.cancel(engine.locate(run_id), run_id, _board())
+    return engine.cancel(engine.locate(run_id), run_id, rest.board())
 
 
 @router.post("/runs/{run_id}/retry-step")
 def retry_step(run_id: str):
-    return engine.retry_step(engine.locate(run_id), run_id, _board())
+    return engine.retry_step(engine.locate(run_id), run_id, rest.board())
 
 
 @router.post("/runs/{run_id}/skip-step")
 def skip_step(run_id: str):
-    return engine.skip_step(engine.locate(run_id), run_id, _board())
+    return engine.skip_step(engine.locate(run_id), run_id, rest.board())
 
 
 # ---- 인박스와 승인 ----
@@ -295,13 +230,13 @@ def skip_step(run_id: str):
 def get_inbox(project: str | None = None):
     if project is not None:
         projects.load(project)
-    reconcile(_board())
+    reconcile(rest.board())
     return {"items": inbox.items(project)}
 
 
 def _decided(project: str, approval_id: str, result: dict) -> dict:
     """결정 뒤에 그 카드를 기다리던 실행을 잇는다. 응답의 `run` 이 그 실행의 지금 상태다(없으면 null)."""
-    return {**result, "run": engine.after_decision(project, approval_id, _board())}
+    return {**result, "run": engine.after_decision(project, approval_id, rest.board())}
 
 
 @router.get("/approvals/{approval_id}")
@@ -323,7 +258,7 @@ def approve(approval_id: str):
 @router.post("/approvals/{approval_id}/request-changes")
 def request_changes(approval_id: str, body: dict = Body(...)):
     project = projects.owner_of("approval", approval_id)
-    return _decided(project, approval_id, cards.request_changes(Workspace(project), USER, approval_id, _object(body)["comment"]))
+    return _decided(project, approval_id, cards.request_changes(Workspace(project), USER, approval_id, rest.as_object(body)["comment"]))
 
 
 @router.post("/approvals/{approval_id}/approve-drifted")
@@ -334,12 +269,12 @@ def approve_drifted(approval_id: str):
 
 @router.post("/approvals/batch/{batch_id}/approve")
 def approve_batch(batch_id: str, body: dict = Body(...)):
-    approval_ids = _object(body)["approval_ids"]
+    approval_ids = rest.as_object(body)["approval_ids"]
     if not isinstance(approval_ids, list) or not approval_ids:
         raise ValueError("approval_ids 는 승인할 카드 ID 의 목록이어야 한다")
     project = projects.owner_of("approval", approval_ids[0])
     result = cards.approve_batch(Workspace(project), USER, batch_id, approval_ids)
-    runs = [engine.after_decision(project, approval_id, _board()) for approval_id in approval_ids]
+    runs = [engine.after_decision(project, approval_id, rest.board()) for approval_id in approval_ids]
     return {**result, "runs": [run for run in runs if run is not None]}
 
 
@@ -348,7 +283,7 @@ def approve_batch(batch_id: str, body: dict = Body(...)):
 
 @router.post("/projects/{project_id}/exports")
 def export_version(project_id: str, body: dict = Body(...)):
-    body = _object(body)
+    body = rest.as_object(body)
     return exports.export(project_id, body["artifact_id"], USER, version=body.get("version"), format=body.get("format", "csv"))
 
 
@@ -371,7 +306,7 @@ def download_export(project_id: str, file: str):
 @router.post("/contracts/naming/infer")
 def infer_naming(body: dict = Body(...)):
     """예시 이름에서 네이밍 규칙을 추론한다. 저장하지 않는다: 화면이 보여 주고 사용자가 확인한 뒤 PUT 한다."""
-    body = _object(body)
+    body = rest.as_object(body)
     examples = body.get("examples")
     if examples is None:
         examples = naming_infer.parse_examples(body["text"])
@@ -395,13 +330,13 @@ def get_contract(name: str, project: str | None = None):
 
 @router.put("/contracts/{name}")
 def put_contract(name: str, body: dict = Body(...), project: str | None = None):
-    body = _object(body)
+    body = rest.as_object(body)
     return changes.put(name, body["content"], USER, project=project, expected_version=body.get("expected_version"))
 
 
 @router.post("/contracts/{name}/vocab")
 def add_vocab(name: str, body: dict = Body(...), project: str | None = None):
-    body = _object(body)
+    body = rest.as_object(body)
     return changes.add_vocab(name, body["table"], body["code"], USER, project=project, label=body.get("label"))
 
 
@@ -447,7 +382,7 @@ def list_calculators() -> dict:
 
 @router.post("/calc/{calculator_id}")
 def run_calculator(calculator_id: str, body: dict = Body(...)):
-    body = _object(body)
+    body = rest.as_object(body)
     project = body.get("project")
     if project is not None:
         projects.load(project)

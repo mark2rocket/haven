@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from haven_marketing import enums, hermes_host, playbooks
+from haven_marketing import enums, hermes_host, playbooks, rest
 from haven_marketing.approvals import cards
 from haven_marketing.runner import engine
 from haven_marketing.state import layout, versions
@@ -35,7 +35,7 @@ def module(hermes, board, monkeypatch):
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
     monkeypatch.setattr(loaded, "EVENT_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(loaded, "_board", lambda: board)
+    monkeypatch.setattr(rest, "board", lambda: board)
     return loaded
 
 
