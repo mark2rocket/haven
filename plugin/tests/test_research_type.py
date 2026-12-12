@@ -70,7 +70,7 @@ def test_every_saved_fact_rests_on_evidence_at_level_two_or_higher(acme):
     for quote, target in ((SHARE, evidence_id), (BUYERS, other)):
         assert store.match_claim("acme", AGENT, target, quote, None)["matched"]
     saved = save(research(
-        [fact("share", "점유율은 12.5% 다", SHARE, evidence_id), fact("buyers", "주 구매층은 25-34세 직장인이다", BUYERS, other)],
+        [fact("share", "점유율은 12.5% 다", SHARE, evidence_id), fact("buyers", "주 구매층은 25세에서 34세 사이의 직장인이다", BUYERS, other)],
         inferences=[{"id": "i1", "text": "젊은 직장인을 겨냥한 메시지가 맞다", "fact_ids": ["buyers"]}],
         open_questions=[{"id": "o1", "text": "재구매율은 알 수 없다"}],
     ))

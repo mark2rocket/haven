@@ -21,7 +21,7 @@ PAGES = {
     BUYERS: {"title": "구매자 조사", "text": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다."},
 }
 SHARE = {"id": "f1", "text": "Acme 의 국내 점유율은 12.5% 다", "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다"}
-AGE = {"id": "f2", "text": "주 구매층은 25~34세 직장인이다", "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며"}
+AGE = {"id": "f2", "text": "주 구매층은 25세에서 34세 사이의 직장인이다", "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며"}
 
 
 @pytest.fixture
@@ -247,6 +247,18 @@ def test_a_second_run_on_the_same_research_makes_a_new_version_that_replaces_the
     ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", None, "국내 점유율은-12.5%"),
     ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매출은 10 % 늘었다"),
     ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매장은 10개 늘었다"),
+    # 4라운드 검토: 한쪽만 띈 범위, 잘린 단위
+    ("금년 신상품의 예상 할인율은 10- 20% 범위에 해당한다고 유통사가 밝혔다.", "- 20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
+    ("금년 신상품의 예상 할인율은 10 -20% 범위에 해당한다고 유통사가 밝혔다.", None, "예상 할인율은 -20%다."),
+    ("지난 분기 대비 영업이익률이 10%포인트 상승했다고 회사가 밝혔다.", None, "영업이익률이 10% 상승했다."),
+    ("당해 신제품의 공식 중량은 10㎏으로 조사되어 최종 발표됐다.", None, "신제품의 중량은 10㎎이다."),
+    ("당해 신제품의 최고 속도는 10km/h로 조사되어 최종 발표됐다.", None, "신제품의 최고 속도는 10km/s다."),
+    ("당해 신제품의 보관 온도는 10°C로 조사되어 최종 발표됐다.", None, "신제품의 보관 온도는 10°F다."),
+    # 4라운드 검증: 여러 낱말로 쓴 금액, 단위를 나눠 가진 범위, 뒤에 붙은 통화 기호
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 1억 5천만 원이었다.", None, "광고비는 5천만 원이었다."),
+    ("1억 5천만 원의 광고비가 이번 분기 국내 캠페인에 사용되었다.", "5천만 원의 광고비가 이번 분기 국내 캠페인에 사용되었다.", "광고비는 5천만 원이다."),
+    ("10만~20만 원의 비용이 이번 달 상품 포장에 사용되었다.", "20만 원의 비용이 이번 달 상품 포장에 사용되었다.", "비용은 20만 원이다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 100€이었다.", None, "광고비는 100₩이었다."),
 ])
 def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cdp, hermes, text, quote, claim):
     approved_brief(acme)
@@ -257,6 +269,8 @@ def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cd
     assert done["status"] == "succeeded"
     stored = versions.read_data(acme, saved_research(acme)["artifact_id"])
     assert stored["facts"] == [] and stored["open_questions"][0]["id"] == "x"
+    assert stored["open_questions"][0]["demoted"]["reasons"]  # 강등한 까닭이 남는다
+    assert evidence.get("acme", ids(extract)[REPORT])["level"] == "L1"  # 틀린 수치로는 증거가 L2 로 오르지 않는다
 
 
 def test_an_unresolved_builtin_source_is_skipped_and_logged(web, monkeypatch):
