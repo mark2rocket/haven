@@ -80,9 +80,11 @@ home="$HERMES_HOME/profiles/haven-analyst"
 for toolset in terminal code_execution file browser web delegation; do
     disabled_toolsets haven-analyst | grep -q -- "- $toolset" || fail "새 프로필에서 $toolset 이 꺼지지 않았다"
 done
-python3 - "$HAVEN_HOME/state.json" <<'PY' || fail "설치 기록에 새 프로필이 없다"
-import json, sys
-assert json.load(open(sys.argv[1], encoding="utf-8"))["profiles"]["haven-analyst"] == {"created": True}
+python3 - "$HAVEN_HOME/state.json" "$home" <<'PY' || fail "설치 기록에 새 프로필과 그 폴더의 식별자가 없다"
+import json, os, sys
+entry = json.load(open(sys.argv[1], encoding="utf-8"))["profiles"]["haven-analyst"]
+folder = os.lstat(sys.argv[2])
+assert entry["created"] is True and entry["directory"][:2] == [folder.st_dev, folder.st_ino], entry
 PY
 [ ! -e "$HOME/.local/bin/haven-analyst" ] || fail "HERMES_HOME 밖에 래퍼가 생겼다"
 hermes haven doctor >/dev/null || fail "doctor 가 새 프로필을 통과시키지 않는다"
