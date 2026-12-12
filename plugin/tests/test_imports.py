@@ -108,6 +108,15 @@ def test_columns_are_mapped_by_request_then_preset_then_name(acme):
     assert where(refused(own, mapping={"date": "날짜", "channel": "매체", "spend": "비용", "conversions": "전환"})) == [
         (2, "channel", "vocab")]
 
+    # 프리셋이 맞지 않는 파일: 미리보기는 오류가 아니라 채울 열을 돌려주고(매핑 화면), 사용자가 매핑하면 끝까지 간다.
+    other = "Reporting date,Cost,Purchases\n2026-11-01,1000,2\n"
+    unmatched = imports.run("acme", body(other, preset="meta", dry_run=True), USER)
+    assert (unmatched["missing"], unmatched["mapping"], unmatched["preview"]) == (["date", "spend"], {"conversions": "Purchases"}, [])
+    assert unmatched["unmapped"] == ["Reporting date", "Cost"] and unmatched["rows"] == 1 and with_preset["missing"] == []
+    assert where(refused(other, preset="meta")) == [(1, "date", "missing_column"), (1, "spend", "missing_column")]
+    finished = imports.run("acme", body(other, preset="meta", mapping={"date": "Reporting date", "spend": "Cost"}), USER)
+    assert finished["evidence_id"] and finished["preview"][0]["channel"] == "meta"
+
     with pytest.raises(ValueError, match="없는 프리셋"):
         imports.run("acme", body(exported, preset="tiktok"), USER)
     with pytest.raises(ValueError, match="표준 열이 아니다"):

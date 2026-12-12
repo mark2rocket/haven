@@ -337,9 +337,16 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     channels = sorted(store.load(project).get("channel_vocab")["channels"])
     cells = _Cells(channels, channel_map)
     spec = COLUMNS[kind]
-    for column, (_, required) in spec.items():
-        if required and column not in mapping and column not in constants:
-            cells.fail(1, column, "missing_column", f"필수 열이 없다: {column}. 원본 열을 이 표준 열에 매핑한다", allowed=header)
+    missing = [column for column, (_, required) in spec.items() if required and column not in mapping and column not in constants]
+    unmapped = [name for name in header if name not in mapping.values()]
+    if missing and body.get("dry_run"):
+        # 프리셋이나 열 이름이 맞지 않은 것은 오류가 아니다: 매핑 화면이 채울 것을 돌려준다(줄은 아직 읽지 않는다).
+        return {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
+                "constants": constants, "channel_map": channel_map, "rows": len(lines), "rounded": 0, "warnings": [], "summary": {},
+                "rounded_cells": [], "dry_run": True, "unmapped": unmapped, "missing": missing, "preview": [], "evidence_id": None,
+                "level": None, "events": []}
+    for column in missing:
+        cells.fail(1, column, "missing_column", f"필수 열이 없다: {column}. 원본 열을 이 표준 열에 매핑한다", allowed=header)
     position = {column: header.index(source) for column, source in mapping.items()}
     rows = []
     for line, values in lines:
@@ -366,8 +373,7 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     details = {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
                "constants": constants, "channel_map": channel_map, "rows": len(rows), "rounded": cells.rounded_count,
                "warnings": warnings, "summary": summary}  # 수는 정수뿐이다(증거의 해시에 든다)
-    reply = {**details, "rounded_cells": cells.rounded, "dry_run": bool(body.get("dry_run")),
-             "unmapped": [name for name in header if name not in mapping.values()],
+    reply = {**details, "rounded_cells": cells.rounded, "dry_run": bool(body.get("dry_run")), "unmapped": unmapped, "missing": [],
              "preview": rows[:PREVIEW_ROWS], "evidence_id": None, "level": None, "events": []}
     if reply["dry_run"]:
         return reply
