@@ -9,7 +9,8 @@ import copy
 import re
 
 import pytest
-from conftest import approved_strategy, plan_answer, read_log, waiting_plan
+from conftest import read_log
+from planning import approved_strategy, plan_answer, waiting_plan
 
 from haven_marketing import imports, media_plan
 from haven_marketing.approvals import cards

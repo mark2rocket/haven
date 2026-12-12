@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import pytest
-from conftest import approved_brief, approved_strategy, strategy_draft
+from conftest import approved_brief
+from planning import approved_strategy, strategy_draft
 
 from haven_marketing.approvals import cards
 from haven_marketing.contracts import artifact_types

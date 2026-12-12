@@ -7,7 +7,7 @@ from __future__ import annotations
 import base64
 
 import pytest
-from conftest import approved_strategy, plan_answer, waiting_plan
+from planning import approved_strategy, plan_answer, waiting_plan
 from test_mix_plan import changed, nudged, numeric_leaves, plan_of, refusal
 
 from haven_marketing import calc, imports
