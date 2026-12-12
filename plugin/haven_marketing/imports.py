@@ -112,15 +112,49 @@ def _read(text: str) -> tuple[list[str], list[tuple[int, list[str]]]]:
     return header, rows
 
 
-def _mapping(kind: str, header: list[str], body: dict) -> dict[str, str]:
-    """표준 열 → 원본 열. 요청의 매핑이 먼저고, 없는 것은 프리셋의 후보, 그다음은 표준 열과 같은 이름의 열이다."""
-    given = body.get("mapping") or {}
-    preset = body.get("preset")
-    if not isinstance(given, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in given.items()):
-        raise ValueError("mapping 은 { 표준 열: 원본 열 } 이어야 한다")
-    if preset is not None and preset not in presets():
-        raise ValueError(f"없는 프리셋: {preset!r} (쓸 수 있는 것: {', '.join(sorted(presets()))})")
-    by_fold = {name.casefold(): name for name in header}
+def _texts(body: dict, key: str) -> dict[str, str]:
+    """요청의 `{ 글: 글 }` 옵션. 없으면 빈 객체다."""
+    given = body.get(key)
+    if given is None:
+        return {}
+    if not isinstance(given, dict) or not all(isinstance(name, str) and isinstance(value, str) for name, value in given.items()):
+        raise ValueError(f"{key} 는 값이 문자열인 객체여야 한다")
+    return given
+
+
+def _options(kind: str, body: dict) -> dict:
+    """요청의 옵션을 타입까지 확인해 읽는다. 사용자가 정한 것(mapping, constants)이 프리셋보다 먼저다:
+    매핑한 열의 프리셋 상수는 버리고, 요청의 constants 는 비어 있어도 프리셋의 상수를 대신한다."""
+    preset, dry_run = body.get("preset"), body.get("dry_run", False)
+    if preset is not None and (not isinstance(preset, str) or preset not in presets()):
+        raise ValueError(f"없는 프리셋(preset): {preset!r} (쓸 수 있는 것: {', '.join(sorted(presets()))})")
+    if not isinstance(dry_run, bool):
+        raise ValueError("dry_run 은 true 또는 false 다")
+    mapping, channel_map = _texts(body, "mapping"), _texts(body, "channel_map")
+    unknown = sorted(set(mapping) - set(COLUMNS[kind]))
+    if unknown:
+        raise ValueError(f"{kind} 의 표준 열이 아니다: {', '.join(unknown)}")
+    if "constants" in body and body["constants"] is not None:
+        constants = _texts(body, "constants")
+        both = sorted(set(constants) & set(mapping))
+        if both:
+            raise ValueError(f"mapping 과 constants 가 같은 열을 정한다: {', '.join(both)}")
+    else:
+        constants = {column: value for column, value in (presets()[preset]["constants"] if preset else {}).items()
+                     if column not in mapping}
+    if kind != "performance":
+        constants = {}
+    if set(constants) - {"channel"}:
+        raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
+    return {"preset": preset, "dry_run": dry_run, "mapping": mapping, "constants": constants, "channel_map": channel_map}
+
+
+def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | None) -> dict[str, str]:
+    """표준 열 → 원본 열. 요청의 매핑이 먼저고, 없는 것은 프리셋의 후보, 그다음은 표준 열과 같은 이름의 열이다.
+    이름은 대소문자를 가리지 않고 찾는다. 그렇게 보면 같은 열이 둘 이상이면(spend, Spend) 고르지 않는다: 사용자가 정한다."""
+    by_fold: dict[str, list[str]] = {}
+    for name in header:
+        by_fold.setdefault(name.casefold(), []).append(name)
     candidates = presets()[preset]["columns"] if preset else {}
     mapping = {}
     for column in COLUMNS[kind]:
@@ -131,12 +165,11 @@ def _mapping(kind: str, header: list[str], body: dict) -> dict[str, str]:
             mapping[column] = given[column]
             continue
         for candidate in (*candidates.get(column, []), column):
-            if candidate.casefold() in by_fold:
-                mapping[column] = by_fold[candidate.casefold()]
+            found = by_fold.get(candidate.casefold(), [])
+            if found:
+                if len(found) == 1:
+                    mapping[column] = found[0]
                 break
-    unknown = sorted(set(given) - set(COLUMNS[kind]))
-    if unknown:
-        raise ValueError(f"{kind} 의 표준 열이 아니다: {', '.join(unknown)}")
     return mapping
 
 
@@ -155,33 +188,28 @@ def _file_name(name: object) -> str:
 def run(project: str, body: dict, ctx: Ctx) -> dict:
     """파일 하나를 검증한다. `dry_run` 이 아니고 오류가 없으면 증거로 저장한다.
     오류가 있으면 줄 번호·열·사유와 함께 ImportRefused(422)."""
-    projects.load(project)
+    currency = projects.load(project)["currency"]  # 금액 열은 프로젝트 통화다(부록 I). 표에 적어 둔다
     kind = body.get("kind")
     if kind not in KINDS:
         raise ValueError(f"kind 는 {', '.join(KINDS)} 가운데 하나다: {kind!r}")
     file_name = _file_name(body.get("file_name"))
     raw, text, encoding = _decode(body.get("content_base64"))
+    options = _options(kind, body)
+    constants, channel_map, dry_run = options["constants"], options["channel_map"], options["dry_run"]
     header, lines = _read(text)
-    mapping = _mapping(kind, header, body)
-    constants = body.get("constants") or (presets()[body["preset"]]["constants"] if body.get("preset") else {})
-    channel_map = body.get("channel_map") or {}
-    if not isinstance(constants, dict) or not isinstance(channel_map, dict) or not all(
-            isinstance(value, str) for value in (*constants.values(), *channel_map.values())):
-        raise ValueError("constants 와 channel_map 은 값이 문자열인 객체여야 한다")
-    if kind != "performance":
-        constants = {}
-    if set(constants) - {"channel"}:
-        raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
+    mapping = {column: source for column, source in _mapping(kind, header, options["mapping"], options["preset"]).items()
+               if column not in constants}
 
     channels = sorted(store.load(project).get("channel_vocab")["channels"])
     cells = Cells(channels, channel_map)
     spec = COLUMNS[kind]
     missing = [column for column, (_, required) in spec.items() if required and column not in mapping and column not in constants]
     unmapped = [name for name in header if name not in mapping.values()]
-    if missing and body.get("dry_run"):
+    if missing and dry_run:
         # 프리셋이나 열 이름이 맞지 않은 것은 오류가 아니다: 매핑 화면이 채울 것을 돌려준다(줄은 아직 읽지 않는다).
         return {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
-                "constants": constants, "channel_map": channel_map, "rows": len(lines), "rounded": 0, "warnings": [], "summary": {},
+                "constants": constants, "channel_map": channel_map, "currency": currency, "rows": len(lines), "rounded": 0,
+                "warnings": [], "summary": {},
                 "rounded_cells": [], "dry_run": True, "unmapped": unmapped, "missing": missing, "preview": [], "evidence_id": None,
                 "level": None, "events": []}
     for column in missing:
@@ -210,14 +238,15 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
         warnings.append(warn("formula_like", f"수식처럼 시작하는 글이 {cells.formula_like}칸 있다. 글로만 저장한다", cells.formula_like))
 
     details = {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
-               "constants": constants, "channel_map": channel_map, "rows": len(rows), "rounded": cells.rounded_count,
-               "warnings": warnings, "summary": summary}  # 수는 정수뿐이다(증거의 해시에 든다)
-    reply = {**details, "rounded_cells": cells.rounded, "dry_run": bool(body.get("dry_run")), "unmapped": unmapped, "missing": [],
+               "constants": constants, "channel_map": channel_map, "currency": currency, "rows": len(rows),
+               "rounded": cells.rounded_count, "warnings": warnings, "summary": summary}  # 수는 정수뿐이다(증거의 해시에 든다)
+    reply = {**details, "rounded_cells": cells.rounded, "dry_run": dry_run, "unmapped": unmapped, "missing": [],
              "preview": rows[:PREVIEW_ROWS], "evidence_id": None, "level": None, "events": []}
     if reply["dry_run"]:
         return reply
     saved = evidence.save_import(project, ctx, file_name=file_name, source=raw, details=details,
-                                 table={"kind": kind, "columns": list(spec), "rows": rows, "rounded_cells": cells.rounded})
+                                 table={"kind": kind, "currency": currency, "columns": list(spec), "rows": rows,
+                                        "rounded_cells": cells.rounded})
     return {**reply, "evidence_id": saved["evidence_id"], "level": saved["level"], "events": saved["events"]}
 
 
@@ -239,7 +268,8 @@ def list_all(project: str) -> list[dict]:
             continue
         details = evidence.get(project, row["id"])["meta"].get("import") or {}
         found.append({"evidence_id": row["id"], "level": row["level"], "captured_at": row["captured_at"],
-                      **{key: details.get(key) for key in ("kind", "file_name", "rows", "bytes", "rounded", "warnings", "summary")}})
+                      **{key: details.get(key) for key in ("kind", "file_name", "currency", "rows", "bytes", "rounded", "warnings",
+                                                           "summary")}})
     return found
 
 
