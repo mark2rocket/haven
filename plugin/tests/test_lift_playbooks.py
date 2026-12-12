@@ -45,7 +45,7 @@ def geo_csv(test_post=(60, 62, 58, 60), control_post=(50, 52, 48, 50), days: int
 
 
 def imported(text: str, kind: str) -> str:
-    body = {"kind": kind, "file_name": "lift.csv", "content_base64": base64.b64encode(text.encode()).decode()}
+    body = {"kind": kind, "file_name": "lift.csv", "content_base64": base64.b64encode(text.encode()).decode(), "currency": "KRW"}
     return imports.run("acme", body, USER)["evidence_id"]
 
 

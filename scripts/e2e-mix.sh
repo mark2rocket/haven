@@ -44,7 +44,8 @@ refused() { "$@" || true; }
 import_csv() {
     api POST "/projects/$project/imports" "$(python3 -c '
 import base64, json, sys
-print(json.dumps({"kind": sys.argv[1], "file_name": "e2e.csv", "content_base64": base64.b64encode(sys.argv[2].encode()).decode()}))' "$1" "$2")"
+print(json.dumps({"kind": sys.argv[1], "file_name": "e2e.csv", "currency": "KRW",
+                  "content_base64": base64.b64encode(sys.argv[2].encode()).decode()}))' "$1" "$2")"
 }
 model_calls() { [ -s "$log" ] && wc -l <"$log" | tr -d ' ' || echo 0; }
 ask() { require_gateway; hermes -p "$1" chat -q "$2" --oneshot -Q; }

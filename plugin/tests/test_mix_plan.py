@@ -69,7 +69,7 @@ def rejected(answer: dict, **args) -> list[tuple[str, str]]:
 
 
 def imported_performance() -> str:
-    body = {"kind": "performance", "file_name": "perf.csv", "content_base64": base64.b64encode(PERFORMANCE.encode()).decode()}
+    body = {"kind": "performance", "file_name": "perf.csv", "content_base64": base64.b64encode(PERFORMANCE.encode()).decode(), "currency": "KRW"}
     return imports.run("acme", body, USER)["evidence_id"]
 
 

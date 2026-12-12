@@ -44,7 +44,7 @@ def geo_csv(geos: int = 4, pre_days: int = 2, post_days: int = 2, conversions: i
 
 def body(text: str | bytes, kind: str = "performance", **more) -> dict:
     raw = text if isinstance(text, bytes) else text.encode("utf-8")
-    return {"kind": kind, "file_name": "export.csv", "content_base64": base64.b64encode(raw).decode("ascii"), **more}
+    return {"kind": kind, "file_name": "export.csv", "content_base64": base64.b64encode(raw).decode("ascii"), "currency": "KRW", **more}
 
 
 def refused(text: str | bytes, kind: str = "performance", **more) -> list[dict]:
@@ -342,7 +342,7 @@ def test_the_import_routes_answer_with_the_keys_the_appendix_lists(api, acme):
         required, optional = _keys(re.match(r"`(\{.*?\})`", rows[key]).group(1))
         assert required <= set(actual) <= required | optional, (key, sorted(set(actual) ^ required))
     request_keys = _keys(re.search(r"\| `POST /projects/\{id\}/imports` \| `(\{[^`]*\})`", _table_text()).group(1))
-    assert request_keys == ({"kind", "file_name", "content_base64"}, {"mapping", "preset", "constants", "channel_map", "dry_run"})
+    assert request_keys == ({"kind", "file_name", "content_base64", "currency"}, {"mapping", "preset", "constants", "channel_map", "dry_run"})
     listed_keys, _ = _keys(re.search(r"imports\[(\{[^}]*\})\]", rows[("GET", "/projects/{}/imports")]).group(1))
     assert set(listed["imports"][0]) == listed_keys
     assert set(listed["columns"]) == set(imports.KINDS) and listed["columns"]["performance"][0] == {"name": "date", "type": "date", "required": True}

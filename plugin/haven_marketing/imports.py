@@ -20,7 +20,7 @@ from pathlib import Path
 from .calc.mix import MAX_ROWS  # 데이터 줄의 상한은 계산기 입력의 상한과 같다
 from .contracts import artifact_types, store
 from .evidence import store as evidence
-from .import_checks import CHECKS, Cells, problem, stated_currencies, warn
+from .import_checks import CHECKS, Cells, fold, problem, stated_currencies, warn
 from .state import projects
 from .state.workspace import Ctx, StateError, Workspace
 
@@ -144,13 +144,17 @@ def _options(kind: str, body: dict) -> dict:
             raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
     elif preset and kind == "performance":
         preset_constants = presets()[preset]["constants"]
+    confirmed = body.get("currency")
+    if not isinstance(confirmed, str) or re.fullmatch(r"[A-Z]{3}", confirmed) is None:
+        # 통화의 보증은 사용자의 확인이다(부록 I): 매핑 화면에서 확인한 그 파일의 금액 통화를 요청마다 받는다.
+        raise ValueError("currency 가 없다: 이 파일의 금액이 어느 통화인지 사용자가 확인한 ISO 4217 코드(대문자 세 글자)를 준다")
     return {"preset": preset, "dry_run": dry_run, "mapping": mapping, "constants": constants, "preset_constants": preset_constants,
-            "channel_map": channel_map}
+            "channel_map": channel_map, "currency": confirmed}
 
 
 def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | None) -> tuple[dict[str, str], dict[str, list[str]]]:
     """(표준 열 → 원본 열, 고르지 못한 표준 열 → 그 후보들). 요청의 매핑이 먼저다. 없는 것은 프리셋의 후보 이름들과 표준 열의 이름으로
-    찾는다(대소문자 무시). 그렇게 찾은 원본 열이 하나일 때만 고른다: 둘 이상이면(`spend` 와 `Spend`, `Results` 와 `Purchases`)
+    찾는다(`fold`: 호환 정규화와 대소문자 무시). 그렇게 찾은 원본 열이 하나일 때만 고른다: 둘 이상이면(`spend` 와 `Spend`, `Results` 와 `Purchases`)
     없는 열이 아니라 사용자가 정할 열이다."""
     candidates = presets()[preset]["columns"] if preset else {}
     mapping, unclear = {}, {}
@@ -161,8 +165,8 @@ def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | 
                                               given[column], allowed=header)])
             mapping[column] = given[column]
             continue
-        wanted = {name.casefold() for name in (*candidates.get(column, []), column)}
-        found = [name for name in header if name.casefold() in wanted]
+        wanted = {fold(name) for name in (*candidates.get(column, []), column)}
+        found = [name for name in header if fold(name) in wanted]
         if len(found) == 1:
             mapping[column] = found[0]
         elif found:
@@ -193,6 +197,10 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     raw, text, encoding = _decode(body.get("content_base64"))
     options = _options(kind, body)
     channel_map, dry_run = options["channel_map"], options["dry_run"]
+    if options["currency"] != currency:  # 환산하지 않는다. 미리보기도 같다
+        raise ImportRefused([problem(None, None, "currency_mismatch", f"이 파일의 통화({options['currency']})가 프로젝트의 통화({currency})와"
+                                     " 다르다. 금액을 환산하지 않는다: 프로젝트 통화의 파일을 올린다", options["currency"],
+                                     allowed=[currency], field="/currency")])
     header, lines = _read(text)
     mapping, unclear = _mapping(kind, header, options["mapping"], options["preset"])
     if options["constants"] is not None:  # 사용자가 정한 상수: 파일의 같은 열보다 먼저다
@@ -207,7 +215,7 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     cells = Cells(channels, channel_map)
     spec = COLUMNS[kind]
     for column, source in mapping.items():
-        # 금액 열의 이름이 다른 통화를 밝히면 읽지 않는다(환산하지 않는다). 자동으로 찾은 열과 사용자가 매핑한 열, 미리보기가 같다.
+        # 보조 검사: 금액 열의 이름이 다른 통화를 밝히면 사용자의 확인과 어긋난다. 읽지 않는다(찾은 열, 매핑한 열, 미리보기가 같다).
         other = [code for code in stated_currencies(source) if code != currency] if spec[column][0] == "money" else []
         if other:
             cells.fail(1, column, "currency_mismatch", f"열 이름이 밝힌 통화({', '.join(other)})가 프로젝트의 통화({currency})와 다르다."

@@ -40,7 +40,8 @@ WEAK = "group,users,conversions,spend\ntest,2,1,100\ncontrol,2,0,\n"
 
 
 def imported(text: str, kind: str) -> str:
-    body = {"kind": kind, "file_name": "data.csv", "content_base64": base64.b64encode(text.encode()).decode()}
+    body = {"kind": kind, "file_name": "data.csv", "content_base64": base64.b64encode(text.encode()).decode(),
+            "currency": projects.load("acme")["currency"]}  # 사용자가 확인한 통화: 지금의 프로젝트 통화
     return imports.run("acme", body, USER)["evidence_id"]
 
 

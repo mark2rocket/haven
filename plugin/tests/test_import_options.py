@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from test_imports import PERFORMANCE, USER, body, refused, where
+from test_imports import PERFORMANCE, TWO_GROUP, USER, body, geo_csv, refused, where
 
 from haven_marketing import imports
 from haven_marketing.evidence import store as evidence
@@ -87,11 +87,11 @@ def test_a_money_column_named_in_another_currency_is_not_stored_as_the_project_c
     """프로젝트 통화가 USD 인데 금액 열 이름이 KRW 라고 밝힌 파일: 900 원이 900 달러로 저장되지 않는다(환산하지 않는다)."""
     projects.update("acme", {"currency": "USD"}, USER)
     rows = "impressions,clicks,conversions\n2026-01-01,{},1000,10,1\n".format
-    mapped = {"constants": {"channel": "meta"}, "mapping": {"spend": header}}
+    mapped = {"constants": {"channel": "meta"}, "mapping": {"spend": header}, "currency": "USD"}  # 사용자는 달러 파일이라고 확인했다
     # 사용자가 매핑한 열, 그 미리보기, 프리셋이 이름으로 찾은 열(대소문자 무시)이 같다.
     tried = [(f"date,{header}," + rows(900), mapped), (f"date,{header}," + rows(900), {**mapped, "dry_run": True})]
     if header.casefold() == "amount spent (krw)":
-        tried.append((f"Day,{header},Impressions,Link clicks,Purchases\n2026-01-01,900,1000,10,1\n", {"preset": "meta"}))
+        tried.append((f"Day,{header},Impressions,Link clicks,Purchases\n2026-01-01,900,1000,10,1\n", {"preset": "meta", "currency": "USD"}))
     for text, options in tried:
         (problem,) = refused(text, **options)
         assert (problem["line"], problem["column"], problem["kind"], problem["value"], problem["allowed"]) == (
@@ -99,7 +99,7 @@ def test_a_money_column_named_in_another_currency_is_not_stored_as_the_project_c
     assert imports.list_all("acme") == []
     # 같은 통화라고 밝힌 열과, 통화를 밝히지 않은 열은 받는다(뒤의 것은 프로젝트 통화로 본다: 부록 I 의 한계).
     for name in (header.replace("KRW", "USD").replace("krw", "usd"), "Amount spent"):
-        saved = imports.run("acme", body(f"date,{name}," + rows(900), constants={"channel": "meta"}, mapping={"spend": name}), USER)
+        saved = imports.run("acme", body(f"date,{name}," + rows(900), constants={"channel": "meta"}, mapping={"spend": name}, currency="USD"), USER)
         assert (saved["currency"], saved["preview"][0]["spend"]) == ("USD", 900)
 
 
@@ -111,3 +111,36 @@ def test_the_revenue_of_a_lift_file_is_checked_the_same_way(acme):
 def test_a_number_past_the_input_limit_is_refused_with_its_cell(acme):
     for cell in ("60599999999998990", "99999999999999999999.99"):
         assert where(refused(f"date,channel,spend,conversions\n2026-01-01,meta,{cell},1\n")) == [(2, "spend", "format")]
+
+
+def test_a_currency_written_with_look_alike_letters_is_read_the_way_the_mapping_reads_it(acme):
+    """열 이름의 K 가 켈빈 기호(U+212A)여도, 전각 글자여도 통화 코드로 읽는다: 열을 찾는 것과 통화를 찾는 것이 같은 정규화를 쓴다."""
+    projects.update("acme", {"currency": "USD"}, USER)
+    kelvin = "Amount spent (\u212aRW)"
+    exported = f"Day,{kelvin},Impressions,Link clicks,Purchases\n2026-01-01,900,1000,10,1\n"
+    for more in ({}, {"dry_run": True}):  # 프리셋이 `Amount spent (KRW)` 로 알아보고 고른 열이다
+        (problem,) = refused(exported, preset="meta", currency="USD", **more)
+        assert (problem["column"], problem["kind"], problem["value"], problem["allowed"]) == ("spend", "currency_mismatch", kelvin, ["USD"])
+    wide = "지출 (\uff2b\uff32\uff37)"  # 전각 ＫＲＷ
+    own = f"date,channel,{wide},conversions\n2026-01-01,meta,900,1\n"
+    assert where(refused(own, mapping={"spend": wide}, currency="USD")) == [(1, "spend", "currency_mismatch")]
+    assert imports.list_all("acme") == []
+    # 같은 정규화로 열도 찾는다: 전각으로 적은 표준 열 이름은 그 열이다.
+    full = "date,channel,\uff53\uff50\uff45\uff4e\uff44,conversions\n2026-01-01,meta,900,1\n"
+    assert imports.run("acme", body(full, currency="USD", dry_run=True), USER)["mapping"]["spend"] == "\uff53\uff50\uff45\uff4e\uff44"
+
+
+@pytest.mark.parametrize("kind, text", [("performance", PERFORMANCE), ("lift_two_group", TWO_GROUP), ("lift_geo", geo_csv())])
+def test_the_user_confirms_the_currency_of_every_file(acme, api, kind, text):
+    """통화의 보증은 사용자의 확인이다(부록 I): 요청의 `currency` 가 없으면 받지 않고, 프로젝트 통화와 다르면 저장하지 않는다."""
+    confirmed = body(text, kind)
+    assert confirmed["currency"] == "KRW" and api.post("/projects/acme/imports", {**confirmed, "dry_run": True})["currency"] == "KRW"
+    for wrong in ({key: value for key, value in confirmed.items() if key != "currency"}, {**confirmed, "currency": None},
+                  {**confirmed, "currency": "krw"}, {**confirmed, "currency": "KRWW"}, {**confirmed, "currency": 410}):
+        for more in ({}, {"dry_run": True}):
+            assert "currency" in api.post("/projects/acme/imports", {**wrong, **more}, status=400)["error"]
+    for more in ({}, {"dry_run": True}):
+        (problem,) = api.post("/projects/acme/imports", {**confirmed, "currency": "USD", **more}, status=422)["violations"]
+        assert (problem["field"], problem["kind"], problem["value"], problem["allowed"]) == ("/currency", "currency_mismatch", "USD", ["KRW"])
+    assert imports.list_all("acme") == []
+    assert api.post("/projects/acme/imports", confirmed)["evidence_id"]
