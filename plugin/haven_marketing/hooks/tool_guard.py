@@ -27,11 +27,11 @@ def make_tool_guard(
     kanban_terminal_tools: frozenset[str] = frozenset(),
     own_card_tools: frozenset[str] = frozenset(),
     own_card: Callable[[], str | None] = lambda: None,
-    haven_run_task: Callable[[], bool] = lambda: False,
+    cannot_close_card: Callable[[], bool] = lambda: False,
     on_denied: Callable[[str, str, str | None], None] | None = None,
 ) -> Callable[..., dict | None]:
     """standing(프로필): `active` | `disabled`, Haven 프로필이 아니면 None(haven_marketing.agents.standing).
-    haven_run_task: 지금 세션이 Haven 실행이 실린 카드의 작업자인가. own_card: 지금 세션의 작업자가 맡은 카드 ID(없으면 None).
+    cannot_close_card: Haven 실행이거나 현재 담당이 아닌가. own_card: 지금 세션의 작업자가 맡은 카드 ID(없으면 None).
     on_denied(도구, 프로필, 세션): 거부 기록."""
 
     def on_pre_tool_call(tool_name: str = "", session_id: str | None = None, **_context) -> dict | None:
@@ -51,8 +51,10 @@ def make_tool_guard(
             message = f"'{tool_name}' 은 자기가 맡은 카드에만 쓸 수 있다(task_id 는 이 작업자의 카드, board 인자 없이)."
         elif tool_name not in kanban_terminal_tools:
             message = f"Haven 에이전트는 '{tool_name}' 도구를 쓸 수 없다. 워크스페이스의 일은 Haven 도구(haven_*)로만 한다."
-        elif haven_run_task():
-            message = (f"이 카드는 Haven 실행이 맡고 있어 '{tool_name}' 을 직접 부를 수 없다. haven_next / haven_submit 으로 "
+        elif not (task := own_card()) or arguments.get("task_id", task) != task or "board" in arguments:
+            message = f"'{tool_name}' 은 자기가 맡은 카드에서만 쓸 수 있다."
+        elif cannot_close_card():
+            message = (f"'{tool_name}' 은 이 카드에서 직접 부를 수 없다. Haven 실행은 haven_next / haven_submit 으로 "
                        "진행한다. 카드 상태는 Haven이 바꾼다.")
         else:
             return None

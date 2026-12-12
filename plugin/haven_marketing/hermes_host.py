@@ -96,6 +96,13 @@ class ChromiumUnavailable(RuntimeError):
     """내장 Chromium 을 띄우지 못했다(내려받지 않았거나 실행 실패). 메시지는 Hermes의 안내다."""
 
 
+def chromium_args() -> list[str]:
+    """기동 인자 뒤에 Hermes가 덧붙이는 설정. 내부: browser.session_cloud."""
+    from browser.session_cloud import chromium_args as configured
+
+    return configured()
+
+
 def launch_chromium(key: str, *, extra_args: tuple[str, ...] = ()) -> str:
     """Hermes가 받아 둔 Chromium 을 임시 프로필·헤드리스로 띄우고 CDP 끝점을 돌려준다. 같은 key 면 띄운 것을 다시 쓴다.
     자식 환경에는 자격 증명이 없다. 내부: browser.launcher, browser.session."""
@@ -146,11 +153,9 @@ class ProfileHost:
     def profile_exists(self, name: str) -> bool:
         return self.profile_dir(name).is_dir()
 
-    def create_profile(self, name: str, description: str, clone_from: str | None = None) -> None:
+    def create_profile(self, name: str, description: str) -> None:
         # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
-        # --clone-from: 그 프로필의 config.yaml·.env·SOUL.md·스킬을 옮긴다(메신저 채널은 옮기지 않는다).
-        clone = ["--clone-from", clone_from] if clone_from else []
-        self._profile_command("create", name, "--no-alias", "--description", description, *clone)
+        self._profile_command("create", name, "--no-alias", "--description", description)
 
     def delete_profile(self, name: str) -> None:
         try:
@@ -227,7 +232,7 @@ class KanbanBoard:
         if task is None:
             return None
         # heartbeat_at: 작업자의 마지막 활동. claimed_at: 지금 작업자가 카드를 잡은 때(끝난 시도면 None). 정체 판정이 쓴다.
-        return {"status": task.status, "block_kind": task.block_kind, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
+        return {"status": task.status, "assignee": task.assignee, "block_kind": task.block_kind, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
                 "claimed_at": iso(attempt.started_at) if attempt is not None and attempt.ended_at is None else None}
 
     def reclaim_card(self, task_id: str, reason: str) -> bool:

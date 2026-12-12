@@ -208,7 +208,7 @@ def test_the_builtin_browser_is_launched_once_per_use_and_closed(fake_cdp, herme
 @pytest.mark.parametrize(("url", "answers", "expected"), [
     (PAGE, ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"], ("--host-resolver-rules=MAP shop.example.com [2606:2800:21f:cb07:6820:80da:af6b:8b2c]",)),
     (PAGE, ["2606:2800:21f:cb07::1", "93.184.215.14"], ("--host-resolver-rules=MAP shop.example.com 93.184.215.14",)),
-    (PAGE, [], ()),  # 풀리지 않는 이름: 묶을 주소가 없다. 브라우저가 붙은 주소를 응답에서 본다
+    (PAGE, [], None),  # 풀리지 않으면 기동 전에 거부한다
     ("https://8.8.8.8/report", ["쓰이지 않는다"], ()),  # 주소로 적은 URL 은 풀 이름이 없다
 ])
 def test_the_builtin_browser_is_pinned_to_the_address_the_gate_checked(fake_cdp, hermes, monkeypatch, url, answers, expected):
@@ -216,6 +216,11 @@ def test_the_builtin_browser_is_pinned_to_the_address_the_gate_checked(fake_cdp,
     fake = fake_cdp({url: PAGES[PAGE]})
     hermes.chromium_endpoint = fake.endpoint
     browser = cdp.BuiltinBrowser("haven-research:acme", gate)
+    if expected is None:
+        with pytest.raises(urls.UrlBlocked, match="공개 주소"):
+            browser.open(url)
+        assert not hermes.chromium_launches and not fake.calls
+        return
     browser.open(url)
     browser.close()
     assert hermes.chromium_launches == [("haven-research:acme", expected)]

@@ -15,7 +15,7 @@ from . import roster as rosters
 from .cli import install_record, provision
 from .connectors import access
 from .roster import Agent
-from .state import layout, lock
+from .state import layout, lock, projects
 from .state.workspace import StateError
 
 log = logging.getLogger("haven_marketing")
@@ -78,7 +78,7 @@ def require_enabled(agent_id: str) -> None:
 
 def add(profiles: provision.Profiles, *, agent_id: object, name: object, description: object = None,
         clone_from: str | None = None) -> Agent:
-    """에이전트를 더한다. `clone_from`(에이전트 ID)을 주면 그 프로필의 Hermes 설정(모델·SOUL·스킬)을 옮긴다.
+    """에이전트를 더한다. `clone_from`(에이전트 ID)을 주면 모델 이름만 옮긴다.
     옮기지 않는 것: 연동 권한(전부 `none`), 답변 형식 덮어쓰기. 금지 도구셋은 옮긴 설정 위에 다시 끈다."""
     if not isinstance(agent_id, str) or not ID.fullmatch(agent_id):
         raise ValueError("에이전트 ID는 영문 소문자로 시작하고 영문 소문자·숫자·하이픈 2~31자여야 한다")
@@ -98,9 +98,13 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         roster = rosters.load_roster()
         if agent_id in rosters.packaged_ids() or any(agent_id == agent.id or profile == agent.profile for agent in roster.agents):
             raise StateError(f"이미 있는 에이전트다: {agent_id}")
-        # setup 과 같은 규칙이다: Haven 이 만들었다고 기록한 프로필(만들다 만 것)은 다시 구성하고, 남의 프로필은 건드리지 않는다.
-        if profiles.profile_exists(profile) and not state["profiles"].get(profile, {}).get("created"):
-            raise StateError(f"같은 이름의 Hermes 프로필이 이미 있고 Haven 이 만든 것이 아니다: {profile}")
+        if profiles.profile_exists(profile):
+            if not state["profiles"].get(profile, {}).get("created"):
+                raise StateError(f"같은 이름의 Hermes 프로필이 이미 있고 Haven 이 만든 것이 아니다: {profile}")
+            # 복제 실패 뒤 남은 프로필에는 다른 원본의 설정이 있을 수 있다.
+            provision.delete_profile_keeping_foreign_wrapper(profiles, profile)
+            if profiles.profile_exists(profile):
+                raise StateError("이전에 만들다 중단한 프로필을 정리할 수 없다")
         access.forget(agent_id)  # 예전에 같은 ID 로 남은 권한이 있어도 새 에이전트는 전부 none 에서 시작한다
         entry = {"id": agent_id, "profile": profile, "name": name.strip(),
                  "description": (description if description is not None else source.description if source else "").strip()}
@@ -117,23 +121,34 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
 
 def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
     """만들다 실패한 에이전트를 로스터에서 빼고, 이번에 생긴 프로필을 지우고, 기록에서 뺀다.
-    프로필을 지우지 못했으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고, 다시 더하면 그 프로필을 구성하고, uninstall 이 지운다."""
+    프로필을 지우지 못했으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고, 다시 더하면 먼저 삭제하고, uninstall 이 지운다."""
     rosters.change_roster(lambda rows: rows.__setitem__(slice(None), [row for row in rows if row["profile"] != profile]))
     if profiles.profile_exists(profile):
         try:
-            profiles.delete_profile(profile)
+            provision.delete_profile_keeping_foreign_wrapper(profiles, profile)
         except Exception:
             log.exception("만들다 만 프로필을 지우지 못했다: %s", profile)
     if not profiles.profile_exists(profile) and state["profiles"].pop(profile, None) is not None:
         install_record.save_state(state)
 
 
-def set_disabled(agent_id: str, disabled: bool, *, unfinished_runs: int = 0) -> Agent:
+def unfinished_runs() -> dict[str, int]:
+    """에이전트 ID → 끝나지 않은 실행 수."""
+    from .runner.records import list_runs
+
+    found: dict[str, int] = {}
+    for meta in projects.list_all():
+        for run in list_runs(meta["slug"], active_only=True):
+            found[run["agent"]] = found.get(run["agent"], 0) + 1
+    return found
+
+
+def set_disabled(agent_id: str, disabled: bool) -> Agent:
     """끄거나 켠다. 끝나지 않은 실행을 맡은 에이전트는 끌 수 없다(먼저 끝내거나 취소한다)."""
     with lock.locked(layout.config_dir()):
         agent = find(agent_id)
-        if disabled and unfinished_runs:
-            raise StateError(f"{agent.name} 에이전트가 맡은 끝나지 않은 실행이 {unfinished_runs}건 있다. 끝내거나 취소한 뒤 끈다")
+        if disabled and (count := unfinished_runs().get(agent_id, 0)):
+            raise StateError(f"{agent.name} 에이전트가 맡은 끝나지 않은 실행이 {count}건 있다. 끝내거나 취소한 뒤 끈다")
 
         def change(rows: list) -> None:
             for row in rows:

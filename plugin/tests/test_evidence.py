@@ -53,18 +53,21 @@ def test_a_quote_or_a_number_that_is_not_there_does_not_match(quote, claim, kind
 def test_a_number_is_compared_whole_not_as_a_piece_of_a_longer_number():
     quote = "연간 판매량은 1,200,000켤레로"
     assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200,000켤레다")["matched"] is True
-    assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200켤레다")["numbers_missing"] == ["1200"]
+    assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200켤레다")["numbers_missing"] == ["1200켤레"]
 
 
 @pytest.mark.parametrize(("quote", "claim", "missing"), [
     # 검토 M4: 수만 같고 뜻이 다른 것
     ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", "매출이 10% 늘었다", ["10%"]),
-    ("영업이익은 3,500억 원으로 집계됐다고 회사가 밝혔다", "영업이익은 -3500억 원이다", ["-3500"]),
+    ("영업이익은 3,500억 원으로 집계됐다고 회사가 밝혔다", "영업이익은 -3500억 원이다", ["-3500억원"]),
     ("영업이익은 −3,500억 원으로 집계됐다고 회사가 밝혔다", "영업이익은 -3500억 원이다", []),
     ("점유율은 한 해 사이 12.5% 수준까지 올라섰다고 한다", "점유율이 12.5%p 올랐다", ["12.5%p"]),
     ("점유율은 한 해 사이 12.5%p 올라 선두가 됐다고 한다", "점유율은 12.5% 다", ["12.5%"]),
-    # 인용구가 더 자세히 적은 것은 주장을 받쳐 준다
-    ("영업이익률은 -3.5%로 적자로 돌아섰다고 회사가 밝혔다", "영업이익률 3.5% 만큼 손실이 났다", []),
+    # 원문과 주장에 적힌 부호가 반대면 거부한다
+    ("영업이익률은 -3.5%로 적자로 돌아섰다고 회사가 밝혔다", "영업이익률 3.5% 만큼 손실이 났다", ["3.5%"]),
+    ("실적 발표에서 매출 성장률은 2025년 -12%로 집계됐다", "성장률은 12%다", ["12%"]),
+    ("지난해 이 회사는 약 10만 달러를 투자했다고 밝혔다", "투자는 10달러다", ["10달러"]),
+    ("지난해 이 회사는 약 10만 주를 매입했다고 밝혔다", "매입은 10주다", ["10주"]),
     ("2024-12 기준 가입자는 1,200명으로 집계됐다고 한다", "2024년 12월 가입자는 1200명이다", []),
     ("가격대는 10-20만 원 사이에 몰려 있다고 조사는 적었다", "가격은 10만 원에서 20만 원 사이다", []),
 ])
@@ -227,3 +230,35 @@ def test_reading_evidence_that_is_not_there_is_refused(acme):
         store.get("acme", "ev_nothing")
     with pytest.raises(ValueError):
         store.get("acme", "../project")
+
+
+def test_only_one_of_several_quote_occurrences_needs_whole_numbers():
+    quote = "5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다."
+    assert _match(quote, "비중은 5%다", text="18." + quote + " " + quote)["matched"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda rule: rule["levels"]["web_url"].update(saved="L3"),
+    lambda rule: rule["levels"]["web_url"].update(matched="L3"),
+    lambda rule: rule["match"]["normalize"].remove("strip_thousands_separators"),
+    lambda rule: rule["match"]["normalize"].remove("collapse_whitespace"),
+    lambda rule: rule["match"].update(min_quote_chars=1),
+    lambda rule: rule["match"].update(numbers_must_be_in_quote=False),
+])
+def test_contract_cannot_lower_the_evidence_floor(api, change):
+    path = "/contracts/evidence_rules"
+    bad = api.get(path)["effective"]
+    change(bad)
+    assert api.put(path, {"content": bad}, status=422)["problems"]
+    assert api.get(path)["effective"] != bad
+
+
+def test_an_old_weak_contract_cannot_be_used_for_new_evidence(acme):
+    path = contracts.path("evidence_rules", contracts.GLOBAL)
+    path.parent.mkdir(exist_ok=True, parents=True)
+    bad = contracts.default("evidence_rules")
+    bad["levels"]["web_url"]["saved"] = "L3"
+    path.write_text(json.dumps(bad), encoding="utf-8")
+    with pytest.raises(contracts.ContractError):
+        store.save_page("acme", AGENT, **PAGE)
+    assert not store.list_all("acme")

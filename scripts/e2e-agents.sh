@@ -102,6 +102,8 @@ model haven-analyst haven-fake
 # skill_manage 는 Hermes 가 이 세션에 보여 주는 도구다(skills 도구셋은 허용 도구가 섞여 있어 끄지 않는다). 막는 것은 훅뿐이다.
 ask haven-analyst "HAVEN_CALL skill_manage {\"action\": \"create\", \"name\": \"e2e-$project\"}" | tee "$HAVEN_HOME/e2e-agents-turn.txt" | head -2
 grep -q "Haven 에이전트는 'skill_manage' 도구를 쓸 수 없다" "$HAVEN_HOME/e2e-agents-turn.txt" || fail "허용 목록 밖의 도구가 막히지 않았다"
+ask haven-analyst "HAVEN_CALL skill_view {\"name\": \"e2e-$project\"}" | tee "$HAVEN_HOME/e2e-agents-turn.txt" | head -2
+grep -q "Haven 에이전트는 'skill_view' 도구를 쓸 수 없다" "$HAVEN_HOME/e2e-agents-turn.txt" || fail "스킬 본문 도구가 막히지 않았다"
 shown="$(tools_shown "e2e-$project")"
 case " $shown " in *" skill_manage "*) ;; *) fail "skill_manage 가 모델에게 보이지 않았다(훅이 아니라 설정이 막았다): $shown" ;; esac
 for tool in terminal execute_code write_file patch read_file browser_navigate web_search delegate_task; do
@@ -117,9 +119,9 @@ assert [line["detail"].get("reason") for line in denied] == ["no_access"], denie
 PY
 rm -f "${HAVEN_HOME:?}/e2e-agents-turn.txt"
 echo "모델에게 보인 도구: $shown"
-echo "터미널·코드 실행·파일·브라우저·웹 도구는 보이지 않음 · 보이는 skill_manage 는 훅이 거부 · 리서치 도구는 no_access"
+echo "터미널·코드 실행·파일·브라우저·웹 도구는 보이지 않음 · skill_manage·skill_view 는 훅이 거부 · 리서치 도구는 no_access"
 
-say "3. 복제: 설정은 옮기고 권한은 옮기지 않는다"
+say "3. 복제한 프로필은 같은 모델과 빈 권한으로 시작한다"
 api POST /agents/researcher/clone '{"id": "scout", "name": "정찰"}' | python3 -c '
 import json, sys
 agent = json.load(sys.stdin)["body"]
@@ -128,6 +130,10 @@ assert {grant["level"] for grant in agent["access"]} == {"none"}, agent["access"
 print("복제:", agent["profile"], "· 모델", agent["model"], "· 연동 권한 전부 none (원본 리서처는 브라우저 읽기)")'
 for toolset in terminal code_execution file; do
     disabled_toolsets haven-scout | grep -q -- "- $toolset" || fail "복제본에서 $toolset 이 꺼지지 않았다"
+done
+
+for profile in haven-analyst haven-scout; do
+    grep -Eq '^[[:space:]]+inline_shell: false$' "$HERMES_HOME/profiles/$profile/config.yaml" || fail "$profile 의 스킬 명령 실행이 켜져 있다"
 done
 
 say "끄면 Haven 도구도 막히고, 켜면 다시 된다"

@@ -17,7 +17,7 @@ import jsonschema
 from .. import agents, playbooks
 from ..approvals import cards
 from ..contracts import artifact_types, store
-from ..state import hashing, projects
+from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient
@@ -101,10 +101,6 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     playbook = playbooks.find(playbook_id)
     if playbook is None:
         raise RunError(f"없는 플레이북: {playbook_id}. 쓸 수 있는 것: {', '.join(playbooks.ids())}")
-    try:
-        agents.require_enabled(playbook.agent)
-    except StateError as off:
-        raise RunError(str(off)) from None
     args = args or {}
     problems = [f"{'/'.join(str(part) for part in error.absolute_path) or '인자'}: {error.message}"
                 for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
@@ -116,9 +112,15 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
     run_id = new_id("run")
     run = {"id": run_id, "origin": origin, "status": None}
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
-              args=args, agent=playbook.agent)
+    # 비활성화 쪽도 같은 잠금 안에서 진행 중인 실행을 센다. 설정 → 프로젝트 순서로 잠근다.
+    with lock.locked(layout.config_dir()):
+        try:
+            agents.require_enabled(playbook.agent)
+        except StateError as off:
+            raise RunError(str(off)) from None
+        with Workspace(project).write(caller.ctx(run)) as tx:
+            move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
+                  args=args, agent=playbook.agent)
     uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))
     if not uses_card:
         return drive(project, run_id, caller, None)

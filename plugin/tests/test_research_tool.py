@@ -51,7 +51,7 @@ def test_the_researcher_reads_a_page_and_it_is_saved_as_evidence_marked_untruste
     again = tools("haven_read", {"project": "acme", "evidence_id": reply["evidence_id"]})
     assert again["content"] == {**content, "title": "Acme 연간 보고"} and again["level"] == "L1"
     assert registry.get("builtin_chromium")["status"] == "connected"
-    assert hermes.chromium_stops == ["haven-research:acme"], "쓰고 난 브라우저는 닫는다"
+    assert hermes.chromium_stops == [hermes.chromium_launches[0][0]], "쓰고 난 브라우저는 닫는다"
 
 
 @pytest.mark.parametrize("profile", ["haven-cmo", "haven-planner", "haven-producer"])
@@ -116,7 +116,10 @@ def test_a_revoke_applies_to_the_very_next_call_in_the_same_session(tools, herme
 
 def test_a_grant_reaches_sessions_that_start_after_it_not_the_one_already_running(tools, hermes, web):
     """부여는 다음 세션부터다: 이미 이 프로젝트에 이어진 세션은 새 권한으로 열지 못한다."""
+    from haven_marketing.runner import threads
+
     hermes.profile = "haven-planner"
+    threads.note_session("old")
     tools("haven_read", {"project": "acme"}, session="old")  # 세션이 프로젝트에 이어진다
     access.set_level("planner", "builtin_chromium", "read", USER)
 
@@ -124,6 +127,7 @@ def test_a_grant_reaches_sessions_that_start_after_it_not_the_one_already_runnin
     assert "다음 세션부터" in stale["error"] and web.calls == []
     assert [line["detail"]["reason"] for line in denied()] == ["not_yet"]
 
+    threads.note_session("new")
     assert open_as(tools, hermes, "haven-planner", session="new")["level"] == "L1"
     assert open_as(tools, hermes, "haven-planner", session="new")["level"] == "L1"  # 그 세션에서는 계속 된다
     assert "다음 세션부터" in open_as(tools, hermes, "haven-planner", session="old")["error"]
@@ -132,7 +136,7 @@ def test_a_grant_reaches_sessions_that_start_after_it_not_the_one_already_runnin
 @pytest.mark.parametrize("seen_by", ["session_start", "an_earlier_tool_call"])
 def test_a_session_that_began_before_the_grant_cannot_use_it_even_on_its_first_touch_of_the_project(hermes, web, board, monkeypatch, seen_by):
     """검토 M3: 권한을 받기 전에 시작한 세션이 그 프로젝트에 처음 닿아도 새 권한으로 열지 못한다.
-    Haven 은 세션을 Hermes 의 세션 시작 알림이나 그 세션의 도구 호출에서 처음 본다."""
+    시작 알림 없이 도구만 부른 세션도 변경된 권한을 쓰지 못한다."""
     import importlib.util
     from pathlib import Path
 
@@ -174,9 +178,13 @@ def test_a_session_that_began_before_the_grant_cannot_use_it_even_on_its_first_t
             hook(tool_name="clarify", args={}, session_id="before")
     access.set_level("planner", "builtin_chromium", "read", USER)
 
+    hooks["on_session_start"][0](session_id="after")
+    for n in range(5001):
+        hooks["on_session_start"][0](session_id=f"other-{n}")
     assert "다음 세션부터" in call("before")["error"] and web.calls == []
     assert "다음 세션부터" in call(None)["error"] and "다음 세션부터" in call("")["error"], "세션을 알 수 없는 호출"
     assert [line["detail"]["reason"] for line in denied()] == ["not_yet"] * 3
+    assert "다음 세션부터" in call("unknown")["error"]
     assert call("after")["level"] == "L1", "권한을 받은 뒤에 시작한 세션은 첫 호출부터 읽는다"
 
 
@@ -290,20 +298,78 @@ def test_a_link_that_cannot_be_judged_is_dropped_and_the_page_is_still_read(tool
     assert reply["level"] == "L1" and reply["content"]["links"] == ["https://shop.example.com/next"]
 
 
-def test_the_gate_asks_dns_once_per_name_and_is_strict_only_where_the_address_cannot_be_seen(acme, hermes, monkeypatch):
+def test_the_gate_asks_dns_once_and_only_external_cdp_can_resolve_remotely(acme, hermes, monkeypatch):
     """한 번의 읽기 안에서는 이름 풀이의 답을 다시 쓴다. CLI 로 읽는 연동은 풀리지 않는 이름을 막는다(붙은 주소를 볼 수 없다)."""
     from haven_marketing.browser import research, urls
 
     asked: list[str] = []
     monkeypatch.setattr(urls, "resolve", lambda host: asked.append(host) or [])
-    gate = research.gate_for("builtin_chromium")
+    registry.update("ego_browser", endpoint="ws://127.0.0.1:9222/devtools/browser/x")
+    gate = research.gate_for("ego_browser")
     for path in ("/", "/style.css", "/logo.png"):
         assert gate("https://shop.example.com" + path) == "shop.example.com"
     assert asked == ["shop.example.com"]
 
-    for cli in ("aside_browser", "ego_browser"):
+    registry.update("ego_browser", endpoint=None)
+    for cli in ("aside_browser", "ego_browser", "builtin_chromium"):
         with pytest.raises(urls.UrlBlocked) as blocked:
             research.gate_for(cli)("https://shop.example.com/")
         assert blocked.value.reason == "unresolved"
     registry.update("ego_browser", endpoint="ws://127.0.0.1:9222/devtools/browser/x")  # 끝점(CDP)으로 붙으면 붙은 주소를 본다
     assert research.gate_for("ego_browser")("https://shop.example.com/") == "shop.example.com"
+
+
+@pytest.mark.parametrize("answers", [[], ["127.0.0.1"], ["93.184.215.14", "::1"]])
+def test_unpinnable_names_never_launch_chromium(tools, hermes, web, monkeypatch, answers):
+    from haven_marketing.browser import urls
+
+    monkeypatch.setattr(urls, "resolve", lambda host: answers)
+    assert "error" in open_as(tools, hermes, "haven-researcher")
+    assert [row["detail"]["reason"] for row in denied()] == ["internal" if answers else "unresolved"]
+    assert hermes.chromium_launches == [] and web.calls == []
+
+
+@pytest.mark.parametrize("public_reads", [1, 2])
+@pytest.mark.parametrize("changed", [[], ["127.0.0.1"]])
+def test_one_dns_answer_is_pinned_for_the_entire_call(tools, hermes, web, monkeypatch, public_reads, changed):
+    from haven_marketing.browser import urls
+
+    asked = []
+
+    def resolve(host):
+        asked.append(host)
+        return ["93.184.215.14"] if len(asked) <= public_reads else changed
+
+    monkeypatch.setattr(urls, "resolve", resolve)
+    for _ in range(public_reads):
+        assert open_as(tools, hermes, "haven-researcher")["level"] == "L1"
+        assert hermes.chromium_launches[-1][1] == ("--host-resolver-rules=MAP shop.example.com 93.184.215.14",)
+    assert asked == ["shop.example.com"] * public_reads
+    assert "error" in open_as(tools, hermes, "haven-researcher")
+    assert len(hermes.chromium_launches) == public_reads
+    assert [row["detail"]["reason"] for row in denied()] == ["internal" if changed else "unresolved"]
+
+
+def test_each_read_has_its_own_browser_key(tools, hermes, web):
+    for url in (PAGE, "https://news.example.org/"):
+        open_as(tools, hermes, "haven-researcher", url=url)
+    assert len(set(hermes.chromium_stops)) == 2
+
+
+def test_a_profile_cannot_override_the_pin(tools, hermes, web, monkeypatch):
+    from haven_marketing import hermes_host
+
+    monkeypatch.setattr(hermes_host, "chromium_args", lambda: ["--host-resolver-rules=MAP shop.example.com 127.0.0.1"])
+    assert "error" in open_as(tools, hermes, "haven-researcher")
+    assert [row["detail"]["reason"] for row in denied()] == ["resolver_conflict"]
+    assert not hermes.chromium_launches and not web.calls
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_secret_links_in_raw_html_are_not_persisted(tools, hermes, acme, fake_cdp, listed):
+    url = "https://shop.example.com/reset?token=fixture"
+    body = {"links": [url] if listed else [], "html": '<a href="/reset?token=fixture">재설정</a>', "text": "설명"}
+    hermes.chromium_endpoint = fake_cdp({PAGE: body}).endpoint
+    reply = open_as(tools, hermes, "haven-researcher")
+    folder = layout.evidence_dir("acme", reply["evidence_id"])
+    assert all(b"fixture" not in path.read_bytes() for path in folder.iterdir())

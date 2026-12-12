@@ -97,3 +97,26 @@ def test_disconnecting_is_logged_and_the_builtin_and_planned_connectors_cannot_b
         probe.connect("aside_browser", Ctx(actor="agent", agent="haven-researcher"))
     with pytest.raises(StateError, match="없는 연동"):
         probe.test("netscape", USER)
+
+
+def test_switching_transport_probes_the_new_one_and_drops_the_old_one(hermes, fake_cdp, tmp_path, acme):
+    fake = fake_cdp({})
+    probe.connect("ego_browser", USER, endpoint=fake.endpoint)
+    probe.disconnect("ego_browser", USER)
+    command = cli(tmp_path, "ego-browser", OK)
+    saved = probe.connect("ego_browser", USER, command=command)
+    assert saved["endpoint"] is None and (tmp_path / "ego-browser.ran").read_text() == "nodejs"
+    switched = probe.connect("ego_browser", USER, endpoint=fake.endpoint)
+    assert switched["command"] is None and switched["endpoint"] == fake.endpoint
+
+
+def test_a_failed_replacement_preserves_the_working_connection(api, tmp_path, acme):
+    path = "/connectors/aside_browser/connect"
+    first = cli(tmp_path, "first", OK)
+    api.post(path, {"command": first})
+    before = registry.get("aside_browser")
+    broken = cli(tmp_path, "broken", "sys.exit(2)")
+    api.post(path, {"command": broken, "endpoint": "ws://localhost:4321/"}, status=400)
+    assert registry.get("aside_browser") == before
+    assert api.post(path, {"command": broken})["status"] == "error"
+    assert registry.get("aside_browser") == before

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, manifest, plugin_dir
+from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, hermes_host, manifest, plugin_dir
 from ..roster import Roster
 from ..state import layout
 from . import install_record
@@ -27,7 +27,7 @@ class Profiles(Protocol):
     def root(self) -> Path: ...
     def profile_dir(self, name: str) -> Path: ...
     def profile_exists(self, name: str) -> bool: ...
-    def create_profile(self, name: str, description: str, clone_from: str | None = None) -> None: ...
+    def create_profile(self, name: str, description: str) -> None: ...
     def delete_profile(self, name: str) -> None: ...
 
 
@@ -99,7 +99,7 @@ def _profile_writes(skills_dirs: list[str]) -> ConfigWrites:
         list_adds={"plugins.enabled": [PLUGIN_NAME], "agent.disabled_toolsets": [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]},
         # Hermes는 플러그인 도구를 기본으로 "필요할 때 불러오는 도구"로 돌려 모델의 도구 목록에서 뺀다.
         # Haven 에이전트는 Haven 도구를 매번 써야 하므로 목록에 바로 보이게 한다.
-        sets={"tools.tool_search.enabled": "off"},
+        sets={"tools.tool_search.enabled": "off", "skills.inline_shell": False},
     )
     if skills_dirs:
         writes.list_adds["skills.external_dirs"] = list(skills_dirs)  # 스킬 경로는 프로필별 설정이다
@@ -108,15 +108,20 @@ def _profile_writes(skills_dirs: list[str]) -> ConfigWrites:
 
 def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None) -> bool:
     """Haven 프로필 하나를 있게 하고 구성한다: 플러그인 연결, 금지 도구셋 끔, setup 이 등록한 스킬 경로.
-    새로 만들었으면 True. `clone_from` 은 새로 만들 때만 쓰인다(그 프로필의 설정을 옮긴 뒤 Haven 의 값을 다시 쓴다)."""
+    새로 만들었으면 True. `clone_from` 은 새로 만들 때만 쓰인다(그 프로필의 모델 이름만 옮긴다)."""
     created = not profiles.profile_exists(name)
+    writes = _profile_writes(state.get("skills_dirs", []))
     if created:
+        if clone_from:
+            model = hermes_host.profile_model(profiles.profile_dir(clone_from))
+            if model:
+                writes.sets["model.default"] = model
         # 만들기 전에 기록한다. 도중에 끊겨도 다음 실행이 이 프로필을 Haven 것으로 안다(uninstall 이 지운다).
         state["profiles"][name] = {"created": True}
         install_record.save_state(state)
-        profiles.create_profile(name, description, **({"clone_from": clone_from} if clone_from else {}))
+        profiles.create_profile(name, description)
     _link_plugin(_profile_plugin_link(profiles, name))
-    install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", _profile_writes(state.get("skills_dirs", [])))
+    install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", writes)
     _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
     return created
 
@@ -200,7 +205,7 @@ def uninstall(profiles: Profiles) -> Report:
         if not entry.get("created"):
             continue
         if profiles.profile_exists(name):
-            _delete_profile_keeping_foreign_wrapper(profiles, name)
+            delete_profile_keeping_foreign_wrapper(profiles, name)
             report.add(f"프로필 삭제: {name}")
 
     restored = install_record.restore_root_config(state)
@@ -217,12 +222,14 @@ def uninstall(profiles: Profiles) -> Report:
     return report
 
 
-def _delete_profile_keeping_foreign_wrapper(profiles: Profiles, name: str) -> None:
+def delete_profile_keeping_foreign_wrapper(profiles: Profiles, name: str) -> None:
     """Hermes의 프로필 삭제는 ~/.local/bin/<이름> 래퍼도 지운다. Haven은 래퍼를 만들지 않으므로
     그 자리에 파일이 있으면 남의 것이다. 지워졌으면 되살린다."""
     wrapper = Path.home() / ".local" / "bin" / name
     saved = (wrapper.read_bytes(), wrapper.stat().st_mode & 0o7777) if wrapper.is_file() else None
-    profiles.delete_profile(name)
-    if saved is not None and not wrapper.exists():
-        wrapper.write_bytes(saved[0])
-        wrapper.chmod(saved[1])
+    try:
+        profiles.delete_profile(name)
+    finally:
+        if saved is not None and not wrapper.exists():
+            wrapper.write_bytes(saved[0])
+            wrapper.chmod(saved[1])

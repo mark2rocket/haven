@@ -2,7 +2,7 @@
 
 원문이 주장을 논리적으로 뒷받침하는지는 보지 않는다. 보는 것은 셋이다:
 인용구가 충분히 긴가, 정규화한 스냅샷 글에 그대로 있는가, 주장의 수치가 인용구 안에 있는가.
-수치는 수와 거기 붙은 음수 부호, 퍼센트 표시(`%`, `%p`)까지 본다. 그 밖의 단위(명, 억, 원 …)는 보지 않는다.
+수치는 값·부호·단위를 함께 비교한다. 범위의 첫 수에는 뒤쪽 단위를 적용한다.
 정규화 규칙과 최소 길이는 `evidence_rules` 계약의 `match` 가 정한다.
 """
 from __future__ import annotations
@@ -17,19 +17,54 @@ _DOUBLE_QUOTES = "“”„‟«»「」『』〝〞＂"
 _SINGLE_QUOTES = "‘’‚‛‹›＇`´"
 _QUOTES = str.maketrans({**{mark: '"' for mark in _DOUBLE_QUOTES}, **{mark: "'" for mark in _SINGLE_QUOTES}})
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-_NUMBER = re.compile(r"(?:(?<![\w.)\]])(?P<minus>[-−]))?(?P<digits>\d+(?:\.\d+)?)(?P<percent>%p|%)?")
+_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})(?:-(\d{2}))?(?!\d)")
+_NUMBER = re.compile(
+    r"(?:(?P<sign>[-−+])\s*)?(?P<digits>\d+(?:\.\d+)?|\.\d+)"
+    r"(?:\s*(?P<unit>%\s*[pP]|%|퍼센트포인트|퍼센트|[천만억조](?:\s*(?:원|명|개|달러|주|건))?"
+    r"|개월|켤레|달러|시간|[명건개세원년월일회배곳대분초점병주]))?"
+)
+_RANGE = re.compile(r"(?:-| - | *[~–] *)")
 
 
-def _numbers(text: str, *, exact: bool) -> set[str]:
-    """글에 든 수치. exact 면 적힌 그대로(부호·퍼센트 표시 포함)만, 아니면 그보다 덜 적은 표기까지 준다:
-    인용구의 `-3.5%` 는 주장의 `-3.5%`, `3.5%`, `-3.5`, `3.5` 를 받쳐 주지만 `3.5%p` 는 받쳐 주지 않는다."""
-    found: set[str] = set()
-    for item in _NUMBER.finditer(text):
-        minus, digits, percent = ("-" if item["minus"] else ""), item["digits"], item["percent"] or ""
-        found.add(minus + digits + percent)
-        if not exact:
-            found.update({digits + percent, minus + digits, digits})
+def _numbers(text: str) -> set[str]:
+    def date(match: re.Match) -> str:
+        return f"{match[1]}년 {match[2]}월" + (f" {match[3]}일" if match[3] else "")
+
+    text = _DATE.sub(date, text)
+    items = list(_NUMBER.finditer(text))
+    found = set()
+    for i, item in enumerate(items):
+        sign = (item["sign"] or "").replace("−", "-")
+        digits = item["digits"]
+        if digits.startswith("."):
+            digits = "0" + digits
+        unit = item["unit"] or ""
+        if i and item["sign"] == "-":
+            previous = items[i - 1]
+            if _RANGE.fullmatch(text[previous.end():item.start("digits")]) and previous["unit"] in (None, unit):
+                sign = ""  # 같은 단위의 두 수 사이에만 범위 표시로 쓴다.
+        if not unit and i + 1 < len(items):
+            following = items[i + 1]
+            if _RANGE.fullmatch(text[item.end():following.start("digits")]):
+                unit = following["unit"] or ""
+        found.add(sign + digits + "".join(unit.split()))
     return found
+
+
+def _whole_quote(text: str, quote: str) -> bool:
+    """같은 인용이 여러 번 있으면 수치의 일부를 잘라내지 않은 자리가 하나만 있어도 된다."""
+    if not quote or quote not in text:
+        return False
+    cuts = set()
+    for number in _NUMBER.finditer(text):
+        start = number.start("sign") if number["sign"] else number.start("digits")
+        cuts.update(range(start + 1, number.end()))
+    start = text.find(quote)
+    while start >= 0:
+        if start not in cuts and start + len(quote) not in cuts:
+            return True
+        start = text.find(quote, start + 1)
+    return False
 
 
 def normalize(text: str, steps: list[str]) -> str:
@@ -60,12 +95,12 @@ def match(payload: dict, contracts: ContractSet) -> dict:
     long_enough = len(quote) >= rule["min_quote_chars"]
     if not long_enough:
         violations.append(_violation("quote_too_short", f"인용구는 {rule['min_quote_chars']}자 이상이어야 한다 (지금 {len(quote)}자)", len(quote)))
-    found = bool(quote) and quote in text
+    found = _whole_quote(text, quote)
     if not found:
         violations.append(_violation("quote_not_found", "인용구가 스냅샷의 글에 그대로 있지 않다"))
     missing: list[str] = []
     if rule["numbers_must_be_in_quote"]:
-        missing = sorted(_numbers(normalize(payload.get("claim") or "", steps), exact=True) - _numbers(quote, exact=False))
+        missing = sorted(_numbers(normalize(payload.get("claim") or "", steps)) - _numbers(quote))
         if missing:
             violations.append(_violation("number_not_in_quote", f"주장의 수치가 인용구 안에 없다: {', '.join(missing)}", missing))
     return {"matched": not violations, "quote_found": found, "quote_long_enough": long_enough, "numbers_missing": missing,
@@ -74,7 +109,7 @@ def match(payload: dict, contracts: ContractSet) -> dict:
 
 CALCULATORS = (
     Calculator(
-        id="evidence.match", version="1.1.0", title="인용구·수치 대조",
+        id="evidence.match", version="1.2.0", title="인용구·수치 대조",
         input_schema={"type": "object", "required": ["quote", "text"], "additionalProperties": False, "properties": {
             "quote": {"type": "string", "description": "사실에 붙인 원문 인용구"},
             "text": {"type": "string", "description": "증거 스냅샷의 글(text.txt)"},

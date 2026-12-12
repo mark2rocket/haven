@@ -232,3 +232,32 @@ def test_a_second_run_on_the_same_research_makes_a_new_version_that_replaces_the
 
     mine = [(item["version"], item["status"], item["effective"]) for item in versions.list_versions(acme) if item["artifact_id"] == artifact_id]
     assert mine == [(1, "superseded", False), (2, "checked", True)]
+
+
+@pytest.mark.parametrize(("text", "quote", "claim"), [
+    ("18.5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "배송비 선택 비중은 5%다."),
+    ("조사 기간 중 전체 누적 유료 가입자 수는 총 3500명이다.", "조사 기간 중 전체 누적 유료 가입자 수는 총 350", "가입자는 350명이다."),
+    ("이번 달 국내 온라인 채널의 매출 증감률은 18.5%로 집계되었다.", None, "증감률은−18.5%다."),
+    ("올해 수도권 신규 고객의 방문율은 5%로 집계됐다.", None, "방문율은 .5%다."),
+    ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", None, "국내 점유율은-12.5%"),
+    ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매출은 10 % 늘었다"),
+    ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매장은 10개 늘었다"),
+])
+def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cdp, hermes, text, quote, claim):
+    approved_brief(acme)
+    hermes.chromium_endpoint = fake_cdp({REPORT: {"text": text}}).endpoint
+    extract = scoped(REPORT)
+    fact = {"id": "x", "text": claim, "quote": quote or text, "evidence_ids": [ids(extract)[REPORT]]}
+    done = engine.submit("acme", extract["run_id"], {"facts": [fact], "inferences": [], "open_questions": []}, RESEARCHER)
+    assert done["status"] == "succeeded"
+    stored = versions.read_data(acme, saved_research(acme)["artifact_id"])
+    assert stored["facts"] == [] and stored["open_questions"][0]["id"] == "x"
+
+
+def test_an_unresolved_builtin_source_is_skipped_and_logged(web, monkeypatch):
+    from haven_marketing.browser import urls
+
+    monkeypatch.setattr(urls, "resolve", lambda host: [] if host == "lost.example.org" else ["93.184.215.14"])
+    extract = scoped("https://lost.example.org/report", REPORT)
+    assert extract["step"] == "extract" and list(ids(extract)) == [REPORT]
+    assert [row["detail"]["reason"] for row in read_log() if row["action"] == "tool.denied"] == ["unresolved"]

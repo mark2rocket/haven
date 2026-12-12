@@ -234,3 +234,23 @@ def test_the_stall_record_is_rebuilt_from_the_log(acme, board):
     index.reindex()
     assert dump_index() == before
     assert inbox.items("acme")[0]["tag"] == "stalled"
+
+
+def test_a_heartbeat_during_the_stall_check_prevents_reclaim(acme, board, monkeypatch):
+    started, _ = working(board)
+    task_id = started["kanban_task_id"]
+    now = later(11)
+    read = board.card_status
+    calls = 0
+
+    def status(card_id):
+        nonlocal calls
+        calls += 1
+        result = dict(read(card_id))
+        if calls == 2:
+            board.cards[card_id]["heartbeat_at"] = now.isoformat()
+        return result
+
+    monkeypatch.setattr(board, "card_status", status)
+    assert reconcile(board, now=now) == [] and not stalls()
+    assert ("reclaim", task_id) not in board.calls

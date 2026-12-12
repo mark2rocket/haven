@@ -27,84 +27,11 @@
       "properties": {
         "web_url": {
           "type": "object",
-          "minProperties": 1,
-          "propertyNames": {
-            "enum": [
-              "failed",
-              "saved",
-              "matched",
-              "confirmed"
-            ]
-          },
-          "additionalProperties": {
-            "enum": [
-              "L0",
-              "L1",
-              "L2",
-              "L3"
-            ]
-          }
+          "const": {"failed": "L0", "saved": "L1", "matched": "L2", "confirmed": "L3"}
         },
-        "local_file": {
-          "type": "object",
-          "minProperties": 1,
-          "propertyNames": {
-            "enum": [
-              "failed",
-              "saved",
-              "matched",
-              "confirmed"
-            ]
-          },
-          "additionalProperties": {
-            "enum": [
-              "L0",
-              "L1",
-              "L2",
-              "L3"
-            ]
-          }
-        },
-        "calc": {
-          "type": "object",
-          "minProperties": 1,
-          "propertyNames": {
-            "enum": [
-              "failed",
-              "saved",
-              "matched",
-              "confirmed"
-            ]
-          },
-          "additionalProperties": {
-            "enum": [
-              "L0",
-              "L1",
-              "L2",
-              "L3"
-            ]
-          }
-        },
-        "user_input": {
-          "type": "object",
-          "minProperties": 1,
-          "propertyNames": {
-            "enum": [
-              "failed",
-              "saved",
-              "matched",
-              "confirmed"
-            ]
-          },
-          "additionalProperties": {
-            "enum": [
-              "L0",
-              "L1",
-              "L2",
-              "L3"
-            ]
-          }
-        }
+        "local_file": {"const": {"saved": "L1", "matched": "L2"}},
+        "calc": {"const": {"saved": "L2"}},
+        "user_input": {"const": {"saved": "L3"}}
       },
       "description": "증거 종류 → 사건(실패·저장·대조 통과·사람 확인) → 등급"
     },
@@ -120,6 +47,10 @@
         "normalize": {
           "type": "array",
           "uniqueItems": true,
+          "allOf": [
+            {"contains": {"const": "collapse_whitespace"}},
+            {"contains": {"const": "strip_thousands_separators"}}
+          ],
           "items": {
             "enum": [
               "nfc",
@@ -132,10 +63,10 @@
         },
         "min_quote_chars": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 20
         },
         "numbers_must_be_in_quote": {
-          "type": "boolean"
+          "const": true
         }
       }
     },

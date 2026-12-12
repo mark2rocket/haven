@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import pytest
 from conftest import TOOLSET_TOOLS, read_log
+from hermes_doubles import registered_guard
 
 from haven_marketing import (
-    ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, OWN_CARD_TOOLS, hermes_host,
+    ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS, OWN_CARD_TOOLS,
 )
 from haven_marketing.hooks.tool_guard import make_tool_guard
 from haven_marketing.roster import load_roster
@@ -22,7 +23,8 @@ TERMINAL = frozenset(KANBAN_TERMINAL_TOOLS)
 
 
 def _guard(profile: str, *, on_run_card: bool = False, denied: list | None = None):
-    return make_tool_guard(lambda: profile, STANDING, ALLOWED, kanban_terminal_tools=TERMINAL, haven_run_task=lambda: on_run_card,
+    return make_tool_guard(lambda: profile, STANDING, ALLOWED, kanban_terminal_tools=TERMINAL, own_card=lambda: "mine" if on_run_card else None,
+                           cannot_close_card=lambda: on_run_card,
                            on_denied=None if denied is None else lambda *call: denied.append(call))
 
 
@@ -60,7 +62,10 @@ def test_the_worker_of_a_haven_run_cannot_close_or_block_its_card_itself(tool):
     """지휘자 결정: 작업자가 종료 도구를 직접 불러 Haven 실행을 건너뛰지 못한다. Haven 실행이 아닌 카드는 평소대로다."""
     verdict = _guard("haven-producer", on_run_card=True)(tool_name=tool, args={"summary": "다 했다"})
     assert verdict["action"] == "block" and "haven_next" in verdict["message"]
-    assert _guard("haven-producer", on_run_card=False)(tool_name=tool, args={"summary": "다 했다"}) is None
+    assert "직접 부를 수 없다" in verdict["message"]  # 가짜 모델이 이 안내를 보고 실행으로 돌아간다.
+    worker = make_tool_guard(lambda: "haven-producer", STANDING, ALLOWED, kanban_terminal_tools=TERMINAL,
+                             own_card=lambda: "mine")
+    assert worker(tool_name=tool, args={"summary": "다 했다"}) is None
 
 
 @pytest.mark.parametrize(("card", "args", "passes"), [
@@ -91,42 +96,24 @@ def test_a_failing_denial_record_does_not_let_the_call_through():
     assert guard(tool_name="terminal")["action"] == "block"
 
 
-class FakeContext:
-    def __init__(self) -> None:
-        self.hooks: dict[str, list] = {}
-        self.sections: dict = {}
-
-    def register_hook(self, name, hook) -> None:
-        self.hooks.setdefault(name, []).append(hook)
-
-    def register_tool(self, **_) -> None: ...
-    def register_cli_command(self, **_) -> None: ...
-    def register_system_prompt_section(self, section_id, content, **_) -> None:
-        self.sections[section_id] = content
-
-    def dispatch_tool(self, name, args, **_):
-        raise AssertionError
-
-
 def test_the_plugin_registers_a_default_deny_guard_and_logs_denials(hermes, acme, board, monkeypatch):
     """플러그인이 실제로 올리는 훅: 고정 Hermes의 도구 가운데 허용 목록에 없는 것은 전부 거부되고, 거부가 그 프로젝트 로그에 남는다."""
-    import importlib.util
-    from pathlib import Path
-
-    spec = importlib.util.spec_from_file_location("haven_plugin_entry", Path(hermes_host.__file__).parent.parent / "__init__.py")
-    entry = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(entry)
-    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
-    ctx = FakeContext()
-    entry.register(ctx)
-    (guard,) = ctx.hooks["pre_tool_call"]
-
-    hermes.profile = "haven-producer"
+    guard = registered_guard(board, monkeypatch)
+    hermes.profile, hermes.worker_task = "haven-producer", "missing"
+    assert guard(tool_name="kanban_complete")["action"] == "block"
+    task = board.create_card(assignee=hermes.profile, title="일반", body="", idempotency_key="other")
+    hermes.worker_task = task
+    assert guard(tool_name="kanban_complete")["action"] == "block"
+    board.claim(task)
+    assert guard(tool_name="kanban_complete") is None
+    hermes.profile = "haven-cmo"
+    assert guard(tool_name="kanban_complete")["action"] == "block"
+    hermes.profile, hermes.worker_task = "haven-producer", None
     every_hermes_tool = {tool for tools in TOOLSET_TOOLS.values() for tool in tools}
     passing = {tool for tool in every_hermes_tool if guard(tool_name=tool, args={}, session_id="s1") is None}
     # Haven 실행이 아닌 카드의 작업자는 종료 도구를 평소대로 쓴다. 그 밖에 지나가는 것은 허용 목록뿐이다.
     # 자기 카드에만 되는 도구는 맡은 카드가 없는 세션에서는 지나가지 않는다.
-    assert passing == ({*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} - set(OWN_CARD_TOOLS)) & every_hermes_tool
+    assert passing == (set(ALLOWED_HERMES_TOOLS) - set(OWN_CARD_TOOLS)) & every_hermes_tool
     assert set(OWN_CARD_TOOLS) <= set(ALLOWED_HERMES_TOOLS)
     assert set(ALLOWED_HERMES_TOOLS) <= every_hermes_tool, "허용 목록에 고정 Hermes에 없는 이름이 있다"
     for tool in HAVEN_TOOLS:
@@ -171,3 +158,12 @@ def test_the_tool_policy_is_the_appendix_table():
     assert names("거부: 도구가 전부 막히는 도구셋") == list(BLOCKED_TOOLSETS)
     allowed = {*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS}
     assert not allowed & set(names("거부: 그 밖 전부"))
+
+
+@pytest.mark.parametrize("tool", KANBAN_TERMINAL_TOOLS)
+def test_terminal_tools_need_an_actual_assigned_non_haven_card(tool):
+    assert _guard("haven-cmo")(tool_name=tool, args={})["action"] == "block"
+    guard = make_tool_guard(lambda: "haven-cmo", STANDING, ALLOWED, own_card=lambda: "mine", kanban_terminal_tools=TERMINAL)
+    assert guard(tool_name=tool, args={"task_id": "other"})["action"] == "block"
+    assert guard(tool_name=tool, args={"board": "other"})["action"] == "block"
+    assert guard(tool_name=tool, args={"task_id": "mine"}) is None

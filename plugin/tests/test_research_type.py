@@ -125,3 +125,14 @@ def test_a_fact_that_cites_no_evidence_is_not_saved(acme):
         save(research([{"id": "f1", "text": "근거 없이 적은 사실", "quote": SHARE, "evidence_ids": []}]))
     assert [item["field"] for item in refused.value.violations] == ["/facts/0/evidence_ids"]
     assert versions.list_versions(Workspace("acme")) == []
+
+
+def test_checking_a_draft_revalidates_its_evidence(acme):
+    eid = page()
+    store.match_claim("acme", AGENT, eid, SHARE, None)
+    draft = save(research([fact("a", "점유율은 12.5% 다", SHARE, eid)]))
+    (layout.evidence_dir("acme", eid) / "text.txt").write_text(TEXT + " 변경", encoding="utf-8")
+    with pytest.raises(ContractViolation) as refused:
+        versions.mark_checked(acme, AGENT, draft["artifact_id"], 1)
+    assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "snapshot_changed")]
+    assert not versions.get(acme, draft["artifact_id"], 1)["effective"]

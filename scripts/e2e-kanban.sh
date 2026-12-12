@@ -196,6 +196,7 @@ wait_for 15 "취소된 실행의 카드 done" card_is "$skip_card" done
 
 say "6. 모델이 금지 도구를 불러도 실행되지 않는다"
 for call in 'skill_manage {"action": "create", "name": "x", "content": "y"}' 'delegate_task {"goal": "x"}' 'terminal {"command": "echo haven"}'; do
+    require_gateway
     hermes -p haven-cmo chat -q "HAVEN_CALL $call" --oneshot -Q >/dev/null || true
 done
 # 앱 채팅 세션에는 Hermes가 데스크톱 도구(desktop_ui)를 프로필 설정과 무관하게 넣는다. 보이지만 호출은 거부된다.

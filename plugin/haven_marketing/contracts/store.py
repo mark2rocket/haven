@@ -121,7 +121,10 @@ class ContractSet:
         """병합된 계약. `version` 키는 마지막에 덮어쓴 파일의 것이라 의미가 없다. 버전은 versions() 로 본다."""
         if name not in self._effective:
             base = read_layer(name, GLOBAL) or default(name)
-            self._effective[name] = merge(base, read_layer(name, PROJECT, self.project) or {})
+            effective = merge(base, read_layer(name, PROJECT, self.project) or {})
+            if name == "evidence_rules":
+                validate(name, effective)  # 기존 파일에도 등급과 대조의 하한을 적용한다
+            self._effective[name] = effective
         return self._effective[name]
 
     def versions(self) -> dict[str, dict]:

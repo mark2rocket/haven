@@ -6,20 +6,9 @@ from fastapi import Body
 from .. import agents, hermes_host
 from ..connectors import access
 from ..roster import Agent, load_roster, packaged_ids
-from ..runner import engine
-from ..state import projects
 from . import BadRequest, as_object, new_router
 
 router = new_router()
-
-
-def _unfinished_runs() -> dict[str, int]:
-    """에이전트 ID → 끝나지 않은 실행 수."""
-    found: dict[str, int] = {}
-    for meta in projects.list_all():
-        for run in engine.list_runs(meta["slug"], active_only=True):
-            found[run["agent"]] = found.get(run["agent"], 0) + 1
-    return found
 
 
 def _view(agent: Agent, profiles: hermes_host.ProfileHost, grants: list[dict], unfinished: dict[str, int]) -> dict:
@@ -31,13 +20,13 @@ def _view(agent: Agent, profiles: hermes_host.ProfileHost, grants: list[dict], u
 
 
 def _one(agent: Agent) -> dict:
-    return _view(agent, hermes_host.ProfileHost(), access.table(), _unfinished_runs())
+    return _view(agent, hermes_host.ProfileHost(), access.table(), agents.unfinished_runs())
 
 
 @router.get("/agents")
 def list_agents():
     """로스터의 에이전트와 지금 상태: 프로필이 있는가, 모델, 꺼졌는가, 끝나지 않은 실행 수, 연동 권한."""
-    profiles, grants, unfinished = hermes_host.ProfileHost(), access.table(), _unfinished_runs()
+    profiles, grants, unfinished = hermes_host.ProfileHost(), access.table(), agents.unfinished_runs()
     return {"agents": [_view(agent, profiles, grants, unfinished) for agent in load_roster().agents]}
 
 
@@ -63,7 +52,7 @@ def clone_agent(name: str, body: dict = Body(...)):
 
 @router.post("/agents/{name}/disable")
 def disable_agent(name: str):
-    return _one(agents.set_disabled(agents.find(name).id, True, unfinished_runs=_unfinished_runs().get(name, 0)))
+    return _one(agents.set_disabled(agents.find(name).id, True))
 
 
 @router.post("/agents/{name}/enable")

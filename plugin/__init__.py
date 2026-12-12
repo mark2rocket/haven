@@ -38,12 +38,16 @@ def register(ctx) -> None:
         log.warning("haven-marketing 을 올리지 않는다: %s (`hermes haven doctor` 로 확인)", "; ".join(problems))
         return
 
-    roster = load_roster()
-    agents.read_standing()  # 읽을 수 없는 로스터·설치 기록이면 여기서 멈춘다. 뒤의 훅은 마지막으로 읽은 값으로 버틴다
-
-    def haven_run_task() -> bool:
+    def cannot_close_card() -> bool:
         task_id = hermes_host.kanban_worker_task()
-        return task_id is not None and engine.find_by_task(task_id) is not None
+        try:
+            if not task_id or engine.find_by_task(task_id) is not None:
+                return True
+            card = hermes_host.KanbanBoard().card_status(task_id)
+        except Exception:
+            log.exception("현재 맡은 카드를 확인할 수 없어 종료 도구를 막는다")
+            return True
+        return not card or card["status"] != "running" or card.get("assignee") != hermes_host.active_profile()
 
     def log_denied(tool_name: str, profile: str, session_id: str | None) -> None:
         """거부를 그 세션이 이어진 프로젝트의 로그에 남긴다(부록 J의 tool.denied). 프로젝트를 모르면 남길 곳이 없다."""
@@ -57,15 +61,18 @@ def register(ctx) -> None:
     guard = make_tool_guard(
         hermes_host.active_profile, agents.standing,
         frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
-        kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
+        kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), cannot_close_card=cannot_close_card, on_denied=log_denied,
         own_card_tools=frozenset(OWN_CARD_TOOLS), own_card=hermes_host.kanban_worker_task,
     )
 
-    def on_pre_tool_call(tool_name: str = "", session_id: str | None = None, **context):
-        threads.note_session(session_id)  # 세션을 처음 본 때: 권한 부여가 "다음 세션부터"인지 가린다(부록 B)
-        return guard(tool_name=tool_name, session_id=session_id, **context)
-
-    ctx.register_hook("pre_tool_call", on_pre_tool_call)
+    # 등록 중 예외가 밖으로 나가면 Hermes가 이미 등록한 훅도 버린다.
+    ctx.register_hook("pre_tool_call", guard)
+    try:
+        roster = load_roster()
+        agents.read_standing()
+    except Exception:
+        log.exception("로스터나 설치 기록을 읽을 수 없어 도구 차단만 유지한다")
+        return
     ctx.register_hook("on_session_start", lambda session_id=None, **_context: threads.note_session(session_id))
     ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, agents.standing))
     ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(lambda profile: load_roster().id_of(profile)))

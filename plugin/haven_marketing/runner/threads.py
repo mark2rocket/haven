@@ -8,25 +8,21 @@ from __future__ import annotations
 from ..state import layout, log, projects
 from ..state.workspace import Ctx, Workspace
 
-MAX_NOTED = 5000
-_noted: dict[str, str] = {}  # 이 프로세스가 본 세션 → 처음 본 때
+# Hermes 1.0.2는 on_session_end를 매 턴에 보낸다. 재개 가능한 세션의 시각은 프로세스가 끝날 때까지 지킨다.
+_noted: dict[str, str] = {}
 
 
 def note_session(session_id: str | None) -> None:
-    """세션을 처음 본 때를 적어 둔다(Hermes 의 세션 시작 알림, 그 세션의 도구 호출). 예외를 내지 않는다."""
-    if isinstance(session_id, str) and session_id and session_id not in _noted:
-        if len(_noted) >= MAX_NOTED:
-            _noted.pop(next(iter(_noted)))
-        _noted[session_id] = log.now()
+    if isinstance(session_id, str) and session_id:
+        _noted.setdefault(session_id, log.now())
 
 
 def session_started(project: str, session_id: str | None) -> str | None:
-    """그 세션의 시작: Haven 이 그 세션을 처음 본 때와 그 프로젝트에 처음 이어진 때 가운데 이른 것(부록 B).
-    처음 보는 세션은 지금 시작한 것이다. 세션을 알 수 없으면(ID 없음) None."""
-    if not isinstance(session_id, str) or not session_id:
+    """시작 알림을 놓쳤으면 지금의 도구 호출을 새 세션으로 간주하지 않는다."""
+    if not isinstance(session_id, str) or session_id not in _noted:
         return None
-    note_session(session_id)
-    return min(stamp for stamp in (_noted.get(session_id), first_seen(project, session_id)) if stamp)
+    started = _noted[session_id]
+    return min(started, first_seen(project, session_id) or started)
 
 
 def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | None = None, version: int | None = None) -> list[dict]:

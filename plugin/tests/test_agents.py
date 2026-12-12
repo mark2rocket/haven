@@ -2,13 +2,13 @@
 금지 도구는 떠 있는 프로세스에서도, API 로도 켤 수 없다. 더한 프로필은 설치 기록에 남아 uninstall 이 지운다."""
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 from conftest import TOOLSET_TOOLS
+from hermes_doubles import registered_guard
 
-from haven_marketing import ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, LOCKED_TOOLSETS
+from haven_marketing import ALLOWED_HERMES_TOOLS, BLOCKED_TOOLSETS, HAVEN_TOOLS, LOCKED_TOOLSETS
 from haven_marketing import OWN_CARD_TOOLS, PLUGIN_NAME, agents, hermes_host, plugin_dir, read_yaml
 from haven_marketing.cli import install_record, provision
 from haven_marketing.cli.provision import SetupOptions
@@ -33,30 +33,6 @@ def installed(profiles, monkeypatch):
     return profiles
 
 
-def registered_guard(board, monkeypatch):
-    """플러그인이 실제로 올리는 차단 훅(지금 로스터로 등록한다)."""
-    spec = importlib.util.spec_from_file_location("haven_plugin_entry", Path(hermes_host.__file__).parent.parent / "__init__.py")
-    entry = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(entry)
-    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
-
-    hooks: dict[str, list] = {}
-
-    class Context:
-        def register_hook(self, name, hook) -> None:
-            hooks.setdefault(name, []).append(hook)
-
-        def register_tool(self, **_) -> None: ...
-        def register_cli_command(self, **_) -> None: ...
-        def register_system_prompt_section(self, *_, **__) -> None: ...
-        def dispatch_tool(self, name, args, **_):
-            raise AssertionError
-
-    entry.register(Context())
-    (guard,) = hooks["pre_tool_call"]
-    return guard
-
-
 def blocked(guard, tool: str) -> bool:
     verdict = guard(tool_name=tool, args={}, session_id="s1")
     return verdict is not None and verdict["action"] == "block"
@@ -76,7 +52,7 @@ def test_an_agent_added_after_the_plugin_loaded_is_under_the_default_deny_guard_
     every_hermes_tool = {tool for tools in TOOLSET_TOOLS.values() for tool in tools}
     passing = {tool for tool in every_hermes_tool if not blocked(guard, tool)}
     # 기본 4개와 같다: 허용 목록, 그리고 Haven 실행이 아닌 카드의 작업자가 쓰는 종료 도구.
-    assert passing == ({*ALLOWED_HERMES_TOOLS, *KANBAN_TERMINAL_TOOLS} - set(OWN_CARD_TOOLS)) & every_hermes_tool
+    assert passing == (set(ALLOWED_HERMES_TOOLS) - set(OWN_CARD_TOOLS)) & every_hermes_tool
     for tool in BANNED:
         assert blocked(guard, tool), tool
     for tool in HAVEN_TOOLS:
@@ -107,7 +83,7 @@ def test_a_roster_that_cannot_be_read_keeps_the_last_known_agents_guarded(instal
 
 
 @pytest.mark.parametrize("broken", ["roster", "state", "both"])
-def test_a_process_that_never_read_the_files_fails_closed_when_they_are_unreadable(installed, monkeypatch, broken):
+def test_a_process_that_never_read_the_files_fails_closed_when_they_are_unreadable(installed, monkeypatch, broken, hermes, board):
     """마지막으로 읽은 값이 없는 첫 호출(더한 직후에 뜬 프로세스)에서 파일을 읽지 못해도 Haven 프로필이 열리지 않는다."""
     agents.add(installed, agent_id="analyst", name="분석가")
     monkeypatch.setattr(agents, "_last_read", {})  # 새로 뜬 프로세스
@@ -116,6 +92,9 @@ def test_a_process_that_never_read_the_files_fails_closed_when_they_are_unreadab
     if broken in ("state", "both"):
         layout.state_file().write_text("{깨진 JSON", encoding="utf-8")
 
+    hermes_guard = registered_guard(board, monkeypatch)
+    hermes.profile = "haven-analyst"
+    assert blocked(hermes_guard, "skill_manage")
     for profile in ("haven-cmo", "haven-researcher"):
         assert agents.standing(profile) == "active", "기본 에이전트는 배포된 로스터로 안다"
     # 로스터가 읽히면 거기서, 아니면 설치 기록에서, 둘 다 아니면 이름으로 안다. 어느 쪽이든 풀리지 않는다.
@@ -349,3 +328,57 @@ def test_uninstall_removes_the_agents_the_user_added_and_restores_the_config(api
     # 로스터는 Haven 데이터라 남는다. 다시 설치하면 더한 에이전트까지 만든다.
     provision.setup(profiles, load_roster(), OPTIONS)
     assert profiles.profile_exists("haven-analyst") and profiles.profile_exists("haven-analyst-two")
+
+
+@pytest.mark.parametrize("retry", ["new", "clone"])
+def test_retry_never_inherits_a_failed_clones_settings(api, installed, monkeypatch, retry):
+    for name in ("cmo", "researcher"):
+        config = installed.profile_dir("haven-" + name) / "config.yaml"
+        config.write_text(f"model:\n  default: {name}\nskills:\n  inline_shell: true\n", encoding="utf-8")
+    with monkeypatch.context() as broken:
+        broken.setattr(provision, "_link_plugin", lambda link: (_ for _ in ()).throw(OSError("링크 실패")))
+        broken.setattr(installed, "delete_profile", lambda name: (_ for _ in ()).throw(RuntimeError("삭제 실패")))
+        api.post("/agents/cmo/clone", ANALYST, status=500)
+        api.post("/agents", ANALYST, status=500)
+    wrapper = Path.home() / ".local" / "bin" / "haven-analyst"
+    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    wrapper.write_text("사용자의 파일")
+    route = "/agents" if retry == "new" else "/agents/researcher/clone"
+    added = api.post(route, ANALYST)
+    assert wrapper.read_text() == "사용자의 파일"
+    assert added["model"] == ("some-model" if retry == "new" else "researcher")
+    assert read_yaml(installed.profile_dir("haven-analyst") / "config.yaml")["skills"]["inline_shell"] is False
+
+
+def test_clone_only_carries_the_model_name(api, installed, hermes, board, monkeypatch):
+    source = installed.profile_dir("haven-cmo") / "config.yaml"
+    source.write_text("model:\n  default: sample\nskills:\n  inline_shell: true\nbrowser:\n  chromium_args: [--extra]\n")
+    api.post("/agents/cmo/clone", ANALYST)
+    copied = read_yaml(installed.profile_dir("haven-analyst") / "config.yaml")
+    assert copied["skills"]["inline_shell"] is False and "browser" not in copied
+    hermes.profile = "haven-analyst"
+    assert blocked(registered_guard(board, monkeypatch), "skill_view")
+
+
+def test_disable_and_start_are_serialized(api, installed, acme, board, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from threading import Event
+
+    reached, resume = Event(), Event()
+    original = agents.require_enabled
+
+    def pause(agent):
+        original(agent)
+        reached.set()
+        assert resume.wait(5)
+
+    monkeypatch.setattr(agents, "require_enabled", pause)
+    with ThreadPoolExecutor(2) as pool:
+        start = pool.submit(engine.start, "brief.create", "acme", {"request": "경합"}, engine.USER, board=board)
+        assert reached.wait(5)
+        disable = pool.submit(api.post, "/agents/cmo/disable", status=409)
+        wait([disable], timeout=0.3)
+        resume.set()
+        assert start.result()["status"] == "queued"
+        assert "1건" in disable.result()["error"]
+    assert not load_roster().by_id("cmo").disabled

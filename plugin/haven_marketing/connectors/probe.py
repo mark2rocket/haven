@@ -25,9 +25,8 @@ def _require_user(ctx: Ctx) -> None:
         raise StateError(f"연동은 사람만 연결하고 끊는다 (actor={ctx.actor})")
 
 
-def _try(connector_id: str) -> tuple[str, str | None]:
+def _try(connector_id: str, saved: dict) -> tuple[str, str | None]:
     """실제로 붙어 본다 → (상태, 오류 글)."""
-    saved = registry.get(connector_id)
     try:
         if connector_id == BUILTIN:
             key = "haven-connector-test"
@@ -49,15 +48,20 @@ def _try(connector_id: str) -> tuple[str, str | None]:
     return "connected", None
 
 
-def test(connector_id: str, ctx: Ctx, *, via: str = "test") -> dict:
+def test(connector_id: str, ctx: Ctx, *, via: str = "test", replacement: dict | None = None) -> dict:
     """연결을 시험하고 결과를 적는다. 연결 여부가 바뀌면 감사 줄을 남긴다."""
     _require_user(ctx)
     entry = registry.entry(connector_id)
     if entry.planned:
         raise StateError(f"{entry.title} 연동은 아직 준비 중이다")
-    before = registry.get(connector_id)["status"]
-    status, error = _try(connector_id)
-    saved = registry.update(connector_id, status=status, last_error=error, last_checked_at=log.now())
+    existing = registry.get(connector_id)
+    before = existing["status"]
+    candidate = replacement or {}
+    status, error = _try(connector_id, {**existing, **candidate})
+    changes = {**candidate, "status": status, "last_error": error, "last_checked_at": log.now()}
+    if replacement and status != "connected" and before == "connected":
+        return {**existing, **changes, "hint": _HINTS[connector_id], "events": []}
+    saved = registry.update(connector_id, **changes)
     events: list[dict] = []
     if (before == "connected") != (status == "connected"):
         events = record(ctx, "connector.connected" if status == "connected" else "connector.disconnected",
@@ -66,20 +70,23 @@ def test(connector_id: str, ctx: Ctx, *, via: str = "test") -> dict:
 
 
 def connect(connector_id: str, ctx: Ctx, *, command: object = None, endpoint: object = None) -> dict:
-    """연결한다: 실행 파일이나 끝점을 적어 두고(주면) 시험한다."""
+    """연결한다: 새 실행 파일이나 끝점을 시험한 뒤 한 번에 저장한다."""
     _require_user(ctx)
     entry = registry.entry(connector_id)
     if entry.planned:
         raise StateError(f"{entry.title} 연동은 아직 준비 중이다")
+    replacement = None
+    if command is not None and endpoint is not None:
+        raise ValueError("command 또는 endpoint 중 하나만 지정한다")
     if command is not None:
         if connector_id == BUILTIN or not (isinstance(command, list) and command and all(isinstance(part, str) and part for part in command)):
             raise ValueError("command 는 Aside·ego 연동의 CLI 실행 인자 목록이어야 한다 (예: [\"/usr/local/bin/aside\"])")
-        registry.update(connector_id, command=command)
+        replacement = {"command": command, "endpoint": None}
     if endpoint is not None:
         if connector_id != "ego_browser":
             raise ValueError("CDP 끝점은 ego 브라우저 연동에만 적는다")
-        registry.update(connector_id, endpoint=cdp.check_endpoint(endpoint))
-    return test(connector_id, ctx, via="connect")
+        replacement = {"command": None, "endpoint": cdp.check_endpoint(endpoint)}
+    return test(connector_id, ctx, via="connect", replacement=replacement)
 
 
 def disconnect(connector_id: str, ctx: Ctx) -> dict:

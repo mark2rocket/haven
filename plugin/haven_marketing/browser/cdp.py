@@ -188,13 +188,15 @@ class CdpBrowser:
         return Page.capture(data, self.gate)
 
 
-def _pin(host: str) -> tuple[str, ...]:
-    """그 이름을 지금 확인한 공개 주소 하나에 묶는 Chromium 인자. 주소 표기이거나 풀리지 않는 이름이면 없다."""
+def _pin(host: str, lookup: Callable[[str], list[str]]) -> tuple[str, ...]:
+    """그 이름을 지금 확인한 공개 주소 하나에 묶는 Chromium 인자. 주소 표기에는 필요 없다."""
+    if any(arg.split("=", 1)[0].lstrip("-") in ("host-resolver-rules", "host-rules") for arg in hermes_host.chromium_args()):
+        raise UrlBlocked("resolver_conflict", "브라우저 설정이 주소 고정과 충돌한다")
     if urls.literal_address(host) is not None:
         return ()
-    addresses = urls.public_addresses(host)
+    addresses = urls.public_addresses(host, lookup)
     if not addresses:
-        return ()
+        raise UrlBlocked("unresolved", "고정할 공개 주소를 찾지 못했다")
     address = next((found for found in addresses if ":" not in found), addresses[0])
     return (f"--host-resolver-rules=MAP {host} {f'[{address}]' if ':' in address else address}",)
 
@@ -202,16 +204,16 @@ def _pin(host: str) -> tuple[str, ...]:
 class BuiltinBrowser:
     """Haven이 띄우는 내장 Chromium. 임시 프로필로 뜨고 로그인 세션이 없다. 쓰고 나면 닫는다."""
 
-    def __init__(self, key: str, gate: Gate, *, extra_args: tuple[str, ...] = ()) -> None:
+    def __init__(self, key: str, gate: Gate, *, lookup: Callable[[str], list[str]] | None = None) -> None:
         self.key = key
         self.gate = gate
-        self.extra_args = extra_args
+        self.lookup = lookup or urls.resolve
         self._browser: CdpBrowser | None = None
         self._args: tuple[str, ...] = ()
 
     def open(self, url: str, *, screenshot: bool = False) -> Page:
         host = self.gate(url)
-        args = (*self.extra_args, *_pin(host))
+        args = _pin(host, self.lookup)
         if self._browser is not None and args != self._args:
             self.close()  # 다른 주소에 고정해 띄운 브라우저는 다시 쓰지 않는다
         if self._browser is None:

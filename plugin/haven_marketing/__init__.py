@@ -12,7 +12,7 @@ PLUGIN_NAME = "haven-marketing"
 # 원칙은 PRD §3.2: 워크스페이스 쓰기는 Haven 도구로만, 외부로 나가는 읽기는 Haven 리서치 도구 하나로.
 HAVEN_TOOLS = ("haven_start", "haven_next", "haven_submit", "haven_read", "haven_research_open")
 # 허용하는 Hermes 도구: 사용자에게 묻기, 세션 안의 할 일 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기.
-ALLOWED_HERMES_TOOLS = ("clarify", "todo_list", "skills_list", "skill_view", "session_search", "kanban_show", "kanban_list",
+ALLOWED_HERMES_TOOLS = ("clarify", "todo_list", "skills_list", "session_search", "kanban_show", "kanban_list",
                         "kanban_heartbeat", "kanban_comment")
 # 허용 도구 가운데 자기가 맡은 카드에만 되는 것. Hermes 는 댓글을 아무 카드에나 받고 다음 작업자의 시스템 프롬프트에
 # 넣으므로, 그대로 두면 Haven 에이전트가 사용자의 다른 프로필(터미널이 있는) 카드에 지시문을 남길 수 있다.

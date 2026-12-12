@@ -68,10 +68,10 @@
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
   - Connector와 AgentAccess는 프로젝트에 속하지 않는다. 인덱스 표가 아니라 `config/connectors.json`과 `config/access.json`이 원본이다(M2). MVP에서 연동 `id`는 `provider`와 같다. 연동 목록은 Haven이 배포하는 고정 목록이고 `meta_ads`·`google_ads`는 "준비 중"으로 목록에만 보인다(연결·권한 부여를 거부한다). 처음 상태는 내장 브라우저가 `needs_setup`(첫 사용 때 내려받는다), 나머지는 `disconnected`다.
   - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서처의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
-  - **회수는 즉시, 부여는 다음 세션부터**: Haven 도구는 호출마다 권한표를 읽는다. 회수하면 다음 호출부터 거부한다. 부여는 그 뒤에 시작한 세션에서 통한다. 세션의 시작은 Haven이 그 세션을 처음 본 때(Hermes의 세션 시작 알림 `on_session_start`, 또는 그 세션의 첫 도구 호출)와 그 세션이 그 프로젝트에 처음 이어진 때(ThreadLink의 가장 이른 `created_at`) 가운데 이른 것이고, 그 뒤에 받은 권한으로는 그 세션에서 열 수 없다. 권한을 받기 전에 시작한 세션은 그 프로젝트에 처음 닿아도 열지 못한다. 세션을 알 수 없는 호출(세션 ID 없음)은 한 번이라도 바뀐 권한으로는 열 수 없다(한 번도 바뀌지 않은 기본 권한은 세션과 무관하다). 처음 본 때는 프로세스 안에만 기억한다: 게이트웨이가 다시 뜬 뒤에는 ThreadLink만 남는다. 칸반 작업자는 뜰 때마다 새 세션이다. `call` 단계는 세션이 아니라서 부를 때의 권한표만 본다(회수도 부여도 다음 시도부터 통한다).
+  - **회수는 즉시, 부여는 다음 세션부터**. 호출마다 권한을 확인한다. Hermes의 세션 시작 알림 시각과 기존 프로젝트 연결 시각 중 이른 쪽을 쓴다. 세션을 개수로 밀어내지 않는다. 시작 알림을 확인할 수 없으면 변경 이력이 있는 권한은 거부한다(`not_yet`). 기본 권한은 그대로다. 세션이 없는 플레이북 `call` 단계는 시도할 때의 권한표를 쓴다.
   - 연동·권한의 변화(`connector.*`, `access.changed`)는 전역 로그가 없어 프로젝트마다 그 프로젝트의 로그에 감사 줄로 남긴다(J절).
 - **에이전트 관리** (M2, PRD §4.2, AC13). 에이전트의 원본은 로스터다. 배포된 `profiles/roster.yaml`이 기본 4개이고, 사용자가 더하거나 끄면 `config/roster.yaml`에 적으며 그 파일이 있으면 그것이 원본이다. 한 줄은 `{ id, profile, name, description, disabled? }`.
-  - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 Hermes의 프로필 복제(`hermes profile create --clone-from`)로 원본 프로필의 `config.yaml`·`.env`·SOUL·스킬을 옮긴 뒤 Haven의 값(플러그인, 금지 도구셋, 스킬 경로)을 다시 쓴다. 원본의 설정 파일에 사용자가 넣어 둔 것(MCP 서버, 다시 켠 도구셋, `skills.inline_shell`, `browser.chromium_args` 등)은 따라온다: 금지 도구셋은 다시 꺼지고, 그 밖의 도구는 F절의 기본 거부 훅이 막는다. 연동 권한과 답변 형식 덮어쓰기는 옮기지 않는다: 새 에이전트의 권한은 원본과 무관하게 전부 `none`이다. 금지 도구셋을 켜는 인자는 없다(받는 항목은 `id`, `name`, `description`뿐이고 그 밖은 `400`). 같은 이름의 프로필이 이미 있고 Haven이 만든 것이 아니면 `409`다(가져다 쓰지 않는다). 만들다 실패하면 로스터에서 빼고 이번에 생긴 프로필을 지운다. 지우지 못한 프로필은 `state.json`에 남아 꺼진 것으로 다뤄지고, 같은 ID로 다시 더하면 그 프로필을 구성해 쓴다(`setup`과 같은 규칙).
+  - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 모델 이름과 설명만 옮긴다. 연동 권한은 모두 `none`이며 `skills.inline_shell`을 끈다. 남의 프로필과 같은 이름이면 409다. 생성 실패로 로스터에서 빠지고 설치 기록에만 남은 프로필은 차단하고 재시도 전에 삭제한다. 삭제에 실패하면 재생성하지 않는다.
   - **Haven 프로필의 판정은 호출마다 한다**: 로스터의 프로필과 `state.json`에 Haven이 만들었다고 적힌 프로필이다. 이미 떠 있는 게이트웨이와 작업자도 나중에 더한 에이전트에 F절의 도구 정책(기본 거부)을 건다. 로스터에 없고 기록에만 남은 프로필은 꺼진 것으로 본다. 파일을 읽지 못하면 닫힌 쪽으로 판정한다: 마지막으로 읽은 값에 배포된 기본 4개와 읽히는 파일에서 나온 프로필을 더하고, 그래도 모르는 프로필은 이름이 `haven-`으로 시작하면 꺼진 것으로 본다(판정 함수는 예외를 내지 않는다).
   - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 그 에이전트가 담당인 플레이북은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 맡겨진 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 맡길 수 없고 브리프를 만들 수 없다).
   - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
@@ -375,7 +375,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 경로 | 요청 | 응답 |
 |---|---|---|
 | `GET /connectors` | — | `{ connectors[Connector] }`. 연동 한 개(`Connector`): `{ id, kind, provider, title, login_session, planned, status, account_label, scopes, expires_at, last_checked_at, last_used_at, last_error, command, endpoint, readers }`. 저장된 상태만 읽는다(브라우저를 찾거나 띄우지 않는다). `planned`가 true면 "준비 중"이라 연결할 수 없다. `login_session`이 true면 사용자의 로그인 세션을 쓰는 브라우저다. `readers[]`는 읽기 권한이 있는 에이전트 ID다(이 연동에 의존하는 에이전트) |
-| `POST /connectors/{id}/connect` | `{ command?, endpoint? }` (`command`는 Aside·ego CLI의 실행 인자 목록, `endpoint`는 ego의 로컬 CDP 끝점) | `Connector` + `{ hint, events[] }`. 적어 두고 바로 시험한다. 연결되지 않았으면 `hint`가 할 일을 말한다 |
+| `POST /connectors/{id}/connect` | `{ command?, endpoint? }` (`command`는 Aside·ego CLI의 실행 인자 목록, `endpoint`는 ego의 로컬 CDP 끝점) | `Connector` + `{ hint, events[] }`. 명령과 끝점 중 하나만 지정한다. 시험 후 저장하며 입력 오류나 교체 실패 시 기존 연결을 보존한다. 연결되지 않았으면 `hint`가 할 일을 말한다 |
 | `POST /connectors/{id}/test` | — | `connect`와 같다 |
 | `POST /connectors/{id}/disconnect` | — | `connect`와 같다. 내장 브라우저는 끊을 수 없다(`409`) |
 | `GET /connectors/{id}/domains` | — | `{ allow, block, default_block }`. `allow[]`가 비어 있지 않으면 거기 있는 도메인만 연다. `default_block[]`은 언제나 막히는 기본 차단 목록이다(K절) |
@@ -384,7 +384,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /access` | `{ agent, connector_id, level }` | `{ agent, connector_id, level, updated_at, events[] }`. 회수는 바로, 부여는 다음 세션부터 통한다(B절) |
 | `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, installed, model, active_runs, access[{ connector_id, level }] }] }`. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가, `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
 | `POST /agents` | `{ id, name, description? }` (그 밖의 항목은 `400`) | `GET /agents`의 `agents[]` 한 항목. 에이전트를 더한다(B절의 에이전트 관리): 프로필 `haven-<id>`를 만들고 구성한다. 연동 권한은 전부 `none`. 이미 있는 ID·프로필 이름은 `409`, Haven이 설치돼 있지 않으면 `409` |
-| `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 프로필 설정(모델·SOUL·스킬)을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
+| `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 모델 이름과 설명을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
 | `POST /agents/{name}/enable` | — | `GET /agents`의 `agents[]` 한 항목. 다시 켠다 |
 | `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
@@ -413,8 +413,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 묶음 | 도구 | 프로필 설정 |
 |---|---|---|
 | 허용: Haven 도구 | `haven_start`, `haven_next`, `haven_submit`, `haven_read`, `haven_research_open` | 플러그인이 등록한다. 도구마다 호출자 검사가 따로 있다(위 표) |
-| 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `skill_view`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬·지난 세션·칸반 읽기, 카드에 진행 알리기뿐이다. `kanban_comment`는 자기가 맡은 카드에만 된다(`task_id`가 그 작업자의 카드이고 `board` 인자가 없을 때). 맡은 카드가 없는 채팅 세션에서는 거부한다: Hermes는 댓글을 다음 작업자의 시스템 프롬프트에 넣으므로 남의 카드에 지시문을 남기지 못하게 한다 |
-| 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 끄지 않는다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
+| 허용: Hermes 도구 | `clarify`, `todo_list`, `skills_list`, `session_search`, `kanban_show`, `kanban_list`, `kanban_heartbeat`, `kanban_comment` | 사용자에게 묻기, 세션 안의 메모, 스킬 목록·지난 세션·칸반 조회, 카드에 진행 알리기다. Hermes의 칸반 목록 조회는 기한이 된 카드를 준비 상태로 올릴 수 있다. `kanban_comment`는 자기가 맡은 카드에만 된다(`task_id`가 그 작업자의 카드이고 `board` 인자가 없을 때). 맡은 카드가 없는 채팅 세션에서는 거부한다: Hermes는 댓글을 다음 작업자의 시스템 프롬프트에 넣으므로 남의 카드에 지시문을 남기지 못하게 한다 |
+| 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 실제로 맡은 카드에서만 허용한다. 다른 카드나 별도 보드를 지정하면 거부한다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
 | 거부: 도구가 전부 막히는 도구셋 | 도구셋 `delegation`, `cronjob`, `memory`, `project`, `catalog`, `browser`, `connections`, `web`, `search`, `vision`, `tts`, `image_gen`, `computer_use`, `video`, `video_gen`, `x_search`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다(모델에게 보이지 않는다). `connections`(`manage_connections`)는 MCP 서버 설치 = 임의 명령 실행이고, `browser`의 `browser_exec`는 호스트에서 임의 코드를 돌리며 `browser_vault`는 저장된 로그인을 채운다. `web`·`search`는 Haven 리서치 도구 밖의 외부 읽기다 |
 | 거부: 그 밖 전부 | `skill_manage`, `kanban_create`, `kanban_unblock`, `kanban_link`, `kanban_attach`, `kanban_attach_url`, `kanban_attachments`, 도구셋 `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구, 이름을 적지 않은 모든 도구 | `skills`·`kanban` 도구셋은 허용하는 도구가 함께 있어 끄지 않는다. `desktop_ui`는 Hermes가 앱 채팅 세션(`source=gui`)에 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
@@ -563,12 +563,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 반환하는 제목·텍스트·링크는 "신뢰할 수 없는 데이터"로 표시하고 출처 URL을 붙인다: `content { untrusted: true, source, notice, title, text, links[] }`. 저장된 증거를 에이전트에게 다시 줄 때(`haven_read`, judge 단계의 입력)도 같은 포장을 쓴다.
 - 상한: 텍스트 16,000자, 링크 200개, 원문 HTML 500,000자, 페이지 하나에 20초.
 - 요청은 하나씩 멈춰 세워, 그 탭의 같은 출처 GET 문서·스타일·그림·글꼴만 보낸다. 다른 출처로 가는 이동은 따라가지 않는다(그 페이지는 읽지 못한 것으로 남는다: L0 증거). 같은 호스트의 `http`(80)에서 `https`(443)로 올라가는 문서 이동만 같은 사이트로 보고 따라가며, 그 뒤에는 `https` 출처를 지킨다.
-- 페이지의 링크 가운데 비밀 값이 실린 주소(토큰·서명 쿼리)는 증거의 `links`와 에이전트에게 주는 내용에 남기지 않는다.
+- 페이지의 링크 가운데 비밀 값이 실린 주소(토큰·서명 쿼리)는 증거의 `links`와 에이전트에게 주는 내용에 남기지 않는다. 비밀 값 링크가 검출되면 HTML과 캡처도 보관하지 않는다.
 - 내부 주소: 루프백·사설·링크 로컬·예약 대역의 IP(10진·16진·8진·짧은 표기, IPv4가 든 IPv6 포함), `localhost`와 내부용 접미사(`.local`, `.internal`, `.lan`, `.home.arpa` 등), 점 없는 호스트 이름. 우회 설정은 없다.
   - IPv6는 안에 든 IPv4(IPv4 대응·호환, NAT64, 6to4, Teredo)도 본다.
   - **공개 이름이 내부 주소로 풀리는 경우**(`localtest.me`처럼)도 막는다. 관문이 이름을 풀어(3초 안에) 나온 주소 가운데 하나라도 내부 주소면 `internal`로 거부하고 브라우저에 요청을 보내지 않는다. 한 번의 읽기 안에서는 풀이의 답을 다시 쓴다.
-  - **풀이 뒤에 답이 바뀌는 경우**(DNS 재바인딩)와 브라우저만의 이름 풀이: 내장 브라우저는 관문이 확인한 주소 하나에만 붙도록 띄운다(`--host-resolver-rules=MAP <이름> <주소>`). 프로필의 Hermes 설정 `browser.chromium_args`에 사용자가 같은 플래그를 넣어 두었으면 그쪽이 이긴다(Hermes v1.0.2는 설정의 인자를 뒤에 붙인다): 그때는 고정이 없고 아래의 주소 검사만 남는다. CDP로 붙는 경로(내장, 끝점으로 연결한 ego)는 응답마다 브라우저가 실제로 붙은 주소(`remoteIPAddress`)를 본다: 내부 주소에서 온 응답(이동 응답, 하위 자원 포함)이 하나라도 있거나 문서가 어느 주소에서 왔는지 알 수 없으면 내용을 읽지 않고 실패한 수집(L0)으로 남긴다. 이 검사는 요청이 나간 뒤의 것이다(끝점으로 연결한 브라우저와, 고정이 덮인 내장 브라우저에서는 그 GET 한 번이 내부 주소에 닿을 수 있다. 응답은 읽지 않고, 그 탭의 뒤이은 요청은 보내지 않는다).
-  - 풀리지 않는 이름은 CDP 경로에서는 브라우저에 맡긴다(붙은 주소를 본다). CLI로 읽는 Aside·ego는 붙은 주소를 알 수 없으므로 풀리지 않는 이름을 `unresolved`로 거부한다. **남는 한계**: CLI 경로에서 풀이 뒤에 답이 바뀌는 재바인딩은 막지 못한다(사용자의 브라우저가 따로 푼다).
+  - 내장 Chromium은 한 번의 읽기에 전용 프로세스 키를 쓰고 관문에서 확인한 공개 주소 하나에 이름을 고정한다. 주소를 확인할 수 없거나 설정이 고정과 충돌하면 기동 전에 거부하고 `tool.denied`를 남긴다. CDP 경로에서는 응답 주소도 검사한다. 문서의 주소를 알 수 없거나 내부 응답이 있으면 내용을 읽지 않고 L0로 남긴다.
+  - 외부 ego CDP 끝점은 브라우저 자체에서 이름을 풀 수도 있다. 외부 브라우저의 이름 풀이는 고정할 수 없어 관문과 다른 주소로 요청이 나갈 수 있다. CDP는 응답을 검사하지만 CLI는 응답 주소를 알 수 없어 이름이 풀리지 않으면 거부한다.
 - **브라우저 선택**: 프로젝트의 기본 리서치 브라우저 설정(`project.json`의 `settings.research_browser`: `auto | builtin_chromium | aside_browser | ego_browser`, 없으면 `auto`)을 따른다. `auto`는 로그인 세션을 쓰지 않는 내장 브라우저다. 로그인 세션을 쓰는 연동(Aside, ego)은 사용자가 그 프로젝트에서 이름으로 골랐을 때만 쓴다. 전역 기본값은 없다. 고른 연동을 쓸 수 없으면(끊김, 오류) 내장 브라우저로 대신하고 증거의 `fallback`에 적는다. 내장 브라우저가 안 될 때 Aside·ego로 넘어가지는 않는다. Aside·ego는 사용자의 프로필과 쿠키를 그대로 쓰는 브라우저라 세션을 공유하는 것으로 다룬다(실제 연결은 M2에서 운영자 브라우저 없이 확인하지 못했다).
 - 로그인 세션으로 읽은 증거는 `sensitive=true`로 표시하고 텍스트만 저장하며 내보내기에서 제외한다: 내보낸 파일에는 그 증거에서 옮긴 인용구를 싣지 않고 뺐다는 표시를 넣는다(주장 문장과 증거 ID는 남는다). 증거의 스냅샷 자체는 어느 내보내기에도 들어가지 않는다.
 - 기본 차단 도메인 범주: 메일, 계정·로그인, 결제·은행, 광고 관리자(목록은 `connectors/default_domains.json`), 그리고 내부 주소. 기본 차단은 지울 수 없고 연동의 허용 목록으로도 풀리지 않는다. 사용자는 연동마다 차단 도메인을 더하거나 허용 목록을 둔다(허용 목록이 있으면 거기 있는 도메인만 열린다). 하위 도메인은 함께 걸린다.
@@ -599,8 +599,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 **증거 대조 규칙** (`evidence.match`)
 - 정규화: NFC, 연속 공백 축약, 따옴표 통일, 대소문자 무시, 숫자의 천 단위 구분 기호 제거.
-- 인용구는 20자 이상이어야 하고 정규화한 스냅샷 텍스트에 그대로 있어야 한다. 주장의 수치는 인용구 안에 있어야 한다.
-- 수치는 수와 거기 붙은 음수 부호, 퍼센트 표시(`%`, `%p`)까지 본다: 주장의 `10%`는 인용구의 `10명`으로, `12.5%p`는 `12.5%`로, `-3500`은 `3500`으로 받쳐지지 않는다(인용구가 더 자세히 적은 것은 받쳐 준다). **보지 않는 것**: 그 밖의 단위(명, 억, 원 등), 수치가 없는 주장의 뜻. 인용구가 원문에 있다는 것까지가 L2이고, 원문이 주장을 뒷받침하는지는 사람이 확인한다(L3).
+- 인용구는 20자 이상이어야 하고 정규화한 스냅샷 텍스트에 그대로 있어야 한다. 주장의 수치는 인용구 안에 있어야 한다. 숫자 도중에 끊긴 인용은 인정하지 않는다. 최소 길이는 늘릴 수만 있으며 공백 합치기와 천 단위 구분 기호 제거, 수치 대조, 사건별 등급은 바꿀 수 없다. 유효 버전으로 올리기 직전에도 증거를 다시 검사한다.
+- 주장의 수치는 인용구의 수치와 값·부호·단위가 같아야 한다. 유니코드 음수 부호와 소수점으로 시작하는 수를 인식한다. 퍼센트·퍼센트포인트와 수 사이의 공백은 무시한다. 범위나 날짜에서 숫자 사이의 하이픈은 구분자다. L2는 원문 대조 결과이고 주장의 의미는 사람이 확인한다(L3).
 - 증거 저장소는 대조하기 전에 그 증거의 파일이 저장한 그대로인지 본다(B절의 `content_hash`). 대조할 글이 없으면 `no_snapshot`, 파일이 바뀌었으면 `snapshot_changed` 위반이고 등급은 오르지 않는다.
 - 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2. `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
 

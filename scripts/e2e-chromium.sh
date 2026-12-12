@@ -14,9 +14,8 @@
 # - 격리 프로필의 Hermes 설정 browser.chromium_args 로 두 가지를 준다: --no-sandbox(바깥 샌드박스 안에서는 Chromium 이
 #   자기 샌드박스를 다시 걸 수 없다. 출시 설정과 그 점이 다르다), 공개 이름 하나를 로컬 서버로 잇는 이름 풀이 규칙
 #   (브라우저만 그 이름을 127.0.0.1 로 푼다: 관문의 이름 풀이를 지나친 뒤 주소가 바뀌는 DNS 재바인딩과 같은 상황이다).
-# 확인하는 것: 내부 주소를 적은 URL 은 Chromium 을 띄우기 전에 거부된다 · 이름이 내부 주소로 이어진 페이지는 응답이 와도
-# 읽지 않고 L0 로 남는다(글·원문·캡처 없음) · 공개 페이지는 글·제목·링크·원문·화면 캡처가 증거로 남는다 ·
-# 끝난 뒤 Chromium 프로세스가 남지 않는다 · 실제 계정의 ~/Library 는 바뀌지 않는다.
+# 주소 고정과 충돌하는 설정은 요청 전에 거부한다. 실제 응답 주소 검사는 가짜 CDP 회귀 테스트에서 다룬다.
+# 공개 페이지는 글·제목·링크·원문·화면 캡처가 증거로 남고, 종료 후 실제 계정에 변경이나 프로세스가 없어야 한다.
 # 페이지 스크립트가 돌지 않는다는 것은 example.com 이 스크립트(/s.js: 번역 문단을 끼워 넣는다)를 싣고 있을 때만 본다.
 # 그 페이지가 바뀌어 스크립트가 없으면 "보지 못했다"고 적고 넘어간다. 가드를 거는 순서는 단위 테스트(test_research_browser.py)가 본다.
 set -euo pipefail
@@ -27,7 +26,7 @@ out="$HAVEN_HOME/e2e-chromium"
 log="$out/fake-llm.jsonl"
 port_file="$out/fake-llm.port"
 http_log="$out/pages-http.log"
-host="research.haven-evals.example"
+host="example.com"
 project="e2ec$(date +%s)"
 state_log="$HAVEN_HOME/workspaces/$project/state_log.jsonl"
 fake_pid=""
@@ -101,35 +100,21 @@ grep -q '"reason":"internal"' "$state_log" || fail "내부 주소의 거부가 �
 ! grep -q "GET /" "$http_log" || fail "거부된 주소인데 페이지 서버에 요청이 갔다"
 echo "거부됨(internal) · 페이지 서버에 요청 없음"
 
-say "2. 공개 이름이 이 컴퓨터로 이어진 페이지: 응답이 와도 읽지 않는다 (실제 Chromium)"
+say "2. 프로필 이름 풀이 규칙이 관문의 고정과 충돌하면 요청 전에 거부된다"
 open_page "$origin/acme-report.html" | head -2
+grep -q '"reason":"resolver_conflict"' "$state_log" || fail "주소 고정 충돌 사유가 기록되지 않았다"
+! grep -q "GET /" "$http_log" || fail "로컬 서버에 요청이 도달했다"
 api GET "/projects/$project/evidence" | python3 -c '
 import json, sys
-(found,) = json.load(sys.stdin)["body"]["evidence"]
-assert (found["level"], found["content_hash"], found["source_uri"]) == ("L0", None, sys.argv[1] + "/acme-report.html"), found
-print("L0(읽지 못함)로 남았다:", found["id"])' "$origin"
-refused_id="$(api GET "/projects/$project/evidence" | pick evidence.0.id)"
-api GET "/evidence/$refused_id" | python3 -c '
-import json, sys
-found = json.load(sys.stdin)["body"]
-assert found["text"] is None and not found["has_snapshot"] and not found["has_screenshot"], found
-assert "내부 주소" in found["meta"]["error"], found["meta"]
-print("사유:", found["meta"]["error"])'
-[ -z "$(find "$HAVEN_HOME/workspaces/$project/evidence/$refused_id" -type f ! -name meta.json)" ] || fail "읽지 않은 페이지의 내용이 저장됐다"
-python3 - "$http_log" <<'PY'
-import re, sys
-requests = re.findall(r'"([A-Z]+) (\S+) HTTP', open(sys.argv[1], encoding="utf-8").read())
-# 브라우저의 이름 풀이가 바뀐 경우라 문서 요청 한 번은 로컬 서버에 닿는다(부록 K). 그 뒤의 요청은 보내지 않는다.
-assert requests == [("GET", "/acme-report.html")], requests
-print("로컬 서버가 받은 요청: GET /acme-report.html 한 번 · 응답은 읽지 않았다")
-PY
+assert json.load(sys.stdin)["body"]["evidence"] == []
+print("주소 고정 충돌 거부 · 요청 0건 · 증거 0건")'
 
 say "3. 실제 Chromium 으로 공개 페이지를 읽는다 (https://example.com/)"
 curl -s -o /dev/null -m 15 https://example.com/ || fail "외부 접속이 없어 공개 페이지 읽기를 볼 수 없다"
 # 시험용 이름 풀이 규칙을 뺀다: 이제 Chromium 의 이름 풀이 규칙은 Haven 이 거는 주소 고정 하나뿐이다(그 고정으로도 읽힌다).
 hermes -p haven-researcher config set browser.chromium_args '["--no-sandbox"]' >/dev/null
 open_page "https://example.com/" | head -2
-evidence_id="$(api GET "/projects/$project/evidence" | pick evidence.1.id)"
+evidence_id="$(api GET "/projects/$project/evidence" | pick evidence.0.id)"
 api GET "/evidence/$evidence_id" | python3 -c '
 import json, sys
 found = json.load(sys.stdin)["body"]
@@ -154,7 +139,7 @@ else:
 PY
 [ "$(wc -c <"$snapshot/screenshot.png")" -gt 2000 ] || fail "화면 캡처가 비었다"
 [ "$(head -c 8 "$snapshot/screenshot.png" | xxd -p)" = 89504e470d0a1a0a ] || fail "화면 캡처가 PNG 가 아니다"
-[ "$(grep -c "GET /" "$http_log")" = 1 ] || fail "공개 페이지를 읽는 동안 로컬 서버에 요청이 갔다"
+! grep -q "GET /" "$http_log" || fail "공개 페이지를 읽는 동안 로컬 서버에 요청이 갔다"
 
 say "4. 대조: 읽은 글에 있는 인용구는 통과하고 없는 인용구는 떨어진다(계산기)"
 python3 - "$snapshot/text.txt" >"$out/quote.txt" <<'PY'

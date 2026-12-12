@@ -100,6 +100,9 @@ def _stall(project: str, run: dict, board: Board | None, now: datetime) -> dict 
         # 잠금 안에서 다시 본다: 그 사이에 단계가 넘어갔거나 기척이 있었으면 정체가 아니다.
         current = run_in(tx.db, project, run["id"])
         stall = stall_in(tx.db, project, run["id"])
+        card = board.card_status(task_id)
+        if card is None or card["status"] != "running" or current["kanban_task_id"] != task_id:
+            return None
         if (current["status"] != "running" or current["current_step"] != step.key or (stall and stall["stall_retry_done"])
                 or _silence(current, card, now) <= timedelta(seconds=threshold)):
             return None
