@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from planning import approved_strategy, waiting_plan
-from test_plan_integrity import PLANNER, imported, plan_of
+from test_plan_integrity import imported, plan_of
 
 from haven_marketing.runner import engine
 from haven_marketing.state import versions
