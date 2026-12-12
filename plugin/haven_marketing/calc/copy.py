@@ -19,9 +19,17 @@ OUTPUT = record(ok={"type": "boolean"}, counts={"type": "array", "items": {"type
                                                           percent={"type": "integer"})}, violations=VIOLATIONS)
 
 
+# 호환·반각 한글 채움 문자도 호환 분해 뒤에는 이 두 조합용 채움 문자로 남는다.
+_FILLERS = "\u115f\u1160"
+
+
+def _letters(text):
+    return "".join(ch for ch in text if ch.isalnum() and ch not in _FILLERS)
+
+
 def normalize(text):
     folded = unicode_form("NFKC", unicode_form("NFC", text)).casefold()
-    return unicode_form("NFKC", "".join(ch for ch in folded if ch.isalnum()))
+    return unicode_form("NFKC", _letters(folded))
 
 
 # 호환 자모의 ㄴ은 NFKD에서 초성이 된다. 음절의 받침도 같은 자모로 비교한다.
@@ -29,14 +37,47 @@ _INITIALS = {name(chr(i)).removeprefix("HANGUL CHOSEONG "): chr(i) for i in rang
 _FINALS = {i: _INITIALS.get(name(chr(i)).removeprefix("HANGUL JONGSEONG "), chr(i)) for i in range(0x11A8, 0x11C3)}
 
 
-def _ban_forms(text):
-    # ™처럼 확장하면 글자가 되는 기호도, ⓐ처럼 글자 대신 쓴 기호도 검사한다.
-    def fold(value):
-        expanded = unicode_form("NFKD", value).casefold()
-        return "".join(ch for ch in expanded if ch.isalnum()).translate(_FINALS)
+def _units(text):
+    """원문 한 글자에서 나온 글자들과, 그 단위를 통째로 생략할 수 있는지."""
+    for original in unicode_form("NFC", text):
+        expanded = _letters(unicode_form("NFKD", original).casefold()).translate(_FINALS)
+        if expanded:
+            yield expanded, not original.isalnum()
 
-    original = unicode_form("NFC", text)
-    return {fold(original), fold("".join(ch for ch in original if ch.isalnum()))} - {""}
+
+def ban_forms(term):
+    units = list(_units(term))
+    return {"".join(chars for chars, _ in units),
+            "".join(chars for chars, optional in units if not optional)} - {""}
+
+
+def _matches_with_symbols(word, units):
+    """Shift-And 검색. 비트 i는 금지어의 i번째 글자까지 맞은 경로가 있다는 뜻이다."""
+    positions = {}
+    for i, char in enumerate(word):
+        positions[char] = positions.get(char, 0) | (1 << i)
+    complete = 1 << (len(word) - 1)
+    matched = 0
+    for chars, optional in units:
+        # 기호를 건너뛰는 경로는 확장 전체를 읽은 뒤 합친다. ™의 t만 생략할 수는 없다.
+        skipped = matched if optional else 0
+        for char in chars:
+            matched = ((matched << 1) | 1) & positions.get(char, 0)
+            if matched & complete:
+                return True
+        matched |= skipped
+    return False
+
+
+def _banned_in(text, banned):
+    units = list(_units(text))
+    expanded = "".join(chars for chars, _ in units)
+    has_symbols = any(optional for _, optional in units)
+    for term, forms in banned:
+        for word in forms:
+            if word in expanded or (has_symbols and len(word) <= len(expanded) and _matches_with_symbols(word, units)):
+                yield term
+                break
 
 
 def _length(text):
@@ -78,7 +119,7 @@ def qa(payload, contracts):
     channel, placement = payload["channel"], payload["placement"]
     limits = vocab["text_limits"].get(channel, {}).get(placement, {})
     counts, violations, grams, overlaps = [], [], [], []
-    banned = [(term, _ban_forms(term)) for term in kit["banned_words"]]
+    banned = [(term, ban_forms(term)) for term in kit["banned_words"]]
 
     def fail(field, kind, message, allowed=(), contract="channel_vocab"):
         violations.append(dict(field=field, value=None, kind=kind, message=message, allowed=list(allowed),
@@ -115,10 +156,13 @@ def qa(payload, contracts):
         plain = normalize("".join(body))
         if any(not normalize(part) for part in parts):
             fail(path, "empty", "문자 또는 숫자가 있는 문구가 필요하다")
-        texts = _ban_forms("".join(parts) + label) | _ban_forms("".join(body)) if banned else ()
-        for term, forms in banned:
-            if any(word in text for word in forms for text in texts):
-                fail(path, "banned", f"금지어가 들어 있다 ({term})", contract="brand_kit")
+        if banned:
+            found = set(_banned_in("".join(parts) + label, banned))
+            if "sections" in item:
+                found.update(_banned_in("".join(body), banned))
+            for term in kit["banned_words"]:
+                if term in found:
+                    fail(path, "banned", f"금지어가 들어 있다 ({term})", contract="brand_kit")
         grams.append({plain[i:i + 2] for i in range(len(plain) - 1)} or {plain})
 
     for left, right in combinations(range(len(grams)), 2):

@@ -132,15 +132,20 @@ def test_revision_id_validated_before_queue_and_on_resume(acme, api, board):
     api.post("/runs", {"project": "acme", "playbook": "copy.write", "args": {"artifact_id": copy_id}}, status=409)
 
 
-def test_banned_variants_cannot_be_submitted_or_saved(acme, api):
+@pytest.mark.parametrize("term,hooks", [
+    ("sale", ("S™ALE", "S™ⓐLE")),
+    ("ⓢⓐⓛⓔ", ("ⓢ™ⓐⓛⓔ", "sⓐ℠ℓⓔ")),
+    ("한정", ("ㅎㅏㄴㅈㅓㅇ", "한\u3164정")),
+])
+def test_banned_variants_cannot_be_submitted_or_saved(acme, api, term, hooks):
     from test_copy_qa import variant
 
     approved_strategy(acme)
     produce(acme, "content.plan")
     original = versions.read_data(acme, produce(acme, "copy.write"))
-    api.put("/contracts/brand_kit", {"content": {"banned_words": ["sale", "한정"]}}, project="acme")
+    api.put("/contracts/brand_kit", {"content": {"banned_words": [term]}}, project="acme")
     run = engine.start("copy.write", "acme", {"count": 1}, PRODUCER)
-    for hook in ("S™ALE", "ㅎㅏㄴㅈㅓㅇ"):
+    for hook in hooks:
         draft = dict(variants=[variant(hook)], selected=0)
         assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "rejected"
         with pytest.raises(artifact_types.ContractViolation) as error:

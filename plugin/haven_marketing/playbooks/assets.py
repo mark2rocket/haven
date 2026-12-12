@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ..calc import CalcError
 from ..contracts import artifact_types, asset
+from ..evidence import store as evidence
 from ..runner.playbook import StepFailed
 from ..state import hashing, images, machine, versions
 from . import find, upstream
@@ -51,6 +52,10 @@ def _save(context):
         raise StepFailed("수정할 때는 기존 묶음의 순서와 수량을 유지한다")
     saved = []
     with context.workspace.write(context.ctx) as tx:
+        if brief:
+            # 글꼴·배치 검사에 앞서 작성 후 바뀐 금지어와 증거부터 확인한다.
+            artifact_types.check("copy", loaded["copy"], context.contracts,
+                                 evidence=lambda eid: evidence.for_check(tx.db, tx.project, eid))
         for i, item in enumerate(loaded["items"]):
             try:
                 raw, report = asset.pixels(context.contracts, item["source_id"], item["template_id"], loaded.get("copy"))

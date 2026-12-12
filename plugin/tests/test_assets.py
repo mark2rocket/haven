@@ -289,18 +289,22 @@ def test_campaign_code_fills_utm_content(acme, api, board):
     assert "utm_content=cr0001_261215" in row["final_url"]
 
 
-def test_composition_rechecks_new_brand_ban(acme, api):
+@pytest.mark.parametrize("term,hook", [
+    ("sale", "S™ALE"), ("sale", "S™ⓐLE"), ("ⓢⓐⓛⓔ", "ⓢ™ⓐⓛⓔ"), ("한정", "한\u3164정"),
+])
+def test_composition_rechecks_new_brand_ban(acme, api, term, hook):
     from test_copy_qa import variant
 
     approved_strategy(acme)
     produce(acme, "content.plan")
     run = engine.start("copy.write", "acme", {"count": 1}, PRODUCER)
-    draft = dict(variants=[variant("S™ALE", "New")], selected=0)
+    draft = dict(variants=[variant(hook, "New")], selected=0)
     assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "succeeded"
     produce(acme, "creative.brief")
-    changes.put("brand_kit", {"banned_words": ["sale"]}, USER, project="acme")
+    changes.put("brand_kit", {"banned_words": [term]}, USER, project="acme")
     result = engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
     assert result["reason"]["kind"] == "check_failed"
+    assert "banned" in {v["kind"] for v in result["reason"]["violations"]}
     assert not api.get("/projects/acme/assets")["assets"]
 
 

@@ -107,8 +107,8 @@ def validate(name: str, content: object) -> None:
     if not problems and name == "utm_rules":
         problems += rules.utm_rules_problems(content)
     if not problems and name == "brand_kit":
-        from ..calc.copy import normalize
-        if any(not normalize(word) for word in content["banned_words"]):
+        from ..calc.copy import ban_forms
+        if any(not ban_forms(word) for word in content["banned_words"]):
             problems.append("금지어에는 글자나 숫자가 있어야 한다")
     if problems:
         raise ContractError(problems)

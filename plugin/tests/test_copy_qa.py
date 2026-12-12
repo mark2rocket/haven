@@ -79,3 +79,43 @@ def test_symbols_before_compatibility_expansion_and_final_jamo(acme):
     for text in ("S™ALE", "Ｓ℠a-lＥ", "ㅎㅏㄴㅈㅓㅇ", "하ㄴ정", "한™정", "ⓐⓑⓒ"):
         assert [v["kind"] for v in qa(variant(text))["violations"]] == ["banned"], text
     assert qa(variant("함께 출발"))["ok"]
+
+
+def test_symbols_are_optional_individually_in_all_positions(acme):
+    from itertools import product
+
+    for term in ("sale", "ⓢⓐⓛⓔ"):
+        changes.put("brand_kit", {"banned_words": [term]}, Ctx(actor="user"), project="acme")
+        for parts in product("Sⓢ", ("", "™"), "aⓐ", ("", "℠"), "Ｌⓛ", ("", "™"), "eⓔ"):
+            text = "".join(parts)
+            assert [v["kind"] for v in qa(variant(text))["violations"]] == ["banned"], text
+        assert qa(variant("Sx™ⓐLE"))["ok"]  # 실제 글자는 건너뛰지 않는다.
+        assert not qa(variant("S™", "ⓐLE"))["ok"]
+        assert not qa(variant("S" + "™" * 32 + "ⓐLE"))["ok"]
+    changes.put("brand_kit", {"banned_words": ["stale"]}, Ctx(actor="user"), project="acme")
+    assert qa(variant("S™ALE"))["ok"]  # ™에서 t만 골라 읽지 않는다.
+
+
+def test_fillers_do_not_hide_words_or_count_as_content(acme, api):
+    api.put("/contracts/brand_kit", {"content": {"banned_words": ["한정"]}}, project="acme")
+    for filler in ("\u115f", "\u1160", "\u3164", "\uffa0"):
+        result = qa(variant("한" + filler + "정"))
+        assert result["counts"][0]["hook"] == 3
+        assert [v["kind"] for v in result["violations"]] == ["banned"]
+        assert [v["kind"] for v in qa(variant(filler))["violations"]] == ["empty"]
+        assert qa(variant("go"), variant("g" + filler + "o"))["overlaps"][0]["percent"] == 100
+        api.put("/contracts/brand_kit", {"content": {"banned_words": [filler]}}, project="acme", status=422)
+    api.put("/contracts/brand_kit", {"content": {"banned_words": ["한\u3164정"]}}, project="acme")
+    assert not qa(variant("한정"))["ok"]
+
+
+def test_banned_symbols_in_longform_and_cta(acme, api):
+    api.put("/contracts/brand_kit", {"content": {"banned_words": ["sale"]}}, project="acme")
+    api.put("/contracts/channel_vocab", {"content": {"cta": {"shop_now": {"label": "S™ⓐLE"}}}}, project="acme")
+    assert [v["kind"] for v in qa(variant("구매"))["violations"]] == ["banned"]
+    sections = [
+        {"heading": dict(text="시작", evidence_ids=[]), "body": dict(text="S™", evidence_ids=[])},
+        {"heading": dict(text="다음", evidence_ids=[]), "body": dict(text="ⓐLE" + "a" * 300, evidence_ids=[])},
+    ]
+    result = qa({"sections": sections}, fmt="longform")
+    assert [v["kind"] for v in result["violations"]] == ["banned"]
