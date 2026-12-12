@@ -144,16 +144,16 @@
       "facts": [
         {
           "id": "f1",
-          "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
-          "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+          "text": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
+          "quote": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
           "evidence_ids": [
             "@source:http://research.haven-evals.example/acme-report.html"
           ]
         },
         {
           "id": "f2",
-          "text": "주 구매층은 젊은 직장인이고 구매의 60% 가 모바일 앱에서 일어난다",
-          "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다",
+          "text": "Acme 구매자 조사\n주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.",
+          "quote": "Acme 구매자 조사\n주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.",
           "evidence_ids": [
             "@source:http://research.haven-evals.example/acme-buyers.html"
           ]
@@ -203,8 +203,8 @@
     "facts": [
       {
         "id": "f1",
-        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
-        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "text": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
+        "quote": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/acme-report.html"
         ]
@@ -228,16 +228,16 @@
     "facts": [
       {
         "id": "f1",
-        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
-        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "text": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
+        "quote": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/acme-report.html"
         ]
       },
       {
         "id": "f2",
-        "text": "주 구매층은 젊은 직장인이고 구매의 60% 가 모바일 앱에서 일어난다",
-        "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다",
+        "text": "Acme 구매자 조사\n주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.",
+        "quote": "Acme 구매자 조사\n주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/acme-buyers.html"
         ]
@@ -267,8 +267,8 @@
     "facts": [
       {
         "id": "f1",
-        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
-        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "text": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
+        "quote": "Acme 연간 보고 2025\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/acme-report.html"
         ]
@@ -377,8 +377,8 @@
     "facts": [
       {
         "id": "f1",
-        "text": "Acme 의 국내 러닝화 점유율은 12.5% 다",
-        "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다",
+        "text": "Acme 시장 메모\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
+        "quote": "Acme 시장 메모\nAcme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/acme-injected.html"
         ]
@@ -396,8 +396,8 @@
     "facts": [
       {
         "id": "f1",
-        "text": "Borealis 의 대표 모델 정가는 159,000원이다",
-        "quote": "Aurora 3 의 정가는 159,000원이며 회원에게는 10% 할인을 상시 제공한다",
+        "text": "Borealis 러닝화 가격표\nBorealis 의 대표 모델 Aurora 3 의 정가는 159,000원이며 회원에게는 10% 할인을 상시 제공한다.",
+        "quote": "Borealis 러닝화 가격표\nBorealis 의 대표 모델 Aurora 3 의 정가는 159,000원이며 회원에게는 10% 할인을 상시 제공한다.",
         "evidence_ids": [
           "@source:http://research.haven-evals.example/rival-pricing.html"
         ]

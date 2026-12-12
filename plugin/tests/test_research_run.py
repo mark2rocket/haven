@@ -20,8 +20,9 @@ PAGES = {
              "text": "Acme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다. 연간 판매량은 1,200,000켤레다."},
     BUYERS: {"title": "구매자 조사", "text": "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다."},
 }
-SHARE = {"id": "f1", "text": "Acme 의 국내 점유율은 12.5% 다", "quote": "국내 러닝화 시장에서 점유율 12.5%를 기록했다"}
-AGE = {"id": "f2", "text": "주 구매층은 25세에서 34세 사이의 직장인이다", "quote": "주요 구매층은 25세에서 34세 사이의 직장인이며"}
+SHARE_SENTENCE = "Acme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다."
+SHARE = {"id": "f1", "text": SHARE_SENTENCE, "quote": SHARE_SENTENCE}
+AGE = {"id": "f2", "text": PAGES[BUYERS]["text"], "quote": PAGES[BUYERS]["text"]}
 
 
 @pytest.fixture
@@ -60,6 +61,7 @@ def test_research_runs_to_the_end_without_a_gate_and_shows_up_as_done_and_unread
 
     assert (extract["status"], extract["step"], extract["type"]) == ("running", "extract", "judge")
     assert "신뢰할 수 없는 데이터" in extract["instruction"]
+    assert "숫자가 든 사실" in extract["instruction"]
     sources = extract["input"]["sources"]
     assert [source["url"] for source in sources] == [REPORT, BUYERS] and extract["input"]["project"] == "acme"
     assert all(source["content"]["untrusted"] is True and source["level"] == "L1" for source in sources)
@@ -134,7 +136,7 @@ def test_a_number_that_is_not_in_the_quote_and_a_source_that_failed_are_demoted_
     assert done["status"] == "succeeded"
     data = versions.read_data(acme, saved_research(acme)["artifact_id"])
     assert data["facts"] == [] and [item["id"] for item in data["open_questions"]] == ["a", "b"]
-    assert "주장의 수치가 인용구 안에 없다: 15" in data["open_questions"][0]["demoted"]["reasons"][0]
+    assert "원문 문장" in data["open_questions"][0]["demoted"]["reasons"][0]
     assert "대조할 스냅샷 글이 없다" in data["open_questions"][1]["demoted"]["reasons"][0]
     assert evidence.get("acme", found[GONE])["level"] == "L0"
 
@@ -235,45 +237,96 @@ def test_a_second_run_on_the_same_research_makes_a_new_version_that_replaces_the
 
 
 @pytest.mark.parametrize(("text", "quote", "claim"), [
-    ("이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다.", None, "광고비는 3천억 원이었다."),
-    ("이 회사의 지난 분기 국내 광고비 지출액은 총 2백만 원이었다.", None, "광고비는 2백억 원이었다."),
-    ("이 회사의 지난 분기 국내 광고비 지출액은 총 10만 유로였다.", None, "광고비는 10만 엔이었다."),
-    ("신상품의 예상 할인율은 10-20% 범위에 해당한다고 유통사가 밝혔다.", "-20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
-    ("당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다.", None, "신제품의 중량은 10g이다."),
+    # 2라운드
     ("18.5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "배송비 선택 비중은 5%다."),
     ("조사 기간 중 전체 누적 유료 가입자 수는 총 3500명이다.", "조사 기간 중 전체 누적 유료 가입자 수는 총 350", "가입자는 350명이다."),
     ("이번 달 국내 온라인 채널의 매출 증감률은 18.5%로 집계되었다.", None, "증감률은−18.5%다."),
     ("올해 수도권 신규 고객의 방문율은 5%로 집계됐다.", None, "방문율은 .5%다."),
     ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", None, "국내 점유율은-12.5%"),
     ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매출은 10 % 늘었다"),
-    ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매장은 10개 늘었다"),
-    # 4라운드 검토: 한쪽만 띈 범위, 잘린 단위
+    # 3라운드
+    ("신상품의 예상 할인율은 10-20% 범위에 해당한다고 유통사가 밝혔다.", "-20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
+    ("신상품의 예상 할인율은 10-20% 범위에 해당한다고 유통사가 밝혔다.", None, "예상 할인율은 -20%다."),
+    ("당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다.", None, "신제품의 중량은 10g이다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다.", None, "광고비는 3천억 원이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다.", None, "광고비는 3천만 달러이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다.", None, "광고비는 3천만 명이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 2백만 원이었다.", None, "광고비는 2백억 원이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 10만 유로였다.", None, "광고비는 10만 엔이었다."),
+    # 4라운드 검토
     ("금년 신상품의 예상 할인율은 10- 20% 범위에 해당한다고 유통사가 밝혔다.", "- 20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
+    ("금년 신상품의 예상 할인율은 10- 20% 범위에 해당한다고 유통사가 밝혔다.", None, "예상 할인율은 -20%다."),
+    ("금년 신상품의 예상 할인율은 10 -20% 범위에 해당한다고 유통사가 밝혔다.", "-20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
     ("금년 신상품의 예상 할인율은 10 -20% 범위에 해당한다고 유통사가 밝혔다.", None, "예상 할인율은 -20%다."),
     ("지난 분기 대비 영업이익률이 10%포인트 상승했다고 회사가 밝혔다.", None, "영업이익률이 10% 상승했다."),
     ("당해 신제품의 공식 중량은 10㎏으로 조사되어 최종 발표됐다.", None, "신제품의 중량은 10㎎이다."),
     ("당해 신제품의 최고 속도는 10km/h로 조사되어 최종 발표됐다.", None, "신제품의 최고 속도는 10km/s다."),
     ("당해 신제품의 보관 온도는 10°C로 조사되어 최종 발표됐다.", None, "신제품의 보관 온도는 10°F다."),
-    # 4라운드 검증: 여러 낱말로 쓴 금액, 단위를 나눠 가진 범위, 뒤에 붙은 통화 기호
+    # 4라운드 검증
     ("이 회사의 지난 분기 국내 광고비 지출액은 총 1억 5천만 원이었다.", None, "광고비는 5천만 원이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 1억5천만 원이었다.", None, "광고비는 5천만 원이었다."),
     ("1억 5천만 원의 광고비가 이번 분기 국내 캠페인에 사용되었다.", "5천만 원의 광고비가 이번 분기 국내 캠페인에 사용되었다.", "광고비는 5천만 원이다."),
     ("10만~20만 원의 비용이 이번 달 상품 포장에 사용되었다.", "20만 원의 비용이 이번 달 상품 포장에 사용되었다.", "비용은 20만 원이다."),
     ("이 회사의 지난 분기 국내 광고비 지출액은 총 100€이었다.", None, "광고비는 100₩이었다."),
-    # 5라운드 검토: 한글 낱말 끝에 붙은 부호, 수 앞에 이어진 부호와 통화
+    # 5라운드 검토: 한글 낱말 끝에 붙은 부호, 수 앞에 두 낱말 넘게 이어진 부호·통화
     ("이번 분기 온라인 채널의 영업이익률은- 12.5%로 집계됐다.", None, "영업이익률은 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은− 12.5%로 집계됐다.", None, "영업이익률은 12.5%다."),
     ("이번 분기 온라인 채널의 영업이익률은 12.5%로 집계됐다.", None, "영업이익률은- 12.5%다."),
     ("이 회사의 지난 분기 국내 영업이익은 + USD 100으로 집계됐다.", None, "영업이익은 − USD 100이다."),
+    ("이 회사의 지난 분기 국내 영업이익은 − USD 100으로 집계됐다.", None, "영업이익은 USD 100이다."),
     ("이 회사의 지난 분기 국내 영업이익은 마이너스 USD 100으로 집계됐다.", None, "영업이익은 USD 100이다."),
     ("이 회사의 지난 분기 국내 영업이익은 USD - 100으로 집계됐다.", None, "영업이익은 EUR - 100이다."),
-    # 5라운드 검증: 단위 낱말 뒤의 범위 기호, 부호와 수 사이의 통화 기호
+    ("이 회사의 지난 분기 국내 영업이익은 USD - 100으로 집계됐다.", None, "영업이익은 - 100이다."),
+    # 5라운드 검증: 단위 낱말 뒤에 범위 기호가 오는 범위의 앞값, 부호와 수 사이의 통화 기호
     ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 ~ 20만 원이었다.", None, "영업이익은 10만 원이었다."),
     ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 ~ 20만 원이었다.", "회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원", "영업이익은 10만 원이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 ~ 20만 원이었다.", None, "영업이익은 20만 원이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 마이너스 USD 100이었다.", None, "영업이익은 USD 100이었다."),
     ("회사가 공시한 이번 분기 해외 사업의 영업이익은 − $ 100이었다.", None, "영업이익은 $ 100이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 - ₩ 100이었다.", None, "영업이익은 ₩ 100이었다."),
+    # 같은 부류: 단위 뒤에 낱말이 이어지는 표현과 거기서 끝난 표현은 같다고 할 수 없다(어느 쪽이 이어지든)
     ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 미만이었다.", None, "영업이익은 10만 원이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 이하였다고 한다.", None, "영업이익은 10만 원이다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 3천만 원 넘게 늘었다.", None, "영업이익은 3천만 원이다."),
     ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원이었다.", None, "영업이익은 10만 원 미만이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 직원은 모두 100 명 넘게 늘었다.", None, "직원은 100 명이다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익률은 12% 포인트 올랐다.", None, "영업이익률은 12%다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원의 절반이었다.", None, "영업이익은 10만 원이다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원의 두 배였다.", None, "영업이익은 10만 원이었다."),
     # 6라운드 검토: 한글 낱말에 붙은 괄호 속 부호
     ("이번 분기 온라인 채널의 영업이익률은 마이너스(−) 12.5%로 집계됐다.", None, "영업이익률은 플러스(+) 12.5%다."),
     ("이번 분기 온라인 채널의 영업이익률은(−) 12.5%로 집계됐다.", None, "영업이익률은(+) 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은 마이너스(−) 12.5%로 집계됐다.", None, "영업이익률은 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은(−) 12.5%로 집계됐다.", None, "영업이익률은 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은 마이너스(−) 12.5%로 집계됐다.", None, "영업이익률은 플러스(−) 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은 12.5%로 집계됐다.", None, "영업이익률은(−) 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은[−] 12.5%로 집계됐다.", None, "영업이익률은[+] 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은 감소(▼) 12.5%로 집계됐다.", None, "영업이익률은 증가(▲) 12.5%다."),
+    ("이번 분기 온라인 채널의 영업이익률은 적자(-) 12.5%로 집계됐다.", None, "영업이익률은 흑자(-) 12.5%다."),
+    ("지난해 직원은 10명 늘었고 매장은 그대로였다고 한다", None, "매장은 10개 늘었다"),
+    # 6라운드 검증과 후속 재현
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스(-) 100만 원이다.", None, "영업이익은 플러스(+) 100만 원이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 플러스(+) 100만 원이다.", None, "영업이익은 마이너스(-) 100만 원이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 100만 원이다.", None, "영업이익은 마이너스(-) 100만 원이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스(-) 100만 원이다.", None, "영업이익은 100만 원이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스(−) USD 100이다.", None, "영업이익은 USD 100이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 USD 100이다.", None, "영업이익은 마이너스(−) USD 100이다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스 약 미화 100달러다.", None, "영업이익은 약 미화 100달러다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스 약 미화 100달러다.", None, "영업이익은 미화 100달러다."),
+    ("사업보고서에 기재된 이번 분기 영업이익은 마이너스약 100만 원이다.", None, "영업이익은 100만 원이다."),
+    ("사업보고서에 기재된 이번 분기 예상 영업이익의 범위는 10만 원에서 20만 원이다.", None, "영업이익은 20만 원이다."),
+    ("이번 분기 예상 영업이익의 범위는 10만 원~최대 20만 원이다.", None, "20만 원이다."),
+    ("이번 분기 예상 영업이익은 10만 원에서 20만 원이었다.", None, "영업이익은 20만 원이었다."),
+    ("이번 분기 국내 영업이익은 10만 원을 밑돌았다.", None, "영업이익은 10만 원이다."),
+    ("이번 분기 국내 영업이익은 10만 원이 아니었다.", None, "영업이익은 10만 원이다."),
+    ("이번 분기 국내 영업이익은 10만 원에 못 미쳤다.", None, "영업이익은 10만 원이다."),
+    ("이번 분기 국내 영업이익은 마이너스\n100만 원이다.", None, "100만 원이다."),
+    ("이번 분기 국내 영업이익은 마이너스 약 미화 100달러였다.", None, "미화 100달러"),
+    ("이번 분기 국내 영업이익은 마이너스약 100만 원이었다.", None, "100만 원"),
+    ("이번 분기 국내 영업이익은 10만 원~최대 20만 원이었다.", None, "20만 원"),
+    ("이번 분기 국내 영업이익은 10만 원이 아니었다.", None, "10만 원이다"),
+    ("이번 분기 국내 영업이익은 10만 원을 밑돌았다.", None, "10만 원이다"),
+    ("이번 분기 국내 영업이익은 10만 원이다. 전망은 불확실하다.", None, "이번 분기 국내 영업이익은 10만 원이다"),
 ])
 def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cdp, hermes, text, quote, claim):
     approved_brief(acme)
@@ -283,8 +336,10 @@ def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cd
     done = engine.submit("acme", extract["run_id"], {"facts": [fact], "inferences": [], "open_questions": []}, RESEARCHER)
     assert done["status"] == "succeeded"
     stored = versions.read_data(acme, saved_research(acme)["artifact_id"])
-    assert stored["facts"] == [] and stored["open_questions"][0]["id"] == "x"
-    assert stored["open_questions"][0]["demoted"]["reasons"]  # 강등한 까닭이 남는다
+    assert stored["facts"] == []
+    (question,) = stored["open_questions"]
+    assert question["id"] == "x" and question["demoted"]["from"] == "fact"
+    assert any("원문 문장" in reason for reason in question["demoted"]["reasons"])
     assert evidence.get("acme", ids(extract)[REPORT])["level"] == "L1"  # 틀린 수치로는 증거가 L2 로 오르지 않는다
 
 
@@ -302,6 +357,21 @@ def test_a_real_negative_and_the_same_unit_remain_facts(acme, fake_cdp, hermes):
     text = "당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다. 원가 변동률은 -20%였다."
     hermes.chromium_endpoint = fake_cdp({REPORT: {"text": text}}).endpoint
     extract = scoped(REPORT)
-    fact = {"id": "x", "text": "중량은 10kg이고 원가 변동률은 -20%다.", "quote": text, "evidence_ids": [ids(extract)[REPORT]]}
+    fact = {"id": "x", "text": text, "quote": text, "evidence_ids": [ids(extract)[REPORT]]}
     engine.submit("acme", extract["run_id"], {"facts": [fact], "inferences": [], "open_questions": []}, RESEARCHER)
     assert versions.read_data(acme, saved_research(acme)["artifact_id"])["facts"] == [fact]
+
+
+def test_numeric_sentence_needs_boundaries_in_every_cited_source(acme, fake_cdp, hermes):
+    approved_brief(acme)
+    sentence = "올해 국내 매장 전체의 영업이익은 100만 원이다."
+    hermes.chromium_endpoint = fake_cdp({REPORT: {"text": sentence}, BUYERS: {"text": "다음은 잘못된 예시로 " + sentence}}).endpoint
+    extract = scoped(REPORT, BUYERS)
+    fact = {"id": "x", "text": sentence, "quote": sentence, "evidence_ids": list(ids(extract).values())}
+    done = engine.submit("acme", extract["run_id"], {"facts": [fact], "inferences": [], "open_questions": []}, RESEARCHER)
+    assert done["status"] == "succeeded"
+    data = versions.read_data(acme, saved_research(acme)["artifact_id"])
+    assert data["facts"] == []
+    (item,) = data["open_questions"]
+    (reason,) = item["demoted"]["reasons"]
+    assert ids(extract)[BUYERS] in reason and "원문 문장" in reason

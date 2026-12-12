@@ -8,6 +8,7 @@ import csv
 import html
 import io
 
+from .calc.evidence import literal_text
 from .contracts import rules
 from .evidence import store as evidence
 from .state import layout, versions
@@ -51,7 +52,7 @@ def _csv(artifact_type: str, data: dict) -> bytes:
 
 
 def without_sensitive(project: str, data):
-    """로그인 세션으로 읽은 증거에서 옮긴 인용구를 뺀다(부록 K). 주장 문장과 증거 ID 는 남는다."""
+    """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
 
     def clean(value):
@@ -63,6 +64,9 @@ def without_sensitive(project: str, data):
         cited = value.get("evidence_ids")
         if "quote" in value and isinstance(cited, list) and sensitive.intersection(item for item in cited if isinstance(item, str)):
             cleaned["quote"] = WITHHELD_QUOTE
+            text, quote = value.get("text"), value["quote"]
+            if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
+                cleaned["text"] = WITHHELD_QUOTE
         return cleaned
 
     return clean(data) if sensitive else data
