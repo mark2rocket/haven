@@ -396,7 +396,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
-칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
+칸반과 채팅 스트림은 Hermes API를 그대로 쓴다.
+
+- 칸반은 `/api/plugins/kanban/board`의 `columns[].tasks[]`를 `id`와 Haven의 `kanban_task_id`로 연결한다. 태그와 실행 상태를 먼저 보고 카드가 있으면 Hermes의 `status`와 `block_kind`로 C.1의 열을 구분한다. 개별 카드는 `/api/plugins/kanban/tasks/{id}`에서 읽을 수 있다.
+- 버전별 대화는 그 버전의 `run_id`에 연결된 세션과 `artifact_id`·`version`이 일치하는 연결을 함께 찾는다. Hermes 기록은 `GET /api/sessions/{session_id}/messages?profile={프로필 이름}&inline_images=false`의 `messages[]`다. 데스크톱은 게이트웨이가 보고한 해당 프로필로 티켓을 받는다.
+- 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
 
 **에이전트 도구** (플러그인이 등록, 프로필별로 허용)
 
@@ -462,7 +466,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 저장 자리: 전역 값은 `settings.json`의 `response_format`, 에이전트의 덮어쓰기는 같은 파일의 `agents.<에이전트 ID>.response_format`, 프로젝트의 덮어쓰기는 `project.json`의 `settings.response_format`. 덮어쓰기는 바꿀 키만 가진다. `custom_instructions`는 2000자 이내다.
 - 프로젝트 설정은 그 프로젝트에 이어진 세션(B절의 ThreadLink)에 적용된다. 어느 프로젝트에도 이어지지 않은 세션은 전역과 에이전트 설정만 따른다.
 - 구현: 플러그인 시스템 프롬프트 섹션. 세션 시작 시 고정되므로 변경은 새 세션부터 적용된다.
-- 어휘: `fact | inference | open`. 화면 표기는 확인된 사실, 추론, 미확인. 리서치 산출물과 같다.
+- 어휘: `fact | inference | open`. 화면 표기는 사실, 추론, 미확인. 리서치 산출물과 같고 등급 이름은 [화면 용어표](design.md#7-용어표-화면에-쓰는-말)를 따른다.
 - 코드 검사: 답변의 `[E:<id>]`가 그 세션이 이어진 프로젝트의 증거 저장소(`evidence/<id>/meta.json`)에 있는지 턴이 끝날 때 확인한다. 없으면 "깨진 출처" 표시와 로그 기록(`citation.broken`. `target`: 세션, `detail`: `evidence_ids[]`, `agent`). 답변을 막지는 않는다.
 - 적용 제외: 100자 미만의 확인·진행 응답.
 - 산출물의 구조·검사(본문 §5)에는 영향이 없다.

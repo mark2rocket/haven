@@ -8,10 +8,11 @@ export interface Project {
   name: string
   market: string
   currency: string
-  settings: { response_format?: Format }
+  settings: { response_format?: Format; research_browser?: string }
 }
 export type Format = Record<string, boolean | string>
 export interface Version {
+  run_id: string | null
   version: number
   effective: boolean
   stale: boolean
@@ -50,13 +51,16 @@ export interface Approval {
   run_id: string | null
 }
 export interface Input {
-  tag: 'input_needed'
+  tag: 'input_needed' | 'stalled'
+  step: string
+  since: string
+  stall?: { threshold_seconds: number }
   ref: { id: string }
   title: string
   origin: Enums['origin']
   actions: string[]
   playbook_id: string
-  reason: { message?: string; violations?: Violation[] }
+  reason: { message?: string; violations?: Violation[] } | null
 }
 export interface Violation {
   kind: string
@@ -82,6 +86,7 @@ export interface Contract {
   versions: { project: number | null; global: number | null }
 }
 export interface Host {
+  chat?(turn: { profile: string; project: string; text: string; session?: string }): Promise<string>
   request<T>(path: string, method?: string, body?: unknown, file?: boolean): Promise<T>
   subscribe: (event: () => void, connected: (ok: boolean) => void) => () => void
   gatewayRunning?(signal: AbortSignal): Promise<boolean>
@@ -144,6 +149,8 @@ export const names: Labels = {
   space: '공백',
   kind: '종류',
   user: '직접 요청',
+  research: '리서치',
+  'research.run': '리서치',
   'brief.create': '브리프 만들기',
   'tracking.build': '추적 표 만들기',
   queued: '대기',

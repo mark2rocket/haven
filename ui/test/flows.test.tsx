@@ -178,7 +178,14 @@ it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 �
   expect(request).toHaveBeenCalledWith('/runs/r2/resume', 'POST')
 })
 it('완료·안 읽음은 비게이트의 검사 통과 버전만 열고 읽음 처리한다', async () => {
-  const done = { ...version, artifact_id: 'r1', type: 'research', status: 'checked', title: '시장 검토', data: {} }
+  const done = {
+    ...version,
+    artifact_id: 'r1',
+    type: 'research',
+    status: 'checked',
+    title: '시장 검토',
+    data: { questions: ['시장 검토'], facts: [], inferences: [], open_questions: [] }
+  }
   db['/projects/fall/artifacts'] = {
     artifacts: [
       { ...done, archived: false, versions: [done] },
@@ -327,7 +334,9 @@ it('이벤트가 오면 즉시 다시 읽고 연결이 끊기면 5초마다 조�
 })
 
 it('서버가 제공한 근거 등급과 검사 요약만 승인 카드에 표시한다', async () => {
+  db['/approvals/ap1'] = { ...approval, checks: null, evidence_counts: null }
   await draw(inbox([item]))
+  expect(container.textContent).not.toContain('검사 통과')
   expect(container.textContent).not.toContain('근거 ·')
   db['/approvals/ap2'] = {
     ...approval,
@@ -336,14 +345,15 @@ it('서버가 제공한 근거 등급과 검사 요약만 승인 카드에 표�
     checks: {
       passed: 2,
       failed: 1,
-      items: [{ rule: '주소 검사', field: '랜딩 URL', message: '주소를 확인하세요' }]
+      items: [{ rule: 'landing_url', field: '/rows/0/landing_url', message: '주소를 확인하세요' }]
     }
   }
   await draw(inbox([{ ...item, ref: { id: 'ap2' } }]))
-  expect(container.textContent).toContain('확인됨 3건')
+  expect(container.textContent).toContain('원문 대조 3건')
   expect(container.textContent).toContain('출처 없음 1건')
   expect(container.textContent).toContain('검사 통과 2건 · 실패 1건')
   expect(container.textContent).toContain('주소를 확인하세요')
+  expect(container.textContent).not.toMatch(/landing_url|\/rows\//)
 })
 
 it('네이밍 버전 비교는 단계와 필드를 번역하고 입력한 코드는 보존한다', async () => {
@@ -376,6 +386,7 @@ it('대시보드 이벤트가 연결된 동안에도 게이트웨이 중단과 �
     await draw(<App host={host} />)
     expect(container.textContent).toContain('이벤트 수신 중')
     expect(container.textContent).toContain('게이트웨이 중단')
+    expect(container.textContent).not.toContain('연결됨')
     await act(async () => vi.advanceTimersByTime(5000))
     expect(container.textContent).toContain('게이트웨이 상태 확인 불가')
     await act(async () => vi.advanceTimersByTime(5000))

@@ -101,8 +101,15 @@ hermes --version | head -1
 [ "$(git -C "$HERMES_INSTALL_DIR" rev-parse HEAD)" = "$HERMES_PIN_COMMIT" ] || fail "앱이 깐 Hermes가 고정 커밋이 아니다"
 
 say "(b)(c) 앱을 닫아도 게이트웨이는 남는다 → 다시 실행하면 연결만 한다(attached)"
+require_gateway
+if [ "$(api GET /projects | pick projects)" = '[]' ]; then
+    api POST /projects '{"slug":"desktop-ui","name":"가을 신제품 캠페인"}' | pick id
+fi
 launch second "$electron" "$desktop"
 expect second attached false
+grep -q '"sidebar": true' "$out/second/result.json" || fail "데스크톱 사이드바가 없다"
+mkdir -p "$HAVEN_REPO_ROOT/docs/captures/m2"
+cp "$out/second/page.png" "$HAVEN_REPO_ROOT/docs/captures/m2/desktop.png"
 
 say "사용자의 Hermes에 연결(Path B 흉내): 홈을 지정하면 연결만 한다"
 HAVEN_ATTACH_HERMES_HOME="$HERMES_HOME" launch pathb "$electron" "$desktop"
