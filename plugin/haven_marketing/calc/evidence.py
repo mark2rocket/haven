@@ -130,6 +130,33 @@ def _then(words: list[_Word], at: int) -> frozenset[str] | None:
     return None if not following or "" in stems else frozenset((following, *stems))
 
 
+def _fronts(words: list[_Word], first: int) -> list[tuple[str, int]]:
+    """수 표현 앞에 이어져 그 뜻을 바꿀 수 있는 것: (글자열, 시작 자리)들. 하나뿐이면 주장과 인용구가 그것까지 같아야 한다.
+    부호 낱말이거나 한글이 없는 낱말(통화 부호, `-`, `▼`)은 몇 개가 이어져도 전부 든다(`+ USD 100`, `USD - 100`).
+    그 앞의 한글 낱말은 기호가 붙었거나(`영업이익률은- 12.5%`, `-약 12%`) 부호 뒤에 있으면(`마이너스 약 12%`) 함께 든다."""
+    def sign(word: _Word) -> bool:
+        return word.core in SIGN_WORDS or _is_symbol(word.core)
+
+    at = first
+    while at and (sign(words[at - 1]) or (words[at - 1].joined and not _has_hangul(words[at - 1].core))):
+        at -= 1  # 부호는 문장 부호를 사이에 두어도 든다(`-, 12.5%`). 가릴 수 없으면 닫힌 쪽이다
+    run = [word.core for word in words[at:first]]
+    if at and words[at - 1].joined:
+        before = words[at - 1]
+        letters = len(before.core)
+        while not before.core[letters - 1].isalnum():
+            letters -= 1
+        if letters < len(before.core) and before.core[-1] not in _CLOSERS:  # 낱말 끝에 붙은 기호만 수 쪽에 든다. 닫는 괄호는 부호가 아니다
+            return [(" ".join((before.core[letters:], *run)), before.start + letters)]
+        if not before.core[0].isalnum() and before.core[0] not in _BRACKETS:
+            return [(" ".join((before.core, *run)), before.start)]
+        if at > 1 and words[at - 2].joined and sign(words[at - 2]):
+            return [(" ".join((words[at - 2].core, before.core, *run)), words[at - 2].start)]
+        if not run:  # `ROAS는 300%`: 조사를 뗀 앞 낱말은 써도 되고 안 써도 된다
+            return [("", words[first].start), *((stem, before.start) for stem in _stems(before.core) if stem and not _has_hangul(stem))]
+    return [(" ".join(run), words[at].start)]
+
+
 def _group(words: list[_Word], first: int, last: int) -> _Group:
     """수 낱말 `first..last` 와 그 앞뒤 문맥으로, 같다고 볼 수 있는 모양을 전부 만든다."""
     final = words[last]
@@ -152,14 +179,7 @@ def _group(words: list[_Word], first: int, last: int) -> _Group:
             lasts += [((final.core, unit.core, stem), more.start + len(stem) if stem else unit_end, None) for stem in _stems(more.core)]
         else:
             lasts.append(((final.core, unit.core), unit_end, _then(words, last + 1)))
-    # 바로 앞 낱말이 부호 낱말이거나 한글이 없으면(통화 부호, `-`, `▼`) 수 표현의 일부일 수 있다.
-    fronts = [("", words[first].start)]
-    if first and words[first - 1].joined:
-        before = words[first - 1]
-        if before.core in SIGN_WORDS or not _has_hangul(before.core):
-            fronts = [(before.core, before.start)]
-        else:
-            fronts += [(stem, before.start) for stem in _stems(before.core) if stem and not _has_hangul(stem)]
+    fronts = _fronts(words, first)
     body = tuple(word.core for word in words[first:last])
     numbers = {form for word in words[first:last + 1] if _is_number(word.core) for form in (word.core, *_stems(word.core))}
     # 수와 단위 사이의 공백은 견주지 않는다(`3천만 원` = `3천만원`, `10 %` = `10%`): 단위를 수 낱말에 붙여서 견준다.
