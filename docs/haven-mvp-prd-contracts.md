@@ -41,7 +41,7 @@
 - Path A에서 LLM 키와 모델은 Haven이 `runtime/`의 `.env`와 설정 파일에 직접 쓴다. `.managed` 표식이 Hermes의 설정 화면·명령을 막기 때문이다(PRD §2.2).
 - 설치 기록(`state.json`)은 계정에 하나다. 한 계정에 Path A와 Path B를 함께 설치하는 것은 MVP에서 지원하지 않는다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부한다.
 - `~/.haven` 밖에 Haven 앱이 쓰는 자리: `~/Library/Preferences/com.haven.desktop.plist` (macOS가 앱마다 두는 환경설정 파일). Hermes 설치기가 `HERMES_HOME` 밖에 쓰는 경로는 PRD §2.2의 알려진 한계에 있다.
-- **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(기본 프로필 4개와 사용자가 더한 에이전트의 프로필, 설정 값)을 `state.json` 기록대로 되돌린다. 프로필을 만들 때 그 폴더의 식별자(장치, inode, 생성 시각)를 기록에 남기고, `setup`과 `uninstall`은 지금 폴더가 그 식별자와 같을 때만 그 프로필을 구성하거나 지운다. 같은 이름의 다른 폴더로 바뀌었으면 손대지 않는다: `setup`은 아무것도 쓰기 전에 충돌로 멈추고 `uninstall`은 그 프로필을 남기고 보존했다고 알린다. 식별자를 남기기 전에 쓴 기록은 그대로 Haven 것으로 보고 다음 `setup`이 식별자를 채운다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5).
+- **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(기본 프로필 4개와 사용자가 더한 에이전트의 프로필, 설정 값)을 `state.json` 기록대로 되돌린다. 프로필 기록의 `created`는 만들기 전에 적으므로 "만드는 중"까지만 뜻한다. 만드는 명령이 성공하면 그 폴더의 식별자(장치, inode, 생성 시각)를 기록의 `directory`에 남기고, `setup`과 `uninstall`은 지금 폴더가 그 식별자와 같을 때만 그 프로필을 구성하거나 지운다. 식별자가 다르거나(같은 이름의 다른 폴더로 바뀜) 기록에 식별자가 없으면(만들다 실패, 식별자를 남기기 전 버전의 기록) Haven이 만든 폴더임을 확인할 수 없으므로 넘겨받지도 지우지도 않는다: `setup`은 아무것도 쓰기 전에 충돌로 멈추고 `uninstall`은 그 프로필을 남기고 보존했다고 알린다. 그런 프로필은 사용자가 직접 지우거나 이름을 바꾼 뒤 다시 `setup`한다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5).
 
 ## B. 데이터 모델 (SQLite 인덱스)
 

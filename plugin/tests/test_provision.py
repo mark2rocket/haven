@@ -130,7 +130,7 @@ def test_a_profile_replaced_after_setup_is_neither_configured_nor_deleted(profil
     with pytest.raises(ProfileConflict) as conflict:
         provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert conflict.value.names == ["haven-cmo"] and "바뀌었" in str(conflict.value)
+    assert conflict.value.names == ["haven-cmo"] and "다른 폴더로 바뀌었다" in str(conflict.value)
     assert (marker.parent / "config.yaml").read_bytes() == theirs and not (marker.parent / "plugins").exists()
     assert (profiles.root() / "config.yaml").read_bytes() == root_config and install_record.load_state() == recorded
 
@@ -142,33 +142,60 @@ def test_a_profile_replaced_after_setup_is_neither_configured_nor_deleted(profil
     assert install_record.load_state() is None
 
 
-def test_a_record_written_before_folders_were_identified_keeps_working_and_is_filled_in_by_the_next_setup(profiles):
-    """식별자가 없는 예전 기록은 그대로 Haven 것으로 본다(호환). 다음 setup 이 지금 폴더의 식별자를 채운 뒤로는 바뀐 폴더를 알아본다."""
-    provision.setup(profiles, load_roster(), OPTIONS)
+def _forget_the_folders(names: list[str]) -> dict:
+    """식별자를 남기기 전 버전이 쓴 기록의 모양으로 되돌린다: `created` 만 있다."""
     old = install_record.load_state()
-    for entry in old["profiles"].values():
-        assert entry.pop("directory")
+    for name in names:
+        assert old["profiles"][name].pop("directory")
     install_record.save_state(old)
+    return old
 
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_a_profile_whose_record_has_no_folder_identity_is_neither_adopted_nor_deleted(profiles, replaced):
+    """기록에 폴더 식별자가 없으면(예전 형식) 그 폴더가 Haven 이 만든 것인지 입증할 수 없다. 바뀌었든 아니든 손대지 않는다."""
     provision.setup(profiles, load_roster(), OPTIONS)
+    recorded = _forget_the_folders(["haven-planner"])
+    folder = profiles.profile_dir("haven-planner")
+    marker = _replace_with_another_profile(profiles, "haven-planner") if replaced else folder / "config.yaml"
+    kept = marker.read_bytes()
+    theirs = (folder / "config.yaml").read_bytes()
 
-    assert all(entry["directory"] == provision.directory_id(profiles.profile_dir(name))
-               for name, entry in install_record.load_state()["profiles"].items())
-    marker = _replace_with_another_profile(profiles, "haven-planner")
+    with pytest.raises(ProfileConflict) as conflict:
+        provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert conflict.value.names == ["haven-planner"]
+    assert (folder / "config.yaml").read_bytes() == theirs and install_record.load_state() == recorded, "인수하지 않는다"
+
+    report = provision.uninstall(profiles)
+
+    assert marker.read_bytes() == kept and "haven-planner" not in profiles.deleted
+    assert sorted(profiles.deleted) == sorted(name for name in PROFILES if name != "haven-planner")
+    assert any("haven-planner" in line and "보존" in line for line in report.lines)
+
+
+@pytest.mark.parametrize("retry_setup", [True, False])
+def test_a_profile_made_by_someone_else_after_a_failed_creation_is_not_haven_s(profiles, monkeypatch, retry_setup):
+    """만들기 전에 남긴 기록은 "만드는 중"일 뿐이다. 폴더가 생기지도 않고 실패한 뒤 같은 이름으로 생긴 프로필은 남의 것이다."""
+    with monkeypatch.context() as broken:
+        broken.setattr(profiles, "create_profile", lambda name, description: (_ for _ in ()).throw(OSError("만들지 못했다")))
+        with pytest.raises(OSError):
+            provision.setup(profiles, load_roster(), OPTIONS)
+    assert install_record.load_state()["profiles"] == {"haven-cmo": {"created": True}} and not profiles.profile_exists("haven-cmo")
+    profiles.create_profile("haven-cmo", "사용자가 직접 만든 프로필")
+    marker = profiles.profile_dir("haven-cmo") / "data"
+    marker.write_text("보존", encoding="utf-8")
+    theirs = (marker.parent / "config.yaml").read_bytes()
+
+    if retry_setup:
+        with pytest.raises(ProfileConflict) as conflict:
+            provision.setup(profiles, load_roster(), OPTIONS)
+        assert conflict.value.names == ["haven-cmo"]
+        assert install_record.load_state()["profiles"] == {"haven-cmo": {"created": True}}
     provision.uninstall(profiles)
-    assert marker.read_text(encoding="utf-8") == "보존" and "haven-planner" not in profiles.deleted
 
-
-def test_uninstall_still_removes_the_profiles_of_a_record_written_before_folders_were_identified(profiles):
-    provision.setup(profiles, load_roster(), OPTIONS)
-    old = install_record.load_state()
-    for entry in old["profiles"].values():
-        del entry["directory"]
-    install_record.save_state(old)
-
-    provision.uninstall(profiles)
-
-    assert sorted(profiles.deleted) == sorted(PROFILES)
+    assert marker.read_text(encoding="utf-8") == "보존" and (marker.parent / "config.yaml").read_bytes() == theirs
+    assert "haven-cmo" not in profiles.deleted and not (marker.parent / "plugins").exists()
 
 
 def test_uninstall_leaves_profiles_haven_did_not_create(profiles):

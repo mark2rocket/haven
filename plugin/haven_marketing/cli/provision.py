@@ -37,8 +37,8 @@ class ProfileConflict(Exception):
 
     def __init__(self, names: list[str]):
         super().__init__(
-            "같은 이름의 프로필이 이미 있고 Haven이 만든 것이 아니다(기록이 없거나, 만들다 실패한 채 남았거나, "
-            "Haven이 만든 뒤 다른 폴더로 바뀌었다): "
+            "같은 이름의 프로필이 이미 있고 Haven이 만든 그 폴더라고 확인할 수 없다(설치 기록에 없거나, 만들다 실패했거나, "
+            "기록에 폴더 식별자가 없거나, Haven이 만든 뒤 다른 폴더로 바뀌었다): "
             + ", ".join(names)
             + ". 아무것도 바꾸지 않았다. 그 프로필을 지우거나 이름을 바꾼 뒤 다시 실행한다."
         )
@@ -124,18 +124,12 @@ def failed_profile(profiles: Profiles, name: str, entry: dict) -> bool:
     return bool(entry.get("created") and identity and identity == directory_id(profiles.profile_dir(name)))
 
 
-def replaced_profile(profiles: Profiles, name: str, entry: dict) -> bool:
-    """기록에 남긴 폴더와 지금 폴더가 다르다: Haven 이 만든 뒤 같은 이름의 다른 폴더로 바뀌었다.
-    식별자를 남기기 전에 쓴 기록(`directory` 없음)은 가릴 수 없어 Haven 것으로 본다. 다음 setup 이 식별자를 채운다."""
+def owned_profile(profiles: Profiles, name: str, entry: dict) -> bool:
+    """지금 폴더가 Haven 이 만든 그 폴더다: 만든 직후 기록에 남긴 식별자(`directory`)와 같다.
+    `created` 는 만들기 전에 적으므로 "만드는 중"까지만 말한다. 식별자가 없는 기록(만들다 실패, 식별자를 남기기 전 버전)은
+    소유를 입증하지 못한다: 같은 이름의 폴더가 있어도 구성하지도 지우지도 않는다."""
     identity = entry.get("directory")
-    return bool(identity) and identity != directory_id(profiles.profile_dir(name))
-
-
-def foreign_profile(profiles: Profiles, state: dict, name: str) -> bool:
-    """같은 이름의 프로필이 있는데 Haven 이 만든 그 폴더라고 할 수 없다. 이런 프로필은 구성하지도 지우지도 않는다."""
-    entry = state["profiles"].get(name, {})
-    return profiles.profile_exists(name) and (
-        not entry.get("created") or "failed_creation" in entry or replaced_profile(profiles, name, entry))
+    return bool(entry.get("created") and identity and identity == directory_id(profiles.profile_dir(name)))
 
 
 def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None,
@@ -164,9 +158,8 @@ def ensure_profile(profiles: Profiles, state: dict, name: str, description: str,
         if new_only:
             # 구성 실패 시에만 되돌리기에서 이 값을 저장한다.
             state["profiles"][name]["failed_creation"] = identity
-    else:
-        # 식별자를 남기기 전에 쓴 기록은 지금 폴더로 채운다(부른 쪽이 남의 폴더가 아님을 먼저 확인했다).
-        state["profiles"][name].setdefault("directory", directory_id(profiles.profile_dir(name)))
+    elif not owned_profile(profiles, name, state["profiles"].get(name, {})):
+        raise ProfileConflict([name])
     _link_plugin(_profile_plugin_link(profiles, name))
     install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", writes)
     _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
@@ -183,7 +176,13 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     require_same_hermes_home(state, root)
 
     # 쓰기 전에 충돌을 먼저 본다. 충돌이 있으면 아무것도 쓰지 않는다.
-    conflicts = [agent.profile for agent in roster.agents if foreign_profile(profiles, state, agent.profile)]
+    conflicts = [
+        agent.profile
+        for agent in roster.agents
+        if profiles.profile_exists(agent.profile) and (
+            "failed_creation" in state["profiles"].get(agent.profile, {})
+            or not owned_profile(profiles, agent.profile, state["profiles"].get(agent.profile, {})))
+    ]
     if conflicts:
         raise ProfileConflict(conflicts)
 
@@ -253,8 +252,9 @@ def uninstall(profiles: Profiles) -> Report:
             if "failed_creation" in entry and not failed_profile(profiles, name, entry):
                 report.add(f"생성 실패 뒤 바뀐 프로필 보존: {name}")
                 continue
-            if replaced_profile(profiles, name, entry):
-                report.add(f"Haven이 만든 뒤 다른 폴더로 바뀐 프로필 보존: {name} (기록한 폴더가 아니어서 지우지 않았다)")
+            if "failed_creation" not in entry and not owned_profile(profiles, name, entry):
+                report.add(f"Haven이 만든 폴더인지 확인할 수 없는 프로필 보존: {name} "
+                           "(설치 기록의 폴더 식별자가 없거나 지금 폴더와 달라 지우지 않았다)")
                 continue
             delete_profile_keeping_foreign_wrapper(profiles, name)
             report.add(f"프로필 삭제: {name}")
