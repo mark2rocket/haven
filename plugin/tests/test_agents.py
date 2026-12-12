@@ -146,7 +146,8 @@ def test_adding_an_agent_creates_a_locked_profile_with_no_access(api, installed)
     assert config["plugins"]["enabled"] == ["google", PLUGIN_NAME] and config["tools"]["tool_search"]["enabled"] == "off"
     assert config["skills"]["external_dirs"] == [str(OPTIONS.skills_dir.resolve())]
     assert (home / "plugins" / PLUGIN_NAME).resolve() == plugin_dir()
-    assert install_record.load_state()["profiles"]["haven-analyst"] == {"created": True}
+    assert install_record.load_state()["profiles"]["haven-analyst"] == {
+        "created": True, "directory": provision.directory_id(installed.profile_dir("haven-analyst"))}
     assert load_roster().by_id("analyst").profile == "haven-analyst"
     assert "# Haven 에이전트 4개의 원본" in layout.roster_file().read_text(encoding="utf-8"), "주석을 지킨다"
 
@@ -259,7 +260,8 @@ def test_a_clone_takes_the_profile_settings_but_not_the_access_and_is_locked_aga
     config = read_yaml(installed.profile_dir("haven-scout") / "config.yaml")
     assert config["agent"]["disabled_toolsets"] == [*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS]
     assert PLUGIN_NAME in config["plugins"]["enabled"]
-    assert install_record.load_state()["profiles"]["haven-scout"] == {"created": True}
+    assert install_record.load_state()["profiles"]["haven-scout"] == {
+        "created": True, "directory": provision.directory_id(installed.profile_dir("haven-scout"))}
     assert api.post("/agents/nobody/clone", {"id": "ghost", "name": "x"}, status=404)["error"]
     assert api.post("/agents/researcher/clone", {"id": "scout", "name": "또"}, status=409)["error"]
 
@@ -333,6 +335,32 @@ def test_uninstall_removes_the_agents_the_user_added_and_restores_the_config(api
     # 로스터는 Haven 데이터라 남는다. 다시 설치하면 더한 에이전트까지 만든다.
     provision.setup(profiles, load_roster(), OPTIONS)
     assert profiles.profile_exists("haven-analyst") and profiles.profile_exists("haven-analyst-two")
+
+
+@pytest.mark.parametrize("still_listed", [True, False])
+def test_an_added_agents_profile_replaced_by_another_folder_is_left_alone(api, installed, still_listed):
+    """정상 등록한 에이전트의 프로필이 같은 이름의 다른 폴더로 바뀌면, 로스터에 있든 빠졌든 setup 과 uninstall 이 손대지 않는다."""
+    api.post("/agents", ANALYST)
+    assert install_record.load_state()["profiles"]["haven-analyst"]["directory"]
+    folder = installed.profile_dir("haven-analyst")
+    folder.rename(folder.with_name("haven-analyst-moved-away"))
+    installed.create_profile("haven-analyst", "사용자의 독립 프로필")
+    marker = folder / "data"
+    marker.write_text("보존", encoding="utf-8")
+    theirs = (folder / "config.yaml").read_bytes()
+    if not still_listed:
+        (layout.config_dir() / "roster.yaml").unlink()  # 기본 로스터로 돌아간다: 기록에만 남은 프로필
+        api.post("/agents", ANALYST, status=409)
+    else:
+        with pytest.raises(provision.ProfileConflict) as conflict:
+            provision.setup(installed, load_roster(), OPTIONS)
+        assert conflict.value.names == ["haven-analyst"]
+    assert (folder / "config.yaml").read_bytes() == theirs and not (folder / "plugins").exists()
+
+    provision.uninstall(installed)
+
+    assert marker.read_text(encoding="utf-8") == "보존" and (folder / "config.yaml").read_bytes() == theirs
+    assert sorted(installed.deleted) == sorted(BUILTIN)
 
 
 @pytest.mark.parametrize("retry", ["new", "clone", "replaced"])

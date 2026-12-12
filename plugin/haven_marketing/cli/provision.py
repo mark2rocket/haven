@@ -37,9 +37,10 @@ class ProfileConflict(Exception):
 
     def __init__(self, names: list[str]):
         super().__init__(
-            "같은 이름의 프로필이 이미 있고 Haven이 만든 것이 아니다: "
+            "같은 이름의 프로필이 이미 있고 Haven이 만든 것이 아니다(기록이 없거나, 만들다 실패한 채 남았거나, "
+            "Haven이 만든 뒤 다른 폴더로 바뀌었다): "
             + ", ".join(names)
-            + ". 그 프로필을 지우거나 이름을 바꾼 뒤 다시 실행한다."
+            + ". 아무것도 바꾸지 않았다. 그 프로필을 지우거나 이름을 바꾼 뒤 다시 실행한다."
         )
         self.names = names
 
@@ -123,6 +124,20 @@ def failed_profile(profiles: Profiles, name: str, entry: dict) -> bool:
     return bool(entry.get("created") and identity and identity == directory_id(profiles.profile_dir(name)))
 
 
+def replaced_profile(profiles: Profiles, name: str, entry: dict) -> bool:
+    """기록에 남긴 폴더와 지금 폴더가 다르다: Haven 이 만든 뒤 같은 이름의 다른 폴더로 바뀌었다.
+    식별자를 남기기 전에 쓴 기록(`directory` 없음)은 가릴 수 없어 Haven 것으로 본다. 다음 setup 이 식별자를 채운다."""
+    identity = entry.get("directory")
+    return bool(identity) and identity != directory_id(profiles.profile_dir(name))
+
+
+def foreign_profile(profiles: Profiles, state: dict, name: str) -> bool:
+    """같은 이름의 프로필이 있는데 Haven 이 만든 그 폴더라고 할 수 없다. 이런 프로필은 구성하지도 지우지도 않는다."""
+    entry = state["profiles"].get(name, {})
+    return profiles.profile_exists(name) and (
+        not entry.get("created") or "failed_creation" in entry or replaced_profile(profiles, name, entry))
+
+
 def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None,
                    new_only: bool = False) -> bool:
     """Haven 프로필 하나를 있게 하고 구성한다: 플러그인 연결, 금지 도구셋 끔, setup 이 등록한 스킬 경로.
@@ -140,12 +155,18 @@ def ensure_profile(profiles: Profiles, state: dict, name: str, description: str,
         state["profiles"][name] = {"created": True}
         install_record.save_state(state)
         profiles.create_profile(name, description)
+        # 생성 명령이 성공해야 이번 요청의 폴더임을 안다. 그 폴더의 식별자를 남긴다: setup 과 uninstall 은 이 폴더만 건드린다.
+        identity = directory_id(profiles.profile_dir(name))
+        if not identity:
+            raise ProfileConflict([name])
+        state["profiles"][name]["directory"] = identity
+        install_record.save_state(state)
         if new_only:
-            # 생성 명령이 성공해야 이번 요청의 폴더임을 안다. 구성 실패 시에만 되돌리기에서 이 값을 저장한다.
-            identity = directory_id(profiles.profile_dir(name))
-            if not identity:
-                raise ProfileConflict([name])
+            # 구성 실패 시에만 되돌리기에서 이 값을 저장한다.
             state["profiles"][name]["failed_creation"] = identity
+    else:
+        # 식별자를 남기기 전에 쓴 기록은 지금 폴더로 채운다(부른 쪽이 남의 폴더가 아님을 먼저 확인했다).
+        state["profiles"][name].setdefault("directory", directory_id(profiles.profile_dir(name)))
     _link_plugin(_profile_plugin_link(profiles, name))
     install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", writes)
     _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
@@ -162,13 +183,7 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     require_same_hermes_home(state, root)
 
     # 쓰기 전에 충돌을 먼저 본다. 충돌이 있으면 아무것도 쓰지 않는다.
-    conflicts = [
-        agent.profile
-        for agent in roster.agents
-        if profiles.profile_exists(agent.profile) and (
-            not state["profiles"].get(agent.profile, {}).get("created") or "failed_creation" in state["profiles"][agent.profile]
-        )
-    ]
+    conflicts = [agent.profile for agent in roster.agents if foreign_profile(profiles, state, agent.profile)]
     if conflicts:
         raise ProfileConflict(conflicts)
 
@@ -237,6 +252,9 @@ def uninstall(profiles: Profiles) -> Report:
         if profiles.profile_exists(name):
             if "failed_creation" in entry and not failed_profile(profiles, name, entry):
                 report.add(f"생성 실패 뒤 바뀐 프로필 보존: {name}")
+                continue
+            if replaced_profile(profiles, name, entry):
+                report.add(f"Haven이 만든 뒤 다른 폴더로 바뀐 프로필 보존: {name} (기록한 폴더가 아니어서 지우지 않았다)")
                 continue
             delete_profile_keeping_foreign_wrapper(profiles, name)
             report.add(f"프로필 삭제: {name}")
