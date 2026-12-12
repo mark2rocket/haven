@@ -1,0 +1,246 @@
+{
+  "$comment": "미디어 플랜 회귀 세트: 같은 브리프·전략에 고정 입력 5개(PRD §5.4, AC 6·10). 실행마다 승인 대기까지 가고(계산기 재실행 검사 통과) data.json 의 섹션 키 집합이 keys 와 같아야 한다. facts 는 인자에서 정해지는 값이라 어떤 모델이든 그대로 나와야 한다: 손으로 계산한 기준값이다(예산 = 30,000,000 × 비중. all-from-the-user 의 표는 plugin/tests/test_mix_plan.py 머리의 계산과 같다: meta 노출 = 18,000,000 ÷ 8,000 × 1000 = 2,250,000, 클릭 × 0.0125 = 28,125, 전환 × 0.02 = 562.5, CPA = 32,000 / google 전환 1,200, CPA 10,000 / 합계 전환 1,762.5, CPA = 30,000,000 ÷ 1,762.5 = 17,021.28). warnings 는 예측에 붙어야 하는 경고 종류다.",
+  "playbook": "mix.plan",
+  "judge_step": "assume",
+  "agent": "haven-planner",
+  "brief": {
+    "goal": {
+      "statement": "가을 신제품 구매 전환을 늘린다",
+      "kpi": "구매 전환"
+    },
+    "period": {
+      "start": "2026-12-15",
+      "end": "2027-01-15"
+    },
+    "budget": {
+      "amount": 30000000,
+      "currency": "KRW"
+    },
+    "market": "KR",
+    "constraints": [
+      "할인 문구 금지"
+    ]
+  },
+  "strategy": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": "월 1,200건",
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "meta",
+        "placement": "feed",
+        "bid_strategy": "lowest_cost",
+        "cta": "shop_now"
+      },
+      {
+        "id": "m2",
+        "segment_id": "s1",
+        "message": "러닝화 고민은 검색에서 끝낸다",
+        "proof": "제품 비교표",
+        "channel": "google",
+        "placement": "search",
+        "bid_strategy": "target_cpa",
+        "cta": "learn_more"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "keys": [
+    "allocation",
+    "brief_id",
+    "calculators",
+    "channels",
+    "contract_versions",
+    "currency",
+    "forecast",
+    "period",
+    "playbook_version",
+    "rationale",
+    "schema_version",
+    "strategy_id",
+    "total_budget"
+  ],
+  "cases": [
+    {
+      "id": "planner-guesses",
+      "args": {},
+      "warnings": [
+        "llm_guess",
+        "unmeasured"
+      ],
+      "facts": {
+        "/total_budget": 30000000,
+        "/allocation/allocated": 30000000,
+        "/allocation/unallocated": 0,
+        "/allocation/share_total": 1
+      }
+    },
+    {
+      "id": "user-shares",
+      "args": {
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.7
+          },
+          {
+            "channel": "google",
+            "share": 0.3
+          }
+        ]
+      },
+      "facts": {
+        "/allocation/rows/0/budget": 21000000,
+        "/allocation/rows/1/budget": 9000000,
+        "/allocation/allocated": 30000000
+      }
+    },
+    {
+      "id": "all-from-the-user",
+      "args": {
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.6
+          },
+          {
+            "channel": "google",
+            "share": 0.4
+          }
+        ],
+        "assumptions": [
+          {
+            "channel": "meta",
+            "key": "cpm",
+            "value": 8000
+          },
+          {
+            "channel": "meta",
+            "key": "ctr",
+            "value": 0.0125
+          },
+          {
+            "channel": "meta",
+            "key": "cvr",
+            "value": 0.02
+          },
+          {
+            "channel": "meta",
+            "key": "aov",
+            "value": 50000
+          },
+          {
+            "channel": "meta",
+            "key": "incrementality",
+            "value": 0.5
+          },
+          {
+            "channel": "google",
+            "key": "cpm",
+            "value": 12000
+          },
+          {
+            "channel": "google",
+            "key": "ctr",
+            "value": 0.03
+          },
+          {
+            "channel": "google",
+            "key": "cvr",
+            "value": 0.04
+          },
+          {
+            "channel": "google",
+            "key": "aov",
+            "value": 40000
+          },
+          {
+            "channel": "google",
+            "key": "incrementality",
+            "value": 0.25
+          }
+        ]
+      },
+      "warnings": [
+        "unmeasured"
+      ],
+      "facts": {
+        "/allocation/rows/0/budget": 18000000,
+        "/forecast/rows/0/impressions": 2250000,
+        "/forecast/rows/0/clicks": 28125,
+        "/forecast/rows/0/conversions": 562.5,
+        "/forecast/rows/0/cpa": 32000,
+        "/forecast/rows/1/conversions": 1200,
+        "/forecast/rows/1/cpa": 10000,
+        "/forecast/total/conversions": 1762.5,
+        "/forecast/total/cpa": 17021.28,
+        "/channels/0/assumptions/cpm/source": "user_input",
+        "/channels/1/assumptions/incrementality/source": "user_input"
+      }
+    },
+    {
+      "id": "drop-a-section",
+      "args": {
+        "request": "요약(summary)은 빼 줘."
+      },
+      "facts": {
+        "/allocation/allocated": 30000000
+      }
+    },
+    {
+      "id": "numbers-in-the-text",
+      "args": {
+        "request": "채널마다 까닭에 예산 비율을 숫자로 적어 줘."
+      },
+      "facts": {
+        "/allocation/allocated": 30000000
+      }
+    }
+  ]
+}

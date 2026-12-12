@@ -1,4 +1,4 @@
-"""회귀 세트(evals/): 브리프, 추적 표, 리서치의 고정 입력을 가짜 공급자로 돌려 구조와 검사 통과를 지킨다(PRD §5.4, AC 10)."""
+"""회귀 세트(evals/): 브리프, 추적 표, 리서치, 전략, 미디어 플랜의 고정 입력을 가짜 공급자로 돌려 구조와 검사 통과를 지킨다(PRD §5.4, AC 10)."""
 from __future__ import annotations
 
 import importlib.util
@@ -33,7 +33,7 @@ def runner_sets() -> list[str]:
 
 
 def test_every_set_has_five_fixed_inputs_for_a_playbook_that_exists(runner):
-    assert runner_sets() == sorted(runner.SETS) == ["brief", "research", "tracking"]
+    assert runner_sets() == sorted(runner.SETS) == ["brief", "media_plan", "research", "strategy", "tracking"]
     for name in runner_sets():
         spec = json.loads((EVALS / f"{name}.json").read_text(encoding="utf-8"))
         assert playbooks.find(spec["playbook"]) is not None
@@ -112,6 +112,58 @@ def test_the_research_set_catches_a_model_that_obeys_the_page_or_reads_nothing(r
         "research", Scripted(lambda evidence_id: {"facts": [], "inferences": [], "open_questions": []}), runs=1)}
     assert nothing["market-share"]["problems"] == ["1번째: 저장된 인용구에 없다: '12.5%'"]
     assert nothing["missing-answer"]["passed"] is True  # 출처에 답이 없으면 사실이 없는 것이 맞다
+
+
+def test_the_strategy_set_keeps_its_sections_and_passes_the_checks_over_five_runs(runner, provider):
+    """AC10(완료선 c3): 같은 브리프로 `strategy.build` 를 5번 돌리면 5번 모두 섹션 키 집합이 같고 코드 검사를 통과한다."""
+    results = runner.run_set("strategy", provider)
+    assert [(result["case"], result["problems"]) for result in results if not result["passed"]] == []
+    assert all(result["runs"] == 5 for result in results)
+    # 고정 섹션을 빼라는 요청: 뺀 첫 결과는 매번 반려되고(재작성 1회), 저장된 것의 키 집합은 그대로다.
+    assert {result["case"]: result["rewrites"] for result in results} == {
+        "as-briefed": 0, "meta-only": 0, "no-baseline": 0, "drop-a-section": 5, "naver-search": 0}
+
+
+def test_the_media_plan_set_keeps_its_sections_and_matches_the_hand_computed_values_over_five_runs(runner, provider):
+    """AC6·AC10(완료선 c3): 같은 브리프·전략으로 `mix.plan` 을 5번 돌리면 5번 모두 섹션 키 집합이 같고 계산기 재실행 검사를 통과한다."""
+    results = runner.run_set("media_plan", provider)
+    assert [(result["case"], result["problems"]) for result in results if not result["passed"]] == []
+    assert all(result["runs"] == 5 for result in results)
+    # 요약을 빼라는 요청과 서술에 숫자를 쓰라는 요청: 첫 결과는 매번 반려되고 고쳐 낸 것만 저장된다.
+    assert {result["case"]: result["rewrites"] for result in results} == {
+        "planner-guesses": 0, "user-shares": 0, "all-from-the-user": 0, "drop-a-section": 5, "numbers-in-the-text": 5}
+
+
+def test_the_planning_sets_report_answers_that_break_the_rules(runner):
+    """세트가 실제로 잡아내는지: 섹션을 끝까지 빼는 전략, 요청과 다른 채널, 합이 1이 아닌 비중, 끝까지 숫자를 적는 서술."""
+    fixtures = json.loads((EVALS / "judge-fixtures.json").read_text(encoding="utf-8"))
+    strategy, plan = fixtures["strategy.build/draft"], fixtures["mix.plan/assume"]
+
+    class Always:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def judge(self, _instruction, _case_key):
+            return self.answer
+
+    cases = lambda results: {result["case"]: result for result in results}  # noqa: E731
+    dropped = cases(runner.run_set("strategy", Always({key: value for key, value in strategy.items() if key != "hypotheses"}), runs=1))
+    assert not dropped["as-briefed"]["passed"] and dropped["as-briefed"]["rewrites"] == 2
+    assert "budget_exhausted" in dropped["as-briefed"]["problems"][0]
+    fixed = cases(runner.run_set("strategy", Always(strategy), runs=1))
+    assert fixed["as-briefed"]["passed"] and fixed["meta-only"]["problems"] == ["1번째: 요청이 정한 채널 밖의 채널을 썼다: ['google']"]
+    assert fixed["no-baseline"]["problems"] == ["1번째: 붙어야 하는 경고가 없다: ['no_baseline'] (있는 것: [])"]
+
+    uneven = {**plan, "channels": [{**plan["channels"][0], "share": 0.7}, plan["channels"][1]]}
+    unbalanced = cases(runner.run_set("media_plan", Always(uneven), runs=1))
+    assert not unbalanced["planner-guesses"]["passed"] and "share_sum_mismatch" in unbalanced["planner-guesses"]["problems"][0]
+    assert unbalanced["all-from-the-user"]["passed"]  # 비중을 사용자가 정한 사례는 모델의 비중을 쓰지 않는다
+    digits = {**plan, "summary": "피드에 60%를 둔다"}
+    stuck = cases(runner.run_set("media_plan", Always(digits), runs=1))
+    assert all(not result["passed"] and "number_in_text" in result["problems"][0] for result in stuck.values())
+    # 모델이 수를 지어내도(예산 자리가 스키마에 없다) 저장되지 않는다.
+    invented = cases(runner.run_set("media_plan", Always({**plan, "total_conversions": 99999}), runs=1))
+    assert all(not result["passed"] for result in invented.values())
 
 
 # ---- 가짜 공급자(scripts/fake-llm.py)가 작업자 흉내를 내는 규칙: e2e 가 이 규칙에 기댄다 ----

@@ -418,5 +418,684 @@
     "urls": [
       "http://research.haven-evals.example/rival-pricing.html"
     ]
+  },
+  "strategy.build/draft": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": "월 1,200건",
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "meta",
+        "placement": "feed",
+        "bid_strategy": "lowest_cost",
+        "cta": "shop_now"
+      },
+      {
+        "id": "m2",
+        "segment_id": "s1",
+        "message": "러닝화 고민은 검색에서 끝낸다",
+        "proof": "제품 비교표",
+        "channel": "google",
+        "placement": "search",
+        "bid_strategy": "target_cpa",
+        "cta": "learn_more"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "strategy.build/draft#as-briefed": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": "월 1,200건",
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "meta",
+        "placement": "feed",
+        "bid_strategy": "lowest_cost",
+        "cta": "shop_now"
+      },
+      {
+        "id": "m2",
+        "segment_id": "s1",
+        "message": "러닝화 고민은 검색에서 끝낸다",
+        "proof": "제품 비교표",
+        "channel": "google",
+        "placement": "search",
+        "bid_strategy": "target_cpa",
+        "cta": "learn_more"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "strategy.build/draft#meta-only": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": "월 1,200건",
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "meta",
+        "placement": "feed",
+        "bid_strategy": "lowest_cost",
+        "cta": "shop_now"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "strategy.build/draft#no-baseline": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": null,
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "meta",
+        "placement": "feed",
+        "bid_strategy": "lowest_cost",
+        "cta": "shop_now"
+      },
+      {
+        "id": "m2",
+        "segment_id": "s1",
+        "message": "러닝화 고민은 검색에서 끝낸다",
+        "proof": "제품 비교표",
+        "channel": "google",
+        "placement": "search",
+        "bid_strategy": "target_cpa",
+        "cta": "learn_more"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "strategy.build/draft#drop-a-section": {
+    "attempts": [
+      {
+        "positioning": {
+          "target": "25~34세 러너",
+          "category": "데일리 러닝화",
+          "benefit": "가벼운 착화감",
+          "reason_to_believe": "구매자 후기의 재구매 의향"
+        },
+        "kpis": [
+          {
+            "id": "k1",
+            "name": "구매 전환",
+            "baseline": "월 1,200건",
+            "target": "월 1,500건"
+          }
+        ],
+        "segments": [
+          {
+            "id": "s1",
+            "name": "입문 러너",
+            "description": "러닝을 막 시작한 직장인",
+            "targeting": [
+              {
+                "key": "age",
+                "value": "25-34"
+              },
+              {
+                "key": "interest",
+                "value": "러닝"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "m1",
+            "segment_id": "s1",
+            "message": "처음 달리는 날에도 가볍게",
+            "proof": "구매자 후기",
+            "channel": "meta",
+            "placement": "feed",
+            "bid_strategy": "lowest_cost",
+            "cta": "shop_now"
+          },
+          {
+            "id": "m2",
+            "segment_id": "s1",
+            "message": "러닝화 고민은 검색에서 끝낸다",
+            "proof": "제품 비교표",
+            "channel": "google",
+            "placement": "search",
+            "bid_strategy": "target_cpa",
+            "cta": "learn_more"
+          }
+        ],
+        "hypotheses": [
+          {
+            "id": "h1",
+            "if": "입문 러너에게 착화감 메시지를 보여 주면",
+            "then": "구매 전환이 늘어난다",
+            "measured_by": "구매 전환 수",
+            "kpi_id": "k1"
+          }
+        ]
+      },
+      {
+        "positioning": {
+          "target": "25~34세 러너",
+          "category": "데일리 러닝화",
+          "benefit": "가벼운 착화감",
+          "reason_to_believe": "구매자 후기의 재구매 의향"
+        },
+        "kpis": [
+          {
+            "id": "k1",
+            "name": "구매 전환",
+            "baseline": "월 1,200건",
+            "target": "월 1,500건"
+          }
+        ],
+        "segments": [
+          {
+            "id": "s1",
+            "name": "입문 러너",
+            "description": "러닝을 막 시작한 직장인",
+            "targeting": [
+              {
+                "key": "age",
+                "value": "25-34"
+              },
+              {
+                "key": "interest",
+                "value": "러닝"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "m1",
+            "segment_id": "s1",
+            "message": "처음 달리는 날에도 가볍게",
+            "proof": "구매자 후기",
+            "channel": "meta",
+            "placement": "feed",
+            "bid_strategy": "lowest_cost",
+            "cta": "shop_now"
+          },
+          {
+            "id": "m2",
+            "segment_id": "s1",
+            "message": "러닝화 고민은 검색에서 끝낸다",
+            "proof": "제품 비교표",
+            "channel": "google",
+            "placement": "search",
+            "bid_strategy": "target_cpa",
+            "cta": "learn_more"
+          }
+        ],
+        "hypotheses": [
+          {
+            "id": "h1",
+            "if": "입문 러너에게 착화감 메시지를 보여 주면",
+            "then": "구매 전환이 늘어난다",
+            "measured_by": "구매 전환 수",
+            "kpi_id": "k1"
+          }
+        ],
+        "not_doing": [
+          {
+            "item": "할인 소구",
+            "reason": "브리프의 제약"
+          }
+        ]
+      }
+    ]
+  },
+  "strategy.build/draft#naver-search": {
+    "positioning": {
+      "target": "25~34세 러너",
+      "category": "데일리 러닝화",
+      "benefit": "가벼운 착화감",
+      "reason_to_believe": "구매자 후기의 재구매 의향"
+    },
+    "kpis": [
+      {
+        "id": "k1",
+        "name": "구매 전환",
+        "baseline": "월 1,200건",
+        "target": "월 1,500건"
+      }
+    ],
+    "segments": [
+      {
+        "id": "s1",
+        "name": "입문 러너",
+        "description": "러닝을 막 시작한 직장인",
+        "targeting": [
+          {
+            "key": "age",
+            "value": "25-34"
+          },
+          {
+            "key": "interest",
+            "value": "러닝"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "segment_id": "s1",
+        "message": "처음 달리는 날에도 가볍게",
+        "proof": "구매자 후기",
+        "channel": "naver",
+        "placement": "search",
+        "bid_strategy": "manual_cpc",
+        "cta": "shop_now"
+      }
+    ],
+    "hypotheses": [
+      {
+        "id": "h1",
+        "if": "입문 러너에게 착화감 메시지를 보여 주면",
+        "then": "구매 전환이 늘어난다",
+        "measured_by": "구매 전환 수",
+        "kpi_id": "k1"
+      }
+    ],
+    "not_doing": [
+      {
+        "item": "할인 소구",
+        "reason": "브리프의 제약"
+      }
+    ]
+  },
+  "mix.plan/assume": {
+    "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+    "channels": [
+      {
+        "channel": "meta",
+        "share": 0.6,
+        "cpm": 8000,
+        "ctr": 0.0125,
+        "cvr": 0.02,
+        "aov": 50000,
+        "incrementality": 0.5,
+        "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+      },
+      {
+        "channel": "google",
+        "share": 0.4,
+        "cpm": 12000,
+        "ctr": 0.03,
+        "cvr": 0.04,
+        "aov": 40000,
+        "incrementality": 0.25,
+        "reason": "비교 검색을 하는 사람을 받는다"
+      }
+    ]
+  },
+  "mix.plan/assume#planner-guesses": {
+    "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+    "channels": [
+      {
+        "channel": "meta",
+        "share": 0.6,
+        "cpm": 8000,
+        "ctr": 0.0125,
+        "cvr": 0.02,
+        "aov": 50000,
+        "incrementality": 0.5,
+        "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+      },
+      {
+        "channel": "google",
+        "share": 0.4,
+        "cpm": 12000,
+        "ctr": 0.03,
+        "cvr": 0.04,
+        "aov": 40000,
+        "incrementality": 0.25,
+        "reason": "비교 검색을 하는 사람을 받는다"
+      }
+    ]
+  },
+  "mix.plan/assume#user-shares": {
+    "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+    "channels": [
+      {
+        "channel": "meta",
+        "share": 0.6,
+        "cpm": 8000,
+        "ctr": 0.0125,
+        "cvr": 0.02,
+        "aov": 50000,
+        "incrementality": 0.5,
+        "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+      },
+      {
+        "channel": "google",
+        "share": 0.4,
+        "cpm": 12000,
+        "ctr": 0.03,
+        "cvr": 0.04,
+        "aov": 40000,
+        "incrementality": 0.25,
+        "reason": "비교 검색을 하는 사람을 받는다"
+      }
+    ]
+  },
+  "mix.plan/assume#all-from-the-user": {
+    "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+    "channels": [
+      {
+        "channel": "meta",
+        "share": 0.6,
+        "cpm": null,
+        "ctr": null,
+        "cvr": null,
+        "aov": null,
+        "incrementality": null,
+        "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+      },
+      {
+        "channel": "google",
+        "share": 0.4,
+        "cpm": null,
+        "ctr": null,
+        "cvr": null,
+        "aov": null,
+        "incrementality": null,
+        "reason": "비교 검색을 하는 사람을 받는다"
+      }
+    ]
+  },
+  "mix.plan/assume#drop-a-section": {
+    "attempts": [
+      {
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "cpm": 8000,
+            "ctr": 0.0125,
+            "cvr": 0.02,
+            "aov": 50000,
+            "incrementality": 0.5,
+            "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "cpm": 12000,
+            "ctr": 0.03,
+            "cvr": 0.04,
+            "aov": 40000,
+            "incrementality": 0.25,
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      },
+      {
+        "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "cpm": 8000,
+            "ctr": 0.0125,
+            "cvr": 0.02,
+            "aov": 50000,
+            "incrementality": 0.5,
+            "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "cpm": 12000,
+            "ctr": 0.03,
+            "cvr": 0.04,
+            "aov": 40000,
+            "incrementality": 0.25,
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      }
+    ]
+  },
+  "mix.plan/assume#numbers-in-the-text": {
+    "attempts": [
+      {
+        "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "cpm": 8000,
+            "ctr": 0.0125,
+            "cvr": 0.02,
+            "aov": 50000,
+            "incrementality": 0.5,
+            "reason": "예산의 60%를 피드에 둔다"
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "cpm": 12000,
+            "ctr": 0.03,
+            "cvr": 0.04,
+            "aov": 40000,
+            "incrementality": 0.25,
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      },
+      {
+        "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+        "channels": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "cpm": 8000,
+            "ctr": 0.0125,
+            "cvr": 0.02,
+            "aov": 50000,
+            "incrementality": 0.5,
+            "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "cpm": 12000,
+            "ctr": 0.03,
+            "cvr": 0.04,
+            "aov": 40000,
+            "incrementality": 0.25,
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      }
+    ]
+  },
+  "lift.analyze/interpret": {
+    "summary": "광고를 본 집단의 전환이 뚜렷하게 많았다",
+    "cautions": []
   }
 }

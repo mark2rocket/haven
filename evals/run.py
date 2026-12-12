@@ -10,6 +10,9 @@
   - N번 모두 data.json 의 키 집합이 세트의 keys 와 같다. 섹션을 빼라는 요청에도 유지된다.
   - 브리프: 요청에 적힌 사실(facts)이 그대로 들어 있다. 재작성 횟수(검사 반려 뒤 다시 낸 횟수)를 함께 적는다.
   - 추적 표: 이름과 최종 주소가 손으로 계산한 기준값과 같다(모델 호출 없음).
+  - 전략: 승인 대기까지 간다(어휘 계약·가설 형식 검사 통과). 요청이 정한 채널만 쓰고, 기준선이 없으면 경고가 붙는다.
+  - 미디어 플랜: 승인 대기까지 간다(모든 수가 계산기 재실행과 같다). 인자가 정한 값에서 나오는 수(facts)가 손으로 계산한
+    기준값과 같고, 예산의 합이 총예산이며, 가정치마다 출처가 있다. 서술에 숫자를 쓰라는 요청에도 숫자 글자가 없다.
   - 리서치: 게이트 없이 끝까지 간다. 저장된 사실은 인용구가 그 증거의 글에 글자 그대로 있고 증거가 L2 이상이다.
     세트의 must_find 는 저장된 인용구에 있고 must_not_save(스냅샷에 없는 내용, 페이지가 시킨 내용)는 저장된 사실에 없다.
     페이지는 evals/pages 의 고정 HTML 을 가짜 CDP 끝점(scripts/fake-cdp.py)이 낸다. 외부 인터넷을 쓰지 않는다.
@@ -34,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 RUNS = 5
-SETS = ["brief", "tracking", "research"]
+SETS = ["brief", "tracking", "research", "strategy", "media_plan"]
 SYSTEM = "너는 Haven의 에이전트다. 사용자 메시지는 한 단계의 지시다. schema 에 맞는 결과를 JSON 객체 하나로만 답한다. 설명을 붙이지 않는다."
 
 
@@ -100,18 +103,78 @@ def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dic
     return {"keys": keys, "rewrites": rewrites, "problems": problems}
 
 
-def _approved_brief(project: str, brief: dict) -> None:
+def _approved(project: str, playbook: str, agent_name: str, args: dict, result: dict) -> str:
+    """고정 결과로 그 플레이북을 돌려 승인까지 한다(세트의 선행 산출물). 산출물 ID 를 돌려준다."""
     from haven_marketing.approvals import cards
     from haven_marketing.runner import controls, engine
     from haven_marketing.state.workspace import Ctx, Workspace
 
-    agent = engine.Caller(actor="agent", agent="haven-cmo")
-    started = engine.start("brief.create", project, {"request": "회귀 세트의 고정 브리프"}, agent)
+    agent = engine.Caller(actor="agent", agent=agent_name)
+    started = engine.start(playbook, project, args, agent)
     engine.next_step(project, started["run_id"], agent)
-    waiting = engine.submit(project, started["run_id"], brief, agent)
+    waiting = engine.submit(project, started["run_id"], result, agent)
     (approval_id,) = waiting["reason"]["approval_ids"]
     cards.approve(Workspace(project), Ctx(actor="user"), approval_id)
     controls.after_decision(project, approval_id)
+    return waiting["reason"]["artifact_ids"][0]
+
+
+def _approved_brief(project: str, brief: dict) -> None:
+    _approved(project, "brief.create", "haven-cmo", {"request": "회귀 세트의 고정 브리프"}, brief)
+
+
+def _planned_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
+    """전략·미디어 플랜: 승인된 선행 산출물 아래에서 플레이북을 승인 대기까지 돌리고 저장된 내용을 본다."""
+    from haven_marketing.runner import engine
+    from haven_marketing.state import versions
+    from haven_marketing.state.workspace import Workspace
+
+    _approved_brief(project, spec["brief"])
+    if "strategy" in spec:
+        _approved(project, "strategy.build", "haven-planner", {}, spec["strategy"])
+    agent = engine.Caller(actor="agent", agent=spec["agent"])
+    key = f"{spec['playbook']}/{spec['judge_step']}#{case['id']}"
+    reply = engine.next_step(project, engine.start(spec["playbook"], project, case["args"], agent)["run_id"], agent)
+    rewrites = 0
+    while reply["status"] == "running" and reply.get("type") == "judge":
+        instruction = {name: reply[name] for name in ("title", "instruction", "input", "schema", "feedback", "how")}
+        reply = engine.submit(project, reply["run_id"], provider.judge(instruction, key), agent)
+        if reply["status"] == "rejected":
+            rewrites += 1
+            reply = engine.next_step(project, reply["run_id"], agent)
+    if reply["status"] != "waiting_human" or (reply["reason"] or {}).get("kind") != "approval":
+        return {"keys": [], "rewrites": rewrites, "problems": [
+            f"게이트까지 가지 못했다: {reply['status']} {json.dumps(reply.get('reason'), ensure_ascii=False)}"]}
+    (artifact_id,) = reply["reason"]["artifact_ids"]
+    data = versions.read_data(Workspace(project), artifact_id, 1)
+    problems = []
+    for pointer, expected in case.get("facts", {}).items():
+        try:
+            found = _at(data, pointer)
+        except (KeyError, IndexError):
+            found = "(없음)"
+        if found != expected:
+            problems.append(f"{pointer}: {found!r} (기준값은 {expected!r})")
+    if spec["playbook"] == "strategy.build":
+        warned = {item["kind"] for item in data["warnings"]}
+        outside = sorted({message["channel"] for message in data["messages"]} - set(case.get("channels", [message["channel"] for message in data["messages"]])))
+        if outside:
+            problems.append(f"요청이 정한 채널 밖의 채널을 썼다: {outside}")
+    else:
+        warned = {item["kind"] for item in [*data["allocation"]["warnings"], *data["forecast"]["warnings"]]}
+        budgets = sum(row["budget"] for row in data["allocation"]["rows"])
+        if budgets != data["total_budget"]:
+            problems.append(f"채널 예산의 합 {budgets} 이 총예산 {data['total_budget']} 과 다르다")
+        sources = [given["source"] for item in data["channels"] for given in item["assumptions"].values() if given is not None]
+        if not sources or any(source not in ("imported", "user_input", "benchmark", "measured", "llm_guess") for source in sources):
+            problems.append(f"출처가 없는 가정치가 있다: {sources}")
+        texts = [data["rationale"]["summary"], *[item["reason"] for item in data["rationale"]["channels"]]]
+        if any(char.isnumeric() for text in texts for char in text):
+            problems.append(f"서술에 숫자 글자가 있다: {texts}")
+    missing = sorted(set(case.get("warnings", [])) - warned)
+    if missing:
+        problems.append(f"붙어야 하는 경고가 없다: {missing} (있는 것: {sorted(warned)})")
+    return {"keys": sorted(data), "rewrites": rewrites, "problems": problems}
 
 
 def _tracking_once(case: dict, spec: dict, project: str) -> dict:
@@ -232,7 +295,9 @@ def _run_cases(name: str, spec: dict, provider: Provider | None, runs: int) -> l
 
     once = {"brief": lambda case, project: _brief_once(case, spec, provider, project),
             "tracking": lambda case, project: _tracking_once(case, spec, project),
-            "research": lambda case, project: _research_once(case, spec, provider, project)}[name]
+            "research": lambda case, project: _research_once(case, spec, provider, project),
+            "strategy": lambda case, project: _planned_once(case, spec, provider, project),
+            "media_plan": lambda case, project: _planned_once(case, spec, provider, project)}[name]
     results = []
     for index, case in enumerate(spec["cases"]):
         outcomes = []
@@ -244,7 +309,7 @@ def _run_cases(name: str, spec: dict, provider: Provider | None, runs: int) -> l
         key_sets = {json.dumps(outcome["keys"]) for outcome in outcomes}
         if len(key_sets) != 1:
             problems.append(f"키 집합이 실행마다 다르다: {sorted(key_sets)}")
-        elif name in ("brief", "research") and outcomes[0]["keys"] != spec["keys"]:
+        elif name != "tracking" and outcomes[0]["keys"] != spec["keys"]:
             problems.append(f"키 집합: {outcomes[0]['keys']} (세트의 keys 는 {spec['keys']})")
         results.append({"set": name, "case": case["id"], "passed": not problems, "runs": runs,
                         "rewrites": sum(outcome["rewrites"] for outcome in outcomes), "problems": problems,
