@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import Body
 
 from .. import agents, hermes_host
+from ..cli import install_record, provision
 from ..connectors import access
 from ..roster import Agent, load_roster, packaged_ids
 from . import BadRequest, as_object, new_router
@@ -14,6 +15,7 @@ router = new_router()
 def _view(agent: Agent, profiles: hermes_host.ProfileHost, grants: list[dict], unfinished: dict[str, int]) -> dict:
     return {"id": agent.id, "profile": agent.profile, "name": agent.name, "description": agent.description,
             "builtin": agent.id in packaged_ids(), "disabled": agents.held(agent),
+            "guard_pending": agent.profile in provision.guard_pending(install_record.load_state()),
             "installed": profiles.profile_exists(agent.profile), "model": hermes_host.profile_model(profiles.profile_dir(agent.profile)),
             "active_runs": unfinished.get(agent.id, 0),
             "access": [{"connector_id": grant["connector_id"], "level": grant["level"]} for grant in grants if grant["agent"] == agent.id]}

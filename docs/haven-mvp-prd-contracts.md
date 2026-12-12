@@ -382,7 +382,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /connectors/{id}/domains` | `{ allow[], block[] }` (도메인 이름. 하위 도메인은 저절로 포함된다) | `GET`과 같다 |
 | `GET /access` | — | `{ grants[{ agent, connector_id, level, updated_at }], grantable[] }`. 로스터의 에이전트 × 모든 연동. `grantable[]`은 지금 줄 수 있는 수준이다(MVP는 `none`, `read`) |
 | `PUT /access` | `{ agent, connector_id, level }` | `{ agent, connector_id, level, updated_at, events[] }`. 회수는 바로, 부여는 다음 세션부터 통한다(B절) |
-| `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, installed, model, active_runs, access[{ connector_id, level }] }] }`. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가, `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
+| `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, guard_pending, installed, model, active_runs, access[{ connector_id, level }] }] }`. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가(사용자가 껐거나 차단 훅 확인 대기), `guard_pending`은 그중 차단 훅 확인 대기인가(F절의 '훅이 비는 창': 켜기가 다시 확인한다), `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
 | `POST /agents` | `{ id, name, description? }` (그 밖의 항목은 `400`) | `GET /agents`의 `agents[]` 한 항목. 에이전트를 더한다(B절의 에이전트 관리): 프로필 `haven-<id>`를 만들고 구성한다. 연동 권한은 전부 `none`. 이미 있는 ID·프로필 이름은 `409`, Haven이 설치돼 있지 않으면 `409`. 그 프로필에 차단 훅이 실린 것을 확인할 때까지 꺼진 것으로 다룬다(F절의 '훅이 비는 창'). 확인하지 못하면 `409`이고 에이전트는 `disabled: true`로 남는다(다시 더하지 않고 켠다) |
 | `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 모델 이름과 설명을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
