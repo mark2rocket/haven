@@ -120,6 +120,7 @@ def hermes(monkeypatch) -> HermesStub:
 
     monkeypatch.setattr(hermes_host, "hermes_version", lambda: stub.version)
     monkeypatch.setattr(hermes_host, "tool_names", tool_names)
+    monkeypatch.setattr(hermes_host, "guard_surface", lambda: (lambda wait: True, lambda *args, **kwargs: (None, False)))
     monkeypatch.setattr(hermes_host, "active_profile", lambda: stub.profile)
     monkeypatch.setattr(hermes_host, "kanban_worker_task", lambda: stub.worker_task)
     monkeypatch.setattr(hermes_host, "uncached_check", lambda check: check)

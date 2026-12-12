@@ -57,4 +57,4 @@ def disable_agent(name: str):
 
 @router.post("/agents/{name}/enable")
 def enable_agent(name: str):
-    return _one(agents.set_disabled(agents.find(name).id, False))
+    return _one(agents.set_disabled(agents.find(name).id, False, hermes_host.ProfileHost()))

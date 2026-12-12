@@ -198,6 +198,21 @@ def test_a_profile_made_by_someone_else_after_a_failed_creation_is_not_haven_s(p
     assert "haven-cmo" not in profiles.deleted and not (marker.parent / "plugins").exists()
 
 
+def test_setup_fails_until_the_guard_is_confirmed_on_every_profile(profiles):
+    """떠 있는 게이트웨이가 차단 훅을 실었다고 답하지 않은 프로필이 있으면 setup 은 끝났다고 하지 않는다. 다시 돌리면 이어서 확인한다."""
+    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 답하지 않았다"
+
+    with pytest.raises(RuntimeError) as failure:
+        provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert "haven-planner" in str(failure.value) and "떠 있는 게이트웨이가 답하지 않았다" in str(failure.value)
+    assert "haven-cmo" not in str(failure.value)
+
+    profiles.unguarded.clear()
+    provision.setup(profiles, load_roster(), OPTIONS)
+    assert profiles.created == PROFILES
+
+
 def test_uninstall_leaves_profiles_haven_did_not_create(profiles):
     provision.setup(profiles, load_roster(), OPTIONS)
     profiles.create_profile("my-own", "사용자 프로필")

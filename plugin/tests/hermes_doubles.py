@@ -27,6 +27,10 @@ class FakeProfiles:
         root.mkdir(parents=True, exist_ok=True)
         self.created: list[str] = []
         self.deleted: list[str] = []
+        self.unguarded: dict[str, str] = {}  # 프로필 → 차단 훅이 실렸는지 확인하지 못한 사유
+
+    def guard_reason(self, name: str) -> str | None:
+        return self.unguarded.get(name)
 
     def root(self) -> Path:
         return self._root

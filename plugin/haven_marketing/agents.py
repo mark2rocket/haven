@@ -109,14 +109,18 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         entry = {"id": agent_id, "profile": profile, "name": name.strip(),
                  "description": (description if description is not None else source.description if source else "").strip()}
         # 로스터 → 기록 → 프로필 순서다. 프로필이 생기기 전에 차단 훅이 그 이름을 Haven 것으로 안다.
-        rosters.change_roster(lambda rows: rows.append(dict(entry)))
+        # 꺼진 채로 더한다: 차단 훅이 그 프로필에 실린 것을 확인할 때까지 일을 맡기지 않고, 훅이 도는 동안에는 도구도 전부 막힌다.
+        rosters.change_roster(lambda rows: rows.append({**entry, "disabled": True}))
         try:
             provision.ensure_profile(profiles, state, profile, entry["description"],
                                      clone_from=source.profile if source else None, new_only=True)
         except Exception:
             _take_back(profiles, state, profile)
             raise
-    return find(agent_id)
+    # 잠금을 다 쓴 뒤, 잠금 밖에서 기다린다(Hermes 의 플러그인 설치는 수십 초가 걸릴 수 있다).
+    if (reason := profiles.guard_reason(profile)) is not None:
+        raise StateError(f"에이전트를 만들었지만 꺼 두었다: {reason}. 잠시 뒤 에이전트 화면에서 켠다")
+    return set_disabled(agent_id, False)
 
 
 def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
@@ -147,8 +151,11 @@ def unfinished_runs() -> dict[str, int]:
     return found
 
 
-def set_disabled(agent_id: str, disabled: bool) -> Agent:
-    """끄거나 켠다. 끝나지 않은 실행을 맡은 에이전트는 끌 수 없다(먼저 끝내거나 취소한다)."""
+def set_disabled(agent_id: str, disabled: bool, profiles: provision.Profiles | None = None) -> Agent:
+    """끄거나 켠다. 끝나지 않은 실행을 맡은 에이전트는 끌 수 없다(먼저 끝내거나 취소한다).
+    `profiles` 를 주고 켜면, 그 프로필에 차단 훅이 실린 것을 먼저 확인한다(확인하지 못하면 켜지 않는다)."""
+    if not disabled and profiles is not None and (reason := profiles.guard_reason(find(agent_id).profile)) is not None:
+        raise StateError(f"켤 수 없다: {reason}. 잠시 뒤 다시 켜거나 게이트웨이를 다시 시작한다")
     with lock.locked(layout.config_dir()):
         agent = find(agent_id)
         if disabled and (count := unfinished_runs().get(agent_id, 0)):

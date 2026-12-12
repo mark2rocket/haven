@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,6 +137,37 @@ def browser_child_env() -> dict:
     return build_browser_env()
 
 
+GUARD_SETTLE_SECONDS = 300.0  # Hermes 가 새 프로필에 기본 플러그인을 마저 까는 일을 기다리는 한도
+GUARD_SERVE_SECONDS = 15.0  # 떠 있는 게이트웨이가 새 프로필을 싣기 시작할 때까지 다시 묻는 한도
+
+
+def guard_verdict(settled: bool, answer: dict | None, reached: bool) -> str | None:
+    """그 프로필에서 차단 훅이 돌 준비가 됐는가. 됐으면 None, 아니면 사유.
+    settled: Hermes 의 기본 플러그인 설치가 끝났다. reached: 떠 있는 게이트웨이가 있다. answer: 그 게이트웨이의 `reload-plugins` 답."""
+    from . import PLUGIN_NAME
+
+    if not settled:
+        return "Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다"
+    if not reached:
+        return None  # 떠 있는 게이트웨이가 없다. 다음에 뜰 때 프로필 설정대로 Haven 플러그인을 싣는다
+    if not answer:
+        return "떠 있는 게이트웨이가 플러그인을 다시 실었다는 답을 주지 않았다"
+    if not answer.get("reloaded"):
+        return f"떠 있는 게이트웨이가 이 프로필의 플러그인을 다시 싣지 않았다: {answer.get('error') or '사유 없음'}"
+    hooks = {hook for row in answer.get("activations") or [] if isinstance(row, dict) and row.get("name") == PLUGIN_NAME
+             for hook in (row.get("activated_now") or {}).get("hooks") or []}
+    return None if "pre_tool_call" in hooks else "떠 있는 게이트웨이가 이 프로필에 Haven 차단 훅을 싣지 않았다"
+
+
+def guard_surface() -> tuple[Callable[[float], bool], Callable[..., tuple[dict | None, bool]]]:
+    """차단 훅 확인에 쓰는 Hermes 함수 둘: 다른 프로세스의 기본 플러그인 설치가 끝나기를 기다리기, 게이트웨이에 제어 동사 묻기.
+    내부: hermes_cli.default_plugins.wait_out_other_pass, gateway.control_socket.query_gateway_control_checked."""
+    from gateway.control_socket import query_gateway_control_checked
+    from hermes_cli.default_plugins import wait_out_other_pass
+
+    return wait_out_other_pass, query_gateway_control_checked
+
+
 class ProfileHost:
     """Hermes 프로필 만들기·지우기. Hermes CLI(공개 계약)를 자식 프로세스로 부른다."""
 
@@ -156,6 +188,25 @@ class ProfileHost:
     def create_profile(self, name: str, description: str) -> None:
         # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
         self._profile_command("create", name, "--no-alias", "--description", description)
+
+    def guard_reason(self, name: str) -> str | None:
+        """그 프로필에서 차단 훅이 돌 준비가 됐는지 확인한다. 됐으면 None, 아니면 사유(부록 F의 "훅이 비는 창").
+        Hermes 는 프로필을 만든 뒤에도 기본 플러그인을 뒤에서 마저 깔고, 하나 깔 때마다 떠 있는 게이트웨이에 그 프로필의
+        플러그인을 다시 싣게 한다. 다시 싣는 동안에는 훅이 불리지 않는다. 또 게이트웨이는 프로필 폴더가 생기자마자
+        그때의 설정으로 플러그인을 싣기 때문에, Haven 이 뒤에 쓴 플러그인 연결은 다시 실어야 반영된다.
+        그래서 설치가 끝나기를 기다린 뒤, 떠 있는 게이트웨이에 한 번 다시 싣게 하고 Haven 훅이 실렸다는 답을 받는다.
+        내부: guard_surface 의 두 함수."""
+        wait_out_other_pass, query_gateway_control_checked = guard_surface()
+        settled = wait_out_other_pass(GUARD_SETTLE_SECONDS)
+        answer, reached = None, False
+        deadline = time.monotonic() + GUARD_SERVE_SECONDS
+        while settled:
+            answer, reached = query_gateway_control_checked(
+                self.root(), "reload-plugins", params={"home": str(self.profile_dir(name))}, timeout=30.0)
+            if not reached or (answer or {}).get("reloaded") or time.monotonic() >= deadline:
+                break
+            time.sleep(1)  # 게이트웨이가 새 프로필 폴더를 아직 싣지 않았다
+        return guard_verdict(settled, answer, reached)
 
     def delete_profile(self, name: str) -> None:
         try:

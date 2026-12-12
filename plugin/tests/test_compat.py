@@ -48,3 +48,12 @@ def test_a_renamed_toolset_is_a_problem(hermes, monkeypatch):
 
     monkeypatch.setattr(hermes_host, "tool_names", missing)
     assert compat.problems(FullContext()) == ["금지 도구셋을 Hermes에서 찾지 못했다: Hermes에 없는 도구셋: file"]
+
+
+def test_a_hermes_without_the_functions_the_guard_check_needs_is_a_problem(hermes, monkeypatch):
+    def missing():
+        raise ImportError("cannot import name 'wait_out_other_pass'")
+
+    monkeypatch.setattr(hermes_host, "guard_surface", missing)
+
+    assert compat.problems(FullContext()) == ["차단 훅 확인에 쓰는 Hermes 함수를 찾지 못했다: cannot import name 'wait_out_other_pass'"]

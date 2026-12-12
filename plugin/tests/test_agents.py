@@ -208,6 +208,48 @@ def test_adding_needs_a_haven_that_is_installed(api, profiles, monkeypatch):
     assert not profiles.profile_exists("haven-analyst") and install_record.load_state() is None
 
 
+def test_a_new_agent_is_off_until_the_guard_is_confirmed_on_its_profile(installed):
+    """Hermes 는 새 프로필의 플러그인을 여러 번 다시 싣고, 싣는 동안에는 차단 훅이 불리지 않는다(부록 F).
+    그래서 에이전트는 꺼진 채로 생기고, 잠금 설정을 다 쓴 뒤 훅이 실린 것을 확인하고서야 켜진다."""
+    seen = {}
+    create, confirm = installed.create_profile, installed.guard_reason
+
+    def creating(name, description):
+        seen["만드는 동안"] = agents.standing(name)
+        create(name, description)
+
+    def confirming(name):
+        config = read_yaml(installed.profile_dir(name) / "config.yaml")
+        seen["확인하는 동안"] = (agents.standing(name), PLUGIN_NAME in config["plugins"]["enabled"],
+                             set(LOCKED_TOOLSETS + BLOCKED_TOOLSETS) <= set(config["agent"]["disabled_toolsets"]))
+        return confirm(name)
+
+    installed.create_profile, installed.guard_reason = creating, confirming
+
+    added = agents.add(installed, agent_id="analyst", name="분석가")
+
+    assert seen == {"만드는 동안": agents.DISABLED, "확인하는 동안": (agents.DISABLED, True, True)}
+    assert not added.disabled and agents.standing("haven-analyst") == agents.ACTIVE
+
+
+def test_an_agent_whose_guard_is_not_confirmed_stays_off_until_it_is(api, installed, acme):
+    installed.unguarded["haven-analyst"] = "떠 있는 게이트웨이가 답하지 않았다"
+
+    refusal = api.post("/agents", ANALYST, status=409)["error"]
+
+    assert "꺼 두었다" in refusal and "떠 있는 게이트웨이가 답하지 않았다" in refusal
+    assert agents.find("analyst").disabled and installed.profile_exists("haven-analyst"), "지우지 않고 꺼 둔다"
+    with pytest.raises(StateError):
+        agents.require_enabled("analyst")  # 일을 맡기지 않는다
+
+    assert "떠 있는 게이트웨이가 답하지 않았다" in api.post("/agents/analyst/enable", {}, status=409)["error"]
+    assert agents.find("analyst").disabled
+
+    installed.unguarded.clear()
+    api.post("/agents/analyst/enable", {})
+    assert not agents.find("analyst").disabled and agents.standing("haven-analyst") == agents.ACTIVE
+
+
 def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, installed, monkeypatch):
     def refuse(name, description, **_):
         raise RuntimeError("hermes profile create 실패: 디스크 가득")

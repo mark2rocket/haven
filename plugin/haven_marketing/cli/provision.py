@@ -29,6 +29,8 @@ class Profiles(Protocol):
     def profile_dir(self, name: str) -> Path: ...
     def profile_exists(self, name: str) -> bool: ...
     def create_profile(self, name: str, description: str) -> None: ...
+
+    def guard_reason(self, name: str) -> str | None: ...
     def delete_profile(self, name: str) -> None: ...
 
 
@@ -57,6 +59,14 @@ class WrongHermesHome(RuntimeError):
         super().__init__(
             f"Haven 설치 기록({layout.state_file()})은 다른 Hermes 홈의 것이다: {recorded}\n"
             f"지금 Hermes 홈은 {current} 이다. 여기서는 아무것도 바꾸지 않았다.\n{how}"
+        )
+
+
+class GuardUnconfirmed(RuntimeError):
+    def __init__(self, profiles: list[str]):
+        super().__init__(
+            "설정은 썼지만 차단 훅이 실렸는지 확인하지 못한 프로필이 있다: " + ", ".join(profiles)
+            + ". 게이트웨이를 다시 시작한 뒤 `hermes haven setup` 을 다시 실행한다. 그때까지 이 에이전트들에게 일을 맡기지 않는다."
         )
 
 
@@ -204,6 +214,10 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
 
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)
+    # 설정을 다 쓴 뒤에 본다: 떠 있는 게이트웨이가 있으면 프로필마다 차단 훅을 실었다는 답을 받는다(부록 F).
+    unguarded = [f"{agent.profile}({reason})" for agent in roster.agents if (reason := profiles.guard_reason(agent.profile))]
+    if unguarded:
+        raise GuardUnconfirmed(unguarded)
     return report
 
 
