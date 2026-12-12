@@ -14,6 +14,14 @@ def test_what_the_request_says_comes_before_the_preset(acme):
     mapped = imports.run("acme", body(exported, preset="meta", mapping={"channel": "src"}), USER)
     assert (mapped["mapping"]["channel"], mapped["constants"], mapped["preview"][0]["channel"]) == ("src", {}, "google")
     assert imports.table("acme", mapped["evidence_id"])["rows"][0]["channel"] == "google"
+    # 매핑을 주지 않아도 같다: 파일에 채널 열이 있으면 프리셋의 상수가 그 열을 덮지 않는다.
+    named = "date,channel,spend,impressions,clicks,conversions\n2026-01-01,google,900,1000,10,1\n"
+    kept = imports.run("acme", body(named, preset="meta"), USER)
+    assert (kept["mapping"]["channel"], kept["constants"], kept["preview"][0]["channel"]) == ("channel", {}, "google")
+    assert imports.table("acme", kept["evidence_id"])["rows"][0]["channel"] == "google"
+    # 사용자가 상수를 직접 정하면 그 값이 파일의 열보다 먼저다(사용자가 정한 것이다).
+    forced = imports.run("acme", body(named, constants={"channel": "meta"}, dry_run=True), USER)
+    assert ("channel" not in forced["mapping"], forced["preview"][0]["channel"]) == (True, "meta")
     # 요청의 상수는 비어 있어도 프리셋의 상수를 대신한다: 채널 열이 없으면 채울 것으로 돌아온다.
     emptied = imports.run("acme", body("date,spend,conversions\n2026-01-01,900,1\n", preset="meta", constants={}, dry_run=True), USER)
     assert emptied["constants"] == {} and emptied["missing"] == ["channel"]

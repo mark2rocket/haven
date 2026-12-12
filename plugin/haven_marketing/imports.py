@@ -124,7 +124,7 @@ def _texts(body: dict, key: str) -> dict[str, str]:
 
 def _options(kind: str, body: dict) -> dict:
     """요청의 옵션을 타입까지 확인해 읽는다. 사용자가 정한 것(mapping, constants)이 프리셋보다 먼저다:
-    매핑한 열의 프리셋 상수는 버리고, 요청의 constants 는 비어 있어도 프리셋의 상수를 대신한다."""
+    요청의 constants 는 비어 있어도 프리셋의 상수를 대신한다. 프리셋의 상수(`preset_constants`)는 파일에 그 열이 없을 때만 쓴다."""
     preset, dry_run = body.get("preset"), body.get("dry_run", False)
     if preset is not None and (not isinstance(preset, str) or preset not in presets()):
         raise ValueError(f"없는 프리셋(preset): {preset!r} (쓸 수 있는 것: {', '.join(sorted(presets()))})")
@@ -134,19 +134,18 @@ def _options(kind: str, body: dict) -> dict:
     unknown = sorted(set(mapping) - set(COLUMNS[kind]))
     if unknown:
         raise ValueError(f"{kind} 의 표준 열이 아니다: {', '.join(unknown)}")
-    if "constants" in body and body["constants"] is not None:
-        constants = _texts(body, "constants")
+    constants, preset_constants = None, {}
+    if body.get("constants") is not None:
+        constants = _texts(body, "constants") if kind == "performance" else {}
         both = sorted(set(constants) & set(mapping))
         if both:
             raise ValueError(f"mapping 과 constants 가 같은 열을 정한다: {', '.join(both)}")
-    else:
-        constants = {column: value for column, value in (presets()[preset]["constants"] if preset else {}).items()
-                     if column not in mapping}
-    if kind != "performance":
-        constants = {}
-    if set(constants) - {"channel"}:
-        raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
-    return {"preset": preset, "dry_run": dry_run, "mapping": mapping, "constants": constants, "channel_map": channel_map}
+        if set(constants) - {"channel"}:
+            raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
+    elif preset and kind == "performance":
+        preset_constants = presets()[preset]["constants"]
+    return {"preset": preset, "dry_run": dry_run, "mapping": mapping, "constants": constants, "preset_constants": preset_constants,
+            "channel_map": channel_map}
 
 
 def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | None) -> dict[str, str]:
@@ -195,10 +194,14 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     file_name = _file_name(body.get("file_name"))
     raw, text, encoding = _decode(body.get("content_base64"))
     options = _options(kind, body)
-    constants, channel_map, dry_run = options["constants"], options["channel_map"], options["dry_run"]
+    channel_map, dry_run = options["channel_map"], options["dry_run"]
     header, lines = _read(text)
-    mapping = {column: source for column, source in _mapping(kind, header, options["mapping"], options["preset"]).items()
-               if column not in constants}
+    mapping = _mapping(kind, header, options["mapping"], options["preset"])
+    if options["constants"] is not None:  # 사용자가 정한 상수: 파일의 같은 열보다 먼저다
+        constants = options["constants"]
+        mapping = {column: source for column, source in mapping.items() if column not in constants}
+    else:  # 프리셋의 상수: 파일에 그 열이 있으면 쓰지 않는다(다른 채널의 줄을 프리셋의 채널로 덮지 않는다)
+        constants = {column: value for column, value in options["preset_constants"].items() if column not in mapping}
 
     channels = sorted(store.load(project).get("channel_vocab")["channels"])
     cells = Cells(channels, channel_map)

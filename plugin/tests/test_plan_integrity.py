@@ -328,6 +328,23 @@ def test_a_late_card_for_an_older_version_cannot_replace_the_newest_card(acme, a
     assert api.post(f"/artifacts/{plan}/revisions", {"base_version": 2, "total_budget": 1}, status=409)["error"]
 
 
+def test_a_run_reaching_its_gate_after_a_newer_revision_does_not_replace_that_card(acme, monkeypatch):
+    """실행이 v1 을 저장하고 게이트에 닿기 전에 사용자가 표를 고쳐 v2 를 만든 경우: 실행은 v1 의 카드를 만들지 않고 멈춘다."""
+    create = cards.create
+
+    def revised_first(workspace, ctx, artifact_id, version, **options):
+        # 실행의 게이트가 미디어 플랜의 카드를 만들려는 순간, 사용자의 표 편집이 먼저 끝난다
+        if ctx.actor == "agent" and versions.get(workspace, artifact_id, version)["type"] == "media_plan":
+            media_plan.revise("acme", artifact_id, {"base_version": 1, "total_budget": 20000000}, USER)
+        return create(workspace, ctx, artifact_id, version, **options)
+
+    monkeypatch.setattr(cards, "create", revised_first)
+    stopped = waiting_plan(acme)
+    (plan,) = [item["artifact_id"] for item in versions.list_versions(acme) if item["type"] == "media_plan" and item["version"] == 2]
+    assert (stopped["status"], stopped["reason"]["kind"]) == ("waiting_human", "error") and "더 새로운 버전(v2)" in stopped["reason"]["message"]
+    assert open_cards(acme, plan) == [(2, "pending")]
+
+
 # ---- 표 편집의 입력 ----
 
 

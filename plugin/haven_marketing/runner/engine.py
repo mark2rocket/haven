@@ -372,8 +372,12 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
             ).fetchone()
             waiting.append((artifact_id, version, card["id"] if card else None))
     # 카드 만들기는 코어의 쓰기다. 여기서 끊겨도 다음에 같은 카드를 다시 찾아 쓴다.
-    approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version)["id"]
-                    for artifact_id, version, card_id in waiting]
+    try:
+        approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version, latest_only=True)["id"]
+                        for artifact_id, version, card_id in waiting]
+    except StateError as newer:
+        # 저장과 게이트 사이에 사용자가 더 새로운 버전을 만들었다(표 편집): 옛 버전의 카드로 그 버전의 카드를 밀어내지 않는다.
+        return _needs_input(project, run, step, caller, "error", str(newer), [], 1)
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
