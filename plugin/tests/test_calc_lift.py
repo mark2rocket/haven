@@ -83,6 +83,8 @@ def test_design_warns_when_the_expected_conversions_are_too_few(contracts):
     ({"baseline_rate": 0.1, "mde_relative": 0, "daily_users": 1000}, "mde_relative"),
     ({"baseline_rate": 0.1, "mde_relative": 0.2, "daily_users": 0}, "daily_users"),
     ({"baseline_rate": 0.1, "mde_relative": 0.2, "daily_users": 1000, "alpha": 1}, "alpha"),
+    # 전환율 0.000001 에서 상대 효과 0.000001: 차이가 10⁻¹² 이라 표본이 10¹⁹ 쯤이다(입력이 받는 표본의 상한 10¹² 을 넘는다).
+    ({"baseline_rate": 0.000001, "mde_relative": 0.000001, "daily_users": 1000}, "10\\^12 을 넘는 설계"),
     # 역산: 표본 2명으로 검출할 수 있는 차이를 기준 전환율 0.8 에 더하면 1 을 넘는다(전환율이 될 수 없다).
     ({"baseline_rate": 0.8, "sample_per_group": 2, "daily_users": 20}, "기대 전환율이 1 이상"),
     # z(1 − 0.5/2) + z(0.25) = 0.6745 − 0.6745 = 0: 표본이 0명인 설계가 된다.

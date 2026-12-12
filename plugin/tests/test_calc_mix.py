@@ -54,6 +54,16 @@ def test_rounding_is_half_up_at_the_scale_of_each_kind():
 def test_a_value_json_cannot_hold_exactly_is_refused_not_stored_approximately(contracts):
     """JSON 수(배정밀도)가 정한 자릿수까지 정확히 담지 못하는 크기는 계산하지 않는다(부록 L). 근사값을 저장하지 않는다."""
     assert numbers.rounded(999999999999.99, "money") == 999999999999.99  # 입력 상한 안의 금액은 정확히 담긴다
+    # 한계는 반올림한 뒤의 |값 × 10^자릿수| < 10^15 다: 금액(소수 2자리)은 9,999,999,999,999.99 까지, 비율(6자리)은 999,999,999.999999 까지.
+    assert numbers.rounded(numbers.dec("9999999999999.99"), "money") == 9999999999999.99
+    assert numbers.rounded(numbers.dec("9999999999999.994"), "money") == 9999999999999.99
+    for value, kind in (("10000000000000", "money"), ("9999999999999.995", "money"), ("-10000000000000", "money"), ("1000000000", "rate")):
+        with pytest.raises(numbers.OutOfRange):
+            numbers.rounded(numbers.dec(value), kind)
+    # 60,599,999,999,998,990 은 가장 짧은 십진 표기로는 되돌아오지만 배정밀도의 값은 …998,992 다(정수로 읽으면 2 가 틀린다). 내지 않는다.
+    assert int(float("60599999999998990")) == 60599999999998992
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec("60599999999998990"), "money")
     with pytest.raises(numbers.OutOfRange):
         numbers.rounded(numbers.dec("19999999999999666666.67"), "money")
     with pytest.raises(numbers.OutOfRange):
@@ -68,6 +78,13 @@ def test_a_value_json_cannot_hold_exactly_is_refused_not_stored_approximately(co
     overflow = {"currency": "KRW", "channels": [{"channel": "meta", "budget": 10**12, "assumptions": assumed(0.01, 1, 1, 10**12)}]}
     with pytest.raises(calc.CalcError, match="정확히 담을 수 없다"):
         calc.run("mix.forecast", overflow, contracts)
+
+
+def test_text_for_people_is_the_decimal_value_of_the_field():
+    """view.md 의 수(부록 L "서술"): 필드의 십진값 그대로, 천 단위 쉼표만. 지수 표기나 이진 근사가 보이지 않는다."""
+    shown = {2640: "2,640", 1200.0: "1,200", 11363.64: "11,363.64", 0.0125: "0.0125", 0.000001: "0.000001", 0: "0",
+             9999999999999.99: "9,999,999,999,999.99", 8999999999999.1: "8,999,999,999,999.1", -1500.5: "-1,500.5"}
+    assert {value: numbers.shown(value) for value in shown} == shown
 
 
 def test_comparison_has_no_tolerance():

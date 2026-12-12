@@ -53,8 +53,11 @@ def two_group_groups(table: dict) -> dict:
         total["conversions"] += row["conversions"]
         for key in ("revenue", "spend"):
             total[key] = None if row[key] is None or total[key] is None else total[key] + numbers.dec(row[key])
-    money = {name: {key: None if total[key] is None else numbers.rounded(total[key], "money") for key in ("revenue", "spend")}
-             for name, total in groups.items()}
+    try:
+        money = {name: {key: None if total[key] is None else numbers.rounded(total[key], "money") for key in ("revenue", "spend")}
+                 for name, total in groups.items()}
+    except numbers.OutOfRange:  # 칸마다는 상한 안이어도 줄을 더하면 넘을 수 있다
+        raise calc.CalcError(["/: 집단의 매출이나 지출을 더한 값이 너무 커서 정확히 담을 수 없다"]) from None
     return {"test": {"users": groups["test"]["users"], "conversions": groups["test"]["conversions"], **money["test"]},
             "control": {"users": groups["control"]["users"], "conversions": groups["control"]["conversions"],
                         "revenue": money["control"]["revenue"]}}

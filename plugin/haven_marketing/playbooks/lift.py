@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from .. import calc, imports
+from ..calc import numbers
 from ..contracts import artifact_types, recalc
 from ..evidence import store as evidence
 from ..runner.playbook import StepContext, StepFailed
@@ -29,9 +30,9 @@ def _channel(context: StepContext) -> str:
     return channel
 
 
-def _calculated(calculator_id: str, payload: dict, context: StepContext) -> dict:
+def _calculated(calculator_id: str, data: dict, table: dict | None, context: StepContext) -> dict:
     try:
-        return calc.run(calculator_id, payload, context.contracts)
+        return calc.run(calculator_id, recalc.lift_input(data, table), context.contracts)
     except calc.CalcError as error:
         raise StepFailed("계산기가 입력을 받지 않는다", [{"field": "/params", "kind": "calc_input", "message": problem}
                                                  for problem in error.problems]) from error
@@ -52,7 +53,7 @@ def _shown(value: object) -> str:
         return "—"
     if isinstance(value, bool):
         return "예" if value else "아니오"
-    return f"{int(value):,}" if float(value).is_integer() else f"{value:,}"
+    return numbers.shown(value)
 
 
 def view(data: dict) -> str:
@@ -99,7 +100,7 @@ def _design_load(context: StepContext) -> dict:
 
 def _design_compute(context: StepContext) -> dict:
     data = _data(context, "lift.design", "design")
-    return {"design": _calculated("lift.design", recalc.lift_input(data, None), context)}
+    return {"design": _calculated("lift.design", data, None, context)}
 
 
 def _design_save(context: StepContext) -> dict:
@@ -160,7 +161,7 @@ def _analyze_compute(context: StepContext) -> dict:
     loaded = context.outputs["load"]
     data = _analysis(context, loaded["kind"])
     table = imports.table(context.project, loaded["evidence_id"], recalc.IMPORT_KIND_OF[loaded["kind"]])
-    return {"kind": loaded["kind"], "result": _calculated(recalc.CALCULATOR_OF[loaded["kind"]], recalc.lift_input(data, table), context)}
+    return {"kind": loaded["kind"], "result": _calculated(recalc.CALCULATOR_OF[loaded["kind"]], data, table, context)}
 
 
 def _interpret_inputs(context: StepContext) -> dict:

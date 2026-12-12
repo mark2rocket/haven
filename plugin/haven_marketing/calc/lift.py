@@ -94,6 +94,8 @@ def design(payload: dict, contracts: ContractSet) -> dict:
         sample = numbers.ceiling(strength * (base * (1 - base) + expected * (1 - expected)) / (expected - base) ** 2)
         if sample < MIN_SAMPLE:
             raise CalcError([f"/mde_relative: 집단당 표본이 {MIN_SAMPLE} 미만인 설계가 된다. 더 작은 효과나 더 엄격한 alpha·power 로 설계한다"])
+        if sample > numbers.MAX_AMOUNT:  # 역산이 받는 표본의 상한과 같다. 이보다 큰 표본은 배정밀도의 식이 정확히 내지 못한다
+            raise CalcError(["/mde_relative: 집단당 표본이 10^12 을 넘는 설계가 된다. 더 큰 효과나 더 높은 기준 전환율로 설계한다"])
         difference = expected - base
     else:
         # 같은 식을 차이 d 에 대해 푼다: (n + k) d² − k(1 − 2p₁) d − 2k p₁(1 − p₁) = 0 의 양의 근

@@ -46,7 +46,7 @@ def _shown(value: int | float | None, suffix: str = "") -> str:
     """필드 값을 그대로 적는다(천 단위 쉼표만 넣는다). 없는 값은 —."""
     if value is None:
         return "—"
-    return (f"{int(value):,}" if float(value).is_integer() else f"{value:,}") + suffix
+    return numbers.shown(value) + suffix
 
 
 def view(data: dict) -> str:
