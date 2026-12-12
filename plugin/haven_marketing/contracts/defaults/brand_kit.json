@@ -1,10 +1,14 @@
 {
   "version": 1,
   "logo": {"file": null, "placement": "top_left"},
-  "fonts": {"heading": null, "body": null},
-  "colors": {"primary": null, "secondary": null, "background": null, "text": null},
+  "fonts": {"heading": "default", "body": "default"},
+  "colors": {"primary": "#164E63", "secondary": "#F59E0B", "background": "#FFFFFF", "text": "#172554"},
   "safe_zone": {"top_pct": 5, "right_pct": 5, "bottom_pct": 5, "left_pct": 5},
-  "tone_rules": [],
+  "tone_rules": ["읽는 사람에게 행동을 부드럽게 제안한다."],
   "banned_words": [],
-  "reference_examples": []
+  "reference_examples": [
+    {"text": "첫 걸음을 함께", "note": "짧은 후킹"},
+    {"text": "가까운 공원에서 달리기를 시작해 보세요", "note": "구체적인 장면"},
+    {"text": "내게 맞는 러닝화를 찾아보세요", "note": "행동 제안"}
+  ]
 }

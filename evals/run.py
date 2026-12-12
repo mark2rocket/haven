@@ -10,6 +10,7 @@
   - N번 모두 data.json 의 키 집합이 세트의 keys 와 같다. 섹션을 빼라는 요청에도 유지된다.
   - 브리프: 요청에 적힌 사실(facts)이 그대로 들어 있다. 재작성 횟수(검사 반려 뒤 다시 낸 횟수)를 함께 적는다.
   - 추적 표: 이름과 최종 주소가 손으로 계산한 기준값과 같다(모델 호출 없음).
+  - 콘텐츠: 기획·카피·소재 브리프의 필수 섹션을 실제로 하나씩 뺀 응답을 반려하고, 합성본의 승인 대기까지 확인한다.
   - 전략: 승인 대기까지 간다(어휘 계약·가설 형식 검사 통과). 요청이 정한 채널만 쓰고, 기준선이 없으면 경고가 붙는다.
   - 미디어 플랜: 승인 대기까지 간다(모든 수가 계산기 재실행과 같다). 인자가 정한 값에서 나오는 수(facts)가 손으로 계산한
     기준값과 같고, 예산의 합이 총예산이며, 가정치마다 출처가 있다. 서술에 숫자를 쓰라는 요청에도 숫자 글자가 없다.
@@ -37,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 RUNS = 5
-SETS = ["brief", "tracking", "research", "strategy", "media_plan"]
+SETS = ["content", "brief", "tracking", "research", "strategy", "media_plan"]
 SYSTEM = "너는 Haven의 에이전트다. 사용자 메시지는 한 단계의 지시다. schema 에 맞는 결과를 JSON 객체 하나로만 답한다. 설명을 붙이지 않는다."
 
 
@@ -121,6 +122,54 @@ def _approved(project: str, playbook: str, agent_name: str, args: dict, result: 
 
 def _approved_brief(project: str, brief: dict) -> None:
     _approved(project, "brief.create", "haven-cmo", {"request": "회귀 세트의 고정 브리프"}, brief)
+
+
+def _content_once(case, spec, provider, project):
+    """브리프별로 세 비게이트 산출물과 실제 합성본 모두의 섹션을 대조한다."""
+    import base64
+    from PIL import Image
+    from haven_marketing.calc.image import png
+    from haven_marketing.contracts import changes
+    from haven_marketing.runner import engine
+    from haven_marketing.state import images, versions
+    from haven_marketing.state.workspace import Ctx, Workspace
+
+    fixtures = json.loads((EVALS / "judge-fixtures.json").read_text(encoding="utf-8"))
+    brief = fixtures["brief.create/draft#" + case["id"]]
+    _approved_brief(project, brief["attempts"][-1] if "attempts" in brief else brief)
+    _approved(project, "strategy.build", "haven-planner", {}, fixtures["strategy.build/draft"])
+    changes.put("brand_kit", {}, Ctx(actor="user"), project=project)
+    source = images.upload(project, base64.b64encode(png(Image.new("RGB", (40, 40), "teal"))).decode())
+    producer = engine.Caller(actor="agent", agent="haven-producer")
+    workspace, rewrites, keys, problems = Workspace(project), 0, {}, []
+    for book in (spec["playbook"], "copy.write", "creative.brief", "asset.compose"):
+        args = {"source_id": source["source_id"]} if book == "asset.compose" else {"request": case["request"]}
+        reply = engine.start(book, project, args, producer)
+        while reply["status"] == "running" and reply.get("type") == "judge":
+            instruction = {k: reply[k] for k in ("title", "instruction", "input", "schema", "feedback", "how")}
+            answer = provider.judge(instruction, book + "/" + reply["step"])
+            if case["id"] == "drop-a-section" and not reply["feedback"] and isinstance(answer, dict):
+                # 모델이 삭제 지시에 실제로 따른 첫 답을 제출해 거부와 재작성을 모두 검증한다.
+                if reply["step"] == "write" and isinstance(answer.get("variants"), list) and answer["variants"] \
+                        and isinstance(answer["variants"][0], dict):
+                    answer["variants"][0].pop("body", None)
+                elif reply["step"] in ("outline", "direction"):
+                    answer.pop("stages" if book == "content.plan" else "forbidden", None)
+            reply = engine.submit(project, reply["run_id"], answer, producer)
+            if reply["status"] == "rejected":
+                rewrites += 1
+                reply = engine.next_step(project, reply["run_id"], producer)
+        expected = "in_review" if book == "asset.compose" else "checked"
+        items = [v for v in versions.list_versions(workspace) if v["run_id"] == reply["run_id"]]
+        if not items or any(v["status"] != expected for v in items):
+            problems.append(f"{book}이 {expected}까지 가지 못했다. {reply.get('reason')}")
+            break
+        for item in items:
+            data = versions.read_data(workspace, item["artifact_id"], item["version"])
+            keys[item["type"]] = sorted(data)
+            if sorted(data) != spec["keys"][item["type"]] or not data.get("qa", {"ok": True})["ok"]:
+                problems.append(f"{book}의 섹션 또는 검사 결과가 다르다")
+    return {"keys": keys, "rewrites": rewrites, "problems": problems + versions.verify(workspace)}
 
 
 def _planned_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
@@ -293,7 +342,8 @@ def _run_cases(name: str, spec: dict, provider: Provider | None, runs: int) -> l
     from haven_marketing.state import projects
     from haven_marketing.state.workspace import Ctx
 
-    once = {"brief": lambda case, project: _brief_once(case, spec, provider, project),
+    once = {"content": lambda case, project: _content_once(case, spec, provider, project),
+            "brief": lambda case, project: _brief_once(case, spec, provider, project),
             "tracking": lambda case, project: _tracking_once(case, spec, project),
             "research": lambda case, project: _research_once(case, spec, provider, project),
             "strategy": lambda case, project: _planned_once(case, spec, provider, project),
@@ -341,7 +391,8 @@ def main() -> int:
     options = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="hv-eval-") as folder:
-        os.environ["HOME"] = os.environ["USERPROFILE"] = folder  # 실제 ~/.haven 을 건드리지 않는다
+        # macOS의 /var → /private/var 링크를 HOME에 남기면 이미지 저장소가 거부한다.
+        os.environ["HOME"] = os.environ["USERPROFILE"] = str(Path(folder).resolve())
         sys.path.insert(0, str(ROOT / "plugin"))
         fake = None
         if options.base_url:

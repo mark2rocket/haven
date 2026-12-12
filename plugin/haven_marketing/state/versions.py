@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from contextlib import nullcontext
 
 from .. import enums
 from ..contracts import artifact_types, store
@@ -24,6 +25,10 @@ def _write_version_folder(tx, artifact_type: str, artifact_id: str, version: int
     """임시 폴더에 다 쓴 뒤 v<n> 으로 이름을 바꾼다. 로그에 없는 v<n> 은 쓰다 끊긴 흔적이라 치운다."""
     folder = layout.version_dir(tx.project, artifact_type, artifact_id, version)
     temporary = folder.with_name(f".{folder.name}.haven-tmp")
+    if artifact_type == "asset":
+        from .images import guard
+        guard(folder)
+        guard(temporary)
     for leftover in (temporary, folder):
         if leftover.exists():
             shutil.rmtree(leftover)
@@ -60,6 +65,7 @@ def save_draft(
     view_md: str | None = None,
     attachments: dict[str, bytes] | None = None,
     origin_kind: str = "generated",
+    _tx=None,  # 소재 묶음 전체를 한 잠금과 로그 쓰기로 확정한다
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
 
@@ -73,10 +79,14 @@ def save_draft(
         raise StateError("data 는 JSON 객체여야 한다")
     attachments = attachments or {}
 
-    with workspace.write(ctx) as tx:
+    with (nullcontext(_tx) if _tx is not None else workspace.write(ctx)) as tx:
         # 계약은 잠금 안에서 읽는다: 검사한 계약과 저장 사이에 계약이 바뀌는 틈이 없다.
         contracts = store.load(workspace.project)
         data = {**data, "contract_versions": contracts.versions()}
+        spec = artifact_types.TYPES.get(artifact_type)
+        if spec and spec.assign_id:
+            artifact_id = spec.assign_id(tx, contracts, data, artifact_id, origin_kind)
+            data["creative_code"] = artifact_id
         vocab_refs = artifact_types.check(
             artifact_type, data, contracts, evidence=lambda evidence_id: evidence_store.for_check(tx.db, tx.project, evidence_id))
         _check_attachments(data, attachments)

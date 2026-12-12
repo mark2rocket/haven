@@ -11,17 +11,26 @@ _PACKAGE = Path(__file__).resolve().parent
 PROMPTS = _PACKAGE / "prompts"
 
 
+FIXED = json.loads((_PACKAGE / "catalog.json").read_text(encoding="utf-8"))["fixed"]
+
+
 def catalog() -> list[dict]:
-    return json.loads((_PACKAGE / "catalog.json").read_text(encoding="utf-8"))["playbooks"]
+    entries = json.loads((_PACKAGE / "catalog.json").read_text(encoding="utf-8"))["playbooks"]
+    for entry in entries:
+        for spec in entry["args_schema"]["properties"].values():
+            if "x-fixed" in spec:
+                spec["enum"] = FIXED[spec.pop("x-fixed")]
+    return entries
 
 
 @cache
 def _registry() -> dict[str, Playbook]:
-    from . import brief_create, lift, mix_plan, research_run, strategy_build, tracking_build
+    from . import assets, brief_create, content, lift, mix_plan, research_run, strategy_build, tracking_build
 
     implementations = {"brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
                        "mix.plan": mix_plan.STEPS, "research.run": research_run.STEPS, "strategy.build": strategy_build.STEPS,
-                       "tracking.build": tracking_build.STEPS}
+                       "content.plan": content.PLAN, "copy.write": content.COPY, "creative.brief": content.BRIEF,
+                       "asset.compose": assets.STEPS, "asset.import": assets.STEPS, "tracking.build": tracking_build.STEPS}
     registry = {}
     for entry in catalog():
         bound = implementations[entry["id"]]

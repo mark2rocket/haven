@@ -81,6 +81,14 @@ def create_batch(workspace: Workspace, ctx: Ctx, items: list[tuple[str, int]]) -
     return {"batch_id": batch_id, "cards": cards, "events": tx.lines}
 
 
+def _verify_asset(tx, card):
+    from ..contracts import artifact_types
+    from ..state import images
+    artifact, row = artifacts.require(tx.db, tx.project, card["artifact_id"], card["version"])
+    if artifact["type"] == "asset" and artifact_types.TYPES["asset"].assign_id:
+        images.read_version(tx.project, artifacts.as_dict(artifact, row))
+
+
 def _approve(tx: Tx, card: sqlite3.Row) -> dict:
     """pending 카드를 승인한다. 누르는 순간 근거가 달라져 있으면 승인하지 않고 drifted 로 바꾼다."""
     if card["status"] != "pending":
@@ -89,6 +97,7 @@ def _approve(tx: Tx, card: sqlite3.Row) -> dict:
     if changed:
         machine.drift_card(tx, card, changed)
         return {"id": card["id"], "status": "drifted", "changed": changed}
+    _verify_asset(tx, card)
     machine.move_card(tx, card, "approve")
     machine.move_version(tx, card["artifact_id"], card["version"], "approved")
     machine.effective_changed(tx, card["artifact_id"])
@@ -146,6 +155,7 @@ def approve_as_is(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
         card = _card(tx, approval_id)
         _, row = artifacts.require(tx.db, tx.project, card["artifact_id"], card["version"])
         acknowledged = machine.current_basis(tx, list(json.loads(card["deps_hash_map"])))
+        _verify_asset(tx, card)
         machine.move_card(tx, card, "approve_as_is", deps_hash_map=acknowledged)
         machine.move_version(tx, card["artifact_id"], card["version"], "approved_as_is")
         # 근거를 새 해시로 다시 적는다. 상위 때문에 켜진 근거 낡음은 꺼지고 계약 때문에 켜진 것은 남는다.

@@ -1,5 +1,11 @@
 {
   "$comment": "플레이북 목록의 원본(부록 C.5). 단계의 구현은 같은 폴더의 파이썬 모듈이 이 목록의 단계 키에 붙인다. 화면도 이 파일을 읽는다(GET /playbooks).",
+  "fixed": {
+    "angle_type": ["problem", "benefit", "proof", "comparison", "story", "offer", "how_to", "trend"],
+    "copy_frame": ["PAS", "AIDA", "BAB", "FAB", "4U"],
+    "copy_format": ["ad_copy", "post", "longform"],
+    "template_id": ["t_1x1_a", "t_1x1_b", "t_4x5_a", "t_4x5_b"]
+  },
   "playbooks": [
     {
       "id": "brief.create",
@@ -193,6 +199,113 @@
         {"key": "compute", "type": "code", "title": "증분 계산"},
         {"key": "interpret", "type": "judge", "title": "해석", "prompt": "lift.analyze.interpret.md"},
         {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
+      "id": "content.plan",
+      "version": "1.0.0",
+      "title": "콘텐츠 기획",
+      "agent": "producer",
+      "produces": ["content_plan"],
+      "requires": [{"type": "strategy", "state": "approved"}],
+      "args_schema": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string"}, "strategy_id": {"type": "string", "minLength": 1},
+          "angle_type": {"x-fixed": "angle_type"}, "artifact_id": {"type": "string", "minLength": 1}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "전략과 브리프 확인"},
+        {"key": "angles", "type": "judge", "title": "앵글 후보", "prompt": "content.plan.angles.md"},
+        {"key": "score", "type": "judge", "title": "선정 기준 점수표", "prompt": "content.plan.score.md"},
+        {"key": "select", "type": "code", "title": "앵글 선정"},
+        {"key": "outline", "type": "judge", "title": "구성안", "prompt": "content.plan.outline.md"},
+        {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
+      "id": "copy.write",
+      "version": "1.0.0",
+      "title": "카피·원고",
+      "agent": "producer",
+      "produces": ["copy"],
+      "requires": [{"type": "content_plan", "state": "effective"}],
+      "args_schema": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string"}, "plan_id": {"type": "string", "minLength": 1},
+          "count": {"type": "integer", "minimum": 1, "maximum": 10},
+          "frame": {"x-fixed": "copy_frame"}, "artifact_id": {"type": "string", "minLength": 1}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "기획 확인"},
+        {"key": "format", "type": "code", "title": "형식 선택"},
+        {"key": "frame", "type": "code", "title": "구조 프레임 선택"},
+        {"key": "write", "type": "judge", "title": "변형 작성과 검사", "prompt": "copy.write.write.md"},
+        {"key": "save", "type": "code", "title": "검사와 선별 저장"}
+      ]
+    },
+    {
+      "id": "creative.brief",
+      "version": "1.0.0",
+      "title": "소재 브리프",
+      "agent": "producer",
+      "produces": ["creative_brief"],
+      "requires": [{"type": "content_plan", "state": "effective"}],
+      "args_schema": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string"}, "plan_id": {"type": "string", "minLength": 1},
+          "copy_id": {"type": "string", "minLength": 1}, "artifact_id": {"type": "string", "minLength": 1}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "기획과 카피 확인"},
+        {"key": "direction", "type": "judge", "title": "비주얼 디렉션", "prompt": "creative.brief.direction.md"},
+        {"key": "templates", "type": "judge", "title": "템플릿 지정", "prompt": "creative.brief.templates.md"},
+        {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
+      "id": "asset.compose",
+      "version": "1.0.0",
+      "title": "소재 합성",
+      "agent": "producer",
+      "produces": ["asset"],
+      "requires": [{"type": "creative_brief", "state": "effective"}],
+      "args_schema": {
+        "type": "object", "additionalProperties": false, "required": ["source_id"],
+        "properties": {
+          "creative_brief_id": {"type": "string", "minLength": 1},
+          "source_id": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "원본과 템플릿 선택"},
+        {"key": "save", "type": "code", "title": "합성과 검사·저장"},
+        {"key": "approve", "type": "gate", "title": "소재 묶음 승인"}
+      ]
+    },
+    {
+      "id": "asset.import",
+      "version": "1.0.0",
+      "title": "소재 가져오기",
+      "agent": "producer",
+      "produces": ["asset"],
+      "requires": [],
+      "args_schema": {
+        "type": "object", "additionalProperties": false, "required": ["source_ids"],
+        "properties": {
+          "source_ids": {"type": "array", "minItems": 1, "maxItems": 10,
+                         "items": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64}}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "가져올 원본 선택"},
+        {"key": "save", "type": "code", "title": "이미지 검사와 저장"},
+        {"key": "approve", "type": "gate", "title": "소재 묶음 승인"}
       ]
     },
     {

@@ -70,6 +70,8 @@ def test_a_refused_save_leaves_nothing_behind(acme):
     with pytest.raises(artifact_types.ContractViolation):
         versions.save_draft(acme, AGENT, artifact_type="brief", title="x", data=brief_data(budget={"amount": 0, "currency": "USD"}))
     with pytest.raises(artifact_types.UnknownArtifactType):
+        artifact_types.schema_for("unregistered", store.load("acme"))
+    with pytest.raises(artifact_types.ContractViolation):
         versions.save_draft(acme, AGENT, artifact_type="content_plan", title="x", data=research())
     with pytest.raises(ValueError, match="artifact_type"):
         versions.save_draft(acme, AGENT, artifact_type="memo", title="x", data={})

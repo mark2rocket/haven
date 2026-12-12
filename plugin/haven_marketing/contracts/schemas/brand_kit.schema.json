@@ -32,7 +32,8 @@
             "string",
             "null"
           ],
-          "minLength": 1
+          "pattern": "^[0-9a-f]{64}$",
+          "maxLength": 64
         },
         "placement": {
           "enum": [
@@ -53,18 +54,20 @@
       "additionalProperties": false,
       "properties": {
         "heading": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "minLength": 1
+          "enum": [
+            null,
+            "default",
+            "Apple SD Gothic Neo",
+            "Noto Sans CJK KR"
+          ]
         },
         "body": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "minLength": 1
+          "enum": [
+            null,
+            "default",
+            "Apple SD Gothic Neo",
+            "Noto Sans CJK KR"
+          ]
         }
       }
     },
@@ -83,28 +86,32 @@
             "string",
             "null"
           ],
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
         },
         "secondary": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
         },
         "background": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
         },
         "text": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
         }
       }
     },

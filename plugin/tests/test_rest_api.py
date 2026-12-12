@@ -28,11 +28,12 @@ ITEMS = [
 
 
 def _route_tables() -> list[str]:
-    """부록 F의 경로 표 셋: M1 이 낸 것, M2 가 더한 것, M3 가 더한 것."""
+    """부록 F의 M1~M4 경로 표."""
     after_m1 = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1]
     m1, after_m2 = after_m1.split("**M2 경로와 페이로드**")
     m2, m3 = after_m2.split("**M3 경로와 페이로드**")
-    return [m1, m2, m3.split("\n\n칸반과 채팅 스트림")[0]]
+    m3, m4 = m3.split("**M4 경로와 페이로드**")
+    return [m1, m2, m3, m4.split("\n\n기존 범용 경로")[0]]
 
 
 def _documented_rows() -> dict[tuple[str, str], str]:
@@ -73,7 +74,8 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
         "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals",
-        "lift.design", "lift.two_group", "lift.geo_did"]
+        "lift.design", "lift.two_group", "lift.geo_did",
+        "copy.qa", "image.compose", "image.qa"]
 
 
 def _requirements(cell: str) -> list[dict]:
@@ -320,7 +322,7 @@ def test_calculators_run_over_rest_with_the_projects_contracts(api, acme):
         "level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"},
         "name": "acme_meta_conv_261215"}], "violations": []}}
     assert api.post("/calc/naming.compose", {"input": {"rows": []}}, status=422)["problems"]
-    assert api.post("/calc/copy.qa", {"input": {}}, status=422)["error"].startswith("없는 계산기")
+    assert api.post("/calc/unknown.qa", {"input": {}}, status=422)["error"].startswith("없는 계산기")
     # 배분표의 즉시 재계산(PRD §6.4 C): 모델 없이 계산기만 돈다. 프로젝트를 주지 않아도 된다.
     allocated = api.post("/calc/mix.allocate", {"input": {"currency": "KRW", "total_budget": 1000, "channels": [
         {"channel": "meta", "share": 0.6}, {"channel": "google", "share": 0.3}]}})["output"]

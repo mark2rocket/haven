@@ -369,8 +369,12 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
             ).fetchone()
             waiting.append((artifact_id, version, card["id"] if card else None))
     # 카드 만들기는 코어의 쓰기다. 여기서 끊겨도 다음에 같은 카드를 다시 찾아 쓴다.
-    approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version)["id"]
-                    for artifact_id, version, card_id in waiting]
+    if playbook.produces == ("asset",) and waiting and all(card is None for _, _, card in waiting):
+        batch = cards.create_batch(workspace, caller.ctx(run), [(key, n) for key, n, _ in waiting])
+        approval_ids = [item["id"] for item in batch["cards"]]
+    else:
+        approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version)["id"]
+                        for artifact_id, version, card_id in waiting]
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
