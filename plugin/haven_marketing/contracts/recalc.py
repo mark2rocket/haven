@@ -112,9 +112,14 @@ def blocking(warnings: list[dict]) -> list[dict]:
 # ---- 증분 분석 ----
 
 
+def lift_params(data: dict) -> dict:
+    """그 종류의 계산기에 준 파라미터(null 이 아닌 것)."""
+    return {key: data["params"][key] for key in PARAMS_OF[data["kind"]] if data["params"][key] is not None}
+
+
 def lift_input(data: dict, table: dict | None) -> dict:
     """증분 산출물의 파라미터와 가져온 표로 만든 계산기 입력. 쓰지 않은 파라미터(null)는 넣지 않는다(계산기의 기본값)."""
-    given = {key: data["params"][key] for key in PARAMS_OF[data["kind"]] if data["params"][key] is not None}
+    given = lift_params(data)
     if data["kind"] == "design":
         return given
     if data["kind"] == "two_group":
@@ -139,9 +144,17 @@ def _mismatches(check, base: str, stored: object, computed: object, calculator_i
                    f"계산기 {calculator_id} 를 다시 돌린 값과 다르다", _shown(expected))
 
 
+def has_number(text: str) -> bool:
+    """서술에 숫자 글자가 있는가(유니코드의 수 글자 전부)."""
+    return any(char.isnumeric() for char in text)
+
+
+NUMBER_IN_TEXT = "서술에는 숫자 글자를 쓸 수 없다. 수는 계산기가 낸 필드에 있고 화면이 그 값을 보여 준다"
+
+
 def _narrative(check, field: str, text: str) -> None:
-    if any(char.isnumeric() for char in text):
-        check.fail(field, text, "number_in_text", "서술에는 숫자 글자를 쓸 수 없다. 수는 계산기가 낸 필드에 있고 화면이 그 값을 보여 준다", [])
+    if has_number(text):
+        check.fail(field, text, "number_in_text", NUMBER_IN_TEXT, [])
 
 
 def _evidence(check, field: str, evidence_id: str | None, source_type: str) -> dict | None:
@@ -263,7 +276,7 @@ def check_incrementality(data: dict, check) -> None:
     _mismatches(check, "/calculator", data["calculator"], used(calculator_id), "calc")
     if record is not None:
         expected = {"calculator_id": calculator_id, "calculator_version": used(calculator_id)["version"], "channel": data["channel"],
-                    "input_evidence_id": data["import_evidence_id"], "output": computed}
+                    "input_evidence_id": data["import_evidence_id"], "params": lift_params(data), "output": computed}
         if not numbers.same({key: record.get(key) for key in expected}, expected):
             check.fail("/calc_evidence_id", data["calc_evidence_id"], "calc_record_mismatch",
-                       "계산 기록이 이 산출물의 계산기·채널·가져온 파일·출력과 다르다", [])
+                       "계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르다", [])

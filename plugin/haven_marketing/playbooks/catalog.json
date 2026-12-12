@@ -137,6 +137,65 @@
       ]
     },
     {
+      "id": "lift.design",
+      "version": "1.0.0",
+      "title": "홀드아웃 설계",
+      "agent": "planner",
+      "produces": ["incrementality"],
+      "requires": [{"type": "media_plan", "state": "effective"}],
+      "args_schema": {
+        "type": "object",
+        "required": ["channel", "baseline_rate", "daily_users"],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {"type": "string", "description": "실험할 채널 코드 (channel_vocab.channels). 미디어 플랜에 있는 채널이어야 한다"},
+          "media_plan_id": {"type": "string", "description": "따를 미디어 플랜. 유효한 플랜이 하나면 생략한다"},
+          "baseline_rate": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "지금의 전환율(0~1)"},
+          "mde_relative": {"type": "number", "exclusiveMinimum": 0, "description": "검출하려는 상대 효과(10%는 0.1). sample_per_group 과 둘 중 하나만 준다"},
+          "sample_per_group": {"type": "integer", "minimum": 2, "description": "집단당 표본. 주면 그 표본으로 검출할 수 있는 최소 효과를 낸다"},
+          "daily_users": {"type": "integer", "minimum": 1, "description": "실험에 들어오는 일평균 대상 수(두 집단의 합)"},
+          "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
+          "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "검정력. 기본 0.8"},
+          "title": {"type": "string", "minLength": 1},
+          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "입력 확인"},
+        {"key": "compute", "type": "code", "title": "표본과 기간 계산"},
+        {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
+      "id": "lift.analyze",
+      "version": "1.0.0",
+      "title": "증분 분석",
+      "agent": "planner",
+      "produces": ["incrementality"],
+      "requires": [],
+      "args_schema": {
+        "type": "object",
+        "required": ["import_evidence_id", "channel"],
+        "additionalProperties": false,
+        "properties": {
+          "import_evidence_id": {"type": "string", "description": "가져온 증분 CSV 의 증거(2집단 홀드아웃 또는 지역 전후 비교)"},
+          "channel": {"type": "string", "description": "어느 채널의 실험인가 (channel_vocab.channels). CSV 에는 채널이 없다"},
+          "media_plan_id": {"type": "string", "description": "이 실험이 따르는 미디어 플랜(연결만 한다)"},
+          "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
+          "design_days": {"type": "integer", "minimum": 1, "description": "설계한 기간(일). 2집단 분석에서 관측 기간과 견준다"},
+          "observed_days": {"type": "integer", "minimum": 1, "description": "실제로 관측한 기간(일)"},
+          "title": {"type": "string", "minLength": 1},
+          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "가져온 파일 확인"},
+        {"key": "compute", "type": "code", "title": "증분 계산"},
+        {"key": "interpret", "type": "judge", "title": "해석", "prompt": "lift.analyze.interpret.md"},
+        {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
       "id": "tracking.build",
       "version": "1.0.0",
       "title": "네이밍·UTM 표 만들기",
