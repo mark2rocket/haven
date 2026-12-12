@@ -159,7 +159,7 @@
           "alpha": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
           "power": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "검정력. 기본 0.8"},
           "title": {"type": "string", "minLength": 1, "x-haven-user-only": true, "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"},
-          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
+          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물(같은 채널의 실험이어야 한다). 없으면 새로 만든다"}
         }
       },
       "steps": [
@@ -187,7 +187,7 @@
           "design_days": {"x-haven-user-only": true, "type": "integer", "minimum": 1, "description": "설계한 기간(일). 2집단 분석에서 관측 기간과 견준다"},
           "observed_days": {"x-haven-user-only": true, "type": "integer", "minimum": 1, "description": "실제로 관측한 기간(일)"},
           "title": {"type": "string", "minLength": 1, "x-haven-user-only": true, "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"},
-          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
+          "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물(같은 채널의 실험이어야 한다). 없으면 새로 만든다"}
         }
       },
       "steps": [

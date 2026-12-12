@@ -62,6 +62,7 @@ def save_draft(
     origin_kind: str = "generated",
     basis: dict[str, str | None] | None = None,
     expected_version: int | None = None,
+    fixed: tuple[str, ...] = (),
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
 
@@ -69,6 +70,7 @@ def save_draft(
     deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이고, 지금 유효 버전의 해시가 기록된다.
     basis 를 주면 그 키들은 읽은 때의 해시(`read_fields`)로 기록한다: 읽은 뒤에 상위가 바뀌었으면 카드가 drifted 가 된다.
     expected_version 을 주면 새 버전의 번호가 그것일 때만 저장한다(그 사이 다른 버전이 생겼으면 StateError, 아무것도 남기지 않는다).
+    fixed 는 그 산출물의 앞 버전과 값이 같아야 하는 최상위 필드다(다르면 StateError). 번호를 매기는 잠금 안에서 견준다.
     스키마·계약 위반이면 ContractViolation(위반 필드와 허용 목록)으로 거부하고 아무것도 남기지 않는다.
     """
     enums.require("artifact_type", artifact_type)
@@ -100,6 +102,12 @@ def save_draft(
             version = 1 + tx.db.execute(
                 "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (tx.project, artifact_id)
             ).fetchone()[0]
+        if fixed and version > 1:
+            before = artifacts.read_data(tx.project, artifact_type, artifact_id, version - 1)
+            for key in fixed:
+                if before.get(key) != data.get(key):
+                    raise StateError(f"{artifact_id} 의 {key} 는 새 버전에서 바꿀 수 없다: {before.get(key)!r} (받은 값 {data.get(key)!r})."
+                                     " 다른 값이면 새 산출물로 만든다")
         if expected_version is not None and version != expected_version:
             # 번호를 매기는 이 잠금 안에서 견준다: 같은 버전을 보고 고친 두 요청 가운데 늦은 쪽은 여기서 멈춘다.
             raise StateError(f"{artifact_id} 의 가장 최근 버전은 v{version - 1} 이다(v{expected_version - 1} 이 아니다). 최근 버전을 다시 읽고 고친다")

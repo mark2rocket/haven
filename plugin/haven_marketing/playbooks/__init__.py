@@ -22,7 +22,7 @@ def _registry() -> dict[str, Playbook]:
     implementations = {"brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
                        "mix.plan": mix_plan.STEPS, "research.run": research_run.STEPS, "strategy.build": strategy_build.STEPS,
                        "tracking.build": tracking_build.STEPS}
-    prechecks = {"lift.analyze": lift.precheck, "mix.plan": mix_plan.precheck}
+    prechecks = {"lift.analyze": lift.precheck, "lift.design": lift.pinned, "mix.plan": mix_plan.precheck}
     registry = {}
     for entry in catalog():
         bound = implementations[entry["id"]]
