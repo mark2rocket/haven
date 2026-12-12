@@ -2,6 +2,27 @@ import { useContext, useEffect, useRef } from 'react'
 import type { Evidence, Source } from './Research'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Enums } from './enums'
+import { connectorStates } from './model'
+import { excerpt } from './quote'
+
+const browsers = { aside: 'Aside 브라우저', ego: 'ego 브라우저', builtin: '내장 브라우저' }
+function fallbackReason(reason: string) {
+  const labels = {
+    builtin_chromium: browsers.builtin,
+    aside_browser: browsers.aside,
+    ego_browser: browsers.ego
+  }
+  return reason
+    .replace(
+      /^(builtin_chromium|aside_browser|ego_browser): /,
+      (_, key: keyof typeof labels) => labels[key] + ': '
+    )
+    .replace(
+      /: (connected|disconnected|needs_setup|error)$/,
+      (_, key: keyof typeof connectorStates) => ': ' + connectorStates[key]
+    )
+}
+
 interface Snapshot extends Evidence {
   captured_at: string
   via: Enums['evidence_via']
@@ -19,26 +40,27 @@ function external(value: string) {
     return
   }
 }
-const normalize = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim()
 function Excerpt({ text, quote }: { text: string; quote: string }) {
-  const page = normalize(text),
-    key = normalize(quote),
-    where = key ? page.indexOf(key) : -1
-  if (where < 0)
+  const rules = useResource<{ effective: { match: { normalize: string[] } } }>(
+    quote ? '/contracts/evidence_rules' : null,
+    false
+  )
+  if (quote && !rules.data) return <Wait resource={rules} />
+  const found = rules.data && excerpt(text, quote, rules.data.effective.match.normalize)
+  if (!found)
     return (
       <>
         {quote && <p>저장한 글에서 인용구를 찾지 못했습니다.</p>}
         <p>{text}</p>
       </>
     )
-  const before = page.slice(0, where),
-    after = page.slice(where + key.length)
+  const { before, match, after } = found
   return (
     <>
       <p>
         {before.length > 120 ? '…' : ''}
         {before.slice(-120)}
-        <mark>{page.slice(where, where + key.length)}</mark>
+        <mark>{match}</mark>
         {after.slice(0, 120)}
         {after.length > 120 ? '…' : ''}
       </p>
@@ -60,7 +82,6 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
   const result = useResource<Snapshot>(path),
     e = result.data
   const link = e && external(e.meta.final_url || e.source_uri)
-  const browsers = { aside: 'Aside 브라우저', ego: 'ego 브라우저', builtin: '내장 브라우저' }
   return (
     <aside
       role="region"
@@ -86,20 +107,7 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
             <p className="hv-meta">
               {browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
             </p>
-            {e.meta.fallback && (
-              <p>
-                대체 브라우저 사용 ·{' '}
-                {e.meta.fallback.replace(
-                  /builtin_chromium|aside_browser|ego_browser/g,
-                  (k) =>
-                    ({
-                      builtin_chromium: '내장 브라우저',
-                      aside_browser: 'Aside 브라우저',
-                      ego_browser: 'ego 브라우저'
-                    })[k]!
-                )}
-              </p>
-            )}
+            {e.meta.fallback && <p>대체 브라우저 사용 · {fallbackReason(e.meta.fallback)}</p>}
             {e.sensitive && <strong>민감 자료 · 로그인 세션 사용</strong>}
             {e.meta.error && <p role="alert">{e.meta.error}</p>}
             {!e.intact ? (

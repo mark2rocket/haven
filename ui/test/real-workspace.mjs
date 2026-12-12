@@ -116,6 +116,9 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   await turn.getByRole('button', { name: /입력 필요/ }).click()
   await button('건너뛰기', drawer).waitFor()
   await capture('input')
+  await click('검사 결과', drawer)
+  await drawer.locator('.hv-sheet').getByText(/리서처에게는 .*읽기 권한/).waitFor()
+  assert.doesNotMatch(await drawer.innerText(), /researcher/)
   await setRead('read')
   await click('재시도', drawer)
   await waitFor(

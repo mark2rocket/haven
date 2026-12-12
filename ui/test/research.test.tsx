@@ -1,3 +1,4 @@
+import rules from '../../plugin/haven_marketing/contracts/defaults/evidence_rules.json'
 import { act } from 'react'
 import { it, expect, vi } from 'vitest'
 import { agent, workspace } from './workspace'
@@ -62,6 +63,7 @@ const thread = {
   created_at: at
 }
 const fixtures = {
+  '/contracts/evidence_rules': { effective: rules },
   '/projects/p/artifacts': { artifacts },
   '/projects/p/evidence': { evidence: [ev] },
   '/artifacts/a9/versions/1': detail,
@@ -228,4 +230,81 @@ it('에이전트의 다른 프로젝트 대화는 그 프로젝트의 증거로�
   expect(el.querySelector('.hv-chat')?.textContent).toContain('여름 행사')
   await click('출처 1 · 사람 확인', history)
   expect(el.textContent).toContain('여름 조사')
+})
+
+it.each([
+  [
+    'Acme 공식 설문에서 소비자는 발이 편한 신발을 선호한다고 답했다.',
+    'ACME 공식 설문에서 소비자는 발이 편한 신발을 선호한다고 답했다.'
+  ],
+  [
+    '“Acme”의 ‘서울’ 매출은 −１２,３４５원～２０,０００원이다.',
+    '"acme"의 \'서울\' 매출은 -12345원~20000원이다.'
+  ],
+  [
+    'Acme의 신규 고객은 서울에서 첫 주문을 마쳤다.',
+    'acme의 신규 고객은\n서울에서 첫 주문을 마쳤다.'.normalize('NFD')
+  ]
+])('원문 표기를 유지하면서 대조 규칙으로 인용구를 강조한다 · %s', async (original, cited) => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: '표본 3,000명. ' + original + ' 다음 문장.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ ...detail.data.facts[0], quote: cited }] }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')?.textContent).toBe(original)
+})
+
+it('숫자 낱말 가운데 잘린 구절을 건너뛰고 완전한 인용구에 표시한다', async () => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: '지난해 10% 증가했다.2배라는 오기. 실제는 지난해 10% 증가했다.' }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')?.previousSibling?.textContent).toContain('실제는')
+})
+
+it.each([
+  ['disconnected', '연결 안 됨'],
+  ['needs_setup', '설정 필요'],
+  ['error', '오류']
+])('대체 브라우저 사유의 %s 상태를 연동 센터와 같은 말로 표시한다', async (code, label) => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, meta: { fallback: 'ego_browser: ' + code } }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.textContent).toContain('ego 브라우저: ' + label)
+  expect(el.textContent).not.toContain('브라우저: ' + code)
+})
+
+it('대소문자 무시가 꺼진 계약은 다른 표기의 인용구를 강조하지 않는다', async () => {
+  const { el, click } = await open({
+    '/contracts/evidence_rules': {
+      effective: { match: { normalize: rules.match.normalize.filter((s) => s !== 'ignore_case') } }
+    },
+    '/evidence/ev1': { ...ev, text: 'Acme 공식 설문 결과입니다.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ ...detail.data.facts[0], quote: 'ACME 공식 설문 결과입니다.' }] }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')).toBeNull()
+  expect(el.textContent).toContain('저장한 글에서 인용구를 찾지 못했습니다.')
+})
+
+it('여러 글자로 풀리는 대소문자는 원문과 같은 표기만 강조한다', async () => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: 'STRAẞE 공식 설문 결과가 오늘 공개됐다.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: {
+        ...detail.data,
+        facts: [{ ...detail.data.facts[0], quote: 'Straße 공식 설문 결과가 오늘 공개됐다.' }]
+      }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')).toBeNull()
 })

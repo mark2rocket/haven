@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Enums } from './enums'
-import type { Project } from './model'
+import { connectorStates, type Project } from './model'
 
 type Level = Enums['access_level']
 type Grant = { agent: string; connector_id: string; level: Level }
@@ -31,7 +31,6 @@ export interface Connector {
   last_checked_at: string | null
 }
 type Pair = { agent: Agent; connector: Connector }
-const states = { connected: '연결됨', error: '오류', needs_setup: '설정 필요', disconnected: '연결 안 됨' }
 const levels: Level[] = ['none', 'read', 'write']
 
 export function Permissions({ rows, reverse = false }: { rows: Pair[]; reverse?: boolean }) {
@@ -168,7 +167,7 @@ function Connection({ connector: c, agents }: { connector: Connector; agents: Ag
     report('')
     void a.act(async () => {
       const result = await host.request<Connector & { hint: string }>(path + '/' + action, 'POST')
-      report(result.hint || states[result.status])
+      report(result.hint || connectorStates[result.status])
     })
   }
   return (
@@ -177,7 +176,7 @@ function Connection({ connector: c, agents }: { connector: Connector; agents: Ag
         <h3>{c.title}</h3>
         <strong>
           {c.status === 'error' ? '⚠ ' : ''}
-          {states[c.status]}
+          {connectorStates[c.status]}
         </strong>
       </div>
       <p className="hv-meta">

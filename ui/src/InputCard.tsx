@@ -1,6 +1,15 @@
 import { useContext, useState } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
-import { display, fieldLabel, names, violationMessage, type Input, type Project, type Run } from './model'
+import {
+  agentMessage,
+  display,
+  fieldLabel,
+  names,
+  violationMessage,
+  type Input,
+  type Project,
+  type Run
+} from './model'
 import { RunForm } from './RunForm'
 
 export function InputCard({ item, project }: { item: Input; project: Project }) {
@@ -16,10 +25,7 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
   const roster = useResource<{ agents: { id: string; name: string }[] }>(
     item.reason?.message ? '/agents' : null
   )
-  const message = item.reason?.message?.replace(/^(\S+) 에게는 /, (prefix, id) => {
-    const agent = roster.data?.agents.find((a) => a.id === id)
-    return agent ? agent.name + '에게는 ' : prefix
-  })
+  const message = item.reason?.message && agentMessage(item.reason.message, roster.data?.agents)
   const stage = books.data?.playbooks
     .find((b) => b.id === item.playbook_id)
     ?.steps.find((s) => s.key === item.step)?.title

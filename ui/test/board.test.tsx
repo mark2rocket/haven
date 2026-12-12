@@ -129,3 +129,25 @@ it('작업자가 입력을 기다리며 막힌 실패와 카드 없이 끝난 �
   expect(el.querySelector('section[aria-label="내 차례"] button')?.textContent).toContain('입력 필요')
   expect(el.querySelector('section[aria-label="완료"] button')?.textContent).toContain('실패')
 })
+
+it('권한이 없어 멈춘 단계의 검사 결과와 카드 모두 에이전트 이름을 쓴다', async () => {
+  const message = 'researcher 에게는 ego 브라우저 읽기 권한이 없다.'
+  const { el, click } = await workspace({
+    ...fixtures,
+    '/inbox?project=p': { items: [{ ...fixtures['/inbox?project=p'].items[1], reason: { message } }] },
+    '/runs/r6': {
+      steps: [
+        { step_key: 'fetch', status: 'failed', attempt: 1, error: { message } },
+        { step_key: 'retry', status: 'failed', attempt: 2, error: message }
+      ]
+    }
+  })
+  await click('칸반')
+  await act(async () =>
+    el.querySelectorAll<HTMLButtonElement>('section[aria-label="내 차례"] button')[1].click()
+  )
+  await click('검사 결과')
+  const drawer = el.querySelector('.hv-drawer')!
+  expect(drawer.textContent).not.toContain('researcher')
+  expect(drawer.textContent?.match(/리서처에게는/g)).toHaveLength(3)
+})

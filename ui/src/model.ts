@@ -203,4 +203,19 @@ export function display(value: Value | undefined, field?: string): string {
   if ((field === 'level' || field === 'tokens') && typeof value === 'string') return names[value] || value
   return typeof value === 'number' ? value.toLocaleString('ko-KR') : String(value)
 }
-export const versionPath = (id: string, n: number) => '/artifacts/' + encodeURIComponent(id) + '/versions/' + n
+export const versionPath = (id: string, n: number) =>
+  '/artifacts/' + encodeURIComponent(id) + '/versions/' + n
+
+export const connectorStates = {
+  connected: '연결됨',
+  error: '오류',
+  needs_setup: '설정 필요',
+  disconnected: '연결 안 됨'
+}
+
+export function agentMessage(message: string, agents: { id: string; name: string }[] = []) {
+  return message.replace(/^(\S+) 에게는 /, (_, id) => {
+    const agent = agents.find((a) => a.id === id)
+    return (agent?.name || '담당 에이전트') + '에게는 '
+  })
+}

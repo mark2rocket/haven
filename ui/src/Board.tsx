@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, Wait } from './state'
 import type { Enums } from './enums'
 import type { Agent } from './Connectors'
-import { names, type Input, type Approval, type Project, type Artifact } from './model'
+import { agentMessage, names, type Input, type Approval, type Project, type Artifact } from './model'
 import { Inbox } from './Inbox'
 
 interface Card {
@@ -67,7 +67,7 @@ interface Book {
   title: string
   steps: { key: string; title: string }[]
 }
-function Checks({ card, book }: { card: Card; book?: Book }) {
+function Checks({ card, book, agents }: { card: Card; book?: Book; agents: Agent[] }) {
   const run = useResource<{ steps: Step[] }>('/runs/' + card.run_id)
   const status = { pending: '대기', running: '진행', succeeded: '완료', failed: '실패', skipped: '건너뜀' }
   if (!run.data) return <Wait resource={run} />
@@ -79,7 +79,9 @@ function Checks({ card, book }: { card: Card; book?: Book }) {
           <span>
             {status[s.status]} · 시도 {s.attempt}회
           </span>
-          {s.error && <p>{typeof s.error === 'string' ? s.error : s.error.message}</p>}
+          {s.error && (
+            <p>{agentMessage(typeof s.error === 'string' ? s.error : s.error.message || '', agents)}</p>
+          )}
         </div>
       ))}
       {!run.data.steps.length && <p>아직 실행한 단계가 없습니다.</p>}
@@ -89,12 +91,13 @@ function Checks({ card, book }: { card: Card; book?: Book }) {
 function Drawer({
   card,
   book,
+  agents,
   close,
   project,
   items,
   open,
   converse
-}: Props & { card: Card; book?: Book; close: () => void }) {
+}: Props & { card: Card; book?: Book; agents: Agent[]; close: () => void }) {
   const [tab, set] = useState('연결 산출물')
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -119,7 +122,7 @@ function Drawer({
         {actions.length > 0 ? (
           <Inbox project={project} items={actions} open={open} />
         ) : (
-          card.reason?.message && <p>{card.reason.message}</p>
+          card.reason?.message && <p>{agentMessage(card.reason.message, agents)}</p>
         )}
         <nav className="hv-actions" aria-label="카드 상세 항목">
           {['연결 산출물', '증거', '대화', '검사 결과'].map((t) => (
@@ -140,7 +143,7 @@ function Drawer({
           ))}
         {tab === '증거' && <BoardEvidence card={card} />}
         {tab === '대화' && <button onClick={() => converse(card.run_id)}>이 실행의 대화 보기</button>}
-        {tab === '검사 결과' && <Checks card={card} book={book} />}
+        {tab === '검사 결과' && <Checks card={card} book={book} agents={agents} />}
       </div>
     </aside>
   )
@@ -248,6 +251,7 @@ export function Board(props: Props) {
           {...props}
           card={current.card}
           book={current.book}
+          agents={agents.data?.agents || []}
           close={() => {
             select('')
             trigger.current?.focus()

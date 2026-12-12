@@ -23,8 +23,47 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 desktop="$HAVEN_REPO_ROOT/desktop"
 out="$HAVEN_HOME/e2e-desktop"
+bundle=""
+root_link="$HERMES_HOME/plugins/haven-marketing"
+# 공유 설치가 다른 작업 트리를 가리킬 수도 있다. 새로 만든 프로필은 이 저장소로 잇는다.
+previous_links=("$root_link" "$HERMES_HOME"/profiles/haven-*/plugins/haven-marketing)
+previous_targets=()
+for path in "${previous_links[@]}"; do
+    if [ -L "$path" ] && [ -d "$path" ]; then
+        previous_targets+=("$(readlink "$path")")
+    else
+        previous_targets+=("$HAVEN_REPO_ROOT/plugin")
+    fi
+done
+
+previous_plugin() {
+    local i
+    for i in "${!previous_links[@]}"; do
+        if [ "$1" = "${previous_links[i]}" ]; then
+            printf '%s\n' "${previous_targets[i]}"
+            return
+        fi
+    done
+    printf '%s\n' "$HAVEN_REPO_ROOT/plugin"
+}
+
 # 묶인 앱은 실제 사용자 HOME에서도 설치를 시작하므로(HAVEN_ALLOW_REAL_HOME) 검증이 끝나면 지운다.
-trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; "$E2E_SCRIPTS/remove-temp.sh" "$desktop/dist"' EXIT
+cleanup() {
+    local path
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+    if [ -n "$bundle" ]; then
+        for path in "$root_link" "$HERMES_HOME"/profiles/haven-*/plugins/haven-marketing; do
+            if [ -L "$path" ]; then
+                [ "$(readlink "$path")" = "$bundle/Contents/Resources/haven/plugin" ] || continue
+            elif [ "$path" != "$root_link" ] || [ -e "$path" ]; then
+                continue
+            fi
+            ln -sfn "$(previous_plugin "$path")" "$path"
+        done
+    fi
+    "$E2E_SCRIPTS/remove-temp.sh" "$desktop/dist"
+}
+trap cleanup EXIT
 
 # 이 검증이 실제 계정에 남길 수 있는 경로들의 상태(있음/없음, 수정 시각, 크기). 내용은 읽지 않는다.
 # 개발 실행의 번들 ID는 com.github.Electron, 묶인 앱은 com.haven.desktop 이다.
@@ -145,5 +184,18 @@ say "앱 자체 데이터는 격리 HOME의 ~/.haven/app 에 생겼고, 실제 �
 ls "$HAVEN_HOME/app" | head -5
 check_real_account "끝"
 echo "실제 계정 검사 대상($(echo "$real_before" | wc -l | tr -d ' ')개 경로): 실행 전후 같음"
+packaged_links=("$root_link")
+for path in "$HERMES_HOME"/profiles/haven-*/plugins/haven-marketing; do
+    if [ -L "$path" ] && [ "$path" -ef "$link" ]; then packaged_links+=("$path"); fi
+done
+[ "${#packaged_links[@]}" -gt 1 ] || fail "묶음 플러그인을 쓰는 프로필이 없다"
+cleanup
+trap - EXIT
+[ ! -e "$desktop/dist" ] || fail "검증한 앱 묶음이 남아 있다"
+for path in "${packaged_links[@]}"; do
+    [ -L "$path" ] && [ -d "$path" ] || fail "묶음 삭제 후 플러그인 연결이 끊겼다: $path"
+    [ "$(readlink "$path")" = "$(previous_plugin "$path")" ] || fail "원래 플러그인과 다르다: $path"
+done
+echo "앱 묶음 삭제 후 플러그인 연결 ${#packaged_links[@]}개 확인"
 echo
 echo "e2e-desktop: 통과"
