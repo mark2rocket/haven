@@ -405,7 +405,8 @@ def list_all(project: str) -> list[dict]:
 
 
 def table(project: str, evidence_id: str, kind: str | None = None) -> dict:
-    """가져온 표(`table.json`). 파일이 저장한 뒤 바뀐 증거와 다른 종류의 표는 쓰지 않는다."""
+    """가져온 표(`table.json`). 파일이 저장한 뒤 바뀐 증거와 다른 종류의 표는 쓰지 않는다.
+    표에서 계산기 입력을 만드는 것은 `contracts/recalc.py` 다(플레이북과 저장 검사가 같은 함수를 쓴다)."""
     with Workspace(project).read() as db:
         found = evidence.for_check(db, project, evidence_id)
     if found is None or found["source_type"] != "local_file":
@@ -415,40 +416,3 @@ def table(project: str, evidence_id: str, kind: str | None = None) -> dict:
     if kind is not None and found["table"]["kind"] != kind:
         raise StateError(f"{evidence_id} 는 {found['table']['kind']} 파일이다({kind} 가 아니다)")
     return found["table"]
-
-
-# ---- 표 → 계산기 입력 (저장 검사와 플레이북이 같은 함수로 줄을 고른다) ----
-
-
-def performance_rows(found: dict, selector: dict | None = None) -> list[dict]:
-    """`mix.actuals` 에 넣을 줄. 선택자 `{ channel?, date_from?, date_to? }` 로 고른다."""
-    selector = selector or {}
-    rows = []
-    for row in found["rows"]:
-        if selector.get("channel") not in (None, row["channel"]):
-            continue
-        if (selector.get("date_from") or row["date"]) > row["date"] or (selector.get("date_to") or row["date"]) < row["date"]:
-            continue
-        rows.append({key: row[key] for key in ("channel", "spend", "impressions", "clicks", "conversions", "revenue")})
-    return rows
-
-
-def two_group_input(found: dict) -> dict:
-    """`lift.two_group` 의 두 집단: 집단별로 줄을 더한다. 매출·지출이 빈 줄이 있는 집단은 그 값이 없다."""
-    groups: dict[str, dict] = {}
-    for row in found["rows"]:
-        total = groups.setdefault(row["group"], {"users": 0, "conversions": 0, "revenue": Decimal(0), "spend": Decimal(0)})
-        total["users"] += row["users"]
-        total["conversions"] += row["conversions"]
-        for key in ("revenue", "spend"):
-            total[key] = None if row[key] is None or total[key] is None else total[key] + numbers.dec(row[key])
-    money = {name: {key: None if total[key] is None else numbers.rounded(total[key], "money") for key in ("revenue", "spend")}
-             for name, total in groups.items()}
-    return {"test": {"users": groups["test"]["users"], "conversions": groups["test"]["conversions"], **money["test"]},
-            "control": {"users": groups["control"]["users"], "conversions": groups["control"]["conversions"],
-                        "revenue": money["control"]["revenue"]}}
-
-
-def geo_rows(found: dict) -> list[dict]:
-    """`lift.geo_did` 에 넣을 줄."""
-    return [{key: row[key] for key in ("date", "geo", "group", "period", "conversions", "spend", "revenue")} for row in found["rows"]]

@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:artifact:incrementality",
+  "title": "증분 분석 data.json: 홀드아웃 설계(design) 또는 분석(two_group, geo_did). 종류에 맞는 결과 하나만 값이 있고 나머지는 null 이다. 키 집합은 종류와 무관하게 같다",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "playbook_version",
+    "contract_versions",
+    "kind",
+    "channel",
+    "media_plan_id",
+    "import_evidence_id",
+    "calc_evidence_id",
+    "params",
+    "design",
+    "two_group",
+    "geo_did",
+    "calculator",
+    "interpretation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "playbook_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract_versions": {
+      "type": "object"
+    },
+    "kind": {
+      "enum": [
+        "design",
+        "two_group",
+        "geo_did"
+      ]
+    },
+    "channel": {
+      "type": "string",
+      "minLength": 1,
+      "description": "어느 채널의 실험인가(channel_vocab)"
+    },
+    "media_plan_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "연결 키: 이 실험이 따르는 미디어 플랜 산출물"
+    },
+    "import_evidence_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "분석: 가져온 증분 CSV 의 증거"
+    },
+    "calc_evidence_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "분석: 계산 기록 증거(계산기, 입력 파일의 해시, 파라미터, 출력)"
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "계산기에 준 파라미터. 쓰지 않은 것은 null 이다",
+      "required": [
+        "baseline_rate",
+        "mde_relative",
+        "sample_per_group",
+        "daily_users",
+        "alpha",
+        "power",
+        "design_days",
+        "observed_days"
+      ],
+      "properties": {
+        "baseline_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-haven-number": "rate"
+        },
+        "mde_relative": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-haven-number": "rate"
+        },
+        "sample_per_group": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "daily_users": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "alpha": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-haven-number": "rate"
+        },
+        "power": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-haven-number": "rate"
+        },
+        "design_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observed_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "design": {
+      "x-haven-calc-output": "lift.design",
+      "nullable": true
+    },
+    "two_group": {
+      "x-haven-calc-output": "lift.two_group",
+      "nullable": true
+    },
+    "geo_did": {
+      "x-haven-calc-output": "lift.geo_did",
+      "nullable": true
+    },
+    "calculator": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "description": "이 수를 낸 계산기(화면이 수치에서 계산기·입력으로 이동하는 데 쓴다)",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "interpretation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "summary",
+        "cautions"
+      ],
+      "additionalProperties": false,
+      "description": "모델이 쓰는 서술이다. 숫자 글자를 쓸 수 없다: 수는 계산기가 낸 필드에만 있다",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cautions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -10,6 +10,7 @@ from conftest import read_log
 from test_rest_api import _documented_rows, _keys
 
 from haven_marketing import calc, imports
+from haven_marketing.contracts import recalc
 from haven_marketing.contracts import store as contracts_store
 from haven_marketing.evidence import store as evidence
 from haven_marketing.state import layout
@@ -308,26 +309,26 @@ def test_the_level_rises_to_l2_once_the_referenced_values_are_matched(acme):
 def test_the_imported_rows_feed_the_calculators(acme):
     contracts = contracts_store.load("acme")
     performance = imports.table("acme", imports.run("acme", body(PERFORMANCE), USER)["evidence_id"])
-    assert [row["channel"] for row in imports.performance_rows(performance)] == ["meta", "google", "meta"]
-    assert imports.performance_rows(performance, {"channel": "meta", "date_from": "2026-11-02", "date_to": "2026-11-02"}) == [
+    assert [row["channel"] for row in recalc.performance_rows(performance)] == ["meta", "google", "meta"]
+    assert recalc.performance_rows(performance, {"channel": "meta", "date_from": "2026-11-02", "date_to": "2026-11-02"}) == [
         {"channel": "meta", "spend": 120000.5, "impressions": 60000, "clicks": 1200, "conversions": 25.5, "revenue": 500000}]
     # meta 두 줄: 지출 220000.5, 노출 110000, 클릭 2200, 전환 45.5, 매출 900000
     #   CPM = 220000.5 ÷ 110000 × 1000 = 2000.0045… → 2000.00 / CTR = 2200 ÷ 110000 = 0.02 / CVR = 45.5 ÷ 2200 = 0.0206818… → 0.020682
     #   객단가 = 900000 ÷ 45.5 = 19780.2197… → 19780.22 / CPA = 220000.5 ÷ 45.5 = 4835.1758… → 4835.18 / ROAS = 900000 ÷ 220000.5 = 4.09089… → 4.0909
-    observed = calc.run("mix.actuals", {"currency": "KRW", "rows": imports.performance_rows(performance, {"channel": "meta"})}, contracts)
+    observed = calc.run("mix.actuals", {"currency": "KRW", "rows": recalc.performance_rows(performance, {"channel": "meta"})}, contracts)
     assert observed["rows"] == [{"channel": "meta", "spend": 220000.5, "impressions": 110000, "clicks": 2200, "conversions": 45.5,
                                  "revenue": 900000, "cpm": 2000, "ctr": 0.02, "cvr": 0.020682, "aov": 19780.22, "cpa": 4835.18,
                                  "roas": 4.0909}]
 
     two = imports.table("acme", imports.run("acme", body(TWO_GROUP, "lift_two_group"), USER)["evidence_id"])
-    assert imports.two_group_input(two) == {"test": {"users": 10000, "conversions": 1200, "revenue": 12000000, "spend": 600000},
+    assert recalc.two_group_groups(two) == {"test": {"users": 10000, "conversions": 1200, "revenue": 12000000, "spend": 600000},
                                             "control": {"users": 10000, "conversions": 1000, "revenue": 10000000}}
-    analysed = calc.run("lift.two_group", imports.two_group_input(two), contracts)
+    analysed = calc.run("lift.two_group", recalc.two_group_groups(two), contracts)
     assert (analysed["rate_test"], analysed["rate_control"], analysed["incremental_conversions"]) == (0.12, 0.1, 200)  # test_calc_lift 의 기준값
 
     geo = imports.table("acme", imports.run("acme", body(geo_csv(), "lift_geo"), USER)["evidence_id"])
-    assert len(imports.geo_rows(geo)) == 32 and set(imports.geo_rows(geo)[0]) == {"date", "geo", "group", "period", "conversions", "spend", "revenue"}
-    assert calc.run("lift.geo_did", {"rows": imports.geo_rows(geo)}, contracts)["estimate"] == 0  # 두 집단의 변화가 같다
+    assert len(recalc.geo_rows(geo)) == 32 and set(recalc.geo_rows(geo)[0]) == {"date", "geo", "group", "period", "conversions", "spend", "revenue"}
+    assert calc.run("lift.geo_did", {"rows": recalc.geo_rows(geo)}, contracts)["estimate"] == 0  # 두 집단의 변화가 같다
 
 
 # ---- REST ----

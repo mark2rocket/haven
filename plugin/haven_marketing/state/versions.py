@@ -129,9 +129,9 @@ def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int)
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
     with workspace.write(ctx) as tx:
         artifact, _ = artifacts.require(tx.db, tx.project, artifact_id, version)
-        if artifact["type"] == "research":
+        if artifact_types.TYPES[artifact["type"]].reads_evidence:
             data = artifacts.read_data(tx.project, artifact["type"], artifact_id, version)
-            artifact_types.check("research", data, store.load(tx.project),
+            artifact_types.check(artifact["type"], data, store.load(tx.project),
                                  evidence=lambda eid: evidence_store.for_check(tx.db, tx.project, eid))
         machine.move_version(tx, artifact_id, version, "checks_passed")
         if not enums.is_gate_type(artifact["type"]):

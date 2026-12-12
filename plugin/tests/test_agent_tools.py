@@ -25,7 +25,7 @@ def test_the_tools_are_registered_in_the_haven_toolset(tools):
     assert set(tools.ctx.tools) == {*ALL, "haven_research_open"} == set(HAVEN_TOOLS)
     assert {tool["toolset"] for tool in tools.ctx.tools.values()} == {"haven"}
     assert all(tool["schema"]["name"] == name for name, tool in tools.ctx.tools.items())
-    assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == ["brief.create", "research.run", "strategy.build", "tracking.build"]
+    assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == ["brief.create", "research.run", "strategy.build", "mix.plan", "tracking.build"]
 
 
 def test_each_tool_is_only_visible_to_its_role(tools, hermes):

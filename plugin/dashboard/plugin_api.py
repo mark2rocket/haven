@@ -24,7 +24,7 @@ from haven_marketing import (  # noqa: E402
     PLUGIN_NAME, compat, enums, event_stream, exports, hermes_host, manifest, playbooks, rest, settings,
 )
 from haven_marketing.approvals import cards, drift  # noqa: E402
-from haven_marketing.contracts import changes  # noqa: E402
+from haven_marketing.contracts import artifact_types, changes  # noqa: E402
 from haven_marketing.evidence import claims  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
 from haven_marketing.rest import agents as rest_agents  # noqa: E402
@@ -257,7 +257,8 @@ def get_approval(approval_id: str):
     artifact = versions.get(workspace, card["artifact_id"], card["version"])
     return {**card, "project_id": project, "artifact": artifact, "changes": drift.diff(workspace, approval_id),
             "evidence_counts": claims.counts(project, card["artifact_id"], card["version"]),
-            "checks": claims.checks(project, artifact["run_id"])}
+            "checks": claims.checks(project, artifact["run_id"]),
+            "warnings": artifact_types.warnings(artifact["type"], versions.read_data(workspace, card["artifact_id"], card["version"]))}
 
 
 @router.post("/approvals/{approval_id}/approve")

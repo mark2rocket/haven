@@ -77,6 +77,66 @@
       ]
     },
     {
+      "id": "mix.plan",
+      "version": "1.0.0",
+      "title": "미디어 플랜 만들기",
+      "agent": "planner",
+      "produces": ["media_plan"],
+      "requires": [{"type": "strategy", "state": "approved"}],
+      "args_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string", "minLength": 1, "description": "사용자가 대화에서 정한 방향(어느 채널에 무게를 둘지)"},
+          "strategy_id": {"type": "string", "description": "따를 전략. 승인된 전략이 하나면 생략한다"},
+          "total_budget": {"type": "number", "exclusiveMinimum": 0, "description": "총예산. 생략하면 브리프의 예산을 쓴다"},
+          "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "통화 코드. 생략하면 브리프의 통화를 쓴다"},
+          "channels": {
+            "type": "array",
+            "description": "사용자가 정한 채널별 비중과 상·하한. 비중은 모든 채널에 주거나 전부 생략한다(생략하면 플래너가 제안한다)",
+            "items": {
+              "type": "object",
+              "required": ["channel"],
+              "additionalProperties": false,
+              "properties": {
+                "channel": {"type": "string", "description": "채널 코드 (channel_vocab.channels)"},
+                "share": {"type": "number", "minimum": 0, "maximum": 1},
+                "min_share": {"type": "number", "minimum": 0, "maximum": 1},
+                "max_share": {"type": "number", "minimum": 0, "maximum": 1}
+              }
+            }
+          },
+          "assumptions": {
+            "type": "array",
+            "description": "사용자가 준 가정치. 출처는 user_input(기본) 또는 benchmark 다",
+            "items": {
+              "type": "object",
+              "required": ["channel", "key", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "channel": {"type": "string"},
+                "key": {"enum": ["cpm", "ctr", "cvr", "aov", "incrementality"]},
+                "value": {"type": "number", "minimum": 0},
+                "source": {"enum": ["user_input", "benchmark"]}
+              }
+            }
+          },
+          "import_evidence_id": {"type": "string", "description": "가정치의 근거로 쓸 성과 CSV 의 증거. 생략하면 가장 나중에 가져온 것을 쓴다(없으면 쓰지 않는다)"},
+          "date_from": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "성과 CSV 에서 쓸 기간의 첫날"},
+          "date_to": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "성과 CSV 에서 쓸 기간의 끝날"},
+          "title": {"type": "string", "minLength": 1, "description": "미디어 플랜 제목. 없으면 전략 제목을 쓴다"},
+          "artifact_id": {"type": "string", "description": "고칠 미디어 플랜 산출물. 없으면 새로 만든다"}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "입력 확인"},
+        {"key": "assume", "type": "judge", "title": "비중과 가정", "prompt": "mix.plan.assume.md"},
+        {"key": "compute", "type": "code", "title": "계산"},
+        {"key": "save", "type": "code", "title": "검사와 저장"},
+        {"key": "approve", "type": "gate", "title": "미디어 플랜 승인"}
+      ]
+    },
+    {
       "id": "tracking.build",
       "version": "1.0.0",
       "title": "네이밍·UTM 표 만들기",

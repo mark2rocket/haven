@@ -15,10 +15,11 @@ from typing import Callable
 
 import jsonschema
 
-from .. import enums
+from .. import calc, enums
+from ..calc import numbers
 from ..calc.evidence import match as evidence_match
 from ..state import hashing
-from . import rules
+from . import recalc, rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -69,8 +70,24 @@ class Check:
         return True
 
 
+def _resolved(node: object) -> object:
+    """스키마 파일의 두 키를 푼다: `x-haven-number: <종류>` 는 그 종류의 자릿수 선언(calc/numbers.py)으로,
+    `x-haven-calc-output: <계산기>` 는 그 계산기의 출력 스키마로(`nullable` 이면 null 도 받는다). 자릿수와 출력 모양의 원본은 하나다."""
+    if isinstance(node, list):
+        return [_resolved(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    if "x-haven-calc-output" in node:
+        output = calc.get(node["x-haven-calc-output"]).output_schema
+        return {**output, "type": [output["type"], "null"]} if node.get("nullable") else output
+    resolved = {key: _resolved(value) for key, value in node.items() if key != "x-haven-number"}
+    if "x-haven-number" in node:
+        resolved[hashing.SCALE_KEYWORD] = numbers.SCALES[node["x-haven-number"]]
+    return resolved
+
+
 def _packaged_schema(name: str) -> Callable[[ContractSet], dict]:
-    return lambda contracts: json.loads((_PACKAGE / "artifact_schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
+    return lambda contracts: _resolved(json.loads((_PACKAGE / "artifact_schemas" / f"{name}.schema.json").read_text(encoding="utf-8")))
 
 
 def _check_brief(data: dict, check: Check) -> None:
@@ -248,13 +265,16 @@ class TypeSpec:
     schema: Callable[[ContractSet], dict]
     check: Callable[[dict, Check], None] | None = None
     warnings: Callable[[dict], list[dict]] | None = None  # 그 버전에 실린 경고(승인 카드의 `warnings`)
+    reads_evidence: bool = False  # 검사가 증거를 읽는다: 검사 통과로 올릴 때 한 번 더 본다(그 사이 증거가 바뀌었을 수 있다)
 
 
 TYPES: dict[str, TypeSpec] = {
     "brief": TypeSpec(lambda contracts: contracts.get("brief"), _check_brief),
     "naming_table": TypeSpec(_packaged_schema("naming_table"), _check_naming_table),
     "utm_table": TypeSpec(_packaged_schema("utm_table"), _check_utm_table),
-    "research": TypeSpec(_packaged_schema("research"), _check_research),
+    "research": TypeSpec(_packaged_schema("research"), _check_research, reads_evidence=True),
+    "media_plan": TypeSpec(_packaged_schema("media_plan"), recalc.check_media_plan, recalc.plan_warnings, reads_evidence=True),
+    "incrementality": TypeSpec(_packaged_schema("incrementality"), recalc.check_incrementality, recalc.lift_warnings, reads_evidence=True),
     "strategy": TypeSpec(_packaged_schema("strategy"), _check_strategy, lambda data: data["warnings"]),
 }
 

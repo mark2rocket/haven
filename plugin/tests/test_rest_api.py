@@ -475,7 +475,7 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     version_keys, _ = _keys(named["Version"])
     card_keys, _ = _keys(named["Card"])
     assert set(version) == version_keys | {"project_id", "data", "view_md", "approval_id"}
-    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks"}
+    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks", "warnings"}
     assert set(card["artifact"]) == version_keys
     same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
     same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")

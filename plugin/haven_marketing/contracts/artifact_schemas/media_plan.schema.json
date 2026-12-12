@@ -1,0 +1,465 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:artifact:media_plan",
+  "title": "미디어 플랜 data.json: 배분표(채널별 비중·가정치와 출처), 계산기가 낸 배분과 예측. x-haven-number 는 수의 종류(calc/numbers.py), x-haven-calc-output 은 그 계산기의 출력 스키마로 풀린다",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "playbook_version",
+    "contract_versions",
+    "strategy_id",
+    "brief_id",
+    "currency",
+    "total_budget",
+    "period",
+    "channels",
+    "allocation",
+    "forecast",
+    "calculators",
+    "rationale"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "playbook_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract_versions": {
+      "type": "object"
+    },
+    "strategy_id": {
+      "type": "string",
+      "description": "연결 키: 이 플랜이 따르는 전략 산출물"
+    },
+    "brief_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "연결 키: 예산과 기간을 읽은 브리프 산출물"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "total_budget": {
+      "type": "number",
+      "x-haven-number": "money",
+      "exclusiveMinimum": 0
+    },
+    "period": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "channels": {
+      "type": "array",
+      "minItems": 1,
+      "description": "입력: 채널마다 비중(결정값)과 가정치. 가정치마다 출처가 있다",
+      "items": {
+        "type": "object",
+        "required": [
+          "channel",
+          "share",
+          "min_share",
+          "max_share",
+          "assumptions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "share": {
+            "type": "number",
+            "x-haven-number": "share"
+          },
+          "min_share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-haven-number": "share"
+          },
+          "max_share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-haven-number": "share"
+          },
+          "assumptions": {
+            "type": "object",
+            "required": [
+              "cpm",
+              "ctr",
+              "cvr",
+              "aov",
+              "incrementality"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "cpm": {
+                "type": "object",
+                "description": "노출 천 회당 비용",
+                "required": [
+                  "value",
+                  "source",
+                  "evidence_id",
+                  "date_from",
+                  "date_to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "x-haven-number": "money"
+                  },
+                  "source": {
+                    "enum": [
+                      "imported",
+                      "user_input",
+                      "benchmark",
+                      "measured",
+                      "llm_guess"
+                    ]
+                  },
+                  "evidence_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "imported: 가져온 성과 파일의 증거. measured: 증분 분석의 계산 기록 증거"
+                  },
+                  "date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              },
+              "ctr": {
+                "type": "object",
+                "description": "클릭률",
+                "required": [
+                  "value",
+                  "source",
+                  "evidence_id",
+                  "date_from",
+                  "date_to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "x-haven-number": "rate"
+                  },
+                  "source": {
+                    "enum": [
+                      "imported",
+                      "user_input",
+                      "benchmark",
+                      "measured",
+                      "llm_guess"
+                    ]
+                  },
+                  "evidence_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "imported: 가져온 성과 파일의 증거. measured: 증분 분석의 계산 기록 증거"
+                  },
+                  "date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              },
+              "cvr": {
+                "type": "object",
+                "description": "전환율",
+                "required": [
+                  "value",
+                  "source",
+                  "evidence_id",
+                  "date_from",
+                  "date_to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "x-haven-number": "rate"
+                  },
+                  "source": {
+                    "enum": [
+                      "imported",
+                      "user_input",
+                      "benchmark",
+                      "measured",
+                      "llm_guess"
+                    ]
+                  },
+                  "evidence_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "imported: 가져온 성과 파일의 증거. measured: 증분 분석의 계산 기록 증거"
+                  },
+                  "date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              },
+              "aov": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "객단가. 없으면 매출·ROAS 를 내지 않는다",
+                "required": [
+                  "value",
+                  "source",
+                  "evidence_id",
+                  "date_from",
+                  "date_to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "x-haven-number": "money"
+                  },
+                  "source": {
+                    "enum": [
+                      "imported",
+                      "user_input",
+                      "benchmark",
+                      "measured",
+                      "llm_guess"
+                    ]
+                  },
+                  "evidence_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "imported: 가져온 성과 파일의 증거. measured: 증분 분석의 계산 기록 증거"
+                  },
+                  "date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              },
+              "incrementality": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "증분 계수. measured 가 아니면 미측정 가정이다",
+                "required": [
+                  "value",
+                  "source",
+                  "evidence_id",
+                  "date_from",
+                  "date_to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "x-haven-number": "rate"
+                  },
+                  "source": {
+                    "enum": [
+                      "imported",
+                      "user_input",
+                      "benchmark",
+                      "measured",
+                      "llm_guess"
+                    ]
+                  },
+                  "evidence_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "imported: 가져온 성과 파일의 증거. measured: 증분 분석의 계산 기록 증거"
+                  },
+                  "date_from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "date_to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "allocation": {
+      "x-haven-calc-output": "mix.allocate"
+    },
+    "forecast": {
+      "x-haven-calc-output": "mix.forecast"
+    },
+    "calculators": {
+      "type": "object",
+      "required": [
+        "allocation",
+        "forecast"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "allocation": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false,
+          "description": "이 수를 낸 계산기(화면이 수치에서 계산기·입력으로 이동하는 데 쓴다)",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "forecast": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false,
+          "description": "이 수를 낸 계산기(화면이 수치에서 계산기·입력으로 이동하는 데 쓴다)",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "rationale": {
+      "type": "object",
+      "required": [
+        "summary",
+        "channels"
+      ],
+      "additionalProperties": false,
+      "description": "모델이 쓰는 서술이다. 숫자 글자를 쓸 수 없다: 수는 계산기가 낸 필드에만 있다",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
