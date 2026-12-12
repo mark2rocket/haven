@@ -10,6 +10,7 @@ uninstall 은 state.json 에 적힌 것만 되돌린다. Haven 데이터(~/.have
 """
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -106,10 +107,29 @@ def _profile_writes(skills_dirs: list[str]) -> ConfigWrites:
     return writes
 
 
-def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None) -> bool:
+def directory_id(path: Path) -> list[int] | None:
+    """이름이 같은 다른 폴더를 삭제하지 않도록 실제 디렉터리만 식별한다."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    return [info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", 0)]
+
+
+def failed_profile(profiles: Profiles, name: str, entry: dict) -> bool:
+    identity = entry.get("failed_creation")
+    return bool(entry.get("created") and identity and identity == directory_id(profiles.profile_dir(name)))
+
+
+def ensure_profile(profiles: Profiles, state: dict, name: str, description: str, *, clone_from: str | None = None,
+                   new_only: bool = False) -> bool:
     """Haven 프로필 하나를 있게 하고 구성한다: 플러그인 연결, 금지 도구셋 끔, setup 이 등록한 스킬 경로.
     새로 만들었으면 True. `clone_from` 은 새로 만들 때만 쓰인다(그 프로필의 모델 이름만 옮긴다)."""
     created = not profiles.profile_exists(name)
+    if new_only and not created:
+        raise ProfileConflict([name])
     writes = _profile_writes(state.get("skills_dirs", []))
     if created:
         if clone_from:
@@ -120,9 +140,17 @@ def ensure_profile(profiles: Profiles, state: dict, name: str, description: str,
         state["profiles"][name] = {"created": True}
         install_record.save_state(state)
         profiles.create_profile(name, description)
+        if new_only:
+            # 생성 명령이 성공해야 이번 요청의 폴더임을 안다. 구성 실패 시에만 되돌리기에서 이 값을 저장한다.
+            identity = directory_id(profiles.profile_dir(name))
+            if not identity:
+                raise ProfileConflict([name])
+            state["profiles"][name]["failed_creation"] = identity
     _link_plugin(_profile_plugin_link(profiles, name))
     install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", writes)
     _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
+    if new_only:
+        del state["profiles"][name]["failed_creation"]
     return created
 
 
@@ -137,7 +165,9 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     conflicts = [
         agent.profile
         for agent in roster.agents
-        if profiles.profile_exists(agent.profile) and not state["profiles"].get(agent.profile, {}).get("created")
+        if profiles.profile_exists(agent.profile) and (
+            not state["profiles"].get(agent.profile, {}).get("created") or "failed_creation" in state["profiles"][agent.profile]
+        )
     ]
     if conflicts:
         raise ProfileConflict(conflicts)
@@ -205,6 +235,9 @@ def uninstall(profiles: Profiles) -> Report:
         if not entry.get("created"):
             continue
         if profiles.profile_exists(name):
+            if "failed_creation" in entry and not failed_profile(profiles, name, entry):
+                report.add(f"생성 실패 뒤 바뀐 프로필 보존: {name}")
+                continue
             delete_profile_keeping_foreign_wrapper(profiles, name)
             report.add(f"프로필 삭제: {name}")
 

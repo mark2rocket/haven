@@ -136,3 +136,13 @@ def test_checking_a_draft_revalidates_its_evidence(acme):
         versions.mark_checked(acme, AGENT, draft["artifact_id"], 1)
     assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "snapshot_changed")]
     assert not versions.get(acme, draft["artifact_id"], 1)["effective"]
+
+
+def test_wrong_scale_cannot_use_an_already_matched_snapshot(acme):
+    quote = "이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다."
+    eid = page(quote)
+    assert store.match_claim("acme", AGENT, eid, quote, "광고비는 3천만 원이었다.")["matched"]
+    with pytest.raises(ContractViolation) as refused:
+        save(research([fact("ad", "광고비는 3천억 원이었다.", quote, eid)]))
+    assert kinds(refused.value) == [("/facts/0/quote", "number_not_in_quote")]
+    assert not versions.list_versions(acme)

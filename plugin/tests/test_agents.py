@@ -59,16 +59,21 @@ def test_an_agent_added_after_the_plugin_loaded_is_under_the_default_deny_guard_
         assert not blocked(guard, tool), tool
 
 
-def test_a_profile_haven_created_but_the_roster_no_longer_lists_stays_blocked(installed, hermes, board, monkeypatch):
+def test_a_profile_haven_created_but_the_roster_no_longer_lists_stays_blocked(api, installed, hermes, board, monkeypatch):
     """로스터를 손으로 고쳐 에이전트를 빼도(또는 사용자 로스터를 지워도) Haven 이 만든 프로필은 풀리지 않는다."""
     agents.add(installed, agent_id="analyst", name="분석가")
     guard = registered_guard(board, monkeypatch)
     hermes.profile = "haven-analyst"
 
+    marker = installed.profile_dir("haven-analyst") / "data"
+    marker.write_text("보존")
     layout.roster_file().unlink()  # 배포된 원본(기본 4개)으로 돌아간다
 
     assert agents.standing("haven-analyst") == "disabled" and agents.standing("default") is None
     assert blocked(guard, "terminal") and blocked(guard, "haven_read")
+    for route in ("/agents", "/agents/cmo/clone"):
+        api.post(route, ANALYST, status=409)
+    assert marker.read_text() == "보존" and not installed.deleted
 
 
 def test_a_roster_that_cannot_be_read_keeps_the_last_known_agents_guarded(installed, hermes, board, monkeypatch):
@@ -330,7 +335,7 @@ def test_uninstall_removes_the_agents_the_user_added_and_restores_the_config(api
     assert profiles.profile_exists("haven-analyst") and profiles.profile_exists("haven-analyst-two")
 
 
-@pytest.mark.parametrize("retry", ["new", "clone"])
+@pytest.mark.parametrize("retry", ["new", "clone", "replaced"])
 def test_retry_never_inherits_a_failed_clones_settings(api, installed, monkeypatch, retry):
     for name in ("cmo", "researcher"):
         config = installed.profile_dir("haven-" + name) / "config.yaml"
@@ -343,6 +348,17 @@ def test_retry_never_inherits_a_failed_clones_settings(api, installed, monkeypat
     wrapper = Path.home() / ".local" / "bin" / "haven-analyst"
     wrapper.parent.mkdir(parents=True, exist_ok=True)
     wrapper.write_text("사용자의 파일")
+    if retry == "replaced":
+        folder = installed.profile_dir("haven-analyst")
+        folder.rename(folder.with_name("old"))
+        installed.create_profile(folder.name, "사용자 대체")
+        marker = folder / "data"
+        marker.write_text("보존")
+        api.post("/agents", ANALYST, status=409)
+        assert marker.read_text() == "보존" and not installed.deleted
+        provision.uninstall(installed)
+        assert marker.read_text() == "보존" and folder.name not in installed.deleted
+        return
     route = "/agents" if retry == "new" else "/agents/researcher/clone"
     added = api.post(route, ANALYST)
     assert wrapper.read_text() == "사용자의 파일"

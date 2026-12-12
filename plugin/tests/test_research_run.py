@@ -235,6 +235,11 @@ def test_a_second_run_on_the_same_research_makes_a_new_version_that_replaces_the
 
 
 @pytest.mark.parametrize(("text", "quote", "claim"), [
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다.", None, "광고비는 3천억 원이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 2백만 원이었다.", None, "광고비는 2백억 원이었다."),
+    ("이 회사의 지난 분기 국내 광고비 지출액은 총 10만 유로였다.", None, "광고비는 10만 엔이었다."),
+    ("신상품의 예상 할인율은 10-20% 범위에 해당한다고 유통사가 밝혔다.", "-20% 범위에 해당한다고 유통사가 밝혔다.", "예상 할인율은 -20%다."),
+    ("당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다.", None, "신제품의 중량은 10g이다."),
     ("18.5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "5%의 응답자가 배송비를 가장 중요한 요인으로 꼽았다.", "배송비 선택 비중은 5%다."),
     ("조사 기간 중 전체 누적 유료 가입자 수는 총 3500명이다.", "조사 기간 중 전체 누적 유료 가입자 수는 총 350", "가입자는 350명이다."),
     ("이번 달 국내 온라인 채널의 매출 증감률은 18.5%로 집계되었다.", None, "증감률은−18.5%다."),
@@ -261,3 +266,13 @@ def test_an_unresolved_builtin_source_is_skipped_and_logged(web, monkeypatch):
     extract = scoped("https://lost.example.org/report", REPORT)
     assert extract["step"] == "extract" and list(ids(extract)) == [REPORT]
     assert [row["detail"]["reason"] for row in read_log() if row["action"] == "tool.denied"] == ["unresolved"]
+
+
+def test_a_real_negative_and_the_same_unit_remain_facts(acme, fake_cdp, hermes):
+    approved_brief(acme)
+    text = "당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다. 원가 변동률은 -20%였다."
+    hermes.chromium_endpoint = fake_cdp({REPORT: {"text": text}}).endpoint
+    extract = scoped(REPORT)
+    fact = {"id": "x", "text": "중량은 10kg이고 원가 변동률은 -20%다.", "quote": text, "evidence_ids": [ids(extract)[REPORT]]}
+    engine.submit("acme", extract["run_id"], {"facts": [fact], "inferences": [], "open_questions": []}, RESEARCHER)
+    assert versions.read_data(acme, saved_research(acme)["artifact_id"])["facts"] == [fact]

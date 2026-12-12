@@ -99,8 +99,8 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         if agent_id in rosters.packaged_ids() or any(agent_id == agent.id or profile == agent.profile for agent in roster.agents):
             raise StateError(f"이미 있는 에이전트다: {agent_id}")
         if profiles.profile_exists(profile):
-            if not state["profiles"].get(profile, {}).get("created"):
-                raise StateError(f"같은 이름의 Hermes 프로필이 이미 있고 Haven 이 만든 것이 아니다: {profile}")
+            if not provision.failed_profile(profiles, profile, state["profiles"].get(profile, {})):
+                raise StateError(f"같은 이름의 Hermes 프로필이 있어 보존한다: {profile}")
             # 복제 실패 뒤 남은 프로필에는 다른 원본의 설정이 있을 수 있다.
             provision.delete_profile_keeping_foreign_wrapper(profiles, profile)
             if profiles.profile_exists(profile):
@@ -112,7 +112,7 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         rosters.change_roster(lambda rows: rows.append(dict(entry)))
         try:
             provision.ensure_profile(profiles, state, profile, entry["description"],
-                                     clone_from=source.profile if source else None)
+                                     clone_from=source.profile if source else None, new_only=True)
         except Exception:
             _take_back(profiles, state, profile)
             raise
@@ -123,12 +123,16 @@ def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
     """만들다 실패한 에이전트를 로스터에서 빼고, 이번에 생긴 프로필을 지우고, 기록에서 뺀다.
     프로필을 지우지 못했으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고, 다시 더하면 먼저 삭제하고, uninstall 이 지운다."""
     rosters.change_roster(lambda rows: rows.__setitem__(slice(None), [row for row in rows if row["profile"] != profile]))
-    if profiles.profile_exists(profile):
+    entry = state["profiles"].get(profile, {})
+    if provision.failed_profile(profiles, profile, entry):
+        install_record.save_state(state)
         try:
             provision.delete_profile_keeping_foreign_wrapper(profiles, profile)
         except Exception:
             log.exception("만들다 만 프로필을 지우지 못했다: %s", profile)
-    if not profiles.profile_exists(profile) and state["profiles"].pop(profile, None) is not None:
+        if profiles.profile_exists(profile):
+            return
+    if state["profiles"].pop(profile, None) is not None:
         install_record.save_state(state)
 
 

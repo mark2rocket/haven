@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 
 from ..contracts.store import ContractSet
 from . import VIOLATIONS, Calculator
@@ -17,38 +18,71 @@ _DOUBLE_QUOTES = "“”„‟«»「」『』〝〞＂"
 _SINGLE_QUOTES = "‘’‚‛‹›＇`´"
 _QUOTES = str.maketrans({**{mark: '"' for mark in _DOUBLE_QUOTES}, **{mark: "'" for mark in _SINGLE_QUOTES}})
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})(?:-(\d{2}))?(?!\d)")
+_CURRENCY = r"(?:[$€£¥₩₹₽₫฿₱₺₴]|(?<![a-z])(?:usd|eur|krw|jpy|gbp|cny|aud|cad|hkd|inr))"
 _NUMBER = re.compile(
-    r"(?:(?P<sign>[-−+])\s*)?(?P<digits>\d+(?:\.\d+)?|\.\d+)"
-    r"(?:\s*(?P<unit>%\s*[pP]|%|퍼센트포인트|퍼센트|[천만억조](?:\s*(?:원|명|개|달러|주|건))?"
-    r"|개월|켤레|달러|시간|[명건개세원년월일회배곳대분초점병주]))?"
+    r"(?P<date>(?P<year>\d{4})-(?P<month>\d{2})(?:-(?P<day>\d{2}))?(?!\d))|"
+    rf"(?P<prefix>(?:(?:{_CURRENCY}\s*[-−+]?|[-−+]\s*(?:{_CURRENCY})?)\s*)?)"
+    r"(?P<digits>\d+(?:\.\d+)?|\.\d+)"
+    r"(?:\s*(?P<unit>%\s*p|%|(?:[십백천만억조경]\s*)*[^\W\d_]+))?",
+    re.IGNORECASE,
 )
 _RANGE = re.compile(r"(?:-| - | *[~–] *)")
+# 단어 전체가 분석될 때만 조사·어미를 분리한다. 모르는 단위는 원형대로 비교한다.
+_INFLECTED = re.compile(
+    r"(?P<stem>[십백천만억조경]*(?:퍼센트포인트|퍼센트|달러|유로|위안|루피아|루피|페소|파운드|엔|원"
+    r"|개월|켤레|시간|[명건개세년월일회배곳대분초점병주]|[a-zA-Zµμ]+)|[십백천만억조경]+)"
+    r"(?P<ending>이었다|였다|이다|이고|이며|으로|에서|까지|부터|보다|가|이|는|은|을|를|의|다|로|에)"
+)
+
+
+def _unit(item: re.Match) -> tuple[str, int]:
+    word = "".join((item["unit"] or "").split())
+    if inflected := _INFLECTED.fullmatch(word):
+        return inflected["stem"], item.end() - len(inflected["ending"])
+    return word, item.end()
+
+
+def _tokens(text: str) -> Iterator[tuple[int, int, set[str]]]:
+    """원문의 위치와 대조할 값을 함께 만든다. 범위·날짜는 통째로 인용해야 한다."""
+    items = list(_NUMBER.finditer(text))
+    i = 0
+    while i < len(items):
+        first = items[i]
+        i += 1
+        if first["date"]:
+            values = {first["year"] + "년", first["month"] + "월"}
+            if first["day"]:
+                values.add(first["day"] + "일")
+            yield first.start(), first.end(), values
+            continue
+
+        last = first
+        unit, end = _unit(first)
+        numbers = [(first, unit)]
+        while i < len(items) and not items[i]["date"]:
+            other = items[i]
+            if not _RANGE.fullmatch(text[last.end():other.start("digits")]):
+                break
+            next_unit, next_end = _unit(other)
+            if numbers[-1][1] and numbers[-1][1] != next_unit:
+                break  # "2025년 - 12%"처럼 단위가 다르면 뒤의 부호를 유지한다.
+            numbers.append((other, next_unit))
+            end = next_end
+            last = other
+            i += 1
+
+        values = set()
+        for item, unit in numbers:
+            prefix = item["prefix"].replace("−", "-").replace(" ", "") if item is first else ""
+            digits = item["digits"]
+            if digits.startswith("."):
+                digits = "0" + digits
+            values.add(prefix + digits + (unit or numbers[-1][1]))
+        yield first.start(), end, values
 
 
 def _numbers(text: str) -> set[str]:
-    def date(match: re.Match) -> str:
-        return f"{match[1]}년 {match[2]}월" + (f" {match[3]}일" if match[3] else "")
-
-    text = _DATE.sub(date, text)
-    items = list(_NUMBER.finditer(text))
-    found = set()
-    for i, item in enumerate(items):
-        sign = (item["sign"] or "").replace("−", "-")
-        digits = item["digits"]
-        if digits.startswith("."):
-            digits = "0" + digits
-        unit = item["unit"] or ""
-        if i and item["sign"] == "-":
-            previous = items[i - 1]
-            if _RANGE.fullmatch(text[previous.end():item.start("digits")]) and previous["unit"] in (None, unit):
-                sign = ""  # 같은 단위의 두 수 사이에만 범위 표시로 쓴다.
-        if not unit and i + 1 < len(items):
-            following = items[i + 1]
-            if _RANGE.fullmatch(text[item.end():following.start("digits")]):
-                unit = following["unit"] or ""
-        found.add(sign + digits + "".join(unit.split()))
-    return found
+    return {value for _, _, values in _tokens(text) for value in values}
 
 
 def _whole_quote(text: str, quote: str) -> bool:
@@ -56,9 +90,8 @@ def _whole_quote(text: str, quote: str) -> bool:
     if not quote or quote not in text:
         return False
     cuts = set()
-    for number in _NUMBER.finditer(text):
-        start = number.start("sign") if number["sign"] else number.start("digits")
-        cuts.update(range(start + 1, number.end()))
+    for start, end, _ in _tokens(text):
+        cuts.update(range(start + 1, end))
     start = text.find(quote)
     while start >= 0:
         if start not in cuts and start + len(quote) not in cuts:
@@ -109,7 +142,7 @@ def match(payload: dict, contracts: ContractSet) -> dict:
 
 CALCULATORS = (
     Calculator(
-        id="evidence.match", version="1.2.0", title="인용구·수치 대조",
+        id="evidence.match", version="1.3.0", title="인용구·수치 대조",
         input_schema={"type": "object", "required": ["quote", "text"], "additionalProperties": False, "properties": {
             "quote": {"type": "string", "description": "사실에 붙인 원문 인용구"},
             "text": {"type": "string", "description": "증거 스냅샷의 글(text.txt)"},

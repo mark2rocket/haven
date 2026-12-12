@@ -65,6 +65,7 @@ def test_a_number_is_compared_whole_not_as_a_piece_of_a_longer_number():
     ("점유율은 한 해 사이 12.5%p 올라 선두가 됐다고 한다", "점유율은 12.5% 다", ["12.5%"]),
     # 원문과 주장에 적힌 부호가 반대면 거부한다
     ("영업이익률은 -3.5%로 적자로 돌아섰다고 회사가 밝혔다", "영업이익률 3.5% 만큼 손실이 났다", ["3.5%"]),
+    ("실적 발표에서 매출 성장률은 2025년 - 12%로 집계됐다", "성장률은 12%다", ["12%"]),
     ("실적 발표에서 매출 성장률은 2025년 -12%로 집계됐다", "성장률은 12%다", ["12%"]),
     ("지난해 이 회사는 약 10만 달러를 투자했다고 밝혔다", "투자는 10달러다", ["10달러"]),
     ("지난해 이 회사는 약 10만 주를 매입했다고 밝혔다", "매입은 10주다", ["10주"]),
@@ -262,3 +263,46 @@ def test_an_old_weak_contract_cannot_be_used_for_new_evidence(acme):
     with pytest.raises(contracts.ContractError):
         store.save_page("acme", AGENT, **PAGE)
     assert not store.list_all("acme")
+
+
+@pytest.mark.parametrize(("amount", "changed"), [
+    ("3천만 원", "3천억 원"),
+    ("3천만 원", "3천만 달러"),
+    ("3천만 원", "3천만 명"),
+    ("2백만 원", "2백억 원"),
+    ("10만 유로", "10만 엔"),
+    ("10만 페소", "10만 루피"),
+    ("3천만 원", "3천만"),
+    ("10 USD", "10 EUR"),
+    ("$100", "€100"),
+    ("10 kg", "10 g"),
+    ("10만 루피", "10만 루피아"),
+    ("10만 위안", "10만 위"),
+    ("₩-100", "$-100"),
+])
+def test_amount_keeps_its_entire_scale_and_unit_over_rest(api, amount, changed):
+    quote = f"이 회사의 지난 분기 국내 광고비 지출액은 총 {amount}이었다."
+
+    def match(value):
+        payload = {"text": quote, "quote": quote, "claim": f"광고비는 {value}이었다."}
+        return api.post("/calc/evidence.match", {"input": payload})["output"]
+
+    assert match(amount)["matched"]
+    result = match(changed)
+    assert not result["matched"] and result["numbers_missing"]
+
+
+def test_quote_cannot_stop_inside_a_compound_unit():
+    quote = "이 회사의 지난 분기 국내 광고비 지출액은 총 3천"
+    assert not _match(quote, "광고비는 3천", text=quote + "만 원이었다.")["quote_found"]
+    assert _match(quote + "만 원", "광고비 3천만원", text=quote + "만 원이었다.")["matched"]
+    assert _match(quote + "만 원이었다.", "광고비 3천만원", text=quote + "만 원이었다.")["matched"]
+
+
+def test_range_hyphen_cannot_be_reinterpreted_as_a_negative_sign():
+    text = "신상품의 예상 할인율은 10-20% 범위에 해당한다고 유통사가 밝혔다."
+    assert not _match(text[text.index("-"):], "예상 할인율은 -20%다.", text=text)["quote_found"]
+    assert not _match(text, "예상 할인율은 -20%다.", text=text)["matched"]
+    assert _match(text, "예상 할인율은 10%에서 20%다.", text=text)["matched"]
+    weight = "당해 신제품의 공식 중량은 10kg으로 조사되어 최종 발표됐다."
+    assert _match(weight, "신제품의 중량은 10kg이다.", text=weight)["matched"]
