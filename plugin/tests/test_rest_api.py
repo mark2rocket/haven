@@ -71,7 +71,7 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
     assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
-        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match"]
+        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals"]
 
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
@@ -309,7 +309,15 @@ def test_calculators_run_over_rest_with_the_projects_contracts(api, acme):
         "level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"},
         "name": "acme_meta_conv_261215"}], "violations": []}}
     assert api.post("/calc/naming.compose", {"input": {"rows": []}}, status=422)["problems"]
-    assert api.post("/calc/mix.allocate", {"input": {}}, status=422)["error"].startswith("없는 계산기")
+    assert api.post("/calc/copy.qa", {"input": {}}, status=422)["error"].startswith("없는 계산기")
+    # 배분표의 즉시 재계산(PRD §6.4 C): 모델 없이 계산기만 돈다. 프로젝트를 주지 않아도 된다.
+    allocated = api.post("/calc/mix.allocate", {"input": {"currency": "KRW", "total_budget": 1000, "channels": [
+        {"channel": "meta", "share": 0.6}, {"channel": "google", "share": 0.3}]}})["output"]
+    assert [row["budget"] for row in allocated["rows"]] == [600, 300] and allocated["unallocated"] == 100
+    assert [item["kind"] for item in allocated["warnings"]] == ["share_sum_mismatch"]
+    refused = api.post("/calc/mix.allocate", {"input": {"currency": "KRW", "total_budget": 1000, "channels": [
+        {"channel": "meta", "share": 0.33333}]}}, status=422)
+    assert "소수 4자리를 넘는다" in refused["problems"][0]
 
 
 def test_a_chat_session_made_inside_a_project_is_linked_to_it(api, acme):

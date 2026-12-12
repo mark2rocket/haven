@@ -4,7 +4,7 @@
 > **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
 > **잠금 추가 (M1 실행기, 2026-12-12)**: 실행 전이 표·원인·사유 Enum·재시도 예산(C.4), 플레이북 목록(C.5), REST 경로(F절의 "M1 경로와 페이로드" 표), 계산기 목록(L절)도 같은 방식으로 묶였다(`test_appendix_lock.py`, `test_rest_api.py`, `test_calc.py`). 미확정이던 2건은 실제 Hermes에서 확인해 확정했다(`scripts/e2e-kanban.sh`): ① 사유 없는 `blocked`(Hermes가 포기한 카드)는 실행을 `interrupted`로 옮긴다(C.1, C.4의 끊김 판정). ② 채팅의 프로젝트 축은 `ThreadLink`다(B절).
 > **잠금 추가 (M2 코어, 2026-12-12)**: REST 경로(F절의 "M2 경로와 페이로드" 표, `test_rest_api.py`·`test_rest_m2.py`), 정체 임계치(C.1, `test_stall.py`), 증거 사건 Enum(`test_appendix_lock.py`)과 대조 규칙(L절, `test_evidence.py`·`test_calc.py`)이 같은 방식으로 묶였다. 정체 판정과 재시도(C.1), 리서치 도구의 권한·차단(K절)은 실제 Hermes에서 확인했다(`scripts/e2e-research.sh`: 모델과 브라우저는 대역). 내장 브라우저가 실제 Chromium으로 공개 페이지(`example.com`)를 읽고, 이름이 이 컴퓨터의 주소로 이어진 페이지는 읽지 않는 것은 `scripts/e2e-chromium.sh`가 본다(macOS, 바깥 샌드박스 안). 에이전트 관리(B절)는 `test_agents.py`와 `scripts/e2e-agents.sh`(실제 Hermes: 떠 있는 게이트웨이에 더하기·복제·끄기, uninstall의 되돌리기)가 본다.
-> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다), L절의 M3 이후 계산기는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
+> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다), L절의 M4 이후 계산기(`copy.qa`, `image.*`)는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -594,14 +594,48 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|
 | `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사. `compose`: `{ items[{ level, tokens, creative_code? }] }` → `{ rows[{ …, name }], violations[] }`(조합할 수 없는 줄은 `name`이 null). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 이름 중복을 더해 본다 |
 | `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사. `build`: `{ items[{ landing_url, utm_source, utm_medium, utm_campaign?, utm_content?, utm_term?, creative_code? }] }` → `{ rows[{ …, final_url }], violations[] }`. 값을 계약의 인코딩 규칙으로 바꾸고(NFC, 앞뒤 공백 제거, 소문자, 공백은 정한 글자, 나머지는 퍼센트 인코딩. 이미 인코딩된 `%XX`는 그대로 둔다) 최종 주소를 붙인다(E절). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 최종 주소 중복을 더해 본다 |
-| `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인 |
-| `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용 |
+| `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인. `{ currency, total_budget, channels[{ channel, share, min_share?, max_share? }] }` → `{ currency, total_budget, rows[{ channel, share, budget }], share_total, allocated, unallocated, warnings[] }` |
+| `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용. `{ currency, channels[{ channel, budget, assumptions{ cpm, ctr, cvr, aov?, incrementality? } }] }`(가정치 하나는 `{ value, source }`) → `{ currency, rows[{ channel, budget, impressions, clicks, conversions, cpa, revenue, roas, incremental_conversions, icpa, incremental_revenue, iroas }], total{ 줄과 같은 수 키 }, warnings[] }` |
+| `mix.actuals` | 가져온 성과 줄(I절 (1))을 채널별로 더해 관측 지표를 낸다. `imported` 가정치의 원본이다. `{ currency, rows[{ channel, spend, impressions?, clicks?, conversions, revenue? }] }` → `{ currency, rows[{ channel, spend, impressions, clicks, conversions, revenue, cpm, ctr, cvr, aov, cpa, roas }], total{ 줄과 같은 수 키 }, warnings[] }` |
 | `lift.design` | 2집단 홀드아웃 표본·기간 산출 |
 | `lift.two_group` | 2집단 분석 |
 | `lift.geo_did` | 지역 전후 비교 |
 | `evidence.match` | 인용구·수치 문장 대조 (L2 판정). `{ quote, text, claim? }` → `{ matched, quote_found, quote_long_enough, numeric_sentence_matched, violations[] }`. `text`는 스냅샷 글(`text.txt`), `claim`은 사실의 `text`다. 계산기는 상태를 바꾸지 않는다 |
 | `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
 | `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
+
+**수의 규칙** (M3. 원본은 `plugin/haven_marketing/calc/numbers.py` 하나이고 `mix.*`·`lift.*` 계산기, 산출물 스키마의 `x-haven-scale`, 저장 검사의 재실행 대조가 함께 쓴다. `test_calc_mix.py`가 아래 표와 대조한다)
+- 수는 숫자 타입의 구조화된 필드로만 오간다. 단위를 값에 붙이지 않는다: 금액은 `currency`(ISO 4217 코드) 필드가 따로 있고, 비율은 0~1의 수다(12.5%는 `0.125`). 계산기는 통화를 환산하지 않고 받은 `currency`를 출력에 그대로 싣는다(한 번의 계산은 한 통화다). 금액은 통화와 무관하게 소수 2자리까지다(통화별 최소 단위를 따로 두지 않는다. 원화 예산이 100원 단위가 아니면 배분에 소수가 나올 수 있다).
+
+| 종류 | 소수 자릿수 | 쓰는 값 |
+|---|---|---|
+| `money` | 2 | 예산, 지출, 매출, CPM, 객단가(`aov`), CPA·iCPA |
+| `count` | 2 | 노출, 클릭, 전환(예측·증분), 지역·일당 전환 |
+| `share` | 4 | 비중 |
+| `multiple` | 4 | ROAS·iROAS |
+| `stat` | 4 | z, t |
+| `rate` | 6 | CTR, CVR, 전환율과 그 차이, Lift, 증분 계수, 유의수준, 검정력 |
+| `p_value` | 6 | p 값 |
+
+- **반올림**: 출력만 위 자릿수로 반올림한다. 버리는 자리가 정확히 절반이면 0에서 먼 쪽이다(`ROUND_HALF_UP`: 0.125 → 0.13). 표본 수와 기간(일)만 올림이다. 한 계산기 안의 중간값은 자르지 않는다(노출 → 클릭 → 전환은 자르기 전 값으로 잇는다). 합계는 반올림한 줄 값의 합이고(표가 그대로 더해진다), 합계의 비율(전체 CPA 등)은 그 합으로 구한다. 계산기 사이는 저장된(반올림된) 값으로 잇는다(`mix.forecast`의 예산은 `mix.allocate`가 낸 값이다). `mix.*`는 유효숫자 28자리의 십진 연산이고, `lift.*`의 통계량은 배정밀도(IEEE 754)로 계산한 뒤 같은 규칙으로 반올림한다.
+- **입력**: 자릿수를 넘는 수는 반올림하지 않고 거부한다(`422`, 예: 비중 `0.33333`). 음수, 허용 범위 밖의 값, 문자열로 쓴 수, 값이 있어야 하는 자리의 `null`도 거부한다. 금액과 건수는 10¹² 이하다. 같은 채널이 두 번 있으면 거부한다.
+- **0으로 나눔**: 분모가 0인 값은 `null`이고 `undefined_ratio` 경고가 붙는다(예산이 0인 채널의 CPA, 전환이 0인 CPA). 분자나 분모가 없는 값(`null`)은 경고 없이 `null`이다(객단가를 주지 않은 채널의 매출).
+- **대조**: 산출물의 수와 계산기를 다시 돌린 수는 허용 오차 없이 같아야 한다(둘 다 위 자릿수의 값이다).
+- **경고**: 계산기는 계산할 수 있으면 답을 내고 조건을 `warnings[]`에 싣는다(위반과 같은 모양, `value`는 수 하나 또는 `null`). 화면의 즉시 재계산이 고치는 중의 표에도 답을 받게 하려는 것이다. "저장"이 "막음"인 경고가 있으면 그 산출물 버전은 저장되지 않고, "남김"인 경고는 산출물에 실려 화면과 승인 카드에 보인다.
+
+| 경고 | 내는 계산기 | 조건 | 저장 |
+|---|---|---|---|
+| `share_sum_mismatch` | `mix.allocate` | 비중의 합이 1이 아니다 | 막음 |
+| `below_min`, `above_max` | `mix.allocate` | 비중이 그 채널의 하한(`min_share`)보다 작거나 상한(`max_share`)보다 크다 | 막음 |
+| `llm_guess` | `mix.forecast` | 가정치(`cpm`, `ctr`, `cvr`, `aov`)의 출처가 `llm_guess`다 | 남김 |
+| `unmeasured` | `mix.forecast` | 증분 계수가 없거나 출처가 `measured`가 아니다(미측정 가정) | 남김 |
+| `undefined_ratio` | 전부 | 분모가 0이라 값을 낼 수 없다 | 남김 |
+
+**미디어믹스 정의**
+- `mix.allocate`: 채널 예산 = 총예산 × 비중. 금액의 가장 작은 단위(0.01)로 내림한 뒤, 목표 합계(총예산 × 비중의 합을 반올림한 값)에서 모자란 금액을 0.01씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다(최대 잔여법). 비중의 합이 1이면 예산의 합은 총예산과 같다. `unallocated` = 총예산 − 배분한 합(비중의 합이 1을 넘으면 음수). 계산기는 상·하한을 확인만 하고 비중을 고치지 않는다.
+- `mix.forecast` (채널마다): 노출 = 예산 ÷ CPM × 1000, 클릭 = 노출 × CTR, 전환 = 클릭 × CVR, CPA = 예산 ÷ 전환, 매출 = 전환 × 객단가, ROAS = 매출 ÷ 예산, 증분 전환 = 전환 × 증분 계수, iCPA = 예산 ÷ 증분 전환, 증분 매출 = 매출 × 증분 계수, iROAS = 증분 매출 ÷ 예산. 객단가나 증분 계수가 없는 채널은 그것을 쓰는 값이 `null`이고, 그런 채널이 하나라도 있으면 그 열의 합계도 `null`이다.
+- `mix.actuals`: 채널별로 지출·노출·클릭·전환·매출을 더한다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다). CPM = 지출 ÷ 노출 × 1000, CTR = 클릭 ÷ 노출, CVR = 전환 ÷ 클릭, 객단가 = 매출 ÷ 전환, CPA = 지출 ÷ 전환, ROAS = 매출 ÷ 지출.
+- **가정치**는 `cpm`, `ctr`, `cvr`, `aov`이고 **증분 계수**(`incrementality`, 0~1: 전환 가운데 광고가 없었으면 일어나지 않았을 몫)는 따로 센다. 둘 다 `{ value, source }`로 계산기에 들어간다. 비중은 가정치가 아니라 계획의 결정값이다(출처가 없고 사람이 승인한다).
 
 **통계 정의** (유의수준 0.05 양측, 검정력 0.8 기본)
 - `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정. 전환율 차이의 95% 신뢰구간은 비합동 Wald. Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법. 증분 전환 = (p_t − p_c) × n_t. iCPA = 지출 / 증분 전환. iROAS = 증분 매출 / 지출.

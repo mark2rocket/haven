@@ -11,6 +11,7 @@ from typing import Callable
 import jsonschema
 
 from ..contracts.store import ContractSet
+from ..state import hashing
 
 
 class CalcError(Exception):
@@ -32,9 +33,9 @@ class Calculator:
 
 
 def _registry() -> dict[str, Calculator]:
-    from . import evidence, naming, utm
+    from . import evidence, mix, naming, utm
 
-    return {calculator.id: calculator for calculator in (*naming.CALCULATORS, *utm.CALCULATORS, *evidence.CALCULATORS)}
+    return {calculator.id: calculator for module in (naming, utm, evidence, mix) for calculator in module.CALCULATORS}
 
 
 def catalog() -> list[dict]:
@@ -46,18 +47,29 @@ def catalog() -> list[dict]:
 
 
 def run(calculator_id: str, payload: object, contracts: ContractSet) -> dict:
-    calculator = _registry().get(calculator_id)
-    if calculator is None:
-        raise CalcError([f"없는 계산기: {calculator_id}. 쓸 수 있는 것: {', '.join(sorted(_registry()))}"])
+    calculator = get(calculator_id)
     problems = [
         f"{''.join(f'/{part}' for part in error.absolute_path) or '/'}: {error.message}"
         for error in jsonschema.Draft202012Validator(calculator.input_schema).iter_errors(payload)
     ]
     if problems:
         raise CalcError(problems)
+    try:  # 소수는 스키마가 자릿수를 정한 자리에만, 그 자릿수 안에서 받는다. 넘는 입력을 조용히 반올림하지 않는다(부록 L)
+        hashing.canonical_json(payload, calculator.input_schema)
+    except hashing.HashError as error:
+        raise CalcError([str(error)]) from error
     output = calculator.fn(payload, contracts)
     jsonschema.Draft202012Validator(calculator.output_schema).validate(output)  # 계산기 자신의 약속
+    hashing.canonical_json(output, calculator.output_schema)  # 출력의 수는 스키마가 정한 자릿수로 반올림돼 있다
     return output
+
+
+def get(calculator_id: str) -> Calculator:
+    """등록된 계산기. 없으면 CalcError."""
+    calculator = _registry().get(calculator_id)
+    if calculator is None:
+        raise CalcError([f"없는 계산기: {calculator_id}. 쓸 수 있는 것: {', '.join(sorted(_registry()))}"])
+    return calculator
 
 
 VIOLATIONS = {"type": "array", "items": {"type": "object", "required": ["field", "kind", "message"]}}
