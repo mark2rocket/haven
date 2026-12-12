@@ -33,9 +33,9 @@ class Calculator:
 
 
 def _registry() -> dict[str, Calculator]:
-    from . import evidence, mix, naming, utm
+    from . import evidence, lift, mix, naming, utm
 
-    return {calculator.id: calculator for module in (naming, utm, evidence, mix) for calculator in module.CALCULATORS}
+    return {calculator.id: calculator for module in (naming, utm, evidence, mix, lift) for calculator in module.CALCULATORS}
 
 
 def catalog() -> list[dict]:

@@ -597,9 +597,9 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인. `{ currency, total_budget, channels[{ channel, share, min_share?, max_share? }] }` → `{ currency, total_budget, rows[{ channel, share, budget }], share_total, allocated, unallocated, warnings[] }` |
 | `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용. `{ currency, channels[{ channel, budget, assumptions{ cpm, ctr, cvr, aov?, incrementality? } }] }`(가정치 하나는 `{ value, source }`) → `{ currency, rows[{ channel, budget, impressions, clicks, conversions, cpa, revenue, roas, incremental_conversions, icpa, incremental_revenue, iroas }], total{ 줄과 같은 수 키 }, warnings[] }` |
 | `mix.actuals` | 가져온 성과 줄(I절 (1))을 채널별로 더해 관측 지표를 낸다. `imported` 가정치의 원본이다. `{ currency, rows[{ channel, spend, impressions?, clicks?, conversions, revenue? }] }` → `{ currency, rows[{ channel, spend, impressions, clicks, conversions, revenue, cpm, ctr, cvr, aov, cpa, roas }], total{ 줄과 같은 수 키 }, warnings[] }` |
-| `lift.design` | 2집단 홀드아웃 표본·기간 산출 |
-| `lift.two_group` | 2집단 분석 |
-| `lift.geo_did` | 지역 전후 비교 |
+| `lift.design` | 2집단 홀드아웃 표본·기간 산출. `{ baseline_rate, mde_relative 또는 sample_per_group, daily_users, alpha?, power? }` → `{ baseline_rate, expected_rate, mde_absolute, mde_relative, sample_per_group, total_sample, days, alpha, power, warnings[] }` |
+| `lift.two_group` | 2집단 분석. `{ test{ users, conversions, revenue?, spend }, control{ users, conversions, revenue? }, alpha?, design_days?, observed_days? }` → `{ rate_test, rate_control, rate_diff, rate_diff_low, rate_diff_high, z, p_value, significant, lift, lift_low, lift_high, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
+| `lift.geo_did` | 지역 전후 비교. `{ rows[I절 (3)의 줄], alpha? }` → `{ estimate, ci_low, ci_high, t, df, p_value, significant, test_change, control_change, geos{ test, control }, days{ pre, post }, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
 | `evidence.match` | 인용구·수치 문장 대조 (L2 판정). `{ quote, text, claim? }` → `{ matched, quote_found, quote_long_enough, numeric_sentence_matched, violations[] }`. `text`는 스냅샷 글(`text.txt`), `claim`은 사실의 `text`다. 계산기는 상태를 바꾸지 않는다 |
 | `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
 | `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
@@ -630,6 +630,16 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `llm_guess` | `mix.forecast` | 가정치(`cpm`, `ctr`, `cvr`, `aov`)의 출처가 `llm_guess`다 | 남김 |
 | `unmeasured` | `mix.forecast` | 증분 계수가 없거나 출처가 `measured`가 아니다(미측정 가정) | 남김 |
 | `undefined_ratio` | 전부 | 분모가 0이라 값을 낼 수 없다 | 남김 |
+| `small_sample` | `lift.*` | 표본 부족: 집단당 전환이 100건 미만이다(설계는 예상 전환, 지역 비교는 사후 기간의 전환) | 남김 |
+| `short_period` | `lift.two_group` | 관측 기간(`observed_days`)이 설계 기간(`design_days`)보다 짧다 | 남김 |
+| `period_mismatch` | `lift.geo_did` | 사전 기간과 사후 기간의 길이(일 수)가 다르다 | 남김 |
+| `ci_unavailable` | `lift.geo_did` | 집단당 지역이 4개 미만이다: "신뢰구간 산출 불가" | 남김 |
+| `no_variance` | `lift.two_group`, `lift.geo_did` | 분산이 0이라 검정할 수 없다(전환이 전부 0이거나 전부 전환, 지역별 변화량이 전부 같음) | 남김 |
+| `not_significant` | `lift.two_group`, `lift.geo_did` | p 값이 유의수준 이상이다 | 남김 |
+| `no_lift` | `lift.two_group`, `lift.geo_did` | 증분 전환이 0 이하다. 증분 계수는 0이다 | 남김 |
+| `factor_capped` | `lift.geo_did` | 증분 전환이 실험 집단의 전환보다 많다. 증분 계수는 1이다 | 남김 |
+
+`lift.*`의 경고가 하나라도 있는 분석 결과를 배분표에 반영하려면 사용자의 확인이 따로 있어야 한다(F절의 `revisions`).
 
 **미디어믹스 정의**
 - `mix.allocate`: 채널 예산 = 총예산 × 비중. 금액의 가장 작은 단위(0.01)로 내림한 뒤, 목표 합계(총예산 × 비중의 합을 반올림한 값)에서 모자란 금액을 0.01씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다(최대 잔여법). 비중의 합이 1이면 예산의 합은 총예산과 같다. `unallocated` = 총예산 − 배분한 합(비중의 합이 1을 넘으면 음수). 계산기는 상·하한을 확인만 하고 비중을 고치지 않는다.
@@ -637,10 +647,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `mix.actuals`: 채널별로 지출·노출·클릭·전환·매출을 더한다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다). CPM = 지출 ÷ 노출 × 1000, CTR = 클릭 ÷ 노출, CVR = 전환 ÷ 클릭, 객단가 = 매출 ÷ 전환, CPA = 지출 ÷ 전환, ROAS = 매출 ÷ 지출.
 - **가정치**는 `cpm`, `ctr`, `cvr`, `aov`이고 **증분 계수**(`incrementality`, 0~1: 전환 가운데 광고가 없었으면 일어나지 않았을 몫)는 따로 센다. 둘 다 `{ value, source }`로 계산기에 들어간다. 비중은 가정치가 아니라 계획의 결정값이다(출처가 없고 사람이 승인한다).
 
-**통계 정의** (유의수준 0.05 양측, 검정력 0.8 기본)
-- `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정. 전환율 차이의 95% 신뢰구간은 비합동 Wald. Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법. 증분 전환 = (p_t − p_c) × n_t. iCPA = 지출 / 증분 전환. iROAS = 증분 매출 / 지출.
-- `lift.design`: 집단당 표본 n = (z₀.₉₇₅ + z₀.₈)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₁ − p₂)². 일평균 대상 수로 기간을 환산한다. 주어진 표본에서의 최소 검출 효과는 같은 식을 거꾸로 푼다.
-- `lift.geo_did`: 지역별 일평균 전환의 (사후 − 사전)을 구해 실험 지역 평균에서 대조 지역 평균을 뺀다. 신뢰구간은 지역별 변화량에 대한 두 집단 t 검정. 집단당 지역이 4개 미만이면 추정치만 내고 "신뢰구간 산출 불가"를 표시한다.
+**통계 정의** (유의수준 `alpha` 0.05 양측, 검정력 `power` 0.8 기본. 정규·t 분포는 표준 라이브러리로 구하고 공표된 분포표와 대조한다: `test_calc_lift.py`)
+- `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정(p̄ = 두 집단의 전환 합 ÷ 대상 합, SE = √(p̄(1−p̄)(1/n_t + 1/n_c)), 양측 p 값). 전환율 차이의 95% 신뢰구간은 비합동 Wald(SE = √(p_t(1−p_t)/n_t + p_c(1−p_c)/n_c)). Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법: 비율 p_t/p_c의 선형 척도 근사 Var = Var(p_t)/p_c² + p_t²·Var(p_c)/p_c⁴ (Var(p) = p(1−p)/n)로 Lift ± z·√Var다(로그 척도가 아니다). 증분 전환 = (p_t − p_c) × n_t, 구간은 차이의 구간 × n_t. iCPA = 지출 / 증분 전환(증분 전환이 0 이하면 `null`). 증분 매출 = (대상당 매출의 차이) × n_t, iROAS = 증분 매출 / 지출. 대조 집단의 전환이 0이면 Lift는 `null`이다.
+- `lift.design`: 집단당 표본 n = (z₀.₉₇₅ + z₀.₈)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₁ − p₂)²의 올림(p₂ = p₁ × (1 + `mde_relative`)). 두 집단은 같은 크기이고 일평균 대상 수(`daily_users`)는 두 집단의 합이다: 기간 = 2n ÷ 일평균 대상 수의 올림(일). 주어진 표본(`sample_per_group`)에서의 최소 검출 효과는 같은 식을 차이 d = p₂ − p₁에 대해 푼 (n + k)d² − k(1 − 2p₁)d − 2k·p₁(1−p₁) = 0의 양의 근이다(k는 위 z 합의 제곱). `mde_relative`와 `sample_per_group` 가운데 하나만 준다.
+- `lift.geo_did`: 지역별 일평균 전환의 (사후 − 사전)을 구해 실험 지역 평균에서 대조 지역 평균을 뺀다(추정치의 단위는 지역·일당 전환). 일평균은 그 지역·기간에 줄이 있는 날의 평균이다. 신뢰구간은 지역별 변화량에 대한 두 집단 t 검정이고 합동 분산이다(Welch가 아니다): s² = 두 집단의 편차 제곱합 ÷ (n_t + n_c − 2), SE = √(s²(1/n_t + 1/n_c)), 자유도 n_t + n_c − 2. 집단당 지역이 4개 미만이면 추정치만 내고 "신뢰구간 산출 불가"를 표시한다(`ci_low`·`ci_high`·`t`·`df`·`p_value`가 `null`). 증분 전환 = 추정치 × 실험 지역의 사후 기간(지역 × 일). iCPA = 실험 지역의 사후 지출 / 증분 전환, 증분 매출은 매출로 같은 계산을 한 것이다(지출·매출이 빈 줄이 있으면 `null`). 계산하지 않고 거부하는 것(`422`): 한 지역이 두 집단에 소속, 같은 지역·날짜의 줄이 둘, 사전이나 사후 줄이 없는 지역, 사전 기간이 사후 기간보다 뒤, 한 집단의 지역이 없음.
+- **증분 계수**(`incrementality_factor`)는 `lift.two_group`·`lift.geo_did`의 출력이다: 증분 전환 ÷ 실험 집단의 전환(2집단은 (p_t − p_c) / p_t, 지역 비교는 증분 전환 ÷ 실험 지역의 사후 전환). 증분 전환이 0 이하면 0(`no_lift`), 실험 집단의 전환보다 많으면 1(`factor_capped`)이다. 유의하지 않은 결과에도 값은 나오고 `not_significant` 경고가 붙는다. 미디어 플랜의 `measured` 증분 계수는 이 출력만 쓴다(플레이북이 따로 유도하지 않는다). 증분 CSV에는 채널 열이 없으므로 어느 채널의 실험인지는 분석을 시작할 때 인자로 정한다(C.5).
 - 표본 부족 경고: 집단당 전환 100건 미만, 또는 관측 기간이 설계 기간보다 짧음.
 
 **증거 대조 규칙** (`evidence.match`)

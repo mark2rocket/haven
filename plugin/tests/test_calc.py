@@ -20,7 +20,7 @@ def test_every_calculator_has_an_id_a_version_and_valid_schemas():
     documented = {name.strip("` ") for row in table_rows(section("## L. 계산기 카탈로그")) for name in row[0].split(",")}
     catalog = calc.catalog()
     assert [item["id"] for item in catalog] == ["naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match",
-                                                "mix.allocate", "mix.forecast", "mix.actuals"]
+                                                "mix.allocate", "mix.forecast", "mix.actuals", "lift.design", "lift.two_group", "lift.geo_did"]
     assert {item["id"] for item in catalog} <= documented
     for item in catalog:
         assert item["version"] and item["title"]

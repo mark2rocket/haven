@@ -34,7 +34,8 @@ WARNINGS = {"type": "array", "items": {
 # 경고 종류 → 그 경고가 있으면 산출물 버전의 저장을 막는가(부록 L 의 경고 표).
 WARNING_KINDS = {
     "share_sum_mismatch": True, "below_min": True, "above_max": True, "llm_guess": False, "unmeasured": False,
-    "undefined_ratio": False,
+    "undefined_ratio": False, "small_sample": False, "short_period": False, "period_mismatch": False, "ci_unavailable": False,
+    "no_variance": False, "not_significant": False, "no_lift": False, "factor_capped": False,
 }
 
 
