@@ -198,19 +198,27 @@ def test_a_profile_made_by_someone_else_after_a_failed_creation_is_not_haven_s(p
     assert "haven-cmo" not in profiles.deleted and not (marker.parent / "plugins").exists()
 
 
-def test_setup_fails_until_the_guard_is_confirmed_on_every_profile(profiles):
-    """떠 있는 게이트웨이가 차단 훅을 실었다고 답하지 않은 프로필이 있으면 setup 은 끝났다고 하지 않는다. 다시 돌리면 이어서 확인한다."""
+def test_setup_fails_when_the_guard_is_not_confirmed_on_a_profile_it_just_made(profiles):
+    """떠 있는 게이트웨이가 차단 훅을 실었다고 답하지 않은 새 프로필이 있으면 setup 은 끝났다고 하지 않는다."""
     profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 답하지 않았다"
 
     with pytest.raises(RuntimeError) as failure:
         provision.setup(profiles, load_roster(), OPTIONS)
 
     assert "haven-planner" in str(failure.value) and "떠 있는 게이트웨이가 답하지 않았다" in str(failure.value)
-    assert "haven-cmo" not in str(failure.value)
+    assert "haven-cmo" not in str(failure.value) and "게이트웨이를 다시 시작" in str(failure.value)
+    assert profiles.created == PROFILES, "설정은 끝까지 썼다"
 
-    profiles.unguarded.clear()
+
+def test_setup_does_not_reload_the_plugins_of_profiles_that_were_already_there(profiles):
+    """확인은 그 프로필의 플러그인을 다시 싣게 하고 그동안 훅이 빈다. 일하는 중일 수 있는 기존 프로필에는 하지 않는다."""
     provision.setup(profiles, load_roster(), OPTIONS)
-    assert profiles.created == PROFILES
+    asked = []
+    profiles.guard_reason = lambda name: asked.append(name)
+
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert asked == []
 
 
 def test_uninstall_leaves_profiles_haven_did_not_create(profiles):

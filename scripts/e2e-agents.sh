@@ -67,6 +67,8 @@ model haven-researcher haven-fake-researcher
 api POST /projects "{\"slug\": \"$project\", \"name\": \"e2e 에이전트\"}" | pick id
 
 say "1. 에이전트를 더한다 (게이트웨이는 그 전에 떠 있었다)"
+installs="$HERMES_HOME/logs/default-plugins.log"
+installs_before="$(wc -l < "$installs" 2>/dev/null || echo 0)"
 api POST /agents '{"id": "analyst", "name": "분석가", "description": "성과 표를 읽고 요약한다."}' | python3 -c '
 import json, sys
 reply = json.load(sys.stdin)
@@ -89,6 +91,16 @@ PY
 [ ! -e "$HOME/.local/bin/haven-analyst" ] || fail "HERMES_HOME 밖에 래퍼가 생겼다"
 hermes haven doctor >/dev/null || fail "doctor 가 새 프로필을 통과시키지 않는다"
 echo "프로필 생성 · 플러그인 연결 · 금지 도구셋 꺼짐 · 설치 기록에 남음 · doctor 통과"
+
+# Hermes 는 새 프로필에 기본 플러그인을 뒤에서 마저 깔며 깔 때마다 게이트웨이에 플러그인을 다시 싣게 하고, 그동안 훅이 빈다.
+# 더하기가 돌아온 시점에는 그 설치가 끝나 있어야 한다(끝났다는 줄이 이미 로그에 있다).
+if tail -n "+$((installs_before + 1))" "$installs" 2>/dev/null | grep -q "for profile 'haven-analyst'"; then
+    tail -n "+$((installs_before + 1))" "$installs" | grep -q "default plugins pass:" \
+        || fail "더하기가 돌아왔는데 Hermes 의 기본 플러그인 설치가 아직 끝나지 않았다"
+    echo "더하기가 돌아오기 전에 Hermes 의 기본 플러그인 설치가 끝남"
+else
+    echo "이번에는 Hermes 가 새 프로필에 기본 플러그인을 깔지 않았다(확인할 순서 없음)"
+fi
 
 say "금지 도구셋을 켜는 요청과 쓰기 권한은 거부된다"
 for body in '{"id": "x1", "name": "x", "toolsets": ["terminal"]}' '{"id": "x1", "name": "x", "disabled_toolsets": []}'; do

@@ -66,7 +66,7 @@ class GuardUnconfirmed(RuntimeError):
     def __init__(self, profiles: list[str]):
         super().__init__(
             "설정은 썼지만 차단 훅이 실렸는지 확인하지 못한 프로필이 있다: " + ", ".join(profiles)
-            + ". 게이트웨이를 다시 시작한 뒤 `hermes haven setup` 을 다시 실행한다. 그때까지 이 에이전트들에게 일을 맡기지 않는다."
+            + ". 게이트웨이를 다시 시작한다(다시 뜨면 프로필 설정대로 훅을 싣는다). 그때까지 이 에이전트들에게 일을 맡기지 않는다."
         )
 
 
@@ -207,15 +207,18 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     install_record.write_root_config(state, root / "config.yaml", root_writes)
     report.add(f"설정 기록: {root / 'config.yaml'}")
 
+    created = []
     for agent in roster.agents:
         if ensure_profile(profiles, state, agent.profile, agent.description):
+            created.append(agent.profile)
             report.add(f"프로필 생성: {agent.profile}")
         report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join((*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS))})")
 
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)
-    # 설정을 다 쓴 뒤에 본다: 떠 있는 게이트웨이가 있으면 프로필마다 차단 훅을 실었다는 답을 받는다(부록 F).
-    unguarded = [f"{agent.profile}({reason})" for agent in roster.agents if (reason := profiles.guard_reason(agent.profile))]
+    # 설정을 다 쓴 뒤에 본다: 떠 있는 게이트웨이가 있으면 이번에 만든 프로필마다 차단 훅을 실었다는 답을 받는다(부록 F).
+    # 전부터 있던 프로필은 묻지 않는다: 확인은 그 프로필의 플러그인을 다시 싣게 하고, 그동안 훅이 빈다(일하는 중일 수 있다).
+    unguarded = [f"{name}({reason})" for name in created if (reason := profiles.guard_reason(name))]
     if unguarded:
         raise GuardUnconfirmed(unguarded)
     return report
