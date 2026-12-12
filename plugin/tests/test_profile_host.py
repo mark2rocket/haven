@@ -130,7 +130,11 @@ def test_the_profile_host_waits_out_hermes_installer_and_asks_the_gateway_to_rel
     monkeypatch.setattr(hermes_host, "guard_surface", lambda: (wait_out_other_pass, query_gateway_control_checked))
     monkeypatch.setattr(hermes_host.time, "sleep", lambda seconds: None)
 
-    assert hermes_host.ProfileHost(tmp_path).guard_reason("haven-analyst") is None
+    host = hermes_host.ProfileHost(tmp_path)
+    assert host.plugins_settled() is True
+    assert host.guard_reason("haven-analyst") is None
 
     home = {"home": str(tmp_path / "profiles" / "haven-analyst")}
-    assert calls == [("wait", hermes_host.GUARD_SETTLE_SECONDS), ("reload-plugins", tmp_path, home), ("reload-plugins", tmp_path, home)]
+    # 훅 확인은 Haven 잠금 안에서 하므로 설치를 기다리지 않는다(기다리기는 plugins_settled 가 따로 한다).
+    assert calls == [("wait", hermes_host.GUARD_SETTLE_SECONDS), ("wait", 0),
+                     ("reload-plugins", tmp_path, home), ("reload-plugins", tmp_path, home)]

@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, hermes_host, manifest, plugin_dir
+from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, hermes_host, manifest, plugin_dir, read_yaml
 from ..roster import Roster
-from ..state import layout
+from ..state import layout, lock
 from . import install_record
 from .install_record import ConfigWrites
 
@@ -29,6 +29,8 @@ class Profiles(Protocol):
     def profile_dir(self, name: str) -> Path: ...
     def profile_exists(self, name: str) -> bool: ...
     def create_profile(self, name: str, description: str) -> None: ...
+
+    def plugins_settled(self) -> bool: ...
 
     def guard_reason(self, name: str) -> str | None: ...
     def delete_profile(self, name: str) -> None: ...
@@ -66,8 +68,50 @@ class GuardUnconfirmed(RuntimeError):
     def __init__(self, profiles: list[str]):
         super().__init__(
             "설정은 썼지만 차단 훅이 실렸는지 확인하지 못한 프로필이 있다: " + ", ".join(profiles)
-            + ". 게이트웨이를 다시 시작한다(다시 뜨면 프로필 설정대로 훅을 싣는다). 그때까지 이 에이전트들에게 일을 맡기지 않는다."
+            + ". 게이트웨이를 다시 시작한 뒤 `hermes haven setup` 을 다시 실행하거나 에이전트 화면에서 켠다."
+            " 그때까지 이 에이전트들은 꺼진 것으로 다룬다(일을 맡기지 않고 도구가 막힌다)."
         )
+
+
+def guard_pending(state: dict | None) -> list[str]:
+    """차단 훅이 실린 것을 아직 확인하지 못한 프로필(state.json 의 `guard_pending`). 여기 있는 프로필은 꺼진 것으로 다룬다."""
+    return list((state or {}).get("guard_pending") or [])
+
+
+def hold_guard(state: dict, name: str, held: bool) -> None:
+    """프로필을 `guard_pending` 에 넣거나 뺀다. 비면 키를 지운다."""
+    names = sorted({*guard_pending(state), name} if held else set(guard_pending(state)) - {name})
+    if names:
+        state["guard_pending"] = names
+    else:
+        state.pop("guard_pending", None)
+    install_record.save_state(state)
+
+
+def configured(profiles: Profiles, name: str) -> bool:
+    """그 프로필에 Haven 잠금이 다 쓰였다: 플러그인 연결, 플러그인 켜짐, 금지 도구셋 꺼짐."""
+    try:
+        config = read_yaml(profiles.profile_dir(name) / "config.yaml") or {}
+    except Exception:  # 없는 파일, 깨진 YAML
+        return False
+    enabled = (config.get("plugins") or {}).get("enabled") or []
+    disabled = (config.get("agent") or {}).get("disabled_toolsets") or []
+    return ((_profile_plugin_link(profiles, name) / "plugin.yaml").is_file() and PLUGIN_NAME in enabled
+            and {*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS} <= set(disabled))
+
+
+def confirm_guard(profiles: Profiles, state: dict, name: str) -> str | None:
+    """그 프로필에 차단 훅이 실린 것을 확인하고 `guard_pending` 에서 뺀다. 못 하면 사유(그대로 남는다).
+    Haven 잠금 안에서, 방금 읽은 `state` 로 부른다. 떠 있는 게이트웨이가 없으면 확인할 훅이 없으므로, 그 전에
+    프로필이 Haven 이 만든 그 폴더이고 잠금이 다 쓰였는지를 먼저 본다(만들다 만 프로필은 풀지 않는다)."""
+    entry = state["profiles"].get(name, {})
+    if "failed_creation" in entry or not owned_profile(profiles, name, entry) or not configured(profiles, name):
+        return "프로필을 만들고 구성하는 일이 끝나지 않았다(`hermes haven setup` 을 다시 실행한다)"
+    if (reason := profiles.guard_reason(name)) is not None:
+        return reason
+    if name in guard_pending(state):
+        hold_guard(state, name, False)
+    return None
 
 
 def same_hermes_home(recorded: str, root: Path) -> bool:
@@ -207,18 +251,28 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
     install_record.write_root_config(state, root / "config.yaml", root_writes)
     report.add(f"설정 기록: {root / 'config.yaml'}")
 
-    created = []
     for agent in roster.agents:
+        if not profiles.profile_exists(agent.profile):
+            hold_guard(state, agent.profile, True)  # 만들기 전에 적는다: 차단 훅을 확인할 때까지 꺼진 것으로 다룬다(부록 F)
         if ensure_profile(profiles, state, agent.profile, agent.description):
-            created.append(agent.profile)
             report.add(f"프로필 생성: {agent.profile}")
         report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join((*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS))})")
 
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)
-    # 설정을 다 쓴 뒤에 본다: 떠 있는 게이트웨이가 있으면 이번에 만든 프로필마다 차단 훅을 실었다는 답을 받는다(부록 F).
-    # 전부터 있던 프로필은 묻지 않는다: 확인은 그 프로필의 플러그인을 다시 싣게 하고, 그동안 훅이 빈다(일하는 중일 수 있다).
-    unguarded = [f"{name}({reason})" for name in created if (reason := profiles.guard_reason(name))]
+    # 설정을 다 쓴 뒤에 본다: 이번에 만들었거나 지난번에 확인하지 못한 프로필마다, 떠 있는 게이트웨이가 차단 훅을 실었다는
+    # 답을 받고서야 푼다(부록 F). 확인된 프로필은 묻지 않는다: 확인은 그 프로필의 플러그인을 다시 싣게 하고 그동안 훅이 빈다.
+    held = [agent.profile for agent in roster.agents if agent.profile in guard_pending(state)]
+    unguarded = []
+    if held and not profiles.plugins_settled():  # 잠금 밖에서 기다린다
+        unguarded = [f"{name}(Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다)" for name in held]
+        held = []
+    if held:
+        with lock.locked(layout.config_dir()):
+            current = install_record.load_state()  # 기다리는 동안 켜기가 먼저 확인했을 수 있다
+            for name in held:
+                if name in guard_pending(current) and (reason := confirm_guard(profiles, current, name)) is not None:
+                    unguarded.append(f"{name}({reason})")
     if unguarded:
         raise GuardUnconfirmed(unguarded)
     return report

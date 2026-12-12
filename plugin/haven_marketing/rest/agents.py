@@ -13,7 +13,7 @@ router = new_router()
 
 def _view(agent: Agent, profiles: hermes_host.ProfileHost, grants: list[dict], unfinished: dict[str, int]) -> dict:
     return {"id": agent.id, "profile": agent.profile, "name": agent.name, "description": agent.description,
-            "builtin": agent.id in packaged_ids(), "disabled": agent.disabled,
+            "builtin": agent.id in packaged_ids(), "disabled": agents.held(agent),
             "installed": profiles.profile_exists(agent.profile), "model": hermes_host.profile_model(profiles.profile_dir(agent.profile)),
             "active_runs": unfinished.get(agent.id, 0),
             "access": [{"connector_id": grant["connector_id"], "level": grant["level"]} for grant in grants if grant["agent"] == agent.id]}

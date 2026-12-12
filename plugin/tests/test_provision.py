@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from haven_marketing import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, plugin_dir, read_yaml
+from haven_marketing import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, agents, plugin_dir, read_yaml
 from haven_marketing.cli import install_record, provision
 from haven_marketing.cli.provision import ProfileConflict, SetupOptions, WrongHermesHome
 from haven_marketing.roster import load_roster
 from haven_marketing.state import layout
+from haven_marketing.state.workspace import StateError
 from conftest import FakeProfiles
 
 PROFILES = ["haven-cmo", "haven-researcher", "haven-planner", "haven-producer"]
@@ -198,27 +199,84 @@ def test_a_profile_made_by_someone_else_after_a_failed_creation_is_not_haven_s(p
     assert "haven-cmo" not in profiles.deleted and not (marker.parent / "plugins").exists()
 
 
-def test_setup_fails_when_the_guard_is_not_confirmed_on_a_profile_it_just_made(profiles):
-    """떠 있는 게이트웨이가 차단 훅을 실었다고 답하지 않은 새 프로필이 있으면 setup 은 끝났다고 하지 않는다."""
-    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 답하지 않았다"
+def test_a_profile_setup_makes_is_held_off_until_its_guard_is_confirmed(profiles):
+    """setup 이 만드는 프로필도 꺼진 것으로 다루다가, 차단 훅이 실린 것을 확인하고서야 푼다(부록 F)."""
+    seen = {}
+    create = profiles.create_profile
+
+    def creating(name, description):
+        seen[name] = agents.standing(name)
+        create(name, description)
+
+    profiles.create_profile = creating
+
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert seen == dict.fromkeys(PROFILES, agents.DISABLED)
+    assert profiles.reloaded == PROFILES
+    assert {name: agents.standing(name) for name in PROFILES} == dict.fromkeys(PROFILES, agents.ACTIVE)
+    assert "guard_pending" not in install_record.load_state()
+
+
+def test_a_profile_whose_guard_was_not_confirmed_stays_held_across_setups_until_it_is(profiles):
+    """확인하지 못한 프로필은 기록에 남는다. 다시 돌린 setup 이 그 프로필만 다시 확인하고, 그때까지 일을 맡기지 않는다."""
+    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
 
     with pytest.raises(RuntimeError) as failure:
         provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert "haven-planner" in str(failure.value) and "떠 있는 게이트웨이가 답하지 않았다" in str(failure.value)
-    assert "haven-cmo" not in str(failure.value) and "게이트웨이를 다시 시작" in str(failure.value)
-    assert profiles.created == PROFILES, "설정은 끝까지 썼다"
+    assert "haven-planner" in str(failure.value) and "차단 훅을 싣지 않았다" in str(failure.value)
+    assert "haven-cmo" not in str(failure.value) and profiles.created == PROFILES, "설정은 끝까지 썼다"
+    assert install_record.load_state()["guard_pending"] == ["haven-planner"]
+    assert agents.standing("haven-planner") == agents.DISABLED and agents.standing("haven-cmo") == agents.ACTIVE
+    with pytest.raises(StateError):
+        agents.require_enabled("planner")
+    agents.require_enabled("cmo")
+
+    profiles.reloaded.clear()
+    with pytest.raises(RuntimeError):
+        provision.setup(profiles, load_roster(), OPTIONS)
+    assert profiles.reloaded == ["haven-planner"], "다른 프로필의 플러그인은 다시 싣지 않는다"
+    assert agents.standing("haven-planner") == agents.DISABLED
+
+    profiles.unguarded.clear()
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert agents.standing("haven-planner") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
+    agents.require_enabled("planner")
+
+
+def test_setup_confirming_the_guard_does_not_turn_on_an_agent_the_user_turned_off(profiles):
+    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+    with pytest.raises(RuntimeError):
+        provision.setup(profiles, load_roster(), OPTIONS)
+    agents.set_disabled("planner", True)
+    profiles.unguarded.clear()
+
+    provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert "guard_pending" not in install_record.load_state()
+    assert load_roster().by_id("planner").disabled and agents.standing("haven-planner") == agents.DISABLED
 
 
 def test_setup_does_not_reload_the_plugins_of_profiles_that_were_already_there(profiles):
     """확인은 그 프로필의 플러그인을 다시 싣게 하고 그동안 훅이 빈다. 일하는 중일 수 있는 기존 프로필에는 하지 않는다."""
     provision.setup(profiles, load_roster(), OPTIONS)
-    asked = []
-    profiles.guard_reason = lambda name: asked.append(name)
+    profiles.reloaded.clear()
 
     provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert asked == []
+    assert profiles.reloaded == []
+
+
+def test_setup_holds_new_profiles_while_hermes_is_still_installing_plugins(profiles):
+    profiles.settled = False
+
+    with pytest.raises(RuntimeError) as failure:
+        provision.setup(profiles, load_roster(), OPTIONS)
+
+    assert "설치" in str(failure.value) and profiles.reloaded == [], "설치가 끝나기 전에는 다시 싣게 하지 않는다"
+    assert install_record.load_state()["guard_pending"] == sorted(PROFILES)
 
 
 def test_uninstall_leaves_profiles_haven_did_not_create(profiles):

@@ -238,16 +238,99 @@ def test_an_agent_whose_guard_is_not_confirmed_stays_off_until_it_is(api, instal
     refusal = api.post("/agents", ANALYST, status=409)["error"]
 
     assert "꺼 두었다" in refusal and "떠 있는 게이트웨이가 답하지 않았다" in refusal
-    assert agents.find("analyst").disabled and installed.profile_exists("haven-analyst"), "지우지 않고 꺼 둔다"
+    assert agents.held(agents.find("analyst")) and installed.profile_exists("haven-analyst"), "지우지 않고 꺼 둔다"
+    assert install_record.load_state()["guard_pending"] == ["haven-analyst"]
     with pytest.raises(StateError):
         agents.require_enabled("analyst")  # 일을 맡기지 않는다
 
     assert "떠 있는 게이트웨이가 답하지 않았다" in api.post("/agents/analyst/enable", {}, status=409)["error"]
-    assert agents.find("analyst").disabled
+    with pytest.raises(StateError):
+        agents.set_disabled("analyst", False)  # 프로필 손잡이 없이 불러도 같은 확인을 거친다
+    assert agents.held(agents.find("analyst")) and agents.standing("haven-analyst") == agents.DISABLED
 
     installed.unguarded.clear()
+    installed.reloaded.clear()
     api.post("/agents/analyst/enable", {})
-    assert not agents.find("analyst").disabled and agents.standing("haven-analyst") == agents.ACTIVE
+    api.post("/agents/analyst/enable", {})
+    assert installed.reloaded == ["haven-analyst"], "켜기 두 번에 재적재는 한 번이다"
+    assert not agents.held(agents.find("analyst")) and agents.standing("haven-analyst") == agents.ACTIVE
+    assert "guard_pending" not in install_record.load_state()
+
+
+def test_a_new_agent_stays_off_while_hermes_is_still_installing_plugins(api, installed):
+    installed.settled = False
+    installed.reloaded.clear()
+
+    assert "꺼 두었다" in api.post("/agents", ANALYST, status=409)["error"]
+
+    assert agents.held(agents.find("analyst")) and installed.reloaded == []
+
+
+def test_enabling_an_agent_that_is_already_on_does_not_reload_its_plugins(api, installed, acme, board):
+    """확인은 그 프로필의 플러그인을 다시 싣게 하고 그동안 훅이 빈다. 켜져 있는(일하는 중일 수 있는) 에이전트에는 하지 않는다."""
+    api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "가을 캠페인"}})
+    assert agents.unfinished_runs() == {"cmo": 1}
+    installed.reloaded.clear()
+    installed.unguarded["haven-cmo"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+
+    api.post("/agents/cmo/enable", {})
+
+    assert installed.reloaded == [] and agents.standing("haven-cmo") == agents.ACTIVE
+
+
+def test_a_default_agent_held_by_setup_is_shown_off_and_enabling_it_confirms_the_guard(api, profiles, monkeypatch):
+    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+    with pytest.raises(RuntimeError):
+        provision.setup(profiles, load_roster(), OPTIONS)
+    monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
+    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
+    shown = {agent["id"]: agent["disabled"] for agent in api.get("/agents")["agents"]}
+    assert shown == {"cmo": False, "researcher": False, "planner": True, "producer": False}
+
+    assert "차단 훅을 싣지 않았다" in api.post("/agents/planner/enable", {}, status=409)["error"]
+    assert agents.standing("haven-planner") == agents.DISABLED
+
+    profiles.unguarded.clear()
+    api.post("/agents/planner/enable", {})
+    assert agents.standing("haven-planner") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
+
+
+def test_an_agent_turned_off_while_its_guard_was_being_confirmed_stays_off(installed):
+    """확인을 기다리는 동안 사용자가 끈 에이전트를, 확인이 끝났다고 다시 켜지 않는다."""
+    def settled_after_the_user_turned_it_off():
+        agents.set_disabled("analyst", True)
+        return True
+
+    installed.plugins_settled = settled_after_the_user_turned_it_off
+
+    added = agents.add(installed, agent_id="analyst", name="분석가")
+
+    assert added.disabled and agents.standing("haven-analyst") == agents.DISABLED
+    assert "guard_pending" not in install_record.load_state(), "차단 훅은 확인됐다. 꺼 둔 것은 사용자다"
+    with pytest.raises(StateError):
+        agents.require_enabled("analyst")
+
+
+@pytest.mark.parametrize("broken", ["unlocked", "unlinked", "replaced"])
+def test_a_held_agent_is_not_released_while_its_profile_is_not_the_one_haven_made_and_locked(api, installed, broken):
+    """떠 있는 게이트웨이가 없으면 확인할 훅이 없다. 그래도 프로필이 Haven 이 만들어 잠근 그 폴더가 아니면 풀지 않는다."""
+    installed.unguarded["haven-analyst"] = "떠 있는 게이트웨이가 답하지 않았다"
+    api.post("/agents", ANALYST, status=409)
+    installed.unguarded.clear()
+    home = installed.profile_dir("haven-analyst")
+    if broken == "unlocked":
+        (home / "config.yaml").write_text("model:\n  default: some-model\nplugins:\n  enabled:\n    - haven-marketing\n", encoding="utf-8")
+    elif broken == "unlinked":
+        (home / "plugins" / PLUGIN_NAME).unlink()
+    else:
+        home.rename(home.with_name("haven-analyst-moved"))
+        installed.create_profile("haven-analyst", "사용자가 직접 만든 프로필")
+    installed.reloaded.clear()
+
+    assert "끝나지 않았다" in api.post("/agents/analyst/enable", {}, status=409)["error"]
+
+    assert installed.reloaded == [] and install_record.load_state()["guard_pending"] == ["haven-analyst"]
+    assert agents.standing("haven-analyst") == agents.DISABLED
 
 
 def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, installed, monkeypatch):
@@ -260,6 +343,7 @@ def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, install
 
     assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "planner", "producer"]
     assert "haven-analyst" not in install_record.load_state()["profiles"]
+    assert "guard_pending" not in install_record.load_state()
 
 
 @pytest.mark.parametrize("delete_works", [True, False])

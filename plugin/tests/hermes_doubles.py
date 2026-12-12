@@ -28,8 +28,14 @@ class FakeProfiles:
         self.created: list[str] = []
         self.deleted: list[str] = []
         self.unguarded: dict[str, str] = {}  # 프로필 → 차단 훅이 실렸는지 확인하지 못한 사유
+        self.settled = True  # Hermes 의 기본 플러그인 설치가 끝났는가
+        self.reloaded: list[str] = []  # 훅 확인(게이트웨이의 플러그인 재적재)을 받은 프로필
+
+    def plugins_settled(self) -> bool:
+        return self.settled
 
     def guard_reason(self, name: str) -> str | None:
+        self.reloaded.append(name)
         return self.unguarded.get(name)
 
     def root(self) -> Path:

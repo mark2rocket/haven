@@ -189,15 +189,20 @@ class ProfileHost:
         # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
         self._profile_command("create", name, "--no-alias", "--description", description)
 
+    def plugins_settled(self) -> bool:
+        """Hermes 가 기본 플러그인을 뒤에서 마저 까는 일이 끝나기를 기다린다(한도 GUARD_SETTLE_SECONDS). 끝났으면 True."""
+        return guard_surface()[0](GUARD_SETTLE_SECONDS)
+
     def guard_reason(self, name: str) -> str | None:
         """그 프로필에서 차단 훅이 돌 준비가 됐는지 확인한다. 됐으면 None, 아니면 사유(부록 F의 "훅이 비는 창").
         Hermes 는 프로필을 만든 뒤에도 기본 플러그인을 뒤에서 마저 깔고, 하나 깔 때마다 떠 있는 게이트웨이에 그 프로필의
         플러그인을 다시 싣게 한다. 다시 싣는 동안에는 훅이 불리지 않는다. 또 게이트웨이는 프로필 폴더가 생기자마자
         그때의 설정으로 플러그인을 싣기 때문에, Haven 이 뒤에 쓴 플러그인 연결은 다시 실어야 반영된다.
-        그래서 설치가 끝나기를 기다린 뒤, 떠 있는 게이트웨이에 한 번 다시 싣게 하고 Haven 훅이 실렸다는 답을 받는다.
-        내부: guard_surface 의 두 함수."""
+        그래서 설치가 끝난 뒤에(`plugins_settled`), 떠 있는 게이트웨이에 한 번 다시 싣게 하고 Haven 훅이 실렸다는 답을 받는다.
+        이 확인이 곧 재적재 한 번이다: 부르는 쪽은 그 에이전트가 꺼져 있을 때만, Haven 잠금 안에서 부른다(그래서 여기서는
+        설치를 기다리지 않는다). 내부: guard_surface 의 두 함수."""
         wait_out_other_pass, query_gateway_control_checked = guard_surface()
-        settled = wait_out_other_pass(GUARD_SETTLE_SECONDS)
+        settled = wait_out_other_pass(0)
         answer, reached = None, False
         deadline = time.monotonic() + GUARD_SERVE_SECONDS
         while settled:

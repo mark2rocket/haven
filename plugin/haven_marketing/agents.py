@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 
+from . import hermes_host
 from . import roster as rosters
 from .cli import install_record, provision
 from .connectors import access
@@ -37,6 +38,8 @@ def read_standing() -> dict[str, str]:
     for name, entry in state["profiles"].items():
         if entry.get("created"):
             found.setdefault(name, DISABLED)
+    for name in provision.guard_pending(state):  # 차단 훅을 아직 확인하지 못한 프로필(부록 F)
+        found[name] = DISABLED
     _last_read = found
     return found
 
@@ -70,9 +73,14 @@ def find(agent_id: object) -> Agent:
     raise StateError(f"없는 에이전트: {agent_id}")
 
 
+def held(agent: Agent) -> bool:
+    """꺼졌거나, 그 프로필에 차단 훅이 실린 것을 아직 확인하지 못했다."""
+    return agent.disabled or agent.profile in provision.guard_pending(install_record.load_state())
+
+
 def require_enabled(agent_id: str) -> None:
     """꺼진 에이전트에게는 일을 맡기지 않는다."""
-    if any(agent.id == agent_id and agent.disabled for agent in rosters.load_roster().agents):
+    if any(agent.id == agent_id and held(agent) for agent in rosters.load_roster().agents):
         raise StateError(f"담당 에이전트({agent_id})가 꺼져 있다. 에이전트 화면에서 켠 뒤 다시 시작한다")
 
 
@@ -109,18 +117,27 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         entry = {"id": agent_id, "profile": profile, "name": name.strip(),
                  "description": (description if description is not None else source.description if source else "").strip()}
         # 로스터 → 기록 → 프로필 순서다. 프로필이 생기기 전에 차단 훅이 그 이름을 Haven 것으로 안다.
-        # 꺼진 채로 더한다: 차단 훅이 그 프로필에 실린 것을 확인할 때까지 일을 맡기지 않고, 훅이 도는 동안에는 도구도 전부 막힌다.
-        rosters.change_roster(lambda rows: rows.append({**entry, "disabled": True}))
+        # 기록의 `guard_pending` 에 먼저 적는다: 차단 훅이 그 프로필에 실린 것을 확인할 때까지 꺼진 것으로 다룬다
+        # (일을 맡기지 않고, 훅이 도는 동안에는 도구도 전부 막힌다). 사용자가 끄는 것(로스터의 `disabled`)과는 따로다.
+        rosters.change_roster(lambda rows: rows.append(dict(entry)))
+        provision.hold_guard(state, profile, True)
         try:
             provision.ensure_profile(profiles, state, profile, entry["description"],
                                      clone_from=source.profile if source else None, new_only=True)
         except Exception:
             _take_back(profiles, state, profile)
             raise
-    # 잠금을 다 쓴 뒤, 잠금 밖에서 기다린다(Hermes 의 플러그인 설치는 수십 초가 걸릴 수 있다).
-    if (reason := profiles.guard_reason(profile)) is not None:
+    # 잠금 설정을 다 쓴 뒤, 잠금 밖에서 기다린다(Hermes 의 플러그인 설치는 수십 초가 걸릴 수 있다).
+    reason = "Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다"
+    if profiles.plugins_settled():
+        with lock.locked(layout.config_dir()):
+            # 기다리는 동안 바뀌었을 수 있다: 지금의 기록으로 다시 본다. 사용자가 그새 껐으면 꺼진 채로 둔다.
+            current = install_record.load_state()
+            reason = (provision.confirm_guard(profiles, current, profile)
+                      if current is not None and profile in provision.guard_pending(current) else None)
+    if reason is not None:
         raise StateError(f"에이전트를 만들었지만 꺼 두었다: {reason}. 잠시 뒤 에이전트 화면에서 켠다")
-    return set_disabled(agent_id, False)
+    return find(agent_id)
 
 
 def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
@@ -138,6 +155,7 @@ def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
             return
     if state["profiles"].pop(profile, None) is not None:
         install_record.save_state(state)
+    provision.hold_guard(state, profile, False)
 
 
 def unfinished_runs() -> dict[str, int]:
@@ -151,12 +169,31 @@ def unfinished_runs() -> dict[str, int]:
     return found
 
 
+def _turn_on(agent_id: str, profiles: provision.Profiles | None) -> str | None:
+    """켠다(Haven 잠금 안에서 부른다). 켜지 못하면 사유. 꺼져 있거나 확인을 기다리던 에이전트는 그 프로필에 차단 훅이
+    실린 것을 확인하고서야 켠다. 이미 켜진 에이전트는 확인하지 않는다: 확인은 플러그인을 다시 싣게 하고 그동안 훅이 빈다."""
+    agent = find(agent_id)
+    state = install_record.load_state()
+    if not agent.disabled and agent.profile not in provision.guard_pending(state):
+        return None
+    if state is not None:  # 설치 기록이 없으면 Haven 프로필도 없다
+        reason = provision.confirm_guard(profiles if profiles is not None else hermes_host.ProfileHost(), state, agent.profile)
+        if reason is not None:
+            return reason
+    if agent.disabled:
+        rosters.change_roster(lambda rows: [row.pop("disabled", None) for row in rows if row["id"] == agent_id])
+    return None
+
+
 def set_disabled(agent_id: str, disabled: bool, profiles: provision.Profiles | None = None) -> Agent:
     """끄거나 켠다. 끝나지 않은 실행을 맡은 에이전트는 끌 수 없다(먼저 끝내거나 취소한다).
-    `profiles` 를 주고 켜면, 그 프로필에 차단 훅이 실린 것을 먼저 확인한다(확인하지 못하면 켜지 않는다)."""
-    if not disabled and profiles is not None and (reason := profiles.guard_reason(find(agent_id).profile)) is not None:
-        raise StateError(f"켤 수 없다: {reason}. 잠시 뒤 다시 켜거나 게이트웨이를 다시 시작한다")
+    켤 때는 꺼져 있던 에이전트의 프로필에 차단 훅이 실린 것을 먼저 확인한다(확인하지 못하면 켜지 않는다).
+    `profiles` 를 주지 않으면 실제 Hermes 프로필 손잡이를 쓴다."""
     with lock.locked(layout.config_dir()):
+        if not disabled:
+            if (reason := _turn_on(agent_id, profiles)) is not None:
+                raise StateError(f"켤 수 없다: {reason}. 잠시 뒤 다시 켜거나 게이트웨이를 다시 시작한다")
+            return find(agent_id)
         agent = find(agent_id)
         if disabled and (count := unfinished_runs().get(agent_id, 0)):
             raise StateError(f"{agent.name} 에이전트가 맡은 끝나지 않은 실행이 {count}건 있다. 끝내거나 취소한 뒤 끈다")
