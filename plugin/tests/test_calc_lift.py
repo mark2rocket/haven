@@ -26,20 +26,20 @@ def kinds(output: dict) -> list[str]:
 
 def test_normal_quantiles_and_tails_equal_the_published_table():
     table = {0.8: 0.841621, 0.9: 1.281552, 0.95: 1.644854, 0.975: 1.959964, 0.995: 2.575829}
-    assert {p: round(stats.z_quantile(p), 6) for p in table} == table
+    assert {p: float(round(stats.z_quantile(p), 6)) for p in table} == table
     # 양측 꼬리 2(1 − Φ(z)): Φ(1) = 0.841345, Φ(2) = 0.977250, Φ(3) = 0.998650
-    assert [round(stats.normal_two_sided_p(z), 6) for z in (0, 1, 2, -2, 3)] == [1, 0.317311, 0.0455, 0.0455, 0.0027]
+    assert [float(round(stats.normal_two_sided_p(z), 6)) for z in (0, 1, 2, -2, 3)] == [1, 0.317311, 0.0455, 0.0455, 0.0027]
 
 
 def test_t_quantiles_equal_the_published_table():
     """스튜던트 t 분포의 양측 5% 임계값 t(0.975, df) — 통계 교과서 부록의 표."""
     table = {1: 12.7062, 2: 4.3027, 3: 3.1824, 4: 2.7764, 5: 2.5706, 6: 2.4469, 7: 2.3646, 8: 2.3060, 9: 2.2622, 10: 2.2281,
              12: 2.1788, 15: 2.1314, 20: 2.0860, 30: 2.0423, 60: 2.0003, 120: 1.9799}
-    assert {df: round(stats.t_quantile(0.975, df), 4) for df in table} == table
-    assert {df: round(stats.t_quantile(0.995, df), 4) for df in (5, 10, 20)} == {5: 4.0321, 10: 3.1693, 20: 2.8453}  # 양측 1%
+    assert {df: float(round(stats.t_quantile(0.975, df), 4)) for df in table} == table
+    assert {df: float(round(stats.t_quantile(0.995, df), 4)) for df in (5, 10, 20)} == {5: 4.0321, 10: 3.1693, 20: 2.8453}  # 양측 1%
     # 임계값에서의 양측 p 값은 그 유의수준이다. 자유도가 크면 정규 분포에 가까워진다.
-    assert round(stats.t_two_sided_p(2.2281, 10), 4) == 0.05 and round(stats.t_two_sided_p(12.7062, 1), 4) == 0.05
-    assert round(stats.t_two_sided_p(1.959964, 100000), 4) == 0.05 and stats.t_two_sided_p(0, 7) == 1
+    assert float(round(stats.t_two_sided_p(2.2281, 10), 4)) == 0.05 and float(round(stats.t_two_sided_p(12.7062, 1), 4)) == 0.05
+    assert float(round(stats.t_two_sided_p(1.959964, 100000), 4)) == 0.05 and stats.t_two_sided_p(0, 7) == 1
 
 
 # ---- lift.design ----

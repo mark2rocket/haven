@@ -240,13 +240,13 @@ def _plan(context: StepContext, result: dict) -> tuple[dict, list[dict]]:
                 assumptions[key] = item["known"][key]
             elif answer[key] is not None:
                 # 추정값은 정한 자릿수로 반올림해 싣는다(부록 L). 출처는 코드가 붙인다.
-                assumptions[key] = media_plan.assumption(numbers.rounded(answer[key], _KINDS[key]), mix.GUESS)
+                assumptions[key] = media_plan.assumption(numbers.rounded(numbers.dec(answer[key]), _KINDS[key]), mix.GUESS)
             elif key == "aov":
                 assumptions[key] = None
             else:
                 problems.append({"field": f"/channels/{index}/{key}", "kind": "required",
                                  "message": f"{key} 의 근거 있는 값이 없다. 추정값을 낸다"})
-        channels.append({"channel": item["channel"], "share": numbers.rounded(share, "share") if item["share"] is None else share,
+        channels.append({"channel": item["channel"], "share": numbers.rounded(numbers.dec(share), "share") if item["share"] is None else share,
                          "min_share": item["min_share"], "max_share": item["max_share"], "assumptions": assumptions})
     inputs = {"strategy_id": loaded["strategy_id"], "brief_id": loaded["brief_id"], "currency": loaded["currency"],
               "total_budget": loaded["total_budget"], "period": loaded["period"], "channels": channels,

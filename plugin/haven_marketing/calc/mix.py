@@ -1,11 +1,13 @@
 """`mix.allocate`, `mix.forecast`, `mix.actuals` (부록 L "미디어믹스 정의"): 예산 배분, 가정치로 성과 예측, 가져온 성과의 관측 지표.
 
-십진 연산이다. 중간값은 자르지 않고 출력만 반올림한다(`numbers.py`). 합계는 반올림한 줄 값의 합이라 표가 그대로 더해진다.
+분수 연산이다(전부 유리수라 정확하다. 배정밀도도, 자릿수에서 끊는 나눗셈도 없다). 출력만 반올림한다(`numbers.py`).
+합계는 반올림한 줄 값의 합이라 표가 그대로 더해진다.
 경고는 위반과 같은 모양으로 `warnings[]` 에 실린다. 어느 경고가 저장을 막는지는 산출물의 저장 검사가 정한다.
 """
 from __future__ import annotations
 
-from decimal import Decimal, localcontext
+from decimal import Decimal
+from fractions import Fraction
 
 from ..contracts.store import ContractSet
 from . import CalcError, Calculator, numbers
@@ -39,14 +41,17 @@ WARNING_KINDS = {
 }
 
 
-def warning(field: str, kind: str, message: str, value: int | float | None = None, allowed: list[str] | None = None) -> dict:
+def warning(field: str, kind: str, message: str, value: int | float | Decimal | Fraction | None = None,
+            allowed: list[str] | None = None) -> dict:
+    """경고 하나. `value` 는 수 하나다: 정수는 그대로, 그 밖의 수(입력의 JSON 수 포함)는 소수 6자리로 싣는다."""
     if kind not in WARNING_KINDS:
         raise KeyError(f"부록 L 의 경고 표에 없는 경고: {kind}")
-    value = numbers.rounded(value, "rate") if isinstance(value, float) else value
+    if value is not None and not isinstance(value, int):
+        value = numbers.rounded(numbers.exact(value), "rate")
     return {"field": field, "value": value, "kind": kind, "message": message, "allowed": allowed or [], "contract": None, "vocab": None}
 
 
-def _ratio(top: Decimal | None, bottom: Decimal | None, kind: str, field: str, warnings: list[dict]) -> float | None:
+def _ratio(top: Fraction | None, bottom: Fraction | None, kind: str, field: str, warnings: list[dict]) -> float | None:
     """나눗셈 하나. 분자나 분모가 없으면 null, 분모가 0 이면 null 과 경고."""
     if top is None or bottom is None:
         return None
@@ -70,32 +75,30 @@ def allocate(payload: dict, contracts: ContractSet) -> dict:
     channels = payload["channels"]
     _unique_channels(channels)
     warnings: list[dict] = []
-    with localcontext() as context:
-        context.prec = numbers.PRECISION
-        total = numbers.dec(payload["total_budget"])
-        shares = [numbers.dec(item["share"]) for item in channels]
-        share_total = sum(shares, Decimal(0))
-        exact = [total * share for share in shares]
-        budgets = [numbers.floored(amount, "money") for amount in exact]
-        # 최대 잔여법: 내림으로 남은 금액을 가장 작은 단위씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다.
-        target = numbers.dec(numbers.rounded(total * share_total, "money"))
-        step = numbers.unit("money")
-        left = int((target - sum(budgets, Decimal(0))) / step)
-        order = sorted(range(len(channels)), key=lambda index: (-(exact[index] - budgets[index]), index))
-        for index in order[:left]:
-            budgets[index] += step
-        allocated = sum(budgets, Decimal(0))
+    total = numbers.exact(payload["total_budget"])
+    shares = [numbers.exact(item["share"]) for item in channels]
+    share_total = sum(shares, Fraction(0))
+    exact = [total * share for share in shares]
+    budgets = [numbers.floored(amount, "money") for amount in exact]
+    # 최대 잔여법: 내림으로 남은 금액을 가장 작은 단위씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다.
+    target = numbers.exact(numbers.rounded(total * share_total, "money"))
+    step = numbers.unit("money")
+    left = int((target - sum(budgets, Fraction(0))) / step)
+    order = sorted(range(len(channels)), key=lambda index: (-(exact[index] - budgets[index]), index))
+    for index in order[:left]:
+        budgets[index] += step
+    allocated = sum(budgets, Fraction(0))
 
     if share_total != 1:
         warnings.append(warning("/channels", "share_sum_mismatch", "비중의 합이 1 이 아니다", numbers.rounded(share_total, "share"), ["1"]))
-    for index, item in enumerate(channels):
+    for index, (item, share) in enumerate(zip(channels, shares)):
         low, high = item.get("min_share"), item.get("max_share")
-        if low is not None and high is not None and low > high:
+        if low is not None and high is not None and numbers.exact(low) > numbers.exact(high):
             raise CalcError([f"/channels/{index}: min_share 가 max_share 보다 크다"])
-        if low is not None and item["share"] < low:
-            warnings.append(warning(f"/channels/{index}/share", "below_min", "비중이 하한보다 작다", item["share"], [f">= {low}"]))
-        if high is not None and item["share"] > high:
-            warnings.append(warning(f"/channels/{index}/share", "above_max", "비중이 상한보다 크다", item["share"], [f"<= {high}"]))
+        if low is not None and share < numbers.exact(low):
+            warnings.append(warning(f"/channels/{index}/share", "below_min", "비중이 하한보다 작다", share, [f">= {low}"]))
+        if high is not None and share > numbers.exact(high):
+            warnings.append(warning(f"/channels/{index}/share", "above_max", "비중이 상한보다 크다", share, [f"<= {high}"]))
     return {
         "currency": payload["currency"], "total_budget": numbers.rounded(total, "money"),
         "rows": [{"channel": item["channel"], "share": numbers.rounded(share, "share"), "budget": numbers.rounded(budget, "money")}
@@ -114,10 +117,10 @@ _FORECAST_KINDS = {"budget": "money", "impressions": "count", "clicks": "count",
                    "incremental_revenue": "money", "iroas": "multiple"}
 
 
-def _total(rows: list[dict], key: str) -> Decimal | None:
+def _total(rows: list[dict], key: str) -> Fraction | None:
     """반올림한 줄 값의 합. 하나라도 없으면 합도 없다."""
     values = [row[key] for row in rows]
-    return None if any(value is None for value in values) else sum((numbers.dec(value) for value in values), Decimal(0))
+    return None if any(value is None for value in values) else sum(map(numbers.exact, values), Fraction(0))
 
 
 def forecast(payload: dict, contracts: ContractSet) -> dict:
@@ -125,47 +128,45 @@ def forecast(payload: dict, contracts: ContractSet) -> dict:
     _unique_channels(channels)
     warnings: list[dict] = []
     rows = []
-    with localcontext() as context:
-        context.prec = numbers.PRECISION
-        for index, item in enumerate(channels):
-            given = item["assumptions"]
-            base = f"/channels/{index}/assumptions"
-            for key in _KIND:  # 증분 계수도 모델이 추정했으면 추정 경고가 붙는다(미측정 경고와 따로다)
-                if given.get(key) is not None and given[key]["source"] == GUESS:
-                    warnings.append(warning(f"{base}/{key}", "llm_guess", "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
-                                            given[key]["value"]))
-            factor = given.get("incrementality")
-            if factor is None or factor["source"] != MEASURED:
-                warnings.append(warning(f"{base}/incrementality", "unmeasured", "증분 계수가 측정값이 아니다(미측정 가정)",
-                                        None if factor is None else factor["value"]))
-            value = {key: None if given.get(key) is None else numbers.dec(given[key]["value"]) for key in _KIND}
-            budget = numbers.dec(item["budget"])
-            impressions = budget / value["cpm"] * 1000
-            clicks = impressions * value["ctr"]
-            conversions = clicks * value["cvr"]
-            revenue = None if value["aov"] is None else conversions * value["aov"]
-            lifted = None if value["incrementality"] is None else conversions * value["incrementality"]
-            lifted_revenue = None if revenue is None or value["incrementality"] is None else revenue * value["incrementality"]
-            where = f"/rows/{index}"
-            rows.append({
-                "channel": item["channel"], "budget": numbers.rounded(budget, "money"),
-                "impressions": numbers.rounded(impressions, "count"), "clicks": numbers.rounded(clicks, "count"),
-                "conversions": numbers.rounded(conversions, "count"),
-                "cpa": _ratio(budget, conversions, "money", f"{where}/cpa", warnings),
-                "revenue": None if revenue is None else numbers.rounded(revenue, "money"),
-                "roas": _ratio(revenue, budget, "multiple", f"{where}/roas", warnings),
-                "incremental_conversions": None if lifted is None else numbers.rounded(lifted, "count"),
-                "icpa": _ratio(budget, lifted, "money", f"{where}/icpa", warnings),
-                "incremental_revenue": None if lifted_revenue is None else numbers.rounded(lifted_revenue, "money"),
-                "iroas": _ratio(lifted_revenue, budget, "multiple", f"{where}/iroas", warnings),
-            })
-        sums = {key: _total(rows, key) for key in ("budget", "impressions", "clicks", "conversions", "revenue",
-                                                     "incremental_conversions", "incremental_revenue")}
-        total = {key: None if value is None else numbers.rounded(value, _FORECAST_KINDS[key]) for key, value in sums.items()}
-        total["cpa"] = _ratio(sums["budget"], sums["conversions"], "money", "/total/cpa", warnings)
-        total["roas"] = _ratio(sums["revenue"], sums["budget"], "multiple", "/total/roas", warnings)
-        total["icpa"] = _ratio(sums["budget"], sums["incremental_conversions"], "money", "/total/icpa", warnings)
-        total["iroas"] = _ratio(sums["incremental_revenue"], sums["budget"], "multiple", "/total/iroas", warnings)
+    for index, item in enumerate(channels):
+        given = item["assumptions"]
+        base = f"/channels/{index}/assumptions"
+        for key in _KIND:  # 증분 계수도 모델이 추정했으면 추정 경고가 붙는다(미측정 경고와 따로다)
+            if given.get(key) is not None and given[key]["source"] == GUESS:
+                warnings.append(warning(f"{base}/{key}", "llm_guess", "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+                                        given[key]["value"]))
+        factor = given.get("incrementality")
+        if factor is None or factor["source"] != MEASURED:
+            warnings.append(warning(f"{base}/incrementality", "unmeasured", "증분 계수가 측정값이 아니다(미측정 가정)",
+                                    None if factor is None else factor["value"]))
+        value = {key: None if given.get(key) is None else numbers.exact(given[key]["value"]) for key in _KIND}
+        budget = numbers.exact(item["budget"])
+        impressions = budget / value["cpm"] * 1000
+        clicks = impressions * value["ctr"]
+        conversions = clicks * value["cvr"]
+        revenue = None if value["aov"] is None else conversions * value["aov"]
+        lifted = None if value["incrementality"] is None else conversions * value["incrementality"]
+        lifted_revenue = None if revenue is None or value["incrementality"] is None else revenue * value["incrementality"]
+        where = f"/rows/{index}"
+        rows.append({
+            "channel": item["channel"], "budget": numbers.rounded(budget, "money"),
+            "impressions": numbers.rounded(impressions, "count"), "clicks": numbers.rounded(clicks, "count"),
+            "conversions": numbers.rounded(conversions, "count"),
+            "cpa": _ratio(budget, conversions, "money", f"{where}/cpa", warnings),
+            "revenue": None if revenue is None else numbers.rounded(revenue, "money"),
+            "roas": _ratio(revenue, budget, "multiple", f"{where}/roas", warnings),
+            "incremental_conversions": None if lifted is None else numbers.rounded(lifted, "count"),
+            "icpa": _ratio(budget, lifted, "money", f"{where}/icpa", warnings),
+            "incremental_revenue": None if lifted_revenue is None else numbers.rounded(lifted_revenue, "money"),
+            "iroas": _ratio(lifted_revenue, budget, "multiple", f"{where}/iroas", warnings),
+        })
+    sums = {key: _total(rows, key) for key in ("budget", "impressions", "clicks", "conversions", "revenue",
+                                                 "incremental_conversions", "incremental_revenue")}
+    total = {key: None if value is None else numbers.rounded(value, _FORECAST_KINDS[key]) for key, value in sums.items()}
+    total["cpa"] = _ratio(sums["budget"], sums["conversions"], "money", "/total/cpa", warnings)
+    total["roas"] = _ratio(sums["revenue"], sums["budget"], "multiple", "/total/roas", warnings)
+    total["icpa"] = _ratio(sums["budget"], sums["incremental_conversions"], "money", "/total/icpa", warnings)
+    total["iroas"] = _ratio(sums["incremental_revenue"], sums["budget"], "multiple", "/total/iroas", warnings)
     return {"currency": payload["currency"], "rows": rows, "total": {key: total[key] for key in ("budget", *_FORECAST_KEYS)},
             "warnings": warnings}
 
@@ -180,7 +181,7 @@ _ACTUAL_RATIOS = {  # 지표 → (분자, 분모, 곱하는 수, 종류)
 }
 
 
-def _observed(sums: dict[str, Decimal | None], where: str, warnings: list[dict]) -> dict:
+def _observed(sums: dict[str, Fraction | None], where: str, warnings: list[dict]) -> dict:
     found = {key: None if sums[key] is None else numbers.rounded(sums[key], kind) for key, kind in _ACTUAL_SUMS.items()}
     for key, (top, bottom, scale, kind) in _ACTUAL_RATIOS.items():
         found[key] = _ratio(None if sums[top] is None else sums[top] * scale, sums[bottom], kind, f"{where}/{key}", warnings)
@@ -189,20 +190,18 @@ def _observed(sums: dict[str, Decimal | None], where: str, warnings: list[dict])
 
 def actuals(payload: dict, contracts: ContractSet) -> dict:
     """채널별로 줄을 더해 관측 지표를 낸다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다)."""
-    grouped: dict[str, dict[str, Decimal | None]] = {}
-    overall: dict[str, Decimal | None] = {key: Decimal(0) for key in _ACTUAL_SUMS}
+    grouped: dict[str, dict[str, Fraction | None]] = {}
+    overall: dict[str, Fraction | None] = {key: Fraction(0) for key in _ACTUAL_SUMS}
     warnings: list[dict] = []
-    with localcontext() as context:
-        context.prec = numbers.PRECISION
-        for row in payload["rows"]:
-            sums = grouped.setdefault(row["channel"], {key: Decimal(0) for key in _ACTUAL_SUMS})
-            for key in _ACTUAL_SUMS:
-                value = row.get(key)
-                for target in (sums, overall):
-                    target[key] = None if value is None or target[key] is None else target[key] + numbers.dec(value)
-        rows = [{"channel": channel, **_observed(sums, f"/rows/{index}", warnings)}
-                for index, (channel, sums) in enumerate(grouped.items())]
-        total = _observed(overall, "/total", warnings)
+    for row in payload["rows"]:
+        sums = grouped.setdefault(row["channel"], {key: Fraction(0) for key in _ACTUAL_SUMS})
+        for key in _ACTUAL_SUMS:
+            value = row.get(key)
+            for target in (sums, overall):
+                target[key] = None if value is None or target[key] is None else target[key] + numbers.exact(value)
+    rows = [{"channel": channel, **_observed(sums, f"/rows/{index}", warnings)}
+            for index, (channel, sums) in enumerate(grouped.items())]
+    total = _observed(overall, "/total", warnings)
     return {"currency": payload["currency"], "rows": rows, "total": total, "warnings": warnings}
 
 

@@ -44,16 +44,16 @@ def test_the_warning_kinds_and_what_blocks_saving_are_the_appendix_table():
 
 def test_rounding_is_half_up_at_the_scale_of_each_kind():
     # 0.125 → 소수 2자리: 버리는 자리가 정확히 5 이므로 올린다(0.13). 은행원 반올림이면 0.12 다.
-    assert numbers.rounded(0.125, "money") == 0.13 and numbers.rounded(-0.125, "money") == -0.13
-    assert numbers.rounded(2.5, "count") == 2.5 and numbers.rounded(0.00005, "share") == 0.0001
-    assert numbers.rounded(0.0000005, "rate") == 0.000001 and numbers.rounded(0.00000049, "rate") == 0.0
-    assert str(numbers.rounded(-0.0001, "money")) == "0.0"  # 음의 0 을 내지 않는다
+    assert numbers.rounded(numbers.dec(0.125), "money") == 0.13 and numbers.rounded(numbers.dec(-0.125), "money") == -0.13
+    assert numbers.rounded(numbers.dec(2.5), "count") == 2.5 and numbers.rounded(numbers.dec(0.00005), "share") == 0.0001
+    assert numbers.rounded(numbers.dec(0.0000005), "rate") == 0.000001 and numbers.rounded(numbers.dec(0.00000049), "rate") == 0.0
+    assert str(numbers.rounded(numbers.dec(-0.0001), "money")) == "0.0"  # 음의 0 을 내지 않는다
     assert numbers.SCALES == {"money": 2, "count": 2, "share": 4, "multiple": 4, "stat": 4, "rate": 6, "p_value": 6}
 
 
 def test_a_value_json_cannot_hold_exactly_is_refused_not_stored_approximately(contracts):
     """JSON 수(배정밀도)가 정한 자릿수까지 정확히 담지 못하는 크기는 계산하지 않는다(부록 L). 근사값을 저장하지 않는다."""
-    assert numbers.rounded(999999999999.99, "money") == 999999999999.99  # 입력 상한 안의 금액은 정확히 담긴다
+    assert numbers.rounded(numbers.dec(999999999999.99), "money") == 999999999999.99  # 입력 상한 안의 금액은 정확히 담긴다
     # 한계는 반올림한 뒤의 |값 × 10^자릿수| < 10^15 다: 금액(소수 2자리)은 9,999,999,999,999.99 까지, 비율(6자리)은 999,999,999.999999 까지.
     assert numbers.rounded(numbers.dec("9999999999999.99"), "money") == 9999999999999.99
     assert numbers.rounded(numbers.dec("9999999999999.994"), "money") == 9999999999999.99
