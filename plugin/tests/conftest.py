@@ -252,13 +252,14 @@ def utm_data(*rows: dict, brief_id: str | None = None) -> dict:
 
 @pytest.fixture
 def loose_types(monkeypatch):
-    """스키마가 아직 없는 유형(다른 노드의 몫)에 느슨한 스키마를 걸어 상태 전이를 시험할 수 있게 한다."""
+    """상태 전이를 시험하는 테스트용: 브리프·추적 표·리서치 밖의 유형에 느슨한 스키마를 건다.
+    그 유형들의 내용 검사는 유형마다 자기 테스트가 본다(전략은 test_strategy_build.py). 여기서는 버전·카드의 전이만 본다."""
     from haven_marketing import enums
     from haven_marketing.contracts import artifact_types
 
     loose = artifact_types.TypeSpec(lambda contracts: {"type": "object", "required": ["schema_version", "playbook_version"]})
     for name in enums.values("artifact_type"):
-        if name not in artifact_types.TYPES:
+        if name not in ("brief", "naming_table", "utm_table", "research"):
             monkeypatch.setitem(artifact_types.TYPES, name, loose)
 
 
@@ -364,3 +365,40 @@ def api(module):
             return call
 
     return Client()
+
+
+def strategy_draft(**changes) -> dict:
+    """플래너가 내는 전략 초안(계약을 통과한다). KPI 하나는 기준선이 없다."""
+    draft = {
+        "positioning": {"target": "25~34세 러너", "category": "데일리 러닝화", "benefit": "가벼운 착화감",
+                        "reason_to_believe": "2025년 구매자 조사의 재구매 의향"},
+        "kpis": [{"id": "k1", "name": "구매 전환", "baseline": "월 1,200건", "target": "월 1,500건"},
+                 {"id": "k2", "name": "신규 방문", "baseline": None, "target": None}],
+        "segments": [{"id": "s1", "name": "입문 러너", "description": "러닝을 막 시작한 직장인",
+                      "targeting": [{"key": "age", "value": "25-34"}, {"key": "interest", "value": "러닝"}]}],
+        "messages": [
+            {"id": "m1", "segment_id": "s1", "message": "처음 달리는 날에도 가볍게", "proof": "구매자 후기", "channel": "meta",
+             "placement": "feed", "bid_strategy": "lowest_cost", "cta": "shop_now"},
+            {"id": "m2", "segment_id": "s1", "message": "러닝화 고민은 검색에서 끝낸다", "proof": "제품 비교표", "channel": "google",
+             "placement": "search", "bid_strategy": "target_cpa", "cta": "learn_more"}],
+        "hypotheses": [{"id": "h1", "if": "입문 러너에게 착화감 메시지를 보여 주면", "then": "구매 전환이 늘어난다",
+                        "measured_by": "구매 전환 수", "kpi_id": "k1"}],
+        "not_doing": [{"item": "할인 소구", "reason": "브리프의 제약"}],
+    }
+    return {**draft, **changes}
+
+
+def approved_strategy(workspace, brief_id: str | None = None, **changes) -> str:
+    """승인된 전략 하나를 플레이북으로 만들고 그 산출물 ID 를 돌려준다. 승인된 브리프가 없으면 먼저 만든다."""
+    from haven_marketing.approvals import cards
+    from haven_marketing.runner import controls, engine
+    from haven_marketing.state.workspace import Ctx
+
+    planner = engine.Caller(actor="agent", agent="haven-planner")
+    brief_id = brief_id or approved_brief(workspace)
+    opened = engine.start("strategy.build", workspace.project, {"brief_id": brief_id}, planner)
+    waiting = engine.submit(workspace.project, opened["run_id"], strategy_draft(**changes), planner)
+    (approval_id,) = waiting["reason"]["approval_ids"]
+    cards.approve(workspace, Ctx(actor="user"), approval_id)
+    controls.after_decision(workspace.project, approval_id)
+    return waiting["reason"]["artifact_ids"][0]

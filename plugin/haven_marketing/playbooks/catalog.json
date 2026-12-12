@@ -52,6 +52,31 @@
       ]
     },
     {
+      "id": "strategy.build",
+      "version": "1.0.0",
+      "title": "전략 만들기",
+      "agent": "planner",
+      "produces": ["strategy"],
+      "requires": [{"type": "brief", "state": "approved"}, {"type": "research", "state": "effective", "optional": true}],
+      "args_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string", "minLength": 1, "description": "사용자가 대화에서 정한 방향(강조할 것, 피할 것)"},
+          "brief_id": {"type": "string", "description": "따를 브리프. 승인된 브리프가 하나면 생략한다"},
+          "research_id": {"type": "string", "description": "참고할 리서치. 생략하면 그 브리프 아래에서 가장 나중에 만든 것을 쓴다(없으면 리서치 없이 쓴다)"},
+          "title": {"type": "string", "minLength": 1, "description": "전략 제목. 없으면 브리프 제목을 쓴다"},
+          "artifact_id": {"type": "string", "description": "고칠 전략 산출물. 없으면 새로 만든다"}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "브리프·리서치 읽기"},
+        {"key": "draft", "type": "judge", "title": "전략 초안", "prompt": "strategy.build.draft.md"},
+        {"key": "save", "type": "code", "title": "계약 검사와 저장"},
+        {"key": "approve", "type": "gate", "title": "전략 승인"}
+      ]
+    },
+    {
       "id": "tracking.build",
       "version": "1.0.0",
       "title": "네이밍·UTM 표 만들기",

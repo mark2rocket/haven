@@ -76,6 +76,16 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
         "lift.design", "lift.two_group", "lift.geo_did"]
 
 
+def _requirements(cell: str) -> list[dict]:
+    """C.5 의 "필요한 상위" 칸: `유형` 승인 → 승인된 유효 버전, `유형` → 유효 버전, `유형`(있으면) → 없어도 시작한다."""
+    found = []
+    for part in [] if cell == "—" else cell.split(", "):
+        name, rest = re.fullmatch(r"`(\w+)`(.*)", part).groups()
+        assert rest in (" 승인", "", "(있으면)"), part
+        found.append({"type": name, "state": "approved" if rest == " 승인" else "effective", **({"optional": True} if rest == "(있으면)" else {})})
+    return found
+
+
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
     """부록 C.5: 구현된 플레이북의 담당·산출물·선행 조건이 표와 같다."""
     agents = {"CMO": "cmo", "리서처": "researcher", "플래너": "planner", "프로듀서": "producer"}
@@ -84,8 +94,7 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
         _, agent, produces, requires = rows[entry["id"]]
         assert entry["agent"] == agents[agent]
         assert entry["produces"] == [item.strip("` ") for item in produces.split(",")]
-        expected = [] if requires == "—" else [{"type": requires.split("`")[1], "state": "approved"}]
-        assert entry["requires"] == expected
+        assert entry["requires"] == _requirements(requires)
         # 게이트 유형(C.2)을 만드는 플레이북은 승인 게이트 하나로 끝나고, 비게이트 유형만 만드는 플레이북에는 게이트가 없다.
         gated = any(enums.is_gate_type(name) for name in entry["produces"])
         types = [step["type"] for step in entry["steps"]]

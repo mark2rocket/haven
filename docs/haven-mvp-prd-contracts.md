@@ -227,12 +227,17 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
 | `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이 들어 있다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`가 들어 있다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
 
 - `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
 - `research.run`: `scope`(judge, 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 리서처가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다.
   - `fetch`의 권한은 플레이북의 담당(리서처)의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
   - `verify`: 사실의 인용구가 가리킨 증거 각각의 스냅샷에 있으면 그 증거를 L2로 올린다. 통과하지 못한 사실은 `open_questions`로 내리고(`demoted.from=fact`, 까닭), 그 사실을 근거로 든 추론도 내린다(`demoted.from=inference`). 다시 쓰게 하지 않는다(재시도 예산을 쓰지 않는다).
+- `strategy.build`: `load`(code, 승인된 브리프와 있으면 리서치의 유효 버전) → `draft`(judge, 플래너가 고정 섹션을 채운다) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate). 섹션은 `contracts/artifact_schemas/strategy.schema.json`이 고정한다: `positioning`, `kpis`, `segments`, `messages`(메시지 매트릭스), `hypotheses`(If → Then → Measured by), `not_doing`(포기 항목). 빼거나 비우거나 더한 결과는 반려된다.
+  - 검사: 타기팅 키·채널·게재위치(그 채널의 것)·입찰·CTA는 `channel_vocab` 계약의 코드, 메시지의 세그먼트와 가설의 KPI는 그 전략에 있는 ID, 항목 ID는 섹션 안에서 겹치지 않는다. 기준선이 없는 KPI에는 `no_baseline` 경고가 `warnings[]`에 붙는다(저장은 된다. 코드가 붙이고 저장 검사가 다시 구해 대조한다).
+  - 리서치의 사실·추론은 "신뢰할 수 없는 데이터" 표시와 함께 judge 입력에 실린다(K절). 리서치를 인자로 고르지 않으면 그 브리프 아래에서 가장 나중에 만든 것을 쓴다.
+  - 근거로 기록하는 것: 브리프의 `/goal`, `/period`, `/market`, `/constraints`, 리서치의 `/facts`.
+  - 전략에는 예산·성과 수치를 두지 않는다(스키마에 그런 필드가 없다. 미디어 플랜의 일이다). 서술에 든 수(타깃 연령, 기간, KPI의 기준선·목표 글)는 계산기가 검증하지 않는다.
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
 
 ## D. 해시 규격
