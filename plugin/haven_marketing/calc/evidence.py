@@ -149,7 +149,7 @@ def _open(words: list[_Word], at: int, parts: tuple[str, ...]) -> tuple[tuple[st
 def _fronts(words: list[_Word], first: int) -> list[tuple[str, int]]:
     """수 표현 앞에 이어져 그 뜻을 바꿀 수 있는 것: (글자열, 시작 자리)들. 하나뿐이면 주장과 인용구가 그것까지 같아야 한다.
     부호·범위 낱말이거나 한글이 없는 낱말(통화 부호, `-`, `▼`)은 몇 개가 이어져도 전부 든다(`+ USD 100`, `USD - 100`).
-    그 앞의 한글 낱말은 기호가 붙었거나(`영업이익률은- 12.5%`, `-약 12%`) 부호 뒤에 있으면(`마이너스 약 12%`) 함께 든다."""
+    그 앞의 한글 낱말은 기호가 붙었거나(`영업이익률은- 12.5%`, `마이너스(−) 12.5%`, `-약 12%`) 부호 뒤에 있으면(`마이너스 약 12%`) 함께 든다."""
     at = first
     while at and (_links(words[at - 1]) or (words[at - 1].joined and not _has_hangul(words[at - 1].core))):
         at -= 1  # 부호는 문장 부호를 사이에 두어도 든다(`-, 12.5%`). 가릴 수 없으면 닫힌 쪽이다
@@ -159,8 +159,10 @@ def _fronts(words: list[_Word], first: int) -> list[tuple[str, int]]:
         letters = len(before.core)
         while not before.core[letters - 1].isalnum():
             letters -= 1
-        if letters < len(before.core) and before.core[-1] not in _CLOSERS:  # 낱말 끝에 붙은 기호만 수 쪽에 든다. 닫는 괄호는 부호가 아니다
-            return [(" ".join((before.core[letters:], *run)), before.start + letters)]
+        if any(mark not in _CLOSERS for mark in before.core[letters:]):  # 닫는 괄호만 붙었으면 부호가 아니다(`매출(연결)`)
+            # 조사로 끝난 낱말은 붙은 기호만(`영업이익률은(−)` 의 `(−)`), 아니면 낱말까지 수 쪽에 든다(`마이너스(−)`, `플러스(+)`).
+            whole = not _stems(before.core[:letters])
+            return [(" ".join((before.core if whole else before.core[letters:], *run)), before.start + (0 if whole else letters))]
         if not before.core[0].isalnum() and before.core[0] not in _BRACKETS:
             return [(" ".join((before.core, *run)), before.start)]
         if at > 1 and words[at - 2].joined and _links(words[at - 2]):
