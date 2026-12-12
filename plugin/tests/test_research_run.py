@@ -265,6 +265,10 @@ def test_a_second_run_on_the_same_research_makes_a_new_version_that_replaces_the
     ("이 회사의 지난 분기 국내 영업이익은 + USD 100으로 집계됐다.", None, "영업이익은 − USD 100이다."),
     ("이 회사의 지난 분기 국내 영업이익은 마이너스 USD 100으로 집계됐다.", None, "영업이익은 USD 100이다."),
     ("이 회사의 지난 분기 국내 영업이익은 USD - 100으로 집계됐다.", None, "영업이익은 EUR - 100이다."),
+    # 5라운드 검증: 단위 낱말 뒤의 범위 기호, 부호와 수 사이의 통화 기호
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 ~ 20만 원이었다.", None, "영업이익은 10만 원이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원 ~ 20만 원이었다.", "회사가 공시한 이번 분기 해외 사업의 영업이익은 10만 원", "영업이익은 10만 원이었다."),
+    ("회사가 공시한 이번 분기 해외 사업의 영업이익은 − $ 100이었다.", None, "영업이익은 $ 100이었다."),
 ])
 def test_partial_or_different_numbers_never_become_effective_facts(acme, fake_cdp, hermes, text, quote, claim):
     approved_brief(acme)

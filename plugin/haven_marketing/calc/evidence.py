@@ -21,6 +21,7 @@ from . import VIOLATIONS, Calculator
 # 수 단위이기도 한 것(만, 도)과 뜻을 바꾸는 것(만큼, 씩)은 넣지 않는다.
 PARTICLES = ("이었다", "입니다", "이다", "였다", "이며", "이고", "라고", "으로", "로", "를", "을", "이", "가", "은", "는", "의", "에", "다")
 SIGN_WORDS = ("마이너스", "영하")  # 수 바로 앞에 낱말로 쓴 음수 부호. 수 표현의 일부로 함께 견준다(부록 L)
+RANGE_WORDS = ("내지",)  # 두 수를 범위로 잇는 낱말. 기호(`~`, `-`)처럼 앞뒤 수 표현에 함께 든다(부록 L)
 _SCALES = frozenset("십백천만억조")  # 이 글자로만 된 낱말은 숫자가 없어도 수 낱말이다(`10 만 원`)
 _DOUBLE_QUOTES = "“”„‟«»「」『』〝〞＂"
 _SINGLE_QUOTES = "‘’‚‛‹›＇`´"
@@ -124,21 +125,34 @@ def _words(text: str) -> list[_Word]:
     return found
 
 
-def _then(words: list[_Word], at: int) -> frozenset[str] | None:
+def _links(word: _Word) -> bool:
+    """수 옆에서 부호나 범위를 뜻할 수 있는 낱말: 기호만 있는 낱말, 부호 낱말, 범위 낱말."""
+    return word.core in SIGN_WORDS or word.core in RANGE_WORDS or _is_symbol(word.core)
+
+
+def _open(words: list[_Word], at: int, parts: tuple[str, ...]) -> tuple[tuple[str, ...], int, frozenset[str] | None]:
+    """낱말 `at` 에서 닫히지 않고 끝난 모양: (낱말들, 끝 자리, 다음 낱말). 닫히지 않은 낱말 몇 개 안에 범위 기호나 `내지` 가
+    오면 거기까지가 수 표현이다(`10만 원 ~ 20만 원`, `3천만 미국 달러 ~ 5천만 미국 달러` 의 앞값만 옮길 수 없다).
+    그 뒤에도 이어지면 다음 낱말 하나(줄기 포함)를 돌려준다."""
+    seek = at
+    while seek - at < 3 and words[seek].joined:
+        seek += 1
+        if _links(words[seek]):
+            at, parts = seek, (*parts, *(word.core for word in words[at + 1:seek + 1]))
+            break
+        if _is_number(words[seek].core) or _stems(words[seek].core):
+            break
     following = words[at + 1].core if words[at].joined else ""
     stems = _stems(following)
-    return None if not following or "" in stems else frozenset((following, *stems))
+    return parts, words[at].start + len(words[at].core), None if not following or "" in stems else frozenset((following, *stems))
 
 
 def _fronts(words: list[_Word], first: int) -> list[tuple[str, int]]:
     """수 표현 앞에 이어져 그 뜻을 바꿀 수 있는 것: (글자열, 시작 자리)들. 하나뿐이면 주장과 인용구가 그것까지 같아야 한다.
-    부호 낱말이거나 한글이 없는 낱말(통화 부호, `-`, `▼`)은 몇 개가 이어져도 전부 든다(`+ USD 100`, `USD - 100`).
+    부호·범위 낱말이거나 한글이 없는 낱말(통화 부호, `-`, `▼`)은 몇 개가 이어져도 전부 든다(`+ USD 100`, `USD - 100`).
     그 앞의 한글 낱말은 기호가 붙었거나(`영업이익률은- 12.5%`, `-약 12%`) 부호 뒤에 있으면(`마이너스 약 12%`) 함께 든다."""
-    def sign(word: _Word) -> bool:
-        return word.core in SIGN_WORDS or _is_symbol(word.core)
-
     at = first
-    while at and (sign(words[at - 1]) or (words[at - 1].joined and not _has_hangul(words[at - 1].core))):
+    while at and (_links(words[at - 1]) or (words[at - 1].joined and not _has_hangul(words[at - 1].core))):
         at -= 1  # 부호는 문장 부호를 사이에 두어도 든다(`-, 12.5%`). 가릴 수 없으면 닫힌 쪽이다
     run = [word.core for word in words[at:first]]
     if at and words[at - 1].joined:
@@ -150,7 +164,7 @@ def _fronts(words: list[_Word], first: int) -> list[tuple[str, int]]:
             return [(" ".join((before.core[letters:], *run)), before.start + letters)]
         if not before.core[0].isalnum() and before.core[0] not in _BRACKETS:
             return [(" ".join((before.core, *run)), before.start)]
-        if at > 1 and words[at - 2].joined and sign(words[at - 2]):
+        if at > 1 and words[at - 2].joined and _links(words[at - 2]):
             return [(" ".join((words[at - 2].core, before.core, *run)), words[at - 2].start)]
         if not run:  # `ROAS는 300%`: 조사를 뗀 앞 낱말은 써도 되고 안 써도 된다
             return [("", words[first].start), *((stem, before.start) for stem in _stems(before.core) if stem and not _has_hangul(stem))]
@@ -175,10 +189,10 @@ def _group(words: list[_Word], first: int, last: int) -> _Group:
         if unit.joined and final.core[-1].isnumeric():  # 숫자로 끝난 수는 단위가 두 낱말일 수 있다(`10 만 원`, `10 million dollars`)
             more = words[last + 2]
             written += [] if closed or _stems(unit.core) else [more.core]
-            lasts.append(((final.core, unit.core, more.core), more.start + len(more.core), _then(words, last + 2)))
+            lasts.append(_open(words, last + 2, (final.core, unit.core, more.core)))
             lasts += [((final.core, unit.core, stem), more.start + len(stem) if stem else unit_end, None) for stem in _stems(more.core)]
         else:
-            lasts.append(((final.core, unit.core), unit_end, _then(words, last + 1)))
+            lasts.append(_open(words, last + 1, (final.core, unit.core)))
     fronts = _fronts(words, first)
     body = tuple(word.core for word in words[first:last])
     numbers = {form for word in words[first:last + 1] if _is_number(word.core) for form in (word.core, *_stems(word.core))}
