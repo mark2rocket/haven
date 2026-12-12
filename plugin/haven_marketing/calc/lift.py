@@ -288,7 +288,7 @@ _USERS = {"type": "integer", "minimum": 1, "maximum": numbers.MAX_AMOUNT}
 _EVENTS = {"type": "integer", **_COUNT_LIMIT}
 _MONEY = numbers.schema("money", **_COUNT_LIMIT)
 _MONEY_OR_NONE = numbers.schema("money", nullable=True, **_COUNT_LIMIT)
-_DAYS = {"type": ["integer", "null"], "minimum": 1}
+_DAYS = {"type": ["integer", "null"], "minimum": 1, "maximum": numbers.MAX_AMOUNT}
 
 
 def _out(kind: str, nullable: bool = False) -> dict:

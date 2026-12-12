@@ -152,7 +152,12 @@ def _load(context: StepContext) -> dict:
         table = imports.table(context.project, basis["performance"], "performance")
         period = {"date_from": args.get("date_from"), "date_to": args.get("date_to")}
         for channel in channels:
-            row = recalc.observed(table, channel, currency, context.contracts, **period)
+            try:
+                row = recalc.observed(table, channel, currency, context.contracts, **period)
+            except CalcError as error:  # 줄을 더한 값이 수의 한계를 넘는 파일: 추정으로 바꾸지 않고 멈춘다
+                raise StepFailed(f"가져온 성과 {basis['performance']} 의 {channel} 줄로 계산할 수 없다. 기간(date_from, date_to)을 좁히거나"
+                                 " 다른 파일을 가리킨다", [{"field": "/import_evidence_id", "kind": "calc_input", "message": problem}
+                                                  for problem in error.problems]) from error
             for key in mix.RATES:
                 if row is not None and _usable(key, row[key]):
                     known[channel][key] = media_plan.assumption(row[key], "imported", basis["performance"], **period)

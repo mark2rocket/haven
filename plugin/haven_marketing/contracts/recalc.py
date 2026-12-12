@@ -205,7 +205,11 @@ def _check_assumption(data: dict, check, channel: str, key: str, given: dict, ba
             check.fail(f"{base}/evidence_id", given["evidence_id"], "currency_mismatch",
                        f"가져온 파일의 통화({found['table'].get('currency')})가 이 플랜의 통화({data['currency']})와 다르다", [data["currency"]])
             return
-        row = observed(found["table"], channel, data["currency"], check.contracts, date_from=given["date_from"], date_to=given["date_to"])
+        try:
+            row = observed(found["table"], channel, data["currency"], check.contracts, date_from=given["date_from"], date_to=given["date_to"])
+        except calc.CalcError as error:
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "calc_input", f"가져온 줄로 계산할 수 없다: {error}", [])
+            return
         value = None if row is None else row[key]
         if value is None or not numbers.same(value, given["value"]):
             check.fail(f"{base}/value", given["value"], "import_mismatch",
