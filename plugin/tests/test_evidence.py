@@ -40,20 +40,20 @@ def test_a_quote_that_is_in_the_snapshot_matches_after_normalising(quote):
     ("국내 러닝화 시장에서 점유율 21.5%를 기록했다", None, "quote_not_found"),  # 숫자가 다르다
     ("Acme 는 국내 러닝화 시장의 절대 강자로 올라섰다고 한다", None, "quote_not_found"),  # 지어낸 문장
     ("점유율 12.5%", None, "quote_too_short"),
-    ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", "Acme 의 점유율은 15% 다", "number_not_in_quote"),
-    ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", "Acme 의 점유율은 12.5%, 판매량은 1,200,000켤레다", "number_not_in_quote"),
+    ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", "Acme 의 점유율은 15% 다", "numeric_sentence_mismatch"),
+    ("국내 러닝화 시장에서 점유율 12.5%를 기록했다", "Acme 의 점유율은 12.5%, 판매량은 1,200,000켤레다", "numeric_sentence_mismatch"),
 ])
 def test_a_quote_or_a_number_that_is_not_there_does_not_match(quote, claim, kind):
     result = _match(quote, claim)
     assert result["matched"] is False
     assert kind in [item["kind"] for item in result["violations"]]
-    assert all(item["contract"] == "evidence_rules" and item["field"] == "/quote" for item in result["violations"])
+    field = "/claim" if claim else "/quote"
+    assert all(item["contract"] == "evidence_rules" and item["field"] == field for item in result["violations"])
 
 
-def test_a_number_is_compared_whole_not_as_a_piece_of_a_longer_number():
-    quote = "연간 판매량은 1,200,000켤레로"
-    assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200,000켤레다")["matched"] is True
-    assert _match(quote + " “전년보다 8% 늘었다”", "판매량은 1,200켤레다")["numbers_missing"] == ["1200켤레다"]
+def test_a_quote_alone_cannot_cut_a_number():
+    assert not _match("Acme 는 2025년 국내 러닝화 시장에서 점유율 12")["matched"]
+    assert not _match("5%를 기록했다. 연간 판매량은 1,200,000켤레로")["matched"]
 
 
 def test_the_match_rules_come_from_the_contract_and_equal_the_appendix():
@@ -113,7 +113,7 @@ def test_the_level_rises_only_by_a_match_and_by_a_person_confirming(acme):
     missed = store.match_claim("acme", AGENT, evidence_id, "Acme 는 국내 러닝화 시장의 절대 강자로 올라섰다고 한다", None)
     assert missed["matched"] is False and store.get("acme", evidence_id)["level"] == "L1"
 
-    hit = store.match_claim("acme", AGENT, evidence_id, "국내 러닝화 시장에서 점유율 12.5%를 기록했다", "점유율은 12.5% 다")
+    hit = store.match_claim("acme", AGENT, evidence_id, TEXT, TEXT)
     assert hit["matched"] is True and store.get("acme", evidence_id)["level"] == "L2"
     store.match_claim("acme", AGENT, evidence_id, "연간 판매량은 1,200,000켤레로", None)  # 다시 맞아도 줄은 한 번
 

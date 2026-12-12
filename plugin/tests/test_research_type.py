@@ -12,8 +12,8 @@ from haven_marketing.state.workspace import Ctx, Workspace
 AGENT = Ctx(actor="agent", agent="haven-researcher")
 TEXT = ("Acme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다. 연간 판매량은 1,200,000켤레다. "
         "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다.")
-SHARE = "국내 러닝화 시장에서 점유율 12.5%를 기록했다"
-BUYERS = "주요 구매층은 25세에서 34세 사이의 직장인이며"
+SHARE = "Acme 는 2025년 국내 러닝화 시장에서 점유율 12.5%를 기록했다."
+BUYERS = "주요 구매층은 25세에서 34세 사이의 직장인이며 구매의 60%가 모바일 앱에서 일어난다."
 
 
 def page(text: str = TEXT, url: str = "https://example.com/report") -> str:
@@ -55,7 +55,7 @@ def test_ten_facts_whose_quotes_are_not_in_the_snapshot_are_not_saved(acme):
 
     # 한 건만 섞여 있어도 버전 전체가 거부된다.
     with pytest.raises(ContractViolation) as refused:
-        save(research([fact("ok", "점유율은 12.5% 다", SHARE, evidence_id), invented[0]]))
+        save(research([fact("ok", SHARE, SHARE, evidence_id), invented[0]]))
     assert kinds(refused.value) == [("/facts/1/quote", "quote_not_found")]
 
 
@@ -63,14 +63,14 @@ def test_every_saved_fact_rests_on_evidence_at_level_two_or_higher(acme):
     """AC5: 저장된 사실은 전부 L2 이상이다. 스냅샷에 있는 인용구라도 대조를 거치지 않은 증거(L1)로는 저장되지 않는다."""
     evidence_id, other = page(), page(url="https://example.com/buyers")
     with pytest.raises(ContractViolation) as refused:
-        save(research([fact("share", "점유율은 12.5% 다", SHARE, evidence_id)]))
+        save(research([fact("share", SHARE, SHARE, evidence_id)]))
     assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "evidence_level")]
     assert refused.value.violations[0]["allowed"] == ["L2", "L3"]
 
     for quote, target in ((SHARE, evidence_id), (BUYERS, other)):
         assert store.match_claim("acme", AGENT, target, quote, None)["matched"]
     saved = save(research(
-        [fact("share", "점유율은 12.5% 다", SHARE, evidence_id), fact("buyers", "주 구매층은 25세에서 34세 사이의 직장인이다", BUYERS, other)],
+        [fact("share", SHARE, SHARE, evidence_id), fact("buyers", BUYERS, BUYERS, other)],
         inferences=[{"id": "i1", "text": "젊은 직장인을 겨냥한 메시지가 맞다", "fact_ids": ["buyers"]}],
         open_questions=[{"id": "o1", "text": "재구매율은 알 수 없다"}],
     ))
@@ -85,14 +85,14 @@ def test_every_saved_fact_rests_on_evidence_at_level_two_or_higher(acme):
 
 
 @pytest.mark.parametrize(("change", "expected"), [
-    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, "ev_nothing")]), ("/facts/0/evidence_ids/0", "evidence_missing")),
-    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["failed"])]), ("/facts/0/evidence_ids/0", "no_snapshot")),
-    (lambda ids: research([fact("a", "점유율은 15% 다", SHARE, ids["ok"])]), ("/facts/0/quote", "number_not_in_quote")),
+    (lambda ids: research([fact("a", SHARE, SHARE, "ev_nothing")]), ("/facts/0/evidence_ids/0", "evidence_missing")),
+    (lambda ids: research([fact("a", SHARE, SHARE, ids["failed"])]), ("/facts/0/evidence_ids/0", "no_snapshot")),
+    (lambda ids: research([fact("a", "점유율은 15% 다", SHARE, ids["ok"])]), ("/facts/0/text", "numeric_sentence_mismatch")),
     (lambda ids: research([fact("a", "점유율은 12.5% 다", "점유율 12.5%", ids["ok"])]), ("/facts/0/quote", "quote_too_short")),
-    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"], ids["elsewhere"])]), ("/facts/0/quote", "quote_not_found")),
-    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"])],
+    (lambda ids: research([fact("a", SHARE, SHARE, ids["ok"], ids["elsewhere"])]), ("/facts/0/quote", "quote_not_found")),
+    (lambda ids: research([fact("a", SHARE, SHARE, ids["ok"])],
                           inferences=[{"id": "i", "text": "추론", "fact_ids": ["gone"]}]), ("/inferences/0/fact_ids/0", "fact_missing")),
-    (lambda ids: research([fact("a", "점유율은 12.5% 다", SHARE, ids["ok"])],
+    (lambda ids: research([fact("a", SHARE, SHARE, ids["ok"])],
                           open_questions=[{"id": "a", "text": "같은 ID"}]), ("/open_questions/0/id", "duplicate")),
     (lambda ids: research([{"id": "a", "text": "증거 없는 사실", "quote": SHARE, "evidence_ids": []}]), ("/facts/0/evidence_ids", "schema")),
     (lambda ids: research([{"id": "a", "text": "인용구 없는 사실", "evidence_ids": [ids["ok"]]}]), ("/facts/0", "schema")),
@@ -114,7 +114,7 @@ def test_a_fact_resting_on_evidence_changed_after_it_matched_is_not_saved(acme):
     path.write_text(TEXT + " 점유율은 99%라고도 한다.", encoding="utf-8")
 
     with pytest.raises(ContractViolation) as refused:
-        save(research([fact("a", "점유율은 12.5% 다", SHARE, evidence_id)]))
+        save(research([fact("a", SHARE, SHARE, evidence_id)]))
     assert kinds(refused.value) == [("/facts/0/evidence_ids/0", "snapshot_changed")]
     assert versions.list_versions(Workspace("acme")) == []
 
@@ -130,7 +130,7 @@ def test_a_fact_that_cites_no_evidence_is_not_saved(acme):
 def test_checking_a_draft_revalidates_its_evidence(acme):
     eid = page()
     store.match_claim("acme", AGENT, eid, SHARE, None)
-    draft = save(research([fact("a", "점유율은 12.5% 다", SHARE, eid)]))
+    draft = save(research([fact("a", SHARE, SHARE, eid)]))
     (layout.evidence_dir("acme", eid) / "text.txt").write_text(TEXT + " 변경", encoding="utf-8")
     with pytest.raises(ContractViolation) as refused:
         versions.mark_checked(acme, AGENT, draft["artifact_id"], 1)
@@ -141,8 +141,18 @@ def test_checking_a_draft_revalidates_its_evidence(acme):
 def test_wrong_scale_cannot_use_an_already_matched_snapshot(acme):
     quote = "이 회사의 지난 분기 국내 광고비 지출액은 총 3천만 원이었다."
     eid = page(quote)
-    assert store.match_claim("acme", AGENT, eid, quote, "광고비는 3천만 원이었다.")["matched"]
+    assert store.match_claim("acme", AGENT, eid, quote, quote)["matched"]
     with pytest.raises(ContractViolation) as refused:
         save(research([fact("ad", "광고비는 3천억 원이었다.", quote, eid)]))
-    assert kinds(refused.value) == [("/facts/0/quote", "number_not_in_quote")]
+    assert kinds(refused.value) == [("/facts/0/text", "numeric_sentence_mismatch")]
     assert not versions.list_versions(acme)
+
+
+def test_an_already_matched_second_source_cannot_justify_a_fragment(acme):
+    first, second = page(), page("인용이 잘못된 예로 " + SHARE)
+    for eid in (first, second):
+        assert store.match_claim("acme", AGENT, eid, SHARE, None)["matched"]
+    with pytest.raises(ContractViolation) as refused:
+        save(research([fact("share", SHARE, SHARE, first, second)]))
+    assert kinds(refused.value) == [("/facts/0/text", "numeric_sentence_mismatch")]
+    assert second in refused.value.violations[0]["message"]

@@ -186,7 +186,8 @@ def _check_research(data: dict, check: Check) -> None:
                 continue
             for problem in evidence_match({"quote": fact["quote"], "text": found["text"], "claim": fact["text"]},
                                           check.contracts)["violations"]:
-                check.fail(f"{base}/quote", fact["quote"], problem["kind"], f"{problem['message']} (증거 {evidence_id})", [],
+                key = "text" if problem["field"] == "/claim" else "quote"
+                check.fail(f"{base}/{key}", fact[key], problem["kind"], f"{problem['message']} (증거 {evidence_id})", [],
                            "evidence_rules", "/match")
             if order.index(found["level"]) < order.index(FACT_MIN_LEVEL):
                 check.fail(field, evidence_id, "evidence_level", f"증거가 {found['level']} 등급이다. 사실은 {FACT_MIN_LEVEL} 이상이어야 한다",
