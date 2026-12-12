@@ -10,7 +10,6 @@ import re
 from typing import Callable, Mapping
 
 from .. import settings
-from ..roster import Roster
 from ..runner import threads
 from ..state import layout
 from ..state.workspace import Ctx, Workspace
@@ -44,12 +43,16 @@ def render(response_format: Mapping) -> str:
     return "\n".join(lines)
 
 
-def make_section(roster: Roster) -> Callable[[Mapping], str]:
-    """Hermes가 새 세션마다 부르는 섹션 함수. Haven 프로필이 아니면 빈 글을 준다."""
-    by_profile = {agent.profile: agent.id for agent in roster.agents}
+def make_section(agent_of: Callable[[str], str | None]) -> Callable[[Mapping], str]:
+    """Hermes가 새 세션마다 부르는 섹션 함수. Haven 프로필이 아니면 빈 글을 준다.
+    agent_of(프로필 이름): 그 프로필의 에이전트 ID. 세션마다 묻는다(나중에 더한 에이전트도 같은 형식을 받는다)."""
 
     def section(context: Mapping) -> str:
-        agent = by_profile.get(str(context.get("profile_name") or ""))
+        try:
+            agent = agent_of(str(context.get("profile_name") or ""))
+        except Exception:  # 로스터를 읽지 못해도 세션은 떠야 한다
+            log.exception("로스터를 읽지 못했다")
+            return render(settings.DEFAULT_RESPONSE_FORMAT)
         if agent is None:
             return ""
         try:
@@ -75,7 +78,7 @@ def broken_citations(text: str, project: str) -> list[str]:
     return broken
 
 
-def make_citation_check(active_profile: Callable[[], str], haven_profiles: frozenset[str]) -> Callable[..., None]:
+def make_citation_check(active_profile: Callable[[], str], standing: Callable[[str], str | None]) -> Callable[..., None]:
     """`post_llm_call` 훅: 답변의 칩을 검사하고 깨진 출처를 그 세션이 이어진 프로젝트의 로그에 남긴다."""
 
     def on_post_llm_call(session_id: str | None = None, assistant_response: str | None = None, **_context) -> None:
@@ -83,7 +86,7 @@ def make_citation_check(active_profile: Callable[[], str], haven_profiles: froze
             if not assistant_response or not CHIP.search(assistant_response):
                 return
             profile = active_profile()
-            project = threads.project_of(session_id) if profile in haven_profiles else None
+            project = threads.project_of(session_id) if standing(profile) is not None else None
             if project is None:
                 return
             broken = broken_citations(assistant_response, project)

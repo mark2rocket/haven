@@ -11,6 +11,7 @@ import shutil
 
 from .. import enums
 from ..contracts import artifact_types, store
+from ..evidence import store as evidence_store
 from . import artifacts, hashing, layout, machine
 from .atomic import sync_dir, write_durable
 from .workspace import Ctx, StateError, Workspace, new_id
@@ -76,7 +77,8 @@ def save_draft(
         # 계약은 잠금 안에서 읽는다: 검사한 계약과 저장 사이에 계약이 바뀌는 틈이 없다.
         contracts = store.load(workspace.project)
         data = {**data, "contract_versions": contracts.versions()}
-        vocab_refs = artifact_types.check(artifact_type, data, contracts)
+        vocab_refs = artifact_types.check(
+            artifact_type, data, contracts, evidence=lambda evidence_id: evidence_store.for_check(tx.db, tx.project, evidence_id))
         _check_attachments(data, attachments)
         number_scales = hashing.scale_schema(artifact_types.schema_for(artifact_type, contracts))
         content_hash = hashing.json_hash(data, number_scales)
@@ -127,6 +129,10 @@ def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int)
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
     with workspace.write(ctx) as tx:
         artifact, _ = artifacts.require(tx.db, tx.project, artifact_id, version)
+        if artifact["type"] == "research":
+            data = artifacts.read_data(tx.project, artifact["type"], artifact_id, version)
+            artifact_types.check("research", data, store.load(tx.project),
+                                 evidence=lambda eid: evidence_store.for_check(tx.db, tx.project, eid))
         machine.move_version(tx, artifact_id, version, "checks_passed")
         if not enums.is_gate_type(artifact["type"]):
             machine.effective_changed(tx, artifact_id)

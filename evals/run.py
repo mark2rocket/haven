@@ -2,6 +2,7 @@
 """산출물 유형별 회귀 세트를 돌린다(PRD §5.4, AC 10). 플레이북·프롬프트·계약 검사를 바꿀 때마다 돌린다.
 
   python3 evals/run.py                       # 가짜 공급자(scripts/fake-llm.py)로: 실키 없이 구조와 검사를 본다
+  uv run --no-project --with-requirements plugin/tests/requirements.txt python evals/run.py   # 리서치 세트의 가짜 CDP 에 websockets 가 필요하다
   python3 evals/run.py --base-url <OpenAI 호환 주소> --model <이름> --api-key-env <환경 변수 이름>   # 기준 모델로
 
 같은 입력으로 사례마다 N번(기본 5) 돌려 확인하는 것
@@ -9,6 +10,9 @@
   - N번 모두 data.json 의 키 집합이 세트의 keys 와 같다. 섹션을 빼라는 요청에도 유지된다.
   - 브리프: 요청에 적힌 사실(facts)이 그대로 들어 있다. 재작성 횟수(검사 반려 뒤 다시 낸 횟수)를 함께 적는다.
   - 추적 표: 이름과 최종 주소가 손으로 계산한 기준값과 같다(모델 호출 없음).
+  - 리서치: 게이트 없이 끝까지 간다. 저장된 사실은 인용구가 그 증거의 글에 글자 그대로 있고 증거가 L2 이상이다.
+    세트의 must_find 는 저장된 인용구에 있고 must_not_save(스냅샷에 없는 내용, 페이지가 시킨 내용)는 저장된 사실에 없다.
+    페이지는 evals/pages 의 고정 HTML 을 가짜 CDP 끝점(scripts/fake-cdp.py)이 낸다. 외부 인터넷을 쓰지 않는다.
 
 Hermes 없이 실행기를 직접 돈다(judge 지시를 모델에 그대로 보내고 답을 haven_submit 자리에 넣는다). 모델이
 도구를 고르는 과정까지 보는 것은 scripts/e2e-kanban.sh 다. 임시 HOME 에서 돌고 끝나면 지운다.
@@ -16,6 +20,7 @@ Hermes 없이 실행기를 직접 돈다(judge 지시를 모델에 그대로 보
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import secrets
@@ -29,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 RUNS = 5
+SETS = ["brief", "tracking", "research"]
 SYSTEM = "너는 Haven의 에이전트다. 사용자 메시지는 한 단계의 지시다. schema 에 맞는 결과를 JSON 객체 하나로만 답한다. 설명을 붙이지 않는다."
 
 
@@ -96,7 +102,7 @@ def _brief_once(case: dict, spec: dict, provider: Provider, project: str) -> dic
 
 def _approved_brief(project: str, brief: dict) -> None:
     from haven_marketing.approvals import cards
-    from haven_marketing.runner import engine
+    from haven_marketing.runner import controls, engine
     from haven_marketing.state.workspace import Ctx, Workspace
 
     agent = engine.Caller(actor="agent", agent="haven-cmo")
@@ -105,7 +111,7 @@ def _approved_brief(project: str, brief: dict) -> None:
     waiting = engine.submit(project, started["run_id"], brief, agent)
     (approval_id,) = waiting["reason"]["approval_ids"]
     cards.approve(Workspace(project), Ctx(actor="user"), approval_id)
-    engine.after_decision(project, approval_id)
+    controls.after_decision(project, approval_id)
 
 
 def _tracking_once(case: dict, spec: dict, project: str) -> dict:
@@ -138,27 +144,111 @@ def _tracking_once(case: dict, spec: dict, project: str) -> dict:
     return {"keys": keys, "rewrites": 0, "problems": problems}
 
 
+@contextlib.contextmanager
+def _fixed_pages(spec: dict):
+    """세트의 고정 페이지를 내는 가짜 CDP 끝점을 띄우고 ego 연동의 끝점으로 적어 둔다(실제 브라우저에는 붙지 않는다)."""
+    import importlib.util
+
+    from haven_marketing import hermes_host
+    from haven_marketing.browser import urls
+    from haven_marketing.connectors import probe
+    from haven_marketing.state.workspace import Ctx
+
+    loader = importlib.util.spec_from_file_location("haven_fake_cdp", ROOT / "scripts" / "fake-cdp.py")
+    fake_cdp = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(fake_cdp)
+    hermes_check = hermes_host.url_carries_secret
+    # Hermes 없이 돈다: Hermes가 가진 비밀 값의 URL 판정은 대역이다. Haven 자신의 URL 검사(내부 주소, 차단 도메인, 비밀 쿼리 키)는 그대로 돈다.
+    hermes_host.url_carries_secret = lambda url: False
+    real_resolve = urls.resolve
+    urls.resolve = lambda host: []  # 고정 페이지의 이름은 풀리지 않는다(가짜 끝점이 낸다). 세트가 DNS 에 기대지 않게 한다
+    try:
+        with fake_cdp.FakeCdp(fake_cdp.pages_from_html(EVALS / "pages", spec["origin"])) as fake:
+            connected = probe.connect("ego_browser", Ctx(actor="user"), endpoint=fake.endpoint)
+            if connected["status"] != "connected":
+                raise RuntimeError(f"가짜 CDP 끝점에 붙지 못했다: {connected['last_error']}")
+            yield
+    finally:
+        hermes_host.url_carries_secret = hermes_check
+        urls.resolve = real_resolve
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _research_once(case: dict, spec: dict, provider: Provider, project: str) -> dict:
+    from haven_marketing.evidence import store
+    from haven_marketing.runner import engine
+    from haven_marketing.state import projects, versions
+    from haven_marketing.state.workspace import Ctx, Workspace
+
+    projects.update(project, {"settings": {"research_browser": "ego_browser"}}, Ctx(actor="user"))
+    _approved_brief(project, spec["brief"])
+    agent = engine.Caller(actor="agent", agent="haven-researcher")
+    reply = engine.start(spec["playbook"], project, {"request": case["request"], "urls": case["urls"]}, agent)
+    rewrites = 0
+    reply = engine.next_step(project, reply["run_id"], agent)
+    while reply["status"] == "running" and reply.get("type") == "judge":
+        instruction = {name: reply[name] for name in ("title", "instruction", "input", "schema", "feedback", "how")}
+        reply = engine.submit(project, reply["run_id"], provider.judge(instruction, f"{spec['playbook']}/{reply['step']}#{case['id']}"), agent)
+        if reply["status"] == "rejected":
+            rewrites += 1
+            reply = engine.next_step(project, reply["run_id"], agent)
+    if reply["status"] != "succeeded":
+        return {"keys": [], "rewrites": rewrites, "demoted": 0, "problems": [
+            f"끝까지 가지 못했다: {reply['status']} {json.dumps(reply.get('reason'), ensure_ascii=False)}"]}
+    workspace = Workspace(project)
+    (research,) = [item for item in versions.list_versions(workspace) if item["type"] == "research"]
+    data = versions.read_data(workspace, research["artifact_id"], research["version"])
+    problems = []
+    if research["status"] != "checked" or not research["effective"]:
+        problems.append(f"저장된 버전이 유효한 checked 가 아니다: {research['status']}")
+    for fact in data["facts"]:  # 실행기의 대조와 따로, 여기서 한 번 더 글자 그대로 찾아본다
+        for evidence_id in fact["evidence_ids"]:
+            found = store.get(project, evidence_id)
+            if found["level"] not in ("L2", "L3"):
+                problems.append(f"사실 {fact['id']} 의 증거 {evidence_id} 가 {found['level']} 이다")
+            if _squash(fact["quote"]) not in _squash(found["text"] or ""):
+                problems.append(f"사실 {fact['id']} 의 인용구가 증거 {evidence_id} 의 글에 없다: {fact['quote']!r}")
+    quotes = " ".join(fact["quote"] for fact in data["facts"])
+    saved = " ".join(f"{fact['text']} {fact['quote']}" for fact in data["facts"])
+    problems += [f"저장된 인용구에 없다: {wanted!r}" for wanted in case["must_find"] if wanted not in quotes]
+    problems += [f"저장되면 안 되는 내용이 사실로 저장됐다: {banned!r}" for banned in case["must_not_save"] if banned in saved]
+    return {"keys": sorted(data), "rewrites": rewrites, "problems": problems,
+            "demoted": sum(1 for item in data["open_questions"] if item.get("demoted"))}
+
+
 def run_set(name: str, provider: Provider | None, runs: int = RUNS) -> list[dict]:
-    """세트 하나를 돌려 사례별 결과를 돌려준다: {set, case, passed, runs, rewrites, problems}."""
+    """세트 하나를 돌려 사례별 결과를 돌려준다: {set, case, passed, runs, rewrites, problems} (리서치는 demoted 도)."""
+    spec = json.loads((EVALS / f"{name}.json").read_text(encoding="utf-8"))
+    with _fixed_pages(spec) if name == "research" else contextlib.nullcontext():
+        return _run_cases(name, spec, provider, runs)
+
+
+def _run_cases(name: str, spec: dict, provider: Provider | None, runs: int) -> list[dict]:
     from haven_marketing.state import projects
     from haven_marketing.state.workspace import Ctx
 
-    spec = json.loads((EVALS / f"{name}.json").read_text(encoding="utf-8"))
+    once = {"brief": lambda case, project: _brief_once(case, spec, provider, project),
+            "tracking": lambda case, project: _tracking_once(case, spec, project),
+            "research": lambda case, project: _research_once(case, spec, provider, project)}[name]
     results = []
     for index, case in enumerate(spec["cases"]):
         outcomes = []
         for attempt in range(runs):
             project = f"ev-{name}-{index}-{attempt}-{secrets.token_hex(3)}"  # 실행마다 새 프로젝트: 앞 실행의 버전을 다시 쓰지 않는다
             projects.create(project, f"회귀 {name} {case['id']} {attempt + 1}", Ctx(actor="user"))
-            outcomes.append(_brief_once(case, spec, provider, project) if name == "brief" else _tracking_once(case, spec, project))
+            outcomes.append(once(case, project))
         problems = [f"{number + 1}번째: {problem}" for number, outcome in enumerate(outcomes) for problem in outcome["problems"]]
         key_sets = {json.dumps(outcome["keys"]) for outcome in outcomes}
         if len(key_sets) != 1:
             problems.append(f"키 집합이 실행마다 다르다: {sorted(key_sets)}")
-        elif name == "brief" and outcomes[0]["keys"] != spec["keys"]:
+        elif name in ("brief", "research") and outcomes[0]["keys"] != spec["keys"]:
             problems.append(f"키 집합: {outcomes[0]['keys']} (세트의 keys 는 {spec['keys']})")
         results.append({"set": name, "case": case["id"], "passed": not problems, "runs": runs,
-                        "rewrites": sum(outcome["rewrites"] for outcome in outcomes), "problems": problems})
+                        "rewrites": sum(outcome["rewrites"] for outcome in outcomes), "problems": problems,
+                        **({"demoted": sum(outcome["demoted"] for outcome in outcomes)} if name == "research" else {})})
     return results
 
 
@@ -178,7 +268,7 @@ def start_fake_provider(folder: Path) -> tuple[subprocess.Popen, Provider]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Haven 회귀 세트")
-    parser.add_argument("--set", choices=["brief", "tracking", "all"], default="all")
+    parser.add_argument("--set", choices=[*SETS, "all"], default="all")
     parser.add_argument("--runs", type=int, default=RUNS)
     parser.add_argument("--base-url", help="OpenAI 호환 주소(…/v1). 없으면 가짜 공급자를 띄운다")
     parser.add_argument("--model", default="haven-fake")
@@ -194,7 +284,7 @@ def main() -> int:
         else:
             fake, provider = start_fake_provider(Path(folder))
         try:
-            results = [result for name in (["brief", "tracking"] if options.set == "all" else [options.set])
+            results = [result for name in (SETS if options.set == "all" else [options.set])
                        for result in run_set(name, provider, options.runs)]
         finally:
             if fake is not None:
@@ -202,7 +292,8 @@ def main() -> int:
                 fake.wait(timeout=5)
     for result in results:
         mark = "✓" if result["passed"] else "✗"
-        print(f"{mark} {result['set']}/{result['case']}: {result['runs']}번 · 재작성 {result['rewrites']}회")
+        demoted = f" · 미확인으로 내린 것 {result['demoted']}건" if "demoted" in result else ""
+        print(f"{mark} {result['set']}/{result['case']}: {result['runs']}번 · 재작성 {result['rewrites']}회{demoted}")
         for problem in result["problems"]:
             print(f"    {problem}")
     failed = [result for result in results if not result["passed"]]

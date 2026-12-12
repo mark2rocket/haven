@@ -32,9 +32,9 @@ class Calculator:
 
 
 def _registry() -> dict[str, Calculator]:
-    from . import naming, utm
+    from . import evidence, naming, utm
 
-    return {calculator.id: calculator for calculator in (*naming.CALCULATORS, *utm.CALCULATORS)}
+    return {calculator.id: calculator for calculator in (*naming.CALCULATORS, *utm.CALCULATORS, *evidence.CALCULATORS)}
 
 
 def catalog() -> list[dict]:

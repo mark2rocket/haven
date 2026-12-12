@@ -13,7 +13,7 @@ export UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
 
 home="$("$root/scripts/new-home.sh")"
-trap 'rm -rf "${home:?}"' EXIT
+trap '"$root/scripts/remove-temp.sh" "$home"' EXIT
 
 echo "== 플러그인 단위 테스트 (pytest)"
 HOME="$home" uv run --no-project --python 3.14 --with-requirements "$root/plugin/tests/requirements.txt" \
@@ -35,5 +35,13 @@ echo "== UI 단위·흐름 검사, 타입 검사, 배포 번들"
 echo "== 셸 스크립트 문법"
 for script in "$root"/scripts/*.sh; do
     bash -n "$script"
+done
+echo "== 임시 경로 지우기는 임시 경로만 받는다"
+# 있어서는 안 되는 경로만 넣는다: 검사가 틀려도 지워질 것이 없다.
+for refused in "/nonexistent-haven-check/home" "/private/tmp/nonexistent-haven-check" "$home/../nonexistent-haven-check" ""; do
+    if "$root/scripts/remove-temp.sh" "$refused" 2>/dev/null; then
+        echo "remove-temp.sh 가 임시 경로가 아닌 것을 받았다: $refused" >&2
+        exit 1
+    fi
 done
 echo "check: 통과"

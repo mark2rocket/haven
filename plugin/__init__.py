@@ -18,7 +18,8 @@ log = logging.getLogger("haven_marketing")
 
 
 def register(ctx) -> None:
-    from haven_marketing import BLOCKED_TOOLS, GUARDED_TOOLSETS, KANBAN_TERMINAL_TOOLS, cli, compat, hermes_host
+    from haven_marketing import ALLOWED_HERMES_TOOLS, HAVEN_TOOLS, KANBAN_TERMINAL_TOOLS, OWN_CARD_TOOLS, agents, cli, compat
+    from haven_marketing import hermes_host
     from haven_marketing.hooks import answer_format
     from haven_marketing.hooks.tool_guard import make_tool_guard
     from haven_marketing.roster import load_roster
@@ -37,11 +38,16 @@ def register(ctx) -> None:
         log.warning("haven-marketing 을 올리지 않는다: %s (`hermes haven doctor` 로 확인)", "; ".join(problems))
         return
 
-    roster = load_roster()
-
-    def haven_run_task() -> bool:
+    def cannot_close_card() -> bool:
         task_id = hermes_host.kanban_worker_task()
-        return task_id is not None and engine.find_by_task(task_id) is not None
+        try:
+            if not task_id or engine.find_by_task(task_id) is not None:
+                return True
+            card = hermes_host.KanbanBoard().card_status(task_id)
+        except Exception:
+            log.exception("현재 맡은 카드를 확인할 수 없어 종료 도구를 막는다")
+            return True
+        return not card or card["status"] != "running" or card.get("assignee") != hermes_host.active_profile()
 
     def log_denied(tool_name: str, profile: str, session_id: str | None) -> None:
         """거부를 그 세션이 이어진 프로젝트의 로그에 남긴다(부록 J의 tool.denied). 프로젝트를 모르면 남길 곳이 없다."""
@@ -52,14 +58,22 @@ def register(ctx) -> None:
             with Workspace(project).write(Ctx(actor="agent", agent=profile, run_id=found[1]["id"] if found else None)) as tx:
                 tx.emit("tool.denied", {"kind": "tool", "id": tool_name}, result="refused", detail={"session_id": session_id})
 
-    ctx.register_hook(
-        "pre_tool_call",
-        make_tool_guard(
-            hermes_host.active_profile, roster.profile_names(),
-            hermes_host.tool_names(GUARDED_TOOLSETS) | frozenset(BLOCKED_TOOLS),
-            kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), haven_run_task=haven_run_task, on_denied=log_denied,
-        ),
+    guard = make_tool_guard(
+        hermes_host.active_profile, agents.standing,
+        frozenset((*HAVEN_TOOLS, *ALLOWED_HERMES_TOOLS)),
+        kanban_terminal_tools=frozenset(KANBAN_TERMINAL_TOOLS), cannot_close_card=cannot_close_card, on_denied=log_denied,
+        own_card_tools=frozenset(OWN_CARD_TOOLS), own_card=hermes_host.kanban_worker_task,
     )
-    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, roster.profile_names()))
-    ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(roster))
+
+    # 등록 중 예외가 밖으로 나가면 Hermes가 이미 등록한 훅도 버린다.
+    ctx.register_hook("pre_tool_call", guard)
+    try:
+        roster = load_roster()
+        agents.read_standing()
+    except Exception:
+        log.exception("로스터나 설치 기록을 읽을 수 없어 도구 차단만 유지한다")
+        return
+    ctx.register_hook("on_session_start", lambda session_id=None, **_context: threads.note_session(session_id))
+    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, agents.standing))
+    ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(lambda profile: load_roster().id_of(profile)))
     agent_tools.register(ctx, roster)

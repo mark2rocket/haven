@@ -8,12 +8,15 @@ import csv
 import html
 import io
 
+from .calc.evidence import literal_text
 from .contracts import rules
+from .evidence import store as evidence
 from .state import layout, versions
 from .state.atomic import atomic_write
 from .state.workspace import Ctx, StateError, Workspace
 
 FORMATS = ("csv", "html")
+WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
 _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
@@ -46,6 +49,27 @@ def _csv(artifact_type: str, data: dict) -> bytes:
     writer.writerow(columns)
     writer.writerows([[_cell(value) for value in row] for row in rows])
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
+
+
+def without_sensitive(project: str, data):
+    """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
+    sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
+
+    def clean(value):
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        cleaned = {key: clean(item) for key, item in value.items()}
+        cited = value.get("evidence_ids")
+        if "quote" in value and isinstance(cited, list) and sensitive.intersection(item for item in cited if isinstance(item, str)):
+            cleaned["quote"] = WITHHELD_QUOTE
+            text, quote = value.get("text"), value["quote"]
+            if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
+                cleaned["text"] = WITHHELD_QUOTE
+        return cleaned
+
+    return clean(data) if sensitive else data
 
 
 def _html_value(value: object) -> str:
@@ -83,7 +107,7 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
         raise StateError(f"없는 내보내기 형식: {format} (쓸 수 있는 것: {', '.join(FORMATS)})")
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
-    data = versions.read_data(workspace, artifact_id, found["version"])
+    data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]))
     content = _csv(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

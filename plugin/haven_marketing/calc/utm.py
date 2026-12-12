@@ -1,6 +1,8 @@
 """`utm.build`, `utm.lint` (부록 L): UTM 생성과 인코딩·중복·쿼리 충돌·미등록 값 검사."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from urllib.parse import quote
 
 from ..contracts import artifact_types, rules
@@ -16,12 +18,17 @@ _ITEM = {
 _ROW = {**_ITEM, "required": [*_ITEM["required"], "final_url"], "properties": {**_ITEM["properties"], "final_url": _VALUE}}
 
 
+_ENCODED = re.compile(r"(%[0-9A-Fa-f]{2})")
+
+
 def encode(value: str, utm: dict) -> str:
-    """사람이 쓴 값을 계약의 인코딩 규칙대로 바꾼다: 앞뒤 공백 제거, 소문자(규칙이 lower 일 때), 공백은 정한 글자로, 나머지는 퍼센트 인코딩."""
-    text = " ".join(value.split())
+    """사람이 쓴 값을 계약의 인코딩 규칙대로 바꾼다: NFC, 앞뒤 공백 제거, 소문자(규칙이 lower 일 때), 공백은 정한 글자로,
+    나머지는 퍼센트 인코딩. 이미 인코딩된 `%XX` 는 그대로 둔다(두 번 돌려도 값이 같다)."""
+    text = unicodedata.normalize("NFC", " ".join(value.split()))
     if utm["encoding"]["case"] == "lower":
         text = text.lower()
-    return quote(text.replace(" ", utm["encoding"]["space"]), safe="-._~")
+    parts = _ENCODED.split(text.replace(" ", utm["encoding"]["space"]))
+    return "".join(part.upper() if _ENCODED.fullmatch(part) else quote(part, safe="-._~") for part in parts)
 
 
 def build(payload: dict, contracts: ContractSet) -> dict:

@@ -30,6 +30,7 @@ ANCHORS = {
     "evidence_source_type": r"`source_type\(([^)]*)\)`",
     "evidence_via": r"`via\(([^)]*)\)`",
     "evidence_level": r"- \*\*Evidence\*\*:[^\n]*`level\(([^)]*)\)`",
+    "evidence_event": r"\*\*증거 사건 Enum \(전부\)\*\*: `([^`]+)`",
     "assumption_source": r"- \*\*Assumption\*\*[^\n]*`source\(([^)]*)\)`",
     "inbox_tag": r"`tag\(([^)]*)\)`",
     "connector_kind": r"- \*\*Connector\*\*:[^\n]*`kind\(([^)]*)\)`",
@@ -131,7 +132,7 @@ def test_index_tables_carry_the_appendix_fields(home):
     try:
         for entity, table in (("Project", "project"), ("Artifact", "artifact"), ("ArtifactVersion", "artifact_version"),
                               ("Approval", "approval"), ("ThreadLink", "thread_link"), ("Run", "run"),
-                              ("StepResult", "step_result"), ("TaskExtra", "task_extra")):
+                              ("StepResult", "step_result"), ("TaskExtra", "task_extra"), ("Evidence", "evidence")):
             line = re.search(rf"- \*\*{entity}\*\*: ([^\n]*)", model).group(1)
             documented = {re.match(r"\w+", item).group(0) for item in re.findall(r"`([^`]+)`", line) if "→" not in item}
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}

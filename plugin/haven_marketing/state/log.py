@@ -34,6 +34,11 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def secret_param(key: str) -> bool:
+    """URL 쿼리의 그 키가 비밀 값을 뜻하는가(access_token, api_key, code, sig …). 로그 가림과 리서치 URL 관문이 같이 쓴다."""
+    return bool(_SECRET_KEY.search(key) or _SECRET_PARAM.match(key))
+
+
 def _mask_url(match: re.Match) -> str:
     text = match.group(0)
     try:
@@ -49,7 +54,7 @@ def _mask_url(match: re.Match) -> str:
         query = parts.query
     else:
         query = "&".join(
-            f"{quote(key, safe='')}={MASK if _SECRET_KEY.search(key) or _SECRET_PARAM.match(key) else quote(value, safe='')}"
+            f"{quote(key, safe='')}={MASK if secret_param(key) else quote(value, safe='')}"
             for key, value in pairs
         )
     return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))

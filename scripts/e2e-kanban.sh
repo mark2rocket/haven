@@ -196,6 +196,7 @@ wait_for 15 "취소된 실행의 카드 done" card_is "$skip_card" done
 
 say "6. 모델이 금지 도구를 불러도 실행되지 않는다"
 for call in 'skill_manage {"action": "create", "name": "x", "content": "y"}' 'delegate_task {"goal": "x"}' 'terminal {"command": "echo haven"}'; do
+    require_gateway
     hermes -p haven-cmo chat -q "HAVEN_CALL $call" --oneshot -Q >/dev/null || true
 done
 # 앱 채팅 세션에는 Hermes가 데스크톱 도구(desktop_ui)를 프로필 설정과 무관하게 넣는다. 보이지만 호출은 거부된다.
@@ -286,6 +287,16 @@ print("앱 채팅 세션에 보인 도구 전체:", ", ".join(sorted(seen["app"]
 PY
 
 say "8. 이벤트 스트림: 로그의 줄이 그대로 나갔다"
+# 스트림은 로그를 따라 읽어 보낸다(최대 1초 늦다). 마지막 줄까지 받은 뒤에 끊고 전부 대조한다.
+stream_caught_up() {
+    python3 - "$events" "$HAVEN_HOME/workspaces/$project/state_log.jsonl" "$project" <<'PY'
+import json, sys
+received = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+mine = [event for event in received if event["type"] != "inbox.changed" and event["project_id"] == sys.argv[3]]
+sys.exit(0 if len(mine) >= sum(1 for _ in open(sys.argv[2], encoding="utf-8")) else 1)
+PY
+}
+wait_for 15 "이벤트 스트림이 로그의 마지막 줄까지 보냄" stream_caught_up
 kill "$events_pid" 2>/dev/null || true
 events_pid=""
 python3 - "$events" "$HAVEN_HOME/workspaces/$project/state_log.jsonl" "$project" <<'PY'
@@ -294,11 +305,12 @@ received = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if 
 written = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8")]
 assert all(set(event) == {"type", "project_id", "ts", "payload"} for event in received)
 mine = [event["payload"] for event in received if event["type"] != "inbox.changed" and event["project_id"] == sys.argv[3]]
-assert mine == written[:len(mine)] and len(mine) >= len(written) - 5, (len(mine), len(written))
+assert mine == written, (len(mine), len(written))
 types = {event["type"] for event in received}
 assert {"project.created", "run.updated", "step.updated", "artifact.version_created", "approval.created", "approval.resolved",
         "task.linked", "thread.linked", "tool.denied", "citation.broken", "inbox.changed"} <= types, sorted(types)
-print("이벤트 %d개 · 로그 %d줄과 순서·내용이 같다 · 종류 %d가지" % (len(received), len(mine), len(types)))
+print("받은 이벤트 %d개(파생 이벤트와 다른 프로젝트 포함) · 이 프로젝트의 로그 %d줄 전부와 순서·내용이 같다 · 종류 %d가지"
+      % (len(received), len(written), len(types)))
 PY
 
 say "정리"

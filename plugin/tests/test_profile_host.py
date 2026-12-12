@@ -93,3 +93,48 @@ def test_a_delete_that_left_the_profile_in_place_is_an_error(cli, monkeypatch):
     with pytest.raises(RuntimeError, match="delete haven-cmo --yes 실패: Error: busy"):
         host.delete_profile("haven-cmo")
     assert host.profile_exists("haven-cmo")
+
+
+# ---- 새 프로필에 차단 훅이 실렸는지 ----
+
+HOOKED = {"reloaded": True, "plugins": ["haven-marketing"],
+          "activations": [{"name": "haven-marketing", "key": "haven-marketing", "activated_now": {"hooks": ["pre_tool_call"]}}]}
+
+
+@pytest.mark.parametrize("settled, answer, reached, ready", [
+    (True, HOOKED, True, True),
+    (True, None, False, True),  # 떠 있는 게이트웨이가 없다: 다음에 뜰 때 프로필 설정대로 싣는다
+    (False, HOOKED, True, False),  # Hermes 가 기본 플러그인을 아직 깔고 있다(깔 때마다 다시 싣는다)
+    (True, None, True, False),  # 게이트웨이는 있는데 답이 없다
+    (True, {"reloaded": False, "error": "home is not served by this gateway"}, True, False),
+    (True, {"reloaded": True, "plugins": ["haven-marketing"], "activations": []}, True, False),
+    (True, {**HOOKED, "activations": [{"name": "haven-marketing", "activated_now": {"hooks": ["on_session_start"]}}]}, True, False),
+    (True, {**HOOKED, "activations": [{"name": "another", "activated_now": {"hooks": ["pre_tool_call"]}}]}, True, False),
+])
+def test_the_guard_is_confirmed_only_by_a_gateway_that_loaded_the_haven_hook(settled, answer, reached, ready):
+    assert (hermes_host.guard_verdict(settled, answer, reached) is None) is ready
+
+
+def test_the_profile_host_waits_out_hermes_installer_and_asks_the_gateway_to_reload_that_profile(tmp_path, monkeypatch):
+    calls = []
+    answers = [({"reloaded": False, "error": "home is not served by this gateway"}, True), (HOOKED, True)]
+
+    def wait_out_other_pass(wait):
+        calls.append(("wait", wait))
+        return True
+
+    def query_gateway_control_checked(home, verb, *, params, timeout):
+        calls.append((verb, home, params))
+        return answers.pop(0)
+
+    monkeypatch.setattr(hermes_host, "guard_surface", lambda: (wait_out_other_pass, query_gateway_control_checked))
+    monkeypatch.setattr(hermes_host.time, "sleep", lambda seconds: None)
+
+    host = hermes_host.ProfileHost(tmp_path)
+    assert host.plugins_settled() is True
+    assert host.guard_reason("haven-analyst") is None
+
+    home = {"home": str(tmp_path / "profiles" / "haven-analyst")}
+    # 훅 확인은 Haven 잠금 안에서 하므로 설치를 기다리지 않는다(기다리기는 plugins_settled 가 따로 한다).
+    assert calls == [("wait", hermes_host.GUARD_SETTLE_SECONDS), ("wait", 0),
+                     ("reload-plugins", tmp_path, home), ("reload-plugins", tmp_path, home)]

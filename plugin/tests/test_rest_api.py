@@ -1,16 +1,13 @@
 """REST·이벤트(부록 F): 화면이 쓰는 경로가 부록의 표와 같고, 한 줄기(프로젝트 → 브리프 → 추적 표 → 승인 → 내보내기)가 이 경로만으로 돈다."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 from pathlib import Path
 
 import pytest
 from appendix import section, table_rows
-from conftest import approved_brief, brief_data, read_log
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from conftest import BASE, DASHBOARD, approved_brief, brief_data, read_log
 from starlette.websockets import WebSocketDisconnect
 
 from haven_marketing import enums, hermes_host, playbooks
@@ -19,8 +16,6 @@ from haven_marketing.runner import engine
 from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx
 
-DASHBOARD = Path(__file__).resolve().parent.parent / "dashboard"
-BASE = "/api/plugins/haven-marketing"
 DRAFT = {key: value for key, value in brief_data().items() if key not in ("schema_version", "playbook_version")}
 ITEMS = [
     {"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"},
@@ -29,44 +24,30 @@ ITEMS = [
 ]
 
 
-@pytest.fixture
-def module(hermes, board, monkeypatch):
-    spec = importlib.util.spec_from_file_location("haven_dashboard_api_under_test", DASHBOARD / "plugin_api.py")
-    loaded = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loaded)
-    monkeypatch.setattr(loaded, "EVENT_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(loaded, "_board", lambda: board)
-    return loaded
-
-
-@pytest.fixture
-def api(module):
-    app = FastAPI()
-    app.include_router(module.router, prefix=BASE)  # Hermes가 올리는 자리
-
-    class Client:
-        raw = TestClient(app)
-
-        def __getattr__(self, method):
-            def call(path, body=None, *, status=200, **params):
-                response = getattr(self.raw, method)(BASE + path, **({"json": body} if body is not None else {}), params=params or None)
-                assert response.status_code == status, (response.status_code, response.text)
-                return response.json() if response.headers["content-type"].startswith("application/json") else response
-            return call
-
-    return Client()
-
-
 # ---- 부록과 코드 ----
 
 
+def _route_tables() -> list[str]:
+    """부록 F의 경로 표 둘: M1 이 낸 것과 M2 가 더한 것."""
+    after_m1 = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1]
+    m1, m2 = after_m1.split("**M2 경로와 페이로드**")
+    return [m1, m2.split("\n\n칸반과 채팅 스트림")[0]]
+
+
+def _documented_rows() -> dict[tuple[str, str], str]:
+    """(메서드, 경로) → 응답 칸."""
+    rows = {}
+    for table in _route_tables():
+        for row in table_rows(table):
+            method, path = row[0].strip("`").split(" ", 1)
+            key = (method, re.sub(r"\{[^}]+\}", "{}", path))
+            assert key not in rows, f"두 번 적힌 경로: {key}"
+            rows[key] = row[2]
+    return rows
+
+
 def _documented_routes() -> set[tuple[str, str]]:
-    table = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1].split("\n\n칸반과 채팅 스트림")[0]
-    routes = set()
-    for row in table_rows(table):
-        method, path = row[0].strip("`").split(" ", 1)
-        routes.add((method, re.sub(r"\{[^}]+\}", "{}", path)))
-    return routes
+    return set(_documented_rows())
 
 
 def test_the_routes_are_exactly_the_ones_in_the_appendix(module):
@@ -89,7 +70,8 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     source = json.loads(Path(enums.__file__).with_name("enums.json").read_text(encoding="utf-8"))
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
     assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
-    assert [item["id"] for item in api.get("/calc")["calculators"]] == ["naming.compose", "naming.lint", "utm.build", "utm.lint"]
+    assert [item["id"] for item in api.get("/calc")["calculators"]] == [
+        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match"]
 
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
@@ -102,7 +84,10 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
         assert entry["produces"] == [item.strip("` ") for item in produces.split(",")]
         expected = [] if requires == "—" else [{"type": requires.split("`")[1], "state": "approved"}]
         assert entry["requires"] == expected
-        assert [step["type"] for step in entry["steps"]].count("gate") == 1 and entry["steps"][-1]["type"] == "gate"
+        # 게이트 유형(C.2)을 만드는 플레이북은 승인 게이트 하나로 끝나고, 비게이트 유형만 만드는 플레이북에는 게이트가 없다.
+        gated = any(enums.is_gate_type(name) for name in entry["produces"])
+        types = [step["type"] for step in entry["steps"]]
+        assert types.count("gate") == (1 if gated else 0) and (types[-1] == "gate") == gated
         assert playbooks.find(entry["id"]).version == entry["version"]
 
 
@@ -240,6 +225,44 @@ def test_refusals_come_back_as_an_error_with_the_right_status(api, acme):
     assert api.get("/inbox", project="ghost", status=404)["error"]
 
 
+def test_a_malformed_request_is_a_400_with_an_error_not_the_framework_default(api, acme):
+    """사소 7: 본문이 객체가 아니거나 깨진 JSON, 숫자가 아닌 버전 번호도 부록 F의 모양(400 { "error" })으로 돌아온다."""
+    assert api.post("/projects", ["not", "an", "object"], status=400)["error"]
+    assert api.post("/runs", "문자열", status=400)["error"]
+    broken = api.raw.post(BASE + "/projects", content=b'{"slug": ', headers={"content-type": "application/json"})
+    assert broken.status_code == 400 and broken.json()["error"]
+    assert api.get("/artifacts/art_x/versions/v1", status=400)["error"]
+    assert api.post("/artifacts/art_x/versions/first/read", status=400)["error"]
+    assert api.put("/settings", {"response_format": {"no_such_key": True}}, status=400)["error"]
+    assert api.put("/settings", {"wrong": 1}, status=400)["error"]
+    assert "slug" in api.post("/projects", {"name": "이름만"}, status=400)["error"]
+
+
+def test_a_bug_inside_a_handler_is_a_500_not_a_bad_request(api, acme, monkeypatch):
+    """사소 7: 내부 오류(TypeError·KeyError)를 형식이 틀린 요청(400)으로 바꾸지 않는다."""
+    from haven_marketing.state import projects
+
+    def broken(*_a, **_k):
+        raise KeyError("내부 표에 없는 키")
+
+    monkeypatch.setattr(projects, "list_all", broken)
+    assert api.get("/projects", status=500)["error"]
+
+
+def test_linking_a_thread_checks_what_it_points_at(api, acme):
+    """사소 7: `POST threads` 는 없는 산출물·버전, 형식이 틀린 ID, 로스터에 없는 에이전트를 로그에 남기지 않는다."""
+    brief = approved_brief(acme)
+    before = len(read_log())
+    for body in ({"session_id": "s1", "artifact_id": "../../x", "version": 1}, {"session_id": "s1", "artifact_id": brief, "version": "v"},
+                 {"session_id": "s1", "artifact_id": brief, "version": 0}, {"session_id": "s1", "version": 1},
+                 {"session_id": "s1", "agent": 7}, {"session_id": "s1", "agent": "nobody"}, {"session_id": ""}):
+        assert api.post("/projects/acme/threads", body, status=400)["error"], body
+    for body in ({"session_id": "s1", "artifact_id": "art_nope", "version": 1}, {"session_id": "s1", "artifact_id": brief, "version": 9}):
+        assert api.post("/projects/acme/threads", body, status=404)["error"].startswith("없는 "), body
+    assert len(read_log()) == before
+    assert api.post("/projects/acme/threads", {"session_id": "s1", "agent": "cmo", "artifact_id": brief})["events"]
+
+
 def test_contracts_are_read_changed_and_inferred_over_rest(api, acme):
     naming = api.get("/contracts/naming_rules", project="acme")
     assert (naming["scopes"], naming["global"], naming["project_layer"], naming["versions"]) == (
@@ -270,13 +293,13 @@ def test_answer_format_settings_are_read_and_written_at_each_level(api, acme):
     default = api.get("/settings")["response_format"]
     assert default["cite_sources"] is True
     assert api.put("/settings", {"response_format": {**default, "key_summary": False}})["response_format"]["key_summary"] is False
-    assert api.put("/settings", {"response_format": {"key_summary": True}}, status=409)["error"]  # 전역은 키 전부
+    assert api.put("/settings", {"response_format": {"key_summary": True}}, status=400)["error"]  # 전역은 키 전부
     assert api.put("/agents/researcher/settings", {"response_format": {"custom_instructions": "표로"}}) == {
         "response_format": {"custom_instructions": "표로"}, "effective": {**default, "key_summary": False, "custom_instructions": "표로"}}
     assert api.get("/agents/cmo/settings")["response_format"] == {}
     patched = api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": False}}})
     assert patched["settings"] == {"response_format": {"cite_sources": False}}
-    assert api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": "no"}}}, status=409)["error"]
+    assert api.patch("/projects/acme", {"settings": {"response_format": {"cite_sources": "no"}}}, status=400)["error"]
 
 
 def test_calculators_run_over_rest_with_the_projects_contracts(api, acme):
@@ -295,7 +318,8 @@ def test_a_chat_session_made_inside_a_project_is_linked_to_it(api, acme):
     assert [event["action"] for event in linked["events"]] == ["thread.linked"]
     assert api.post("/projects/acme/threads", {"session_id": "sess-1", "agent": "haven-cmo", "artifact_id": brief, "version": 1})["events"] == []
     assert api.get("/projects/acme/threads")["threads"] == [
-        {"session_id": "sess-1", "agent": "haven-cmo", "artifact_id": brief, "version": 1, "run_id": None}]
+        {"session_id": "sess-1", "agent": "haven-cmo", "artifact_id": brief, "version": 1, "run_id": None,
+         "created_at": linked["events"][0]["ts"]}]
     assert api.post("/projects/acme/threads", {"agent": "haven-cmo"}, status=400)["error"]
 
 
@@ -335,8 +359,8 @@ def test_the_event_stream_carries_the_log_lines_as_they_are(api, acme, monkeypat
 
 
 def test_every_log_action_can_go_out_as_an_event():
-    derived = {"inbox.changed", "task.stalled", "connector.status_changed"}
-    later = {"connector.connected", "connector.disconnected", "import.completed"}  # M2 이후 노드가 이벤트로 올린다
+    derived = {"inbox.changed"}  # 로그의 줄이 아니라 스트림이 만들어 보내는 것
+    later = {"import.completed"}  # 가져오기를 만드는 노드가 이벤트로 올린다
     assert set(enums.values("log_action")) - later <= set(enums.values("event_type"))
     assert set(enums.values("event_type")) - set(enums.values("log_action")) == derived
 
@@ -371,17 +395,13 @@ def _keys(shape: str) -> tuple[set[str], set[str]]:
 
 
 def _documented_shapes() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
-    text = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1].split("\n\n칸반과 채팅 스트림")[0]
+    text = "".join(_route_tables())
     named = {name: shape for name, shape in re.findall(r"\(`(\w+)`\): `(\{[^`]*\})`", text)}
     named["Project"] = re.search(r"`Project`: `(\{[^`]*\})`", text).group(1)
     named["Step"] = re.search(r"`steps\[\]`\(`(\{[^`]*\})`", text).group(1)
     named["InboxApproval"] = re.search(r"`approval` 항목: `(\{[^`]*\})`", text).group(1)
     named["InboxInput"] = re.search(r"`input_needed` 항목: `(\{[^`]*\})`", text).group(1)
-    rows = {}
-    for row in table_rows(text):
-        method, path = row[0].strip("`").split(" ", 1)
-        rows[(method, re.sub(r"\{[^}]+\}", "{}", path))] = row[2]
-    return named, rows
+    return named, _documented_rows()
 
 
 def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
@@ -437,10 +457,11 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     version_keys, _ = _keys(named["Version"])
     card_keys, _ = _keys(named["Card"])
     assert set(version) == version_keys | {"project_id", "data", "view_md", "approval_id"}
-    assert set(card) == card_keys | {"project_id", "artifact", "changes"} and set(card["artifact"]) == version_keys
+    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks"}
+    assert set(card["artifact"]) == version_keys
     same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
     same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")
-    assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id"}
+    assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id", "created_at"}
     listed = artifacts["artifacts"][0]
     assert set(listed) == {"artifact_id", "type", "title", "archived", "origin_kind", "effective_version", "versions"}
     assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "read_at", "created_at"}

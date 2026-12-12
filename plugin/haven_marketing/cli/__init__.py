@@ -65,7 +65,7 @@ def _fail(code: int, reason: Exception) -> int:
 def _run(args: argparse.Namespace) -> int:
     from .. import compat, hermes_host, playbooks
     from ..roster import load_roster
-    from . import doctor, install_record, provision
+    from . import doctor, provision
 
     profiles = hermes_host.ProfileHost()
     command = args.haven_command
@@ -116,11 +116,12 @@ def _run(args: argparse.Namespace) -> int:
         for problem in problems:
             print(f"✗ {problem}")
         return 2
-    if command == "update" and install_record.load_state() is None:
-        print("설치 기록이 없다. 먼저 `hermes haven setup` 을 실행한다.")
-        return 1
     options = provision.SetupOptions(skills_dir=args.skills_dir, dispatch_interval=args.dispatch_interval)
-    report = provision.setup(profiles, load_roster(), options)
+    try:
+        report = provision.setup(profiles, None, options, update=command == "update")
+    except provision.MissingInstallation as missing:
+        print(missing)
+        return 1
     for line in report.lines:
         print(line)
     return 0

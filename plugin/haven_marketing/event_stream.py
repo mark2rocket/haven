@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from .state import layout
 
 # 이 줄이 나가면 인박스가 바뀌었을 수 있다.
-_INBOX_ACTIONS = frozenset({"approval.created", "approval.resolved", "run.updated"})
+_INBOX_ACTIONS = frozenset({"approval.created", "approval.resolved", "run.updated", "task.stalled"})
 
 
 def _envelope(event_type: str, project_id: str, ts: str, payload: dict) -> dict:

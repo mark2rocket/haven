@@ -1,13 +1,17 @@
 """끊김 판정(부록 C.1·C.4): 끝나지 않은 실행을 칸반·승인 카드와 맞춰 본다. 인박스와 실행을 읽는 쪽이 부른다."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 
+from .. import playbooks, settings
 from ..state import projects
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import Workspace
-from .engine import cancel
-from .records import Board, Caller, list_runs, move_run, run_in, run_reply
+from .controls import cancel
+from .records import Board, Caller, list_runs, move_run, run_in, run_reply, stall_in
+
+log = logging.getLogger("haven_marketing")
 
 # 칸반 카드 없는 실행이 이만큼 움직이지 않으면 끊긴 것으로 본다(부록 C.4).
 NO_PROGRESS = timedelta(minutes=10)
@@ -20,6 +24,7 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
     - 카드가 실행 밖에서 닫혔거나 없어졌다 → `interrupted`.
     - 카드 없는 실행이 `running` 에서 오래 움직이지 않는다(돌리던 프로세스가 죽었다) → `interrupted`.
     - 기다리던 승인 카드가 다른 실행의 새 카드로 대체됐다 → `cancelled`.
+    - 카드가 `running` 인 실행이 단계 유형의 임계치 넘게 기척이 없다 → 정체: 한 번 다시 시키고, 그래도 그대로면 인박스 `stalled`.
     """
     now = now or datetime.now(timezone.utc)
     changed = []
@@ -28,6 +33,9 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
         for run in list_runs(project, active_only=True):
             reason = _lost(project, run, board, now)
             if reason is None:
+                stalled = _stall(project, run, board, now)
+                if stalled is not None:
+                    changed.append(stalled)
                 continue
             system = Caller(actor="system")
             if reason["kind"] == "card_superseded":
@@ -67,3 +75,54 @@ def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict |
         return {"kind": "worker_gave_up",
                 "message": "작업자가 단계를 진행하지 못하고 끝나기를 반복했다. 재개하면 현재 단계부터 잇는다."}
     return None
+
+
+def _silence(run: dict, card: dict, now: datetime) -> timedelta:
+    """마지막 기척부터 지난 시간. 기척: 그 실행이 실린 로그 줄, Hermes 카드의 하트비트, 작업자가 카드를 잡은 때(부록 C.1)."""
+    seen = [stamp for stamp in (run["active_at"], run["updated_at"], card.get("heartbeat_at"), card.get("claimed_at")) if stamp]
+    return now - max(datetime.fromisoformat(stamp) for stamp in seen)
+
+
+def _stall(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:
+    """정체 판정(부록 C.1). 처음 걸리면 기록하고 한 번 다시 시킨다. 다시 시킨 뒤에도 걸리면 사람에게 넘긴다(인박스 `stalled`)."""
+    task_id = run["kanban_task_id"]
+    playbook = playbooks.find(run["playbook_id"])
+    step = playbook.step(run["current_step"]) if playbook else None
+    if run["status"] != "running" or task_id is None or board is None or step is None or step.type == "gate":
+        return None
+    card = board.card_status(task_id)
+    if card is None or card["status"] != "running":
+        return None
+    threshold = settings.stall_seconds()[step.type]
+    if _silence(run, card, now) <= timedelta(seconds=threshold):
+        return None
+    with Workspace(project).write(Caller(actor="system").ctx(run)) as tx:
+        # 잠금 안에서 다시 본다: 그 사이에 단계가 넘어갔거나 기척이 있었으면 정체가 아니다.
+        current = run_in(tx.db, project, run["id"])
+        stall = stall_in(tx.db, project, run["id"])
+        card = board.card_status(task_id)
+        if card is None or card["status"] != "running" or current["kanban_task_id"] != task_id:
+            return None
+        if (current["status"] != "running" or current["current_step"] != step.key or (stall and stall["stall_retry_done"])
+                or _silence(current, card, now) <= timedelta(seconds=threshold)):
+            return None
+        tx.emit("task.stalled", {"kind": "task", "id": task_id}, detail={
+            "run_id": run["id"], "stage": step.key, "step_type": step.type, "threshold_seconds": threshold,
+            "stalled_since": stall["stalled_since"] if stall else tx.ts, "stall_retry_done": stall is not None})
+    handed_over = stall is not None
+    if stall is None:
+        try:
+            reclaimed = board.reclaim_card(task_id, f"Haven: {step.key} 단계가 {threshold}초 넘게 응답이 없어 다시 시킨다")
+        except Exception:
+            log.exception("정체 재시도: 카드를 다시 줄 세우지 못했다 (%s)", task_id)
+            reclaimed = False
+        if not reclaimed:
+            # 다시 시키지 못했으면 재시도를 기다릴 것이 없다. 바로 사람에게 넘긴다(인박스 `stalled`).
+            with Workspace(project).write(Caller(actor="system").ctx(run)) as tx:
+                recorded = stall_in(tx.db, project, run["id"])
+                if recorded is not None and not recorded["stall_retry_done"]:
+                    tx.emit("task.stalled", {"kind": "task", "id": task_id}, detail={
+                        "run_id": run["id"], "stage": step.key, "step_type": step.type, "threshold_seconds": threshold,
+                        "stalled_since": recorded["stalled_since"], "stall_retry_done": True})
+            handed_over = True
+    return run_reply(current, stalled={"step": step.key, "retried": handed_over})

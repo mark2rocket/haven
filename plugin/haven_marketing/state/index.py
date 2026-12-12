@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -76,13 +76,28 @@ CREATE TABLE approval (
     PRIMARY KEY (project_id, id)
 );
 CREATE INDEX approval_by_artifact ON approval (project_id, artifact_id, status);
+CREATE TABLE evidence (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    source_uri TEXT NOT NULL,
+    via TEXT,
+    sensitive INTEGER NOT NULL DEFAULT 0,
+    captured_at TEXT NOT NULL,
+    snapshot_path TEXT NOT NULL,
+    content_hash TEXT,
+    level TEXT NOT NULL,
+    title TEXT,
+    PRIMARY KEY (project_id, id)
+);
 CREATE TABLE thread_link (
     project_id TEXT NOT NULL,
     session_id TEXT NOT NULL,
     agent TEXT,
     artifact_id TEXT,
     version INTEGER,
-    run_id TEXT
+    run_id TEXT,
+    created_at TEXT
 );
 CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
 CREATE TABLE run (
@@ -100,6 +115,7 @@ CREATE TABLE run (
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     ended_at TEXT,
+    active_at TEXT,
     PRIMARY KEY (project_id, id)
 );
 CREATE TABLE step_result (
@@ -138,7 +154,7 @@ def _enum(name: str, value: object) -> None:
         raise RejectedLine(f"{name} 에 없는 값: {value!r}")
 
 
-_PROJECT_TABLES = ("project", "artifact", "artifact_version", "approval", "thread_link", "run", "step_result",
+_PROJECT_TABLES = ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run", "step_result",
                    "task_extra", "log_cursor")
 
 
@@ -271,6 +287,41 @@ def _archived(connection: sqlite3.Connection, project_id: str, line: dict) -> No
     )
 
 
+def _evidence_saved(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, evidence_id = line["detail"], line["target"]["id"]
+    _enum("evidence_source_type", detail.get("source_type"))
+    _enum("evidence_level", detail.get("level"))
+    if detail.get("event") not in ("saved", "failed"):
+        raise RejectedLine(f"증거를 만드는 사건은 saved 또는 failed 다: {detail.get('event')!r}")
+    if detail.get("via") is not None:
+        _enum("evidence_via", detail["via"])
+    if connection.execute("SELECT 1 FROM evidence WHERE project_id=? AND id=?", (project_id, evidence_id)).fetchone():
+        raise RejectedLine(f"이미 있는 증거: {evidence_id}")
+    connection.execute(
+        "INSERT INTO evidence (project_id, id, source_type, source_uri, via, sensitive, captured_at, snapshot_path,"
+        " content_hash, level, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (project_id, evidence_id, detail["source_type"], detail["source_uri"], detail.get("via"), 1 if detail.get("sensitive") else 0,
+         line["ts"], detail["snapshot_path"], line["hashes"].get("content_hash"), detail["level"], detail.get("title")),
+    )
+
+
+def _evidence_level_changed(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    """등급은 사건으로만, 위로만 바뀐다. 사람 확인(confirmed)은 사람만 한다(부록 B)."""
+    detail, evidence_id = line["detail"], line["target"]["id"]
+    row = connection.execute("SELECT level FROM evidence WHERE project_id=? AND id=?", (project_id, evidence_id)).fetchone()
+    if row is None:
+        raise RejectedLine(f"없는 증거: {evidence_id}")
+    _enum("evidence_level", detail.get("to"))
+    levels = enums.values("evidence_level")
+    if detail.get("event") not in ("matched", "confirmed"):
+        raise RejectedLine(f"등급을 올리는 사건은 matched 또는 confirmed 다: {detail.get('event')!r}")
+    if detail.get("from") != row["level"] or levels.index(detail["to"]) <= levels.index(row["level"]):
+        raise RejectedLine(f"증거 {evidence_id} 는 {row['level']} 등급이라 {detail.get('to')} 로 바꿀 수 없다")
+    if detail["event"] == "confirmed" and line["actor"] != "user":
+        raise RejectedLine(f"확인함은 사람만 한다 (actor={line['actor']})")
+    connection.execute("UPDATE evidence SET level=? WHERE project_id=? AND id=?", (detail["to"], project_id, evidence_id))
+
+
 def _approval_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     version = connection.execute(
@@ -318,10 +369,12 @@ def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: di
 def _thread_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     connection.execute(
-        "INSERT OR REPLACE INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0))"
+        " DO UPDATE SET agent=excluded.agent, run_id=excluded.run_id",  # created_at 은 처음 이어진 때 그대로다
         (project_id, line["target"]["id"], detail.get("agent"), detail.get("artifact_id"), detail.get("version"),
-         line["run_id"]),
+         line["run_id"], line["ts"]),
     )
 
 
@@ -354,6 +407,9 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
     )
     if "args" in detail:  # 인자를 고쳐 재개
         connection.execute("UPDATE run SET args_json=? WHERE project_id=? AND id=?", (_dump(detail["args"]), project_id, run_id))
+    # 실행이 움직였다: 정체 기록을 지운다(부록 C.1).
+    connection.execute("UPDATE task_extra SET stalled_since=NULL, stall_retry_done=0 WHERE project_id=? AND run_id=?",
+                       (project_id, run_id))
 
 
 def _step_updated(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
@@ -391,6 +447,16 @@ def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) ->
         )
 
 
+def _task_stalled(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    detail, task_id = line["detail"], line["target"]["id"]
+    changed = connection.execute(
+        "UPDATE task_extra SET stalled_since=?, stall_retry_done=? WHERE project_id=? AND kanban_task_id=? AND run_id IS ?",
+        (detail.get("stalled_since"), 1 if detail.get("stall_retry_done") else 0, project_id, task_id, detail.get("run_id")),
+    ).rowcount
+    if not detail.get("stalled_since") or changed != 1:
+        raise RejectedLine(f"정체를 적을 카드가 없다: {task_id} (실행 {detail.get('run_id')})")
+
+
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "project.created": _project,
     "project.updated": _project,
@@ -399,12 +465,15 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "artifact.read": _read,
     "artifact.stale": _stale,
     "artifact.archived": _archived,
+    "evidence.saved": _evidence_saved,
+    "evidence.level_changed": _evidence_level_changed,
     "approval.created": _approval_created,
     "approval.resolved": _approval_resolved,
     "thread.linked": _thread_linked,
     "run.updated": _run_updated,
     "step.updated": _step_updated,
     "task.linked": _task_linked,
+    "task.stalled": _task_stalled,
 }
 
 
@@ -412,6 +481,8 @@ def apply(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     reducer = REDUCERS.get(line["action"])
     if reducer is not None:
         reducer(connection, project_id, line)
+    if line.get("run_id"):  # 그 실행의 기척(부록 C.1의 정체 판정)
+        connection.execute("UPDATE run SET active_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, line["run_id"]))
 
 
 def cursor(connection: sqlite3.Connection, project_id: str) -> tuple[int, int]:

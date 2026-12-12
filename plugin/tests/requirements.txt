@@ -3,4 +3,5 @@ ruamel.yaml==0.18.16
 jsonschema==4.26.0
 fastapi==0.133.1
 httpx==0.28.1
+websockets==15.0.1
 pytest>=8

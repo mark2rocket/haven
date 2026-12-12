@@ -57,6 +57,11 @@ def update(slug: str, changes: dict, ctx: Ctx) -> dict:
             enums.require("project_status", changes["status"])
         except ValueError as error:
             raise StateError(str(error)) from error
+    browser = (changes.get("settings") or {}).get("research_browser") if isinstance(changes.get("settings"), dict) else None
+    if browser is not None:
+        from ..connectors import registry  # 연동 목록이 프로젝트 메타를 읽으므로 여기서 가져온다
+
+        registry.check_browser_choice(browser)
     with Workspace(slug).write(ctx) as tx:
         before = load(slug)
         meta = {**before, **changes}
@@ -74,13 +79,13 @@ def list_all() -> list[dict]:
 
 
 def owner_of(table: str, item_id: str) -> str:
-    """ID 로 그것이 속한 프로젝트를 찾는다(REST 경로에 프로젝트가 없는 것: 산출물, 승인 카드, 실행)."""
-    if table not in ("artifact", "approval", "run"):
+    """ID 로 그것이 속한 프로젝트를 찾는다(REST 경로에 프로젝트가 없는 것: 산출물, 승인 카드, 실행, 증거)."""
+    if table not in ("artifact", "approval", "run", "evidence"):
         raise ValueError(table)
     layout.check_id(item_id, "ID")
     for meta in list_all():
         with Workspace(meta["slug"]).read() as db:
             if db.execute(f"SELECT 1 FROM {table} WHERE project_id=? AND id=?", (meta["slug"], item_id)).fetchone():
                 return meta["slug"]
-    label = {"artifact": "산출물", "approval": "승인 카드", "run": "실행"}[table]
+    label = {"artifact": "산출물", "approval": "승인 카드", "run": "실행", "evidence": "증거"}[table]
     raise StateError(f"없는 {label}: {item_id}")

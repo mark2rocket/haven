@@ -28,6 +28,7 @@ class Board(Protocol):
     def create_card(self, *, title: str, body: str, assignee: str, idempotency_key: str) -> str: ...
     def card_status(self, task_id: str) -> dict | None: ...
     def release_card(self, task_id: str) -> bool: ...  # 막힌 카드를 다시 ready 로
+    def reclaim_card(self, task_id: str, reason: str) -> bool: ...  # 정체 재시도: 작업자를 끝내고 running 카드를 ready 로
     def close_card(self, task_id: str, summary: str) -> bool: ...  # 작업자 밖에서 카드를 done 으로
     def block_own_card(self, reason: str) -> None: ...  # 작업자 세션 안에서. 안 되면 예외
     def complete_own_card(self, summary: str) -> None: ...  # 작업자 세션 안에서. 안 되면 예외
@@ -97,6 +98,23 @@ def list_runs(project: str, *, active_only: bool = False) -> list[dict]:
         rows = db.execute("SELECT * FROM run WHERE project_id=? ORDER BY started_at DESC, id", (project,)).fetchall()
     runs = [as_run(row) for row in rows]
     return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
+
+
+def stall_in(db: sqlite3.Connection, project: str, run_id: str) -> dict | None:
+    """그 실행의 정체 기록(부록 C.1): {kanban_task_id, stalled_since, stall_retry_done}. 없으면 None."""
+    row = db.execute(
+        "SELECT kanban_task_id, stalled_since, stall_retry_done FROM task_extra WHERE project_id=? AND run_id=?"
+        " AND stalled_since IS NOT NULL", (project, run_id)).fetchone()
+    return None if row is None else {**dict(row), "stall_retry_done": bool(row["stall_retry_done"])}
+
+
+def is_stalled(project: str, run: dict) -> bool:
+    """정체 재시도까지 실패해 사람을 기다리는 실행인가(인박스의 `stalled`)."""
+    if run["status"] != "running":
+        return False
+    with Workspace(project).read() as db:
+        stall = stall_in(db, project, run["id"])
+    return stall is not None and stall["stall_retry_done"]
 
 
 def locate(run_id: str) -> str:

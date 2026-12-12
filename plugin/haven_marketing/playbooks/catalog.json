@@ -25,6 +25,33 @@
       ]
     },
     {
+      "id": "research.run",
+      "version": "1.0.0",
+      "title": "리서치",
+      "agent": "researcher",
+      "produces": ["research"],
+      "requires": [{"type": "brief", "state": "approved"}],
+      "args_schema": {
+        "type": "object",
+        "required": ["request"],
+        "additionalProperties": false,
+        "properties": {
+          "request": {"type": "string", "minLength": 1, "description": "조사할 것(경쟁사, 오디언스, 레퍼런스)과 사용자가 대화에서 정한 범위"},
+          "urls": {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"type": "string"}, "description": "사용자가 준 출처 주소. 먼저 읽는다"},
+          "brief_id": {"type": "string", "description": "따를 브리프. 승인된 브리프가 하나면 생략한다"},
+          "title": {"type": "string", "minLength": 1, "description": "리서치 제목. 없으면 첫 조사 질문을 쓴다"},
+          "artifact_id": {"type": "string", "description": "고칠 리서치 산출물. 없으면 새로 만든다"}
+        }
+      },
+      "steps": [
+        {"key": "scope", "type": "judge", "title": "조사 질문 확정", "prompt": "research.run.scope.md"},
+        {"key": "fetch", "type": "call", "title": "출처 읽기", "skippable": true},
+        {"key": "extract", "type": "judge", "title": "사실·추론 정리", "prompt": "research.run.extract.md"},
+        {"key": "verify", "type": "code", "title": "인용구 대조"},
+        {"key": "save", "type": "code", "title": "저장"}
+      ]
+    },
+    {
       "id": "tracking.build",
       "version": "1.0.0",
       "title": "네이밍·UTM 표 만들기",

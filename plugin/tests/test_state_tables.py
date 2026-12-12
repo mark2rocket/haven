@@ -324,8 +324,8 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     cards.request_changes(acme, USER, rejected, "제약을 지우지 마세요")
     in_review(acme, artifact_id=brief)
     in_review(acme, artifact_id=brief)  # new_card
-    research, _ = checked(acme, artifact_type="research", data={**COMMON})
-    checked(acme, artifact_type="research", artifact_id=research, data={**COMMON})  # new_effective(비게이트)
+    research, _ = checked(acme, artifact_type="content_plan", data={**COMMON})
+    checked(acme, artifact_type="content_plan", artifact_id=research, data={**COMMON})  # new_effective(비게이트)
     versions.mark_read(acme, USER, research, 2)
     versions.set_archived(acme, USER, research)
     table, _ = save(acme, artifact_type="naming_table", data=naming_data(naming_row(channel="kakao")))
@@ -335,11 +335,25 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
         for action in ("check.failed", "citation.broken", "tool.denied", "connector.connected",
                        "connector.disconnected", "access.changed", "import.completed", "export.completed"):
             tx.emit(action, {"kind": "audit", "id": action})  # 감사 기록만 남는 줄
+    from haven_marketing.evidence import store as evidence
+
+    page = evidence.save_page("acme", Ctx(actor="agent", agent="haven-researcher"), url="https://example.com/a",
+                              final_url="https://example.com/a", title="A", text="본문에 있는 스무 자가 넘는 인용구 한 줄이다.",
+                              links=[], via="builtin", sensitive=False)  # evidence.saved
+    evidence.match_claim("acme", Ctx(actor="system"), page["evidence_id"], "본문에 있는 스무 자가 넘는 인용구 한 줄이다", None)  # level_changed
     from conftest import FakeBoard
 
     from haven_marketing.runner import engine
 
-    engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=FakeBoard())  # run.updated, task.linked
+    board = FakeBoard()
+    carded = engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)  # run.updated, task.linked
+    board.claim(carded["kanban_task_id"])
+    engine.next_step("acme", carded["run_id"], engine.Caller(actor="agent", agent="haven-cmo", worker_task=carded["kanban_task_id"]), board)
+    from datetime import datetime, timedelta, timezone
+
+    from haven_marketing.runner.reconcile import reconcile
+
+    reconcile(board, now=datetime.now(timezone.utc) + timedelta(minutes=11))  # task.stalled
     engine.start("brief.create", "acme", {"request": "y"}, engine.Caller(actor="agent", agent="haven-cmo"))  # step.updated
 
     lines = [json.loads(line) for line in layout.state_log_file("acme").read_text(encoding="utf-8").splitlines()]
@@ -348,7 +362,7 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     assert {line["detail"]["event"] for line in lines if line["action"] == "approval.resolved"} == set(enums.values("approval_event"))
 
     live = dump_index()
-    assert all(live[table] for table in ("project", "artifact", "artifact_version", "approval", "thread_link", "run",
+    assert all(live[table] for table in ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run",
                                          "step_result", "task_extra", "log_cursor"))
     delete_index()
     assert index.reindex()["projects"] == {"acme": len(lines)}

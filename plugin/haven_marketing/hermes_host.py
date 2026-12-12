@@ -12,7 +12,9 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -84,6 +86,88 @@ def ws_authorized(websocket) -> bool:
     return bool(web_server_chat._ws_auth_ok(websocket)) and bool(web_server_chat._ws_request_is_allowed(websocket))
 
 
+def url_carries_secret(url: str) -> bool:
+    """Hermes가 가진 비밀 값(API 키, 토큰)이 그 URL 에 실렸는가. 내부: agent.redaction.url."""
+    from agent.redaction.url import url_carries_secret as carries
+
+    return bool(carries(url))
+
+
+class ChromiumUnavailable(RuntimeError):
+    """내장 Chromium 을 띄우지 못했다(내려받지 않았거나 실행 실패). 메시지는 Hermes의 안내다."""
+
+
+def chromium_args() -> list[str]:
+    """기동 인자 뒤에 Hermes가 덧붙이는 설정. 내부: browser.session_cloud."""
+    from browser.session_cloud import chromium_args as configured
+
+    return configured()
+
+
+def launch_chromium(key: str, *, extra_args: tuple[str, ...] = ()) -> str:
+    """Hermes가 받아 둔 Chromium 을 임시 프로필·헤드리스로 띄우고 CDP 끝점을 돌려준다. 같은 key 면 띄운 것을 다시 쓴다.
+    자식 환경에는 자격 증명이 없다. 내부: browser.launcher, browser.session."""
+    from browser.launcher import launch_chromium as launch
+    from browser.session import build_browser_env
+
+    browser, error = launch(key, headed=False, extra_args=extra_args, env=build_browser_env())
+    if browser is None:
+        raise ChromiumUnavailable(str(error or "내장 Chromium 을 시작할 수 없다"))
+    return browser.cdp_url
+
+
+def stop_chromium(key: str) -> None:
+    """launch_chromium 으로 띄운 브라우저를 닫는다. 내부: browser.launcher."""
+    from browser.launcher import stop_browser
+
+    stop_browser(key)
+
+
+def chromium_installed() -> bool:
+    """내장 Chromium 이 디스크에 있는가. 내려받기를 시작하지 않는다. 내부: browser.launcher."""
+    from browser import launcher
+
+    return bool(launcher._resolve_executable())
+
+
+def browser_child_env() -> dict:
+    """브라우저 자식 프로세스의 환경(자격 증명 없음). 내부: browser.session."""
+    from browser.session import build_browser_env
+
+    return build_browser_env()
+
+
+GUARD_SETTLE_SECONDS = 300.0  # Hermes 가 새 프로필에 기본 플러그인을 마저 까는 일을 기다리는 한도
+GUARD_SERVE_SECONDS = 15.0  # 떠 있는 게이트웨이가 새 프로필을 싣기 시작할 때까지 다시 묻는 한도
+
+
+def guard_verdict(settled: bool, answer: dict | None, reached: bool) -> str | None:
+    """그 프로필에서 차단 훅이 돌 준비가 됐는가. 됐으면 None, 아니면 사유.
+    settled: Hermes 의 기본 플러그인 설치가 끝났다. reached: 떠 있는 게이트웨이가 있다. answer: 그 게이트웨이의 `reload-plugins` 답."""
+    from . import PLUGIN_NAME
+
+    if not settled:
+        return "Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다"
+    if not reached:
+        return None  # 떠 있는 게이트웨이가 없다. 다음에 뜰 때 프로필 설정대로 Haven 플러그인을 싣는다
+    if not answer:
+        return "떠 있는 게이트웨이가 플러그인을 다시 실었다는 답을 주지 않았다"
+    if not answer.get("reloaded"):
+        return f"떠 있는 게이트웨이가 이 프로필의 플러그인을 다시 싣지 않았다: {answer.get('error') or '사유 없음'}"
+    hooks = {hook for row in answer.get("activations") or [] if isinstance(row, dict) and row.get("name") == PLUGIN_NAME
+             for hook in (row.get("activated_now") or {}).get("hooks") or []}
+    return None if "pre_tool_call" in hooks else "떠 있는 게이트웨이가 이 프로필에 Haven 차단 훅을 싣지 않았다"
+
+
+def guard_surface() -> tuple[Callable[[float], bool], Callable[..., tuple[dict | None, bool]]]:
+    """차단 훅 확인에 쓰는 Hermes 함수 둘: 다른 프로세스의 기본 플러그인 설치가 끝나기를 기다리기, 게이트웨이에 제어 동사 묻기.
+    내부: hermes_cli.default_plugins.wait_out_other_pass, gateway.control_socket.query_gateway_control_checked."""
+    from gateway.control_socket import query_gateway_control_checked
+    from hermes_cli.default_plugins import wait_out_other_pass
+
+    return wait_out_other_pass, query_gateway_control_checked
+
+
 class ProfileHost:
     """Hermes 프로필 만들기·지우기. Hermes CLI(공개 계약)를 자식 프로세스로 부른다."""
 
@@ -105,6 +189,30 @@ class ProfileHost:
         # --no-alias: HERMES_HOME 밖(~/.local/bin/<이름>)에 래퍼를 만들지 않는다.
         self._profile_command("create", name, "--no-alias", "--description", description)
 
+    def plugins_settled(self) -> bool:
+        """Hermes 가 기본 플러그인을 뒤에서 마저 까는 일이 끝나기를 기다린다(한도 GUARD_SETTLE_SECONDS). 끝났으면 True."""
+        return guard_surface()[0](GUARD_SETTLE_SECONDS)
+
+    def guard_reason(self, name: str) -> str | None:
+        """그 프로필에서 차단 훅이 돌 준비가 됐는지 확인한다. 됐으면 None, 아니면 사유(부록 F의 "훅이 비는 창").
+        Hermes 는 프로필을 만든 뒤에도 기본 플러그인을 뒤에서 마저 깔고, 하나 깔 때마다 떠 있는 게이트웨이에 그 프로필의
+        플러그인을 다시 싣게 한다. 다시 싣는 동안에는 훅이 불리지 않는다. 또 게이트웨이는 프로필 폴더가 생기자마자
+        그때의 설정으로 플러그인을 싣기 때문에, Haven 이 뒤에 쓴 플러그인 연결은 다시 실어야 반영된다.
+        그래서 설치가 끝난 뒤에(`plugins_settled`), 떠 있는 게이트웨이에 한 번 다시 싣게 하고 Haven 훅이 실렸다는 답을 받는다.
+        이 확인이 곧 재적재 한 번이다: 부르는 쪽은 그 에이전트가 꺼져 있을 때만, Haven 잠금 안에서 부른다(그래서 여기서는
+        설치를 기다리지 않는다). 내부: guard_surface 의 두 함수."""
+        wait_out_other_pass, query_gateway_control_checked = guard_surface()
+        settled = wait_out_other_pass(0)
+        answer, reached = None, False
+        deadline = time.monotonic() + GUARD_SERVE_SECONDS
+        while settled:
+            answer, reached = query_gateway_control_checked(
+                self.root(), "reload-plugins", params={"home": str(self.profile_dir(name))}, timeout=30.0)
+            if not reached or (answer or {}).get("reloaded") or time.monotonic() >= deadline:
+                break
+            time.sleep(1)  # 게이트웨이가 새 프로필 폴더를 아직 싣지 않았다
+        return guard_verdict(settled, answer, reached)
+
     def delete_profile(self, name: str) -> None:
         try:
             self._profile_command("delete", name, "--yes")
@@ -120,6 +228,18 @@ class ProfileHost:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["사유 없음"]
             raise RuntimeError(f"hermes profile {' '.join(args)} 실패: {detail[0]}")
+
+
+def profile_model(profile_dir: Path) -> str | None:
+    """그 프로필이 쓰는 모델 이름(`config.yaml` 의 `model.default`, 공개 설정 키). 읽을 수 없으면 None."""
+    from ruamel.yaml import YAML
+
+    try:
+        config = YAML(typ="safe").load((profile_dir / "config.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:  # 없는 파일, 깨진 YAML: 모른다
+        return None
+    model = config.get("model") if isinstance(config, dict) else None
+    return model.get("default") if isinstance(model, dict) and isinstance(model.get("default"), str) else None
 
 
 def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -159,11 +279,25 @@ class KanbanBoard:
     def card_status(self, task_id: str) -> dict | None:
         from hermes_cli import kanban_db, kanban_db_connect
 
+        def iso(epoch: int | None) -> str | None:
+            return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="milliseconds") if epoch else None
+
         with kanban_db_connect.connect_closing() as conn:
             task = kanban_db.get_task(conn, task_id)
+            attempt = kanban_db.latest_run(conn, task_id) if task is not None and task.status == "running" else None
         if task is None:
             return None
-        return {"status": task.status, "block_kind": task.block_kind}
+        # heartbeat_at: 작업자의 마지막 활동. claimed_at: 지금 작업자가 카드를 잡은 때(끝난 시도면 None). 정체 판정이 쓴다.
+        return {"status": task.status, "assignee": task.assignee, "block_kind": task.block_kind, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
+                "claimed_at": iso(attempt.started_at) if attempt is not None and attempt.ended_at is None else None}
+
+    def reclaim_card(self, task_id: str, reason: str) -> bool:
+        """정체 재시도(부록 C.1): 그 카드의 작업자를 끝내고 카드를 다시 `ready` 로 돌린다. 디스패처가 새 작업자를 띄운다.
+        카드가 `running` 이 아니면 아무것도 하지 않고 False. 내부: kanban_db.reclaim_task(운영자 reclaim)."""
+        from hermes_cli import kanban_db, kanban_db_connect
+
+        with kanban_db_connect.connect_closing() as conn:
+            return bool(kanban_db.reclaim_task(conn, task_id, reason=reason))
 
     def release_card(self, task_id: str) -> bool:
         """사람이 답한 뒤 카드를 다시 `ready`로 돌린다. 디스패처가 작업자를 새로 띄운다.

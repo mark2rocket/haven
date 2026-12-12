@@ -10,7 +10,7 @@ profiles=(haven-cmo haven-researcher haven-planner haven-producer)
 config="$HERMES_HOME/config.yaml"
 before="$HAVEN_HOME/e2e-config-before.yaml"
 other="$HAVEN_HOME/e2e-other-hermes" # 같은 계정의 두 번째 Hermes 홈(사용자의 Hermes 흉내)
-trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; rm -rf "${before:?}" "${other:?}"' EXIT
+trap '"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true; "$E2E_SCRIPTS/remove-temp.sh" "$before" "$other"' EXIT
 
 say "준비: Hermes 설치, 플러그인 켬, Haven 설정 없음"
 e2e_prepare
@@ -53,7 +53,7 @@ wait_for 30 "프로필 세션 저장소" test -f "$HERMES_HOME/profiles/haven-cm
 "$E2E_SCRIPTS/hermes-stop.sh"
 
 say "다른 Hermes 홈에서 uninstall 하면 거부하고 아무것도 지우지 않는다 (설치 기록은 계정에 하나)"
-rm -rf "${other:?}"
+"$E2E_SCRIPTS/remove-temp.sh" "$other"
 mkdir -p "$other/plugins"
 ln -s "$HAVEN_REPO_ROOT/plugin" "$other/plugins/haven-marketing"
 printf 'plugins:\n  enabled:\n    - haven-marketing\n' >"$other/config.yaml"
@@ -68,7 +68,7 @@ set -e
 for name in "${profiles[@]}"; do
     [ -d "$HERMES_HOME/profiles/$name" ] || fail "거부했는데 원래 홈의 프로필이 지워졌다: $name"
 done
-rm -rf "${other:?}"
+"$E2E_SCRIPTS/remove-temp.sh" "$other"
 
 say "hermes haven uninstall (잠긴 런타임에서: Path A의 평소 상태)"
 "$E2E_SCRIPTS/hermes-lock.sh"

@@ -55,7 +55,7 @@ def test_cards_are_only_for_checked_versions_of_gate_types(acme, loose_types):
     draft = versions.save_draft(acme, AGENT, artifact_type="brief", title="브리프", data=brief_data())
     with pytest.raises(StateError, match="draft 상태라"):
         cards.create(acme, AGENT, draft["artifact_id"], 1)
-    research = versions.save_draft(acme, AGENT, artifact_type="research", title="조사", data={**COMMON})
+    research = versions.save_draft(acme, AGENT, artifact_type="content_plan", title="조사", data={**COMMON})
     versions.mark_checked(acme, AGENT, research["artifact_id"], 1)
     with pytest.raises(StateError, match="승인 게이트가 없다"):
         cards.create(acme, AGENT, research["artifact_id"], 1)

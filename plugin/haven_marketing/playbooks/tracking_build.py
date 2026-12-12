@@ -31,7 +31,8 @@ def _approved_briefs(workspace: Workspace) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def _brief(context: StepContext) -> dict:
+def approved_brief(context: StepContext) -> dict:
+    """이 실행이 따르는 승인된 브리프: 인자 brief_id 가 가리킨 것, 없으면 하나뿐인 것."""
     briefs = _approved_briefs(context.workspace)
     wanted = context.args.get("brief_id")
     if wanted:
@@ -44,12 +45,8 @@ def _brief(context: StepContext) -> dict:
     return briefs[0]
 
 
-def _reads_brief(context: StepContext) -> dict:
-    return _brief(context)
-
-
 def _load(context: StepContext) -> dict:
-    brief = _brief(context)
+    brief = approved_brief(context)
     data = versions.read_data(context.workspace, brief["id"], brief["effective_version"])
     return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "title": brief["title"],
             "period": data.get("period"), "goal": data.get("goal")}
@@ -134,9 +131,9 @@ def _cards(context: StepContext) -> list[tuple[str, int]]:
 
 
 STEPS = {
-    "load": {"run": _load, "reads": _reads_brief},
+    "load": {"run": _load, "reads": approved_brief},
     "compose": {"run": _compose},
     "lint": {"run": _lint},
-    "save": {"run": _save, "reads": _reads_brief},
+    "save": {"run": _save, "reads": approved_brief},
     "approve": {"cards": _cards},
 }

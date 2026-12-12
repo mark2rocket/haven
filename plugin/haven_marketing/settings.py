@@ -9,6 +9,7 @@ import json
 
 from .state import layout, lock, projects
 from .state.atomic import atomic_write
+from .state.transitions import STALL_SECONDS
 from .state.workspace import StateError
 
 DEFAULT_RESPONSE_FORMAT = {
@@ -21,18 +22,18 @@ MAX_CUSTOM_INSTRUCTIONS = 2000
 def check_response_format(value: object, *, partial: bool) -> dict:
     """답변 형식 값의 모양을 본다. partial 이면 일부 키만 있어도 된다(덮어쓰기)."""
     if not isinstance(value, dict):
-        raise StateError("response_format 은 객체여야 한다")
+        raise ValueError("response_format 은 객체여야 한다")
     unknown = set(value) - set(DEFAULT_RESPONSE_FORMAT)
     if unknown:
-        raise StateError(f"response_format 에 없는 키: {', '.join(sorted(unknown))}")
+        raise ValueError(f"response_format 에 없는 키: {', '.join(sorted(unknown))}")
     if not partial and set(value) != set(DEFAULT_RESPONSE_FORMAT):
-        raise StateError(f"response_format 에 빠진 키: {', '.join(sorted(set(DEFAULT_RESPONSE_FORMAT) - set(value)))}")
+        raise ValueError(f"response_format 에 빠진 키: {', '.join(sorted(set(DEFAULT_RESPONSE_FORMAT) - set(value)))}")
     for key, item in value.items():
         if key == "custom_instructions":
             if not isinstance(item, str) or len(item) > MAX_CUSTOM_INSTRUCTIONS:
-                raise StateError(f"custom_instructions 는 {MAX_CUSTOM_INSTRUCTIONS}자 이내의 글이어야 한다")
+                raise ValueError(f"custom_instructions 는 {MAX_CUSTOM_INSTRUCTIONS}자 이내의 글이어야 한다")
         elif not isinstance(item, bool):
-            raise StateError(f"{key} 는 true 또는 false 여야 한다")
+            raise ValueError(f"{key} 는 true 또는 false 여야 한다")
     return value
 
 
@@ -49,13 +50,23 @@ def _write(change) -> dict:
     return stored
 
 
+def stall_seconds() -> dict[str, int]:
+    """정체 임계치(부록 C.1): 단계 유형 → 초. `settings.json` 의 `stall_seconds` 가 기본값을 덮어쓴다."""
+    stored = _read().get("stall_seconds", {})
+    if not isinstance(stored, dict) or any(
+            key not in STALL_SECONDS or isinstance(value, bool) or not isinstance(value, int) or value < 1
+            for key, value in stored.items()):
+        raise ValueError(f"settings.json 의 stall_seconds 는 {', '.join(STALL_SECONDS)} 의 초(양의 정수)여야 한다")
+    return {**STALL_SECONDS, **stored}
+
+
 def load_global() -> dict:
     return {"response_format": {**DEFAULT_RESPONSE_FORMAT, **_read().get("response_format", {})}}
 
 
 def save_global(settings: object) -> dict:
     if not isinstance(settings, dict) or set(settings) != {"response_format"}:
-        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+        raise ValueError("설정은 { \"response_format\": {…} } 모양이어야 한다")
     value = check_response_format(settings["response_format"], partial=False)
     _write(lambda stored: stored.update(response_format=value))
     return load_global()
@@ -68,7 +79,7 @@ def load_agent(agent: str) -> dict:
 
 def save_agent(agent: str, settings: object) -> dict:
     if not isinstance(settings, dict) or set(settings) != {"response_format"}:
-        raise StateError("설정은 { \"response_format\": {…} } 모양이어야 한다")
+        raise ValueError("설정은 { \"response_format\": {…} } 모양이어야 한다")
     value = check_response_format(settings["response_format"], partial=True)
     _write(lambda stored: stored.setdefault("agents", {}).setdefault(agent, {}).update(response_format=value))
     return load_agent(agent)
