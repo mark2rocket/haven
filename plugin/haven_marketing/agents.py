@@ -127,15 +127,7 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         except Exception:
             _take_back(profiles, state, profile)
             raise
-    # 잠금 설정을 다 쓴 뒤, 잠금 밖에서 기다린다(Hermes 의 플러그인 설치는 수십 초가 걸릴 수 있다).
-    reason = "Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다"
-    if profiles.plugins_settled():
-        with lock.locked(layout.config_dir()):
-            # 기다리는 동안 바뀌었을 수 있다: 지금의 기록으로 다시 본다. 사용자가 그새 껐으면 꺼진 채로 둔다.
-            current = install_record.load_state()
-            reason = (provision.confirm_guard(profiles, current, profile)
-                      if current is not None and profile in provision.guard_pending(current) else None)
-    if reason is not None:
+    if (reason := provision.confirm_pending(profiles, [profile]).get(profile)) is not None:
         raise StateError(f"에이전트를 만들었지만 꺼 두었다: {reason}. 잠시 뒤 에이전트 화면에서 켠다")
     return find(agent_id)
 

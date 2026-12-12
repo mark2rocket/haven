@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Protocol
 
 from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, hermes_host, manifest, plugin_dir, read_yaml
-from ..roster import Roster
+from ..roster import Roster, load_roster
 from ..state import layout, lock
+from ..state.workspace import StateError
 from . import install_record
 from .install_record import ConfigWrites
 
@@ -62,6 +63,10 @@ class WrongHermesHome(RuntimeError):
             f"Haven 설치 기록({layout.state_file()})은 다른 Hermes 홈의 것이다: {recorded}\n"
             f"지금 Hermes 홈은 {current} 이다. 여기서는 아무것도 바꾸지 않았다.\n{how}"
         )
+
+
+class MissingInstallation(StateError):
+    """설치 기록이 필요한 작업인데 기록이 없다."""
 
 
 class GuardUnconfirmed(RuntimeError):
@@ -222,11 +227,48 @@ def ensure_profile(profiles: Profiles, state: dict, name: str, description: str,
     return created
 
 
-def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
-    """설치와 갱신이 같은 길을 탄다. 여러 번 돌려도 결과가 같다."""
+def confirm_pending(profiles: Profiles, held: list[str]) -> dict[str, str]:
+    """잠금 밖에서 설치를 기다린 뒤 여전히 보류 중인 프로필만 확인하고 실패 사유를 돌려준다."""
+    if not held:
+        return {}
+    settled = profiles.plugins_settled()
+    failures = {}
+    with lock.locked(layout.config_dir()):
+        current = install_record.load_state()
+        if current is None:
+            raise MissingInstallation("플러그인 설치를 기다리는 동안 Haven 설치 기록이 사라졌다")
+        require_same_hermes_home(current, profiles.root())
+        for name in held:
+            if name not in guard_pending(current):
+                continue  # 먼저 끝난 켜기가 확인한 프로필을 다시 실으면 차단 훅이 잠시 빈다.
+            if not settled:
+                failures[name] = "Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다"
+            elif (reason := confirm_guard(profiles, current, name)) is not None:
+                failures[name] = reason
+    return failures
+
+
+def setup(profiles: Profiles, roster: Roster | None, options: SetupOptions, *, update: bool = False) -> Report:
+    """설치와 갱신이 같은 길을 탄다. CLI는 로스터도 잠금 안에서 읽는다."""
+    # state.json 전체를 저장하므로 읽을 때부터 추가·켜기·제거와 같은 잠금을 잡는다.
+    with lock.locked(layout.config_dir()):
+        state = install_record.load_state()
+        if state is None:
+            if update:
+                raise MissingInstallation("설치 기록이 없다. 먼저 `hermes haven setup` 을 실행한다.")
+            state = install_record.new_state(str(manifest()["version"]), profiles.root())
+        report, held = _configure(profiles, roster if roster is not None else load_roster(), options, state)
+
+    failures = confirm_pending(profiles, held)
+    if failures:
+        raise GuardUnconfirmed([f"{name}({reason})" for name, reason in failures.items()])
+    return report
+
+
+def _configure(profiles: Profiles, roster: Roster, options: SetupOptions, state: dict) -> tuple[Report, list[str]]:
+    """설정과 설치 기록을 함께 쓰고, 이번 로스터에서 아직 훅을 확인해야 할 프로필을 돌려준다."""
     report = Report()
     root = profiles.root()
-    state = install_record.load_state() or install_record.new_state(str(manifest()["version"]), root)
     require_same_hermes_home(state, root)
 
     # 쓰기 전에 충돌을 먼저 본다. 충돌이 있으면 아무것도 쓰지 않는다.
@@ -260,22 +302,8 @@ def setup(profiles: Profiles, roster: Roster, options: SetupOptions) -> Report:
 
     state["plugin_version"] = str(manifest()["version"])
     install_record.save_state(state)
-    # 설정을 다 쓴 뒤에 본다: 이번에 만들었거나 지난번에 확인하지 못한 프로필마다, 떠 있는 게이트웨이가 차단 훅을 실었다는
-    # 답을 받고서야 푼다(부록 F). 확인된 프로필은 묻지 않는다: 확인은 그 프로필의 플러그인을 다시 싣게 하고 그동안 훅이 빈다.
-    held = [agent.profile for agent in roster.agents if agent.profile in guard_pending(state)]
-    unguarded = []
-    if held and not profiles.plugins_settled():  # 잠금 밖에서 기다린다
-        unguarded = [f"{name}(Hermes가 기본 플러그인을 설치하는 일이 끝나지 않았다)" for name in held]
-        held = []
-    if held:
-        with lock.locked(layout.config_dir()):
-            current = install_record.load_state()  # 기다리는 동안 켜기가 먼저 확인했을 수 있다
-            for name in held:
-                if name in guard_pending(current) and (reason := confirm_guard(profiles, current, name)) is not None:
-                    unguarded.append(f"{name}({reason})")
-    if unguarded:
-        raise GuardUnconfirmed(unguarded)
-    return report
+    pending = guard_pending(state)
+    return report, [agent.profile for agent in roster.agents if agent.profile in pending]
 
 
 def _link_plugin(link: Path) -> None:
@@ -301,11 +329,17 @@ def _carry_managed_marker(root: Path, profile_dir: Path) -> None:
 
 
 def uninstall(profiles: Profiles) -> Report:
-    report = Report()
-    state = install_record.load_state()
-    if state is None:
-        report.add("되돌릴 기록이 없다 (state.json 없음).")
+    with lock.locked(layout.config_dir()):
+        report = Report()
+        state = install_record.load_state()
+        if state is None:
+            report.add("되돌릴 기록이 없다 (state.json 없음).")
+        else:
+            _revert_installation(profiles, state, report)
         return report
+
+
+def _revert_installation(profiles: Profiles, state: dict, report: Report) -> None:
     # 기록은 계정에 하나다. 다른 Hermes 홈의 기록으로 이 홈의 프로필을 지우면 남의 것을 지운다.
     if not same_hermes_home(state["hermes_root"], profiles.root()):
         if Path(state["hermes_root"]).is_dir():
@@ -314,7 +348,7 @@ def uninstall(profiles: Profiles) -> Report:
         install_record.clear_state()
         report.add(f"기록된 Hermes 홈이 이제 없다: {state['hermes_root']}")
         report.add("설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다.")
-        return report
+        return
 
     for name, entry in state["profiles"].items():
         if not entry.get("created"):
@@ -341,7 +375,6 @@ def uninstall(profiles: Profiles) -> Report:
         report.add("설정 파일이 없어 되돌릴 것이 없다.")
 
     install_record.clear_state()
-    return report
 
 
 def delete_profile_keeping_foreign_wrapper(profiles: Profiles, name: str) -> None:
