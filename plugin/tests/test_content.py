@@ -115,3 +115,34 @@ def test_longform_requires_exact_outline_and_body_range(acme):
     assert submit(["제안", "공감"], 150)["status"] == "rejected"
     assert submit(["공감", "제안"], 149)["status"] == "rejected"
     assert submit(["공감", "제안"], 150)["status"] == "succeeded"
+
+
+def test_revision_id_validated_before_queue_and_on_resume(acme, api, board):
+    approved_strategy(acme)
+    plan = produce(acme, "content.plan")
+    copy_id = produce(acme, "copy.write")
+    for book in ("content.plan", "copy.write", "creative.brief"):
+        for value, status in [("../bad", 400), ("cr0001", 409), (copy_id if book == "content.plan" else plan, 409)]:
+            api.post("/runs", {"project": "acme", "playbook": book, "args": {"artifact_id": value}}, status=status)
+    assert produce(acme, "copy.write", artifact_id=copy_id) == copy_id
+    assert versions.get(acme, copy_id)["version"] == 2
+    run = engine.start("copy.write", "acme", {"plan_id": "missing"}, PRODUCER)
+    api.post(f"/runs/{run['run_id']}/resume", {"args": {"artifact_id": "cr0001"}}, status=409)
+    versions.set_archived(acme, Ctx(actor="user"), copy_id, True)
+    api.post("/runs", {"project": "acme", "playbook": "copy.write", "args": {"artifact_id": copy_id}}, status=409)
+
+
+def test_banned_variants_cannot_be_submitted_or_saved(acme, api):
+    from test_copy_qa import variant
+
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    original = versions.read_data(acme, produce(acme, "copy.write"))
+    api.put("/contracts/brand_kit", {"content": {"banned_words": ["sale", "한정"]}}, project="acme")
+    run = engine.start("copy.write", "acme", {"count": 1}, PRODUCER)
+    for hook in ("S™ALE", "ㅎㅏㄴㅈㅓㅇ"):
+        draft = dict(variants=[variant(hook)], selected=0)
+        assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "rejected"
+        with pytest.raises(artifact_types.ContractViolation) as error:
+            versions.save_draft(acme, Ctx(), artifact_type="copy", title="카피", data={**original, **draft})
+        assert "banned" in {v["kind"] for v in error.value.violations}

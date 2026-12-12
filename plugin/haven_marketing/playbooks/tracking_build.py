@@ -97,9 +97,10 @@ def _compose(context: StepContext) -> dict:
     for item, row in zip(items, composed["rows"]):
         if not item.get("landing_url"):
             continue
+        has_asset = linked["assets"] and item.get("creative_code")
         defaults = {"utm_campaign": row["name"] if item["level"] == "campaign" else None,
-                    "utm_content": row["name"] if item["level"] == "ad" else None}
-        if linked["assets"] and item.get("creative_code") and item.get("utm_content") not in (None, "", row["name"]):
+                    "utm_content": row["name"] if has_asset or item["level"] == "ad" else None}
+        if has_asset and item.get("utm_content") not in (None, "", row["name"]):
             raise StepFailed("연결 소재의 utm_content는 소재 이름과 같아야 한다")
         utm_item = {key: item.get(key) or defaults.get(key) for key in _UTM_KEYS}
         if not utm_item["utm_source"] or not utm_item["utm_medium"]:

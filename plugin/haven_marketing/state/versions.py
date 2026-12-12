@@ -15,7 +15,7 @@ from ..contracts import artifact_types, store
 from ..evidence import store as evidence_store
 from . import artifacts, hashing, layout, machine
 from .atomic import sync_dir, write_durable
-from .workspace import Ctx, StateError, Workspace, new_id
+from .workspace import Ctx, StateError, Workspace, guard_path, new_id
 
 _RESERVED_FILES = ("data.json", "view.md")
 
@@ -26,9 +26,8 @@ def _write_version_folder(tx, artifact_type: str, artifact_id: str, version: int
     folder = layout.version_dir(tx.project, artifact_type, artifact_id, version)
     temporary = folder.with_name(f".{folder.name}.haven-tmp")
     if artifact_type == "asset":
-        from .images import guard
-        guard(folder)
-        guard(temporary)
+        guard_path(folder)
+        guard_path(temporary)
     for leftover in (temporary, folder):
         if leftover.exists():
             shutil.rmtree(leftover)
@@ -138,9 +137,9 @@ def save_draft(
 def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int) -> dict:
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
     with workspace.write(ctx) as tx:
-        artifact, _ = artifacts.require(tx.db, tx.project, artifact_id, version)
+        artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
         if artifact_types.TYPES[artifact["type"]].reads_evidence:
-            data = artifacts.read_data(tx.project, artifact["type"], artifact_id, version)
+            data = artifacts.read_data(tx.project, artifact["type"], row)
             artifact_types.check(artifact["type"], data, store.load(tx.project),
                                  evidence=lambda eid: evidence_store.for_check(tx.db, tx.project, eid))
         machine.move_version(tx, artifact_id, version, "checks_passed")
@@ -184,7 +183,7 @@ def get(workspace: Workspace, artifact_id: str, version: int | None = None) -> d
 def read_data(workspace: Workspace, artifact_id: str, version: int | None = None) -> dict:
     """버전의 내용(data.json). version 을 주지 않으면 유효 버전이다. 하위 산출물은 상위의 유효 버전을 읽는다."""
     found = get(workspace, artifact_id, version)
-    return artifacts.read_data(workspace.project, found["type"], artifact_id, found["version"])
+    return artifacts.read_data(workspace.project, found["type"], found)
 
 
 def list_versions(workspace: Workspace, artifact_id: str | None = None) -> list[dict]:
@@ -208,6 +207,13 @@ def verify(workspace: Workspace) -> list[str]:
     problems = []
     for row in rows:
         label = f"{row['artifact_id']} v{row['version']}"
+        if row["type"] == "asset":
+            from .images import read_version
+            try:
+                read_version(workspace.project, row)
+            except StateError as error:
+                problems.append(f"{label}: {error}")
+            continue
         folder = layout.version_dir(workspace.project, row["type"], row["artifact_id"], row["version"])
         try:
             data = json.loads((folder / "data.json").read_text(encoding="utf-8"))

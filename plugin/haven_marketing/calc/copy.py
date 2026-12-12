@@ -1,6 +1,6 @@
 """부록 L. 매체 글자 수와 브랜드 대조에 서로 다른 정규화를 쓴다."""
 from itertools import combinations
-from unicodedata import normalize as unicode_form
+from unicodedata import name, normalize as unicode_form
 
 from ..contracts.content import ID, TEXT, record
 from ..playbooks import FIXED
@@ -22,6 +22,21 @@ OUTPUT = record(ok={"type": "boolean"}, counts={"type": "array", "items": {"type
 def normalize(text):
     folded = unicode_form("NFKC", unicode_form("NFC", text)).casefold()
     return unicode_form("NFKC", "".join(ch for ch in folded if ch.isalnum()))
+
+
+# 호환 자모의 ㄴ은 NFKD에서 초성이 된다. 음절의 받침도 같은 자모로 비교한다.
+_INITIALS = {name(chr(i)).removeprefix("HANGUL CHOSEONG "): chr(i) for i in range(0x1100, 0x1113)}
+_FINALS = {i: _INITIALS.get(name(chr(i)).removeprefix("HANGUL JONGSEONG "), chr(i)) for i in range(0x11A8, 0x11C3)}
+
+
+def _ban_forms(text):
+    # ™처럼 확장하면 글자가 되는 기호도, ⓐ처럼 글자 대신 쓴 기호도 검사한다.
+    def fold(value):
+        expanded = unicode_form("NFKD", value).casefold()
+        return "".join(ch for ch in expanded if ch.isalnum()).translate(_FINALS)
+
+    original = unicode_form("NFC", text)
+    return {fold(original), fold("".join(ch for ch in original if ch.isalnum()))} - {""}
 
 
 def _length(text):
@@ -63,6 +78,7 @@ def qa(payload, contracts):
     channel, placement = payload["channel"], payload["placement"]
     limits = vocab["text_limits"].get(channel, {}).get(placement, {})
     counts, violations, grams, overlaps = [], [], [], []
+    banned = [(term, _ban_forms(term)) for term in kit["banned_words"]]
 
     def fail(field, kind, message, allowed=(), contract="channel_vocab"):
         violations.append(dict(field=field, value=None, kind=kind, message=message, allowed=list(allowed),
@@ -95,12 +111,13 @@ def qa(payload, contracts):
                 fail(path + "/cta", "vocab", "등록된 CTA를 선택한다", sorted(vocab["cta"]))
             else:
                 label = vocab["cta"][item["cta"]["code"]]["label"]
-        text = normalize("".join(phrases(item)))
+        parts = phrases(item)
         plain = normalize("".join(body))
-        if not text or any(not normalize(part) for part in phrases(item)):
+        if any(not normalize(part) for part in parts):
             fail(path, "empty", "문자 또는 숫자가 있는 문구가 필요하다")
-        for term in kit["banned_words"]:
-            if normalize(term) in text + normalize(label) or normalize(term) in plain:
+        texts = _ban_forms("".join(parts) + label) | _ban_forms("".join(body)) if banned else ()
+        for term, forms in banned:
+            if any(word in text for word in forms for text in texts):
                 fail(path, "banned", f"금지어가 들어 있다 ({term})", contract="brand_kit")
         grams.append({plain[i:i + 2] for i in range(len(plain) - 1)} or {plain})
 

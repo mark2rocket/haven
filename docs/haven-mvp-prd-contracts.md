@@ -259,7 +259,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 증분 산출물의 섹션은 `contracts/artifact_schemas/incrementality.schema.json`이 고정한다(설계와 분석이 같은 키 집합): `kind`(`design | two_group | geo_did`), `channel`, `media_plan_id`, `import_evidence_id`, `calc_evidence_id`, `params`(계산기에 준 파라미터, 쓰지 않은 것은 null), `design`·`two_group`·`geo_did`(그 계산기의 출력. 종류에 맞는 하나만 값이 있고 나머지는 null), `calculator`, `interpretation`(분석만).
   - **저장 검사**(`contracts/recalc.py`): `params`와 가져온 표(`table.json`)로 계산기를 다시 돌려 결과가 완전히 같아야 한다(`calc_mismatch`). 종류에 맞지 않는 결과나 파라미터가 있으면 `kind`·`params`, 가져온 파일이 없거나 다른 종류거나 저장한 뒤 바뀌었으면 `evidence_missing`·`evidence_type`·`snapshot_changed`, 계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르면 `calc_record_mismatch`, 해석에 숫자 글자가 있으면 `number_in_text`다. 경고(L절)는 저장을 막지 않고 결과의 `warnings[]`에 실린다.
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
-  - 허브에 소재가 있으면 소재 코드가 든 줄에는 승인된 유효 소재만 쓴다. 보관·낡음·다른 브리프·코드 불일치는 거부한다. ad 줄에 creative_code를 보내면 해당 토큰은 생략할 수 있다. 코드 토큰만 보낸 경우에도 그 값을 두 표의 연결 키로 쓴다. 연결된 UTM의 utm_content는 조합한 이름이다. 표의 근거에 사용한 소재의 이미지 해시도 넣는다. 소재가 없는 프로젝트는 M1처럼 직접 입력한 코드로 표를 만들 수 있다.
+  - 허브에 소재가 있으면 소재 코드가 든 줄에는 승인된 유효 소재만 쓴다. 보관·낡음·다른 브리프·코드 불일치는 거부한다. 소재 코드 토큰이 있는 단계에 creative_code를 보내면 해당 토큰은 생략할 수 있다. 코드 토큰만 보낸 경우에도 그 값을 두 표의 연결 키로 쓴다. 단계와 관계없이 연결된 UTM의 utm_content는 조합한 이름이다. 표의 근거에 사용한 소재의 이미지 해시도 넣는다. 소재가 없는 프로젝트는 M1처럼 직접 입력한 코드로 표를 만들 수 있다.
 
 ## D. 해시 규격
 
@@ -292,7 +292,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
 - **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
 - **UTM 최종 주소**: UTM 표의 `final_url`은 `landing_url`에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 저장된다(`utm.build`가 만드는 값, 원본은 `contracts/rules.py`의 `utm_final_url`). 붙이는 방법: 원래 쿼리 뒤에 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` 순서로, 빈 값은 빼고, `#` 조각은 맨 뒤. `landing_url`은 `https`이고 사용자 정보와 `utm_*` 쿼리(쿼리 충돌)가 없어야 한다.
-- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 소재 코드 토큰과 같아야 한다.
+- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 모든 소재 코드 토큰과 같아야 한다. 열 이름 level과 name은 토큰으로 쓸 수 없고 creative_code는 같은 종류의 토큰으로만 쓴다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
 - 네이밍 규칙 추론: 이름 예시(한 줄에 하나 또는 CSV의 첫 열)에서 구분자, 토큰 수와 순서, 대소문자, 한글 여부, 자리별 종류(날짜·일련번호·코드·자유값)를 뽑아 제안으로 돌려준다. 맞지 않은 예시는 목록으로 알린다. 사용자가 확인한 뒤 계약으로 저장한다.
 
@@ -446,7 +446,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 메서드와 경로 | 요청 | 응답 |
 |---|---|---|
-| `GET /contracts/brand_kit?project=<id>` | — | M1 계약 조회 형식. effective는 E절의 키트다 |
+| `GET /contracts/brand_kit?project=<id>` | — | M1 계약 조회 형식. 이전 키트가 유효하지 않으면 422에 기존 project_layer와 migration 안내를 함께 준다 |
 | `PUT /contracts/brand_kit?project=<id>` | `{content, expected_version?}` 프로젝트 범위만 허용한다. 로고가 없으면 file을 생략한다 | M1 계약 저장 형식 |
 | `POST /calc/copy.qa` | `{project,input:{channel,placement,format,variants[]}}` 변형은 `{hook,body,cta}` 또는 `{sections[{heading,body}]}`이고 각 줄은 L절 형식이다 | `{calculator,output:{ok,counts,overlaps[{left,right,percent}],violations}}` 번호는 0부터 센다 |
 | `POST /calc/image.qa` | `{project,input:{content_base64,template_id?,hook?,body?}}` 합성 레이어를 대조할 때는 세 문자열을 모두 준다 | `{calculator,output:{ok,width,height,bytes,format,manual_review,violations}}` |
@@ -454,8 +454,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs` | `{project,playbook,args}` 아래 인자 목록을 따른다 | RunReply |
 | `POST /approvals/batch/{batch_id}/approve` | `{approval_ids[]}` 선택한 카드 ID를 보낸다 | M1 묶음 승인 형식 |
 
-- 실행 인자는 `content.plan {strategy_id?, request?, angle_type?}`, `copy.write {plan_id?, count?, frame?, request?}`(기본 2개), `creative.brief {plan_id?, copy_id?, request?}`다. 세 종류 모두 artifact_id로 새 버전을 만들 수 있다.
+- 실행 인자는 `content.plan {strategy_id?, request?, angle_type?}`, `copy.write {plan_id?, count?, frame?, request?}`(기본 2개), `creative.brief {plan_id?, copy_id?, request?}`다. artifact_id를 주면 시작·재개 전에 같은 프로젝트에서 보관하지 않은 동일 유형의 수정 대상인지 검사한다. 새로 만들 때는 생략한다.
 - `asset.compose {creative_brief_id?, source_id}`는 브리프에 지정한 템플릿마다 한 장씩, `asset.import {source_ids[]}`는 폴더에서 올린 원본 1~10장을 묶는다. 수정 요청 후에는 같은 순서와 수량으로 원본을 바꿔 재개한다. 이미 승인한 항목은 그대로 둔다.
+- 예약 열과 충돌하는 이전 naming_rules도 조회 시 422와 기존 global·project_layer 및 migration을 준다. 해당 범위에서 토큰과 단계 순서를 함께 수정한다.
+- 이전 브랜드 키트의 로고 경로는 열지 않는다. 422 응답의 project_layer에서 version을 expected_version으로 옮긴다. 로고를 다시 업로드한 source_id로 file을 바꾸거나 file을 생략하고, 지원하지 않는 글꼴은 default로 바꾼 뒤 나머지 설정을 포함해 PUT한다.
+- 소재 버전은 일반 조회, 에이전트 읽기, 승인 카드, 근거 대조와 내보내기에서도 경로와 data.json의 기록된 해시를 검사한다. 내보내기 경로의 심볼릭 링크는 쓰기와 다운로드에서 거부하고 파일 목록에서 제외한다.
 - 소재 코드는 프로젝트마다 다시 시작한다. M1 산출물 버전 조회·읽음·보관은 `?project=<id>`로 구분한다. 생략하고 같은 ID가 여럿이면 409다.
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
@@ -579,7 +582,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 산출물 | 열 |
 |---|---|
-| `naming_table` | `level`, `name`, 이어서 토큰 이름들(이름순. 그 단계에 없는 토큰은 빈 칸), 끝에 `creative_code`(연결 키). `creative_code`라는 토큰이 있으면 그 토큰 열이 연결 키이므로 끝의 열은 두지 않는다 |
+| `naming_table` | `level`, `name`, 이어서 토큰 이름들(이름순. 그 단계에 없는 토큰은 빈 칸), 끝에 `creative_code`(연결 키). `creative_code`라는 토큰이 있으면 그 열에 행의 연결 키를 기록한다. 별도 연결 키가 없는 이전 줄은 동명 토큰을 쓴다. 중복 열과 값 충돌은 거부한다 |
 | `utm_table` | `landing_url`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `final_url`, `creative_code` |
 
 그 밖의 유형은 CSV로 내보낼 수 없고 HTML(`.html`)로 내보낸다. HTML은 모든 유형이 된다. 내보내기는 `export.completed` 줄로 남는다(`target`: 산출물 + 버전, `detail`: `format`, `file`, `bytes`).
@@ -678,13 +681,13 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 - 요청마다 PNG 또는 JPEG 한 장을 내용으로 판별한다. 입력과 정리된 원본은 각각 8MiB 이하, 1,200만 픽셀 이하, 각 변 8,192px 이하로 제한한다. 여러 프레임, SVG, 파일 경로와 심볼릭 링크는 받지 않는다. EXIF 방향을 반영한 뒤 픽셀만 새 PNG로 저장한다. 로그·모델에 원본 파일을 넘기지 않는다. 소재의 첨부는 image.png 한 장이다.
 - 완성본은 E절의 두 규격과 5MiB 상한을 지켜야 한다. 가로세로와 비율은 헤더와 디코딩 결과로 확인한다. a는 위 사진, b는 아래 사진이다. 기본 글꼴은 설치된 Apple SD Gothic Neo, Noto Sans CJK KR, Pillow 내장 글꼴 순이다. 같은 Pillow·폰트 환경과 원본·계약에서 같은 픽셀을 보장한다. 합성은 선택 카피의 후킹과 본문을 한 줄씩 그리며 장문·없는 글리프·글자 넘침·세이프존 침범은 저장을 거부한다. 로고가 있으면 지정 모서리에 둔다.
-- 가져온 완성본과 사진 자체에는 레이어가 없다. 글자·로고 위치와 사진 안의 문구는 판별하지 못하므로 승인 카드에서 사람에게 확인을 요청한다. 합성 레이어를 지정하면 문구 칸과 로고를 다시 그린 픽셀이 입력과 같아야 한다. 단독 image.qa의 manual_review가 true이면 레이어까지 통과했다는 뜻이 아니다.
+- 가져온 완성본과 사진 자체에는 레이어가 없다. 글자·로고 위치와 사진 안의 문구는 판별하지 못하므로 승인 카드에서 사람에게 확인을 요청한다. 합성 레이어를 지정하면 문구 칸과 로고를 다시 그린 픽셀이 입력과 같아야 한다. 가져오기와 합성 모두 manual_review가 true다. 합성은 레이어 검사를 통과해도 배경 사진 안의 문구와 로고를 사람이 확인한다.
 
 **카피 검사** (`copy.qa`)
 
 - NFC 뒤 유니코드 코드 포인트를 센다. 한글 조합 자모는 합쳐지는 만큼 한 글자, 남은 자모·공백·전각·줄바꿈·이모지 구성 문자(결합자와 변형 선택자 포함)는 각각 한 글자다. 광고와 게시글의 hook은 headline, body는 primary_text(없으면 description) 상한을 쓴다. 상한이나 어휘가 없으면 거부한다. 장문은 기획 단계와 같은 순서의 목차를 쓰고 본문 글자 수 합이 게재위치의 longform_min~longform_max 범위 안이어야 한다.
-- 금지어와 중복 비교는 NFC 뒤 NFKC, casefold, 문자·숫자 외 제거, 다시 NFKC 순서로 한다. 기호·공백·전각으로 나눈 금지어도 막는다. 동음이의어, 다른 문자로 바꾼 모양, 의역은 판별하지 못한다. 부분 문자열도 걸릴 수 있다.
-- 고정 CTA와 목차를 뺀 변형의 글을 이어 위 규칙으로 맞춘 뒤 연속 두 글자 집합(한 글자는 그 자체)의 교집합 크기 / 합집합 크기를 모든 쌍에 적용한다. 80% 이상이면 거부한다. 표시는 정수 %로 버린다. 증거 부족 외의 위반은 저장 거부이며 두 번 다시 써도 해결되지 않으면 입력을 요청한다.
+- 중복 비교는 NFC 뒤 NFKC, casefold, 문자·숫자 외 제거, 다시 NFKC 순서로 한다. 금지어는 호환 확장 전 기호를 뺀 글과 기호를 확장한 글을 모두 대조한다. NFKD와 casefold 뒤 문자·숫자만 남기고 현대 한글 종성은 이름이 같은 초성으로 맞춘다. 호환 자모, 전각, 공백과 기호 삽입도 검사한다. 음절 경계와 일부 발음 구별 기호가 사라져 다른 말도 걸릴 수 있다. 동음이의어, 다른 문자로 바꾼 모양, 의역은 판별하지 못한다. 부분 문자열도 걸릴 수 있다.
+- 고정 CTA와 목차를 뺀 변형의 글을 이어 중복 비교 규칙으로 맞춘 뒤 연속 두 글자 집합(한 글자는 그 자체)의 교집합 크기 / 합집합 크기를 모든 쌍에 적용한다. 80% 이상이면 거부한다. 표시는 정수 %로 버린다. 증거 부족 외의 위반은 저장 거부이며 두 번 다시 써도 해결되지 않으면 입력을 요청한다.
 - 광고·게시글의 hook, body와 장문의 각 heading, body는 각각 `{text, evidence_ids[]}`, CTA는 `{code, evidence_ids[]}`다. 줄의 원문 또는 CTA 표시명에 유니코드 숫자 글자(isnumeric)가 있으면 그 줄에 증거 ID가 필요하다. 입력한 증거는 모두 원본 해시가 맞는 이 프로젝트의 L2 이상이어야 한다. 계산기만 부르면 ID 누락까지, 제출·저장 때는 증거 파일과 등급까지 확인한다.
 - 증거가 부족한 변형은 제출 시 제외하고 `excluded[{index, fields[], reason}]`에 원래 번호(0부터)와 사유를 남긴다. 선택한 것이 탈락하면 남은 첫 변형을 선택한다. 전부 탈락하거나 남은 변형에 다른 위반이 있으면 재작성을 요청한다. 광고 문구는 바꿔 쓰므로 원문 일치나 효능의 진위는 판정하지 않는다. 숫자가 없는 효능 주장에는 작성 지시로 근거를 요구한다. 사람은 문구 옆의 증거를 직접 확인한다.
 

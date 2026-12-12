@@ -17,8 +17,9 @@ def diff(workspace: Workspace, approval_id: str) -> list[dict]:
             upstream = artifacts.artifact_row(db, workspace.project, artifact_id)
 
             def field(version: int) -> tuple[str | None, object]:
-                data = artifacts.read_data(workspace.project, upstream["type"], artifact_id, version)
-                scales = artifacts.scales(artifacts.version_row(db, workspace.project, artifact_id, version))
+                row = artifacts.version_row(db, workspace.project, artifact_id, version)
+                data = artifacts.read_data(workspace.project, upstream["type"], row)
+                scales = artifacts.scales(row)
                 try:
                     return hashing.field_hash(data, pointer, scales), hashing.resolve(data, pointer)
                 except hashing.PointerMissing:

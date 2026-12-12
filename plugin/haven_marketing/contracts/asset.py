@@ -81,7 +81,7 @@ def check_asset(data, check):
 
 
 def warnings(data):
-    if not data["qa"]["manual_review"]:
-        return []
     from .artifact_types import warning
+    if data["template_id"]:
+        return [warning("/qa", "manual_review", "합성한 문구와 별도로 배경 사진 속 문구·로고와 세이프존을 직접 확인한다")]
     return [warning("/qa", "manual_review", "가져온 이미지의 문구, 글자 넘침, 로고 위치와 세이프존은 직접 확인한다")]

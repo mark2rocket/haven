@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .. import playbooks
-from ..state import layout, projects
+from ..state import artifacts, layout, projects
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
 from ..state.workspace import Ctx, StateError, Tx, Workspace
@@ -135,6 +135,16 @@ def find_by_task(task_id: str) -> tuple[str, dict] | None:
 
 
 # ---- 로그 줄 쓰기 ----
+
+
+def check_revision_target(tx: Tx, playbook: Playbook, args: dict) -> None:
+    """artifact_id는 수정 대상이다. 새 산출물의 ID는 저장소만 정한다."""
+    if "artifact_id" not in args:
+        return
+    target = layout.check_id(args["artifact_id"], "수정할 산출물 ID")
+    existing = artifacts.artifact_row(tx.db, tx.project, target)
+    if not existing or existing["archived"] or existing["type"] not in playbook.produces:
+        raise RunError(f"{playbook.id}에서 수정할 수 있는 산출물이 아니다: {target}")
 
 
 def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | None = None, **extra) -> None:

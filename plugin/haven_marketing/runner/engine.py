@@ -22,7 +22,7 @@ from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
-    USER, Board, Caller, RunError, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
+    USER, Board, Caller, RunError, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
     run_in, run_reply, steps_in, write_output,
 )
 
@@ -119,6 +119,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         except StateError as off:
             raise RunError(str(off)) from None
         with Workspace(project).write(caller.ctx(run)) as tx:
+            check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
                   args=args, agent=playbook.agent)
     uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))

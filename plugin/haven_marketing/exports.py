@@ -5,6 +5,7 @@ CSV 는 표 산출물(네이밍 표, UTM 표)만 된다. HTML 은 모든 유형�
 from __future__ import annotations
 
 import csv
+import errno
 import html
 import io
 
@@ -13,7 +14,7 @@ from .contracts import rules
 from .evidence import store as evidence
 from .state import layout, versions
 from .state.atomic import atomic_write
-from .state.workspace import Ctx, StateError, Workspace
+from .state.workspace import Ctx, StateError, Workspace, guard_path, read_regular
 
 FORMATS = ("csv", "html")
 WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
@@ -32,11 +33,20 @@ def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]
     rows = data.get("rows") or []
     if artifact_type == "naming_table":
         tokens = sorted({token for row in rows for token in row["tokens"]})
-        # 소재 코드가 토큰이면 그 토큰 열이 곧 연결 키다(저장 검사가 둘을 같게 한다). 같은 이름의 열을 둘 두지 않는다.
-        link = [] if "creative_code" in tokens else ["creative_code"]
-        return (["level", "name", *tokens, *link],
-                [[row["level"], row["name"], *(row["tokens"].get(token) for token in tokens), *(row.get(column) for column in link)]
-                 for row in rows])
+        if "level" in tokens or "name" in tokens:
+            raise StateError("네이밍 표의 예약 열과 토큰이 겹친다")
+        if "creative_code" not in tokens:
+            tokens.append("creative_code")
+        values = []
+        for row in rows:
+            code = row.get("creative_code")
+            if code is None:
+                code = row["tokens"].get("creative_code")
+            if row["tokens"].get("creative_code", code) != code:
+                raise StateError("네이밍 표의 소재 코드와 연결 키가 다르다")
+            cells = {**row["tokens"], "creative_code": code}
+            values.append([row["level"], row["name"], *(cells.get(token) for token in tokens)])
+        return ["level", "name", *tokens], values
     if artifact_type == "utm_table":
         return list(_UTM_COLUMNS), [[row.get(column) for column in _UTM_COLUMNS] for row in rows]
     raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
@@ -112,7 +122,13 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name
     with workspace.write(ctx) as tx:
-        atomic_write(path, content)
+        guard_path(path)
+        try:
+            atomic_write(path, content)
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                raise StateError("내보내기 임시 파일에 심볼릭 링크가 있다") from None
+            raise
         tx.emit("export.completed", {"kind": "artifact", "id": artifact_id, "version": found["version"]},
                 hashes={"content_hash": found["content_hash"]}, detail={"format": format, "file": name, "bytes": len(content)})
     return {"file": name, "path": str(path), "format": format, "bytes": len(content), "artifact_id": artifact_id,
@@ -123,14 +139,17 @@ def read_file(project: str, name: str) -> bytes:
     """내보낸 파일의 내용. 이름은 exports/ 바로 아래의 파일이어야 한다."""
     folder = layout.exports_dir(layout.check_id(project, "프로젝트"))
     path = folder / name
-    if path.parent != folder or not path.is_file() or name.startswith("."):
+    if path.parent != folder or name.startswith("."):
         raise StateError(f"없는 내보내기 파일: {name}")
-    return path.read_bytes()
+    return read_regular(path)
 
 
 def list_files(project: str) -> list[dict]:
     folder = layout.exports_dir(layout.check_id(project, "프로젝트"))
-    files = sorted(path for path in folder.iterdir() if path.is_file() and not path.name.startswith(".")) if folder.is_dir() else []
+    guard_path(folder)
+    if not folder.is_dir():
+        return []
+    files = sorted(path for path in folder.iterdir() if not path.name.startswith(".") and not path.is_symlink() and path.is_file())
     return [{"file": path.name, "bytes": path.stat().st_size, "format": path.suffix.lstrip(".")} for path in files]
 
 

@@ -55,3 +55,27 @@ def test_rest_uses_project_vocabulary_and_evidence_line(acme, api):
     api.put("/contracts/brand_kit", {"content": {"logo": {"file": "../logo.png"}}}, project="acme", status=422)
     api.put("/contracts/brand_kit", {"content": {"banned_words": ["---"]}}, project="acme", status=422)
     assert api.get("/contracts/brand_kit", project="acme")["versions"] == {"global": None, "project": 1}
+
+
+def test_old_brand_layer_can_be_recovered_without_loading_old_paths(acme, api):
+    import json
+
+    path = store.path("brand_kit", store.PROJECT, "acme")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = dict(version=3, logo={"file": "logo.png"}, fonts={"heading": "Pretendard"}, banned_words=["보장"])
+    path.write_text(json.dumps(old), encoding="utf-8")
+    url = "/contracts/brand_kit"
+    failed = api.get(url, project="acme", status=422)
+    assert failed["project_layer"] == old and "source_id" in failed["migration"] and "default" in failed["migration"]
+    assert json.loads(path.read_text(encoding="utf-8")) == old
+    api.put(url, {"expected_version": 3, "content": {"banned_words": old["banned_words"]}}, project="acme")
+    saved = api.get(url, project="acme")
+    assert saved["versions"]["project"] == 4 and saved["effective"]["banned_words"] == ["보장"]
+    assert saved["effective"]["logo"]["file"] is None
+
+
+def test_symbols_before_compatibility_expansion_and_final_jamo(acme):
+    changes.put("brand_kit", {"banned_words": ["sale", "한정", "abc"]}, Ctx(actor="user"), project="acme")
+    for text in ("S™ALE", "Ｓ℠a-lＥ", "ㅎㅏㄴㅈㅓㅇ", "하ㄴ정", "한™정", "ⓐⓑⓒ"):
+        assert [v["kind"] for v in qa(variant(text))["violations"]] == ["banned"], text
+    assert qa(variant("함께 출발"))["ok"]

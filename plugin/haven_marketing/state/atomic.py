@@ -7,7 +7,7 @@ from pathlib import Path
 
 def write_durable(path: Path, data: bytes) -> None:
     """파일을 쓰고 디스크에 내린다."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
     try:
         written = 0
         while written < len(data):

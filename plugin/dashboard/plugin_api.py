@@ -37,7 +37,7 @@ from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
-from haven_marketing.state.workspace import Ctx, Workspace  # noqa: E402
+from haven_marketing.state.workspace import Ctx, Workspace, guard_path  # noqa: E402
 
 USER = rest.USER
 
@@ -166,8 +166,7 @@ def get_version(artifact_id: str, version: int, project: str | None = None):
     found = versions.get(workspace, artifact_id, version)
     view = layout.version_dir(project, found["type"], artifact_id, version) / "view.md"
     if found["type"] == "asset":
-        from haven_marketing.state import images
-        images.guard(view)
+        guard_path(view)
     waiting = [card for card in cards.open_cards(workspace) if (card["artifact_id"], card["version"]) == (artifact_id, version)]
     return {**found, "project_id": project, "data": versions.read_data(workspace, artifact_id, version),
             "view_md": view.read_text(encoding="utf-8") if view.is_file() else None,

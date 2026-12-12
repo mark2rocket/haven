@@ -157,7 +157,7 @@ def inspect(raw, contracts, layers=None):
         _layout(expected, layers, contracts, problems)
         if not problems and expected.tobytes() != pixels.tobytes():
             problems.append(_problem("content_base64", "layout", "지정한 문구·로고의 합성 결과와 다르다"))
-    return dict(ok=not problems, width=w, height=h, format=fmt, bytes=len(raw), manual_review=not layers, violations=problems)
+    return dict(ok=not problems, width=w, height=h, format=fmt, bytes=len(raw), manual_review=True, violations=problems)
 
 
 def render(source, contracts, layers):

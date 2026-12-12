@@ -141,7 +141,7 @@ def _check_naming_table(data: dict, check: Check) -> None:
                        [f"{rule['prefix']} + 숫자 {rule['digits']}자리"], "naming_rules", "/creative_code")
         elif code is not None:
             in_name = [tokens[token] for token in order if naming["tokens"][token]["kind"] == "creative_code"]
-            if in_name and code not in in_name:  # 줄이 가리키는 소재와 이름에 든 소재 코드가 다르다
+            if any(value != code for value in in_name):  # 줄이 가리키는 소재와 이름에 든 소재 코드가 다르다
                 check.fail(f"{base}/creative_code", code, "link_mismatch", "이름의 소재 코드와 다르다", in_name, "naming_rules")
 
 

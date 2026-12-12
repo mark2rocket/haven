@@ -11,7 +11,7 @@ from ..state.workspace import Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook
 from .records import (
-    USER, Board, Caller, RunError, as_run, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
+    USER, Board, Caller, RunError, as_run, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
     stall_in, steps_in, write_output,
 )
 
@@ -125,6 +125,7 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
         raise RunError(f"인자가 맞지 않는다: {'; '.join(problems)}")
     with Workspace(project).write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
+        check_revision_target(tx, playbook, args)
         reset_steps_from(tx, current, playbook, playbook.steps[0].key)
         move_run(tx, current, "retried", step=playbook.steps[0].key, args=args)
     return _kick(project, run_id, caller, board)

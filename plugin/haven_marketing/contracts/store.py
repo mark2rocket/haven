@@ -126,7 +126,7 @@ class ContractSet:
         if name not in self._effective:
             base = read_layer(name, GLOBAL) or default(name)
             effective = merge(base, read_layer(name, PROJECT, self.project) or {})
-            if name in ("evidence_rules", "brand_kit"):
+            if name in ("evidence_rules", "brand_kit", "naming_rules"):
                 validate(name, effective)
             self._effective[name] = effective
         return self._effective[name]
