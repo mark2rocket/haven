@@ -214,16 +214,11 @@ def ensure_profile(profiles: Profiles, state: dict, name: str, description: str,
             raise ProfileConflict([name])
         state["profiles"][name]["directory"] = identity
         install_record.save_state(state)
-        if new_only:
-            # 구성 실패 시에만 되돌리기에서 이 값을 저장한다.
-            state["profiles"][name]["failed_creation"] = identity
     elif not owned_profile(profiles, name, state["profiles"].get(name, {})):
         raise ProfileConflict([name])
     _link_plugin(_profile_plugin_link(profiles, name))
     install_record.apply_writes(profiles.profile_dir(name) / "config.yaml", writes)
     _carry_managed_marker(profiles.root(), profiles.profile_dir(name))
-    if new_only:
-        del state["profiles"][name]["failed_creation"]
     return created
 
 

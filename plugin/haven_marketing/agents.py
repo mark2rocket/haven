@@ -79,8 +79,8 @@ def held(agent: Agent) -> bool:
 
 
 def require_enabled(agent_id: str) -> None:
-    """꺼진 에이전트에게는 일을 맡기지 않는다."""
-    if any(agent.id == agent_id and held(agent) for agent in rosters.load_roster().agents):
+    """등록되지 않았거나 꺼진 에이전트에게는 일을 맡기지 않는다."""
+    if held(find(agent_id)):
         raise StateError(f"담당 에이전트({agent_id})가 꺼져 있다. 에이전트 화면에서 켠 뒤 다시 시작한다")
 
 
@@ -116,12 +116,10 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
         access.forget(agent_id)  # 예전에 같은 ID 로 남은 권한이 있어도 새 에이전트는 전부 none 에서 시작한다
         entry = {"id": agent_id, "profile": profile, "name": name.strip(),
                  "description": (description if description is not None else source.description if source else "").strip()}
-        # 로스터 → 기록 → 프로필 순서다. 프로필이 생기기 전에 차단 훅이 그 이름을 Haven 것으로 안다.
-        # 기록의 `guard_pending` 에 먼저 적는다: 차단 훅이 그 프로필에 실린 것을 확인할 때까지 꺼진 것으로 다룬다
-        # (일을 맡기지 않고, 훅이 도는 동안에는 도구도 전부 막힌다). 사용자가 끄는 것(로스터의 `disabled`)과는 따로다.
-        rosters.change_roster(lambda rows: rows.append(dict(entry)))
+        # 보류 기록을 먼저 쓴다. 로스터에 보이는 첫 순간부터 차단하고, 보류를 쓰지 못하면 등록하지 않는다.
         provision.hold_guard(state, profile, True)
         try:
+            rosters.change_roster(lambda rows: rows.append(dict(entry)))
             provision.ensure_profile(profiles, state, profile, entry["description"],
                                      clone_from=source.profile if source else None, new_only=True)
         except Exception:
@@ -135,9 +133,12 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
 def _take_back(profiles: provision.Profiles, state: dict, profile: str) -> None:
     """만들다 실패한 에이전트를 로스터에서 빼고, 이번에 생긴 프로필을 지우고, 기록에서 뺀다.
     프로필을 지우지 못했으면 기록에 둔다: 차단 훅이 꺼진 것으로 보고, 다시 더하면 먼저 삭제하고, uninstall 이 지운다."""
-    rosters.change_roster(lambda rows: rows.__setitem__(slice(None), [row for row in rows if row["profile"] != profile]))
+    if any(agent.profile == profile for agent in rosters.load_roster().agents):
+        rosters.change_roster(lambda rows: rows.__setitem__(slice(None), [row for row in rows if row["profile"] != profile]))
     entry = state["profiles"].get(profile, {})
-    if provision.failed_profile(profiles, profile, entry):
+    if provision.owned_profile(profiles, profile, entry):
+        # 생성 직후 폴더 식별자의 첫 저장이 실패해도 이번에 만든 폴더인지 메모리에서 확인할 수 있다.
+        entry["failed_creation"] = entry["directory"]
         install_record.save_state(state)
         try:
             provision.delete_profile_keeping_foreign_wrapper(profiles, profile)
