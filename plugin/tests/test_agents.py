@@ -552,3 +552,19 @@ def test_disable_and_start_are_serialized(api, installed, acme, board, monkeypat
         assert start.result()["status"] == "queued"
         assert "1건" in disable.result()["error"]
     assert not load_roster().by_id("cmo").disabled
+
+
+def test_the_list_tells_a_guard_wait_apart_from_an_agent_the_person_turned_off(api, installed, acme):
+    installed.unguarded["haven-analyst"] = "떠 있는 게이트웨이가 답하지 않았다"
+    api.post("/agents", ANALYST, status=409)
+    api.post("/agents/producer/disable", {})
+
+    def shown():
+        return {agent["id"]: (agent["disabled"], agent["guard_pending"]) for agent in api.get("/agents")["agents"]}
+
+    assert shown() == {"cmo": (False, False), "researcher": (False, False), "planner": (False, False),
+                       "producer": (True, False), "analyst": (True, True)}
+
+    installed.unguarded.clear()
+    assert api.post("/agents/analyst/enable", {})["guard_pending"] is False
+    assert shown()["analyst"] == (False, False)
