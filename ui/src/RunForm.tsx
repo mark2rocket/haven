@@ -17,8 +17,12 @@ export function RunForm(props: Props) {
       const initial = props.run?.args.items as Dict[] | undefined
       return initial?.map((row, i) => ({ id: i, row })) || [{ id: 0, row: { level: 'campaign' } as Dict }]
     })
+  const research = props.playbook === 'research.run'
   const tracking = props.playbook === 'tracking.build'
-  const rules = useResource<Contract>(tracking ? '/contracts/naming_rules?project=' + props.project : null, false)
+  const rules = useResource<Contract>(
+    tracking ? '/contracts/naming_rules?project=' + props.project : null,
+    false
+  )
   if (tracking && !rules.data) return <Wait resource={rules} />
   const levels = (rules.data?.effective.levels || {}) as Record<string, string[]>
   const levelFor = (row: Dict) =>
@@ -58,6 +62,12 @@ export function RunForm(props: Props) {
             }
           : {
               ...props.run?.args,
+              ...(research
+                ? {
+                    urls: String(data.get('urls')).split(/\s+/).filter(Boolean),
+                    ...(data.get('brief_id') ? { brief_id: data.get('brief_id') } : {})
+                  }
+                : {}),
               request: String(data.get('request')).trim(),
               ...(data.get('title') ? { title: String(data.get('title')).trim() } : {})
             }
@@ -72,22 +82,22 @@ export function RunForm(props: Props) {
       }}
     >
       <h3>{props.run ? '입력 수정' : names[props.playbook]}</h3>
+      {(tracking || research) && !!props.briefs?.length && (
+        <label>
+          기준 브리프
+          <select name="brief_id" required>
+            {props.briefs
+              .filter((b) => !b.archived && b.type === 'brief' && b.effective_version)
+              .map((b) => (
+                <option key={b.artifact_id} value={b.artifact_id}>
+                  {b.title} · v{b.effective_version}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       {tracking ? (
         <>
-          {!!props.briefs?.length && (
-            <label>
-              기준 브리프
-              <select name="brief_id" required>
-                {props.briefs
-                  .filter((b) => !b.archived && b.type === 'brief' && b.effective_version)
-                  .map((b) => (
-                    <option key={b.artifact_id} value={b.artifact_id}>
-                      {b.title} · v{b.effective_version}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
           {rows.map(({ id, row }, index) => (
             <fieldset key={id}>
               <legend>{index + 1}번째 이름</legend>
@@ -96,7 +106,9 @@ export function RunForm(props: Props) {
                 <select
                   value={levelFor(row)}
                   onChange={(e) =>
-                    setRows(rows.map((r) => (r.id === id ? { id, row: { ...row, level: e.target.value } } : r)))
+                    setRows(
+                      rows.map((r) => (r.id === id ? { id, row: { ...row, level: e.target.value } } : r))
+                    )
                   }
                 >
                   {Object.keys(levels).map((l) => (
@@ -159,13 +171,22 @@ export function RunForm(props: Props) {
       ) : (
         <>
           <label>
-            브리프 제목
+            {research ? '리서치 제목' : '브리프 제목'}
             <input name="title" defaultValue={String(props.run?.args.title ?? '')} />
           </label>
           <label>
-            목표·기간·예산·제약
+            {research ? '조사 질문' : '목표·기간·예산·제약'}
             <textarea name="request" required defaultValue={String(props.run?.args.request ?? '')} />
           </label>
+          {research && (
+            <label>
+              출처 주소 (한 줄에 하나, 최대 8개)
+              <textarea
+                name="urls"
+                defaultValue={(props.run?.args.urls as string[] | undefined)?.join('\n')}
+              />
+            </label>
+          )}
         </>
       )}
       <div className="hv-actions">

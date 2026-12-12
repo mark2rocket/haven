@@ -1,3 +1,4 @@
+import { Research } from './Research'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
 import { display, staleReason, names, versionPath } from './model'
@@ -126,8 +127,10 @@ export function Viewer({
   list,
   select,
   close,
+  converse,
   wide = false
 }: {
+  converse: () => void
   wide?: boolean
   id: string
   n: number
@@ -216,7 +219,10 @@ export function Viewer({
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
-            {detail.type === 'brief' ? (
+            <button onClick={converse}>이 버전을 만든 대화</button>
+            {detail.type === 'research' ? (
+              <Research detail={detail} />
+            ) : detail.type === 'brief' ? (
               <dl className="hv-sheet">
                 {Object.entries(detail.data)
                   .filter(([k]) => !['schema_version', 'contract_versions', 'playbook_version'].includes(k))

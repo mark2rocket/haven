@@ -1,3 +1,4 @@
+import type { Agent } from './Connectors'
 import { useContext, useState } from 'react'
 import { Contracts } from './Contracts'
 import { Service, useAction, useResource, Wait } from './state'
@@ -9,7 +10,6 @@ const switches = {
   cite_sources: '출처 명시',
   separate_fact_inference: '근거·추론 분리'
 }
-const agents = { cmo: 'CMO', researcher: '리서처', planner: '플래너', producer: '프로듀서' }
 function FormatEditor({ initial, scope, project }: { initial: Format; scope: string; project: Project }) {
   const { host } = useContext(Service),
     a = useAction(),
@@ -33,9 +33,13 @@ function FormatEditor({ initial, scope, project }: { initial: Format; scope: str
               settings: { ...latest.settings, response_format: draft }
             })
           } else
-            await host.request(scope === 'global' ? '/settings' : '/agents/' + scope + '/settings', 'PUT', {
-              response_format: draft
-            })
+            await host.request(
+              scope === 'global' ? '/settings' : '/agents/' + scope.slice(6) + '/settings',
+              'PUT',
+              {
+                response_format: draft
+              }
+            )
         }, '저장했습니다. 새 세션부터 적용됩니다.')
       }}
     >
@@ -92,29 +96,32 @@ function FormatEditor({ initial, scope, project }: { initial: Format; scope: str
     </form>
   )
 }
-function ResponseSettings({ project }: { project: Project }) {
-  const [scope, set] = useState('global')
+export function ResponseSettings({ project, agent }: { project: Project; agent?: string }) {
+  const roster = useResource<{ agents: Agent[] }>(agent ? null : '/agents')
+  const [scope, set] = useState(agent ? 'agent:' + agent : 'global')
   const path =
     scope === 'global'
       ? '/settings'
       : scope === 'project'
         ? '/projects/' + project.id
-        : '/agents/' + scope + '/settings'
+        : '/agents/' + scope.slice(6) + '/settings'
   const value = useResource<{ response_format?: Format; settings?: Project['settings'] }>(path, false)
   return (
     <section className="hv-section">
-      <label>
-        적용 범위
-        <select value={scope} onChange={(e) => set(e.target.value)}>
-          <option value="global">전역</option>
-          <option value="project">이 프로젝트</option>
-          {Object.entries(agents).map(([id, label]) => (
-            <option value={id} key={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!agent && (
+        <label>
+          적용 범위
+          <select value={scope} onChange={(e) => set(e.target.value)}>
+            <option value="global">전역</option>
+            <option value="project">이 프로젝트</option>
+            {roster.data?.agents.map(({ id, name: label }) => (
+              <option value={'agent:' + id} key={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {value.data ? (
         <FormatEditor
           key={path}

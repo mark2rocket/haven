@@ -1,0 +1,310 @@
+import rules from '../../plugin/haven_marketing/contracts/defaults/evidence_rules.json'
+import { act } from 'react'
+import { it, expect, vi } from 'vitest'
+import { agent, workspace } from './workspace'
+
+const at = '2026-12-01T00:00:00Z'
+const version = (n: number) => ({
+  version: n,
+  run_id: 'run' + n,
+  status: 'checked',
+  effective: n === 2,
+  read_at: at,
+  created_at: at,
+  stale: false,
+  stale_reason: []
+})
+const artifacts = Array.from({ length: 10 }, (_, i) => ({
+  artifact_id: 'a' + i,
+  type: 'research',
+  title: '시장 조사 ' + i,
+  versions: [version(1), version(2)],
+  effective_version: 2,
+  archived: false
+}))
+const quote = '지난해 10% 증가했다.'
+const unsafe = '<img src=x onerror=alert(1)>'
+const detail = {
+  ...artifacts[9],
+  ...version(1),
+  project_id: 'p',
+  data: {
+    questions: ['전년 변화'],
+    facts: [{ id: 'f1', text: quote, quote, evidence_ids: ['ev1'] }],
+    inferences: [{ id: 'i1', text: '수요 확대 가능성', fact_ids: ['f1'] }],
+    open_questions: [
+      {
+        id: 'x',
+        text: '성장률 30%',
+        demoted: { from: 'fact', reasons: ['숫자가 든 문장이 원문 문장과 같지 않습니다.'] }
+      }
+    ]
+  }
+}
+const ev = {
+  id: 'ev1',
+  source_uri: 'https://news.example',
+  title: unsafe,
+  level: 'L2',
+  via: 'builtin',
+  captured_at: at,
+  text: unsafe + ' 지난해  10% 증가했다.',
+  intact: true,
+  cited_by: [],
+  meta: { error: unsafe, final_url: 'https://news.example' }
+}
+const thread = {
+  project_id: 'p',
+  agent: agent.profile,
+  session_id: 'worker',
+  run_id: 'run1',
+  artifact_id: null,
+  version: null,
+  created_at: at
+}
+const fixtures = {
+  '/contracts/evidence_rules': { effective: rules },
+  '/projects/p/artifacts': { artifacts },
+  '/projects/p/evidence': { evidence: [ev] },
+  '/artifacts/a9/versions/1': detail,
+  '/artifacts/a9/versions/2': {
+    ...detail,
+    ...version(2),
+    data: { ...detail.data, facts: [], inferences: [] }
+  },
+  '/evidence/ev1': ev,
+  '/threads?project=p': { threads: [{ ...thread, run_id: 'run2', session_id: 'other' }, thread] },
+  '/threads?artifact_id=a9': { threads: [{ ...thread, version: 2, session_id: 'other' }] },
+  '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+    messages: [{ role: 'assistant', content: '조사한 결과입니다.' }]
+  }
+}
+async function open(extra: Record<string, unknown> = {}) {
+  const app = await workspace({ ...fixtures, ...extra })
+  await app.click('산출물')
+  await app.click('시장 조사 9v2 · 검사 통과 · 유효 버전')
+  await app.change(app.el.querySelector('aside select')!, '1')
+  return app
+}
+it('산출물 10개 중 과거 버전에서 한 번에 위임 대화, 두 번에 그 버전의 증거를 본다', async () => {
+  const { click, el, request } = await open()
+  expect(el.querySelector('q')?.textContent).toBe(quote)
+  expect(el.textContent).toContain('근거 · 사실 1')
+  expect(el.textContent).toContain('미확인 사유 · 숫자가')
+  expect(el.textContent).not.toMatch(/확인된 사실|L2|demoted|open_questions/)
+  await click('이 버전을 만든 대화')
+  expect(el.textContent).toContain('위임 대화 · 읽기 전용')
+  expect(el.textContent).toContain('조사한 결과입니다.')
+  expect(el.querySelector('textarea')).toBeNull()
+  expect(JSON.stringify(request.mock.calls)).not.toContain('/sessions/other')
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')?.textContent).toBe(quote)
+  expect(el.querySelector('a')?.outerHTML).toMatch(/target="_blank" rel="noopener noreferrer"/)
+  expect(el.querySelector('img,script')).toBeNull()
+  expect(el.textContent?.split(unsafe).length).toBeGreaterThanOrEqual(4)
+})
+it.each([
+  'javascript:alert(1)',
+  'file:///tmp/a',
+  'data:text/html,x',
+  '//unsafe.example',
+  'https://user:pass@example.com'
+])('증거 링크 %s를 열 수 없고 파일 변경 오류를 그대로 표시한다', async (url) => {
+  const { el, click, button, db } = await open({
+    '/evidence/ev1': { ...ev, meta: { final_url: url } },
+    'POST /evidence/ev1/confirm': Error('파일이 변경되었습니다.')
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('a')).toBeNull()
+  db['/evidence/ev1'] = { ...ev, intact: false }
+  await click('확인함')
+  expect(el.textContent).toContain('파일이 변경되었습니다.')
+  expect(button('확인함').disabled).toBe(true)
+  expect(el.textContent).not.toContain('사람 확인')
+})
+it('확인함은 서버에 기록하고 새 등급을 읽는다', async () => {
+  const { el, click, db, request } = await open({ 'POST /evidence/ev1/confirm': { ...ev, level: 'L3' } })
+  await click('출처 1 · 원문 대조')
+  db['/evidence/ev1'] = { ...ev, level: 'L3' }
+  await click('확인함')
+  expect(request).toHaveBeenCalledWith('/evidence/ev1/confirm', 'POST')
+  expect(el.textContent).toContain('✓ 사람 확인')
+})
+it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축에서 프로젝트로 거른다', async () => {
+  const chat = vi.fn(async () => 'direct')
+  const { el, click, change, request } = await workspace(
+    {
+      ...fixtures,
+      '/agents': { agents: [{ ...agent, id: 'cmo', name: 'CMO', profile: 'haven-cmo' }] },
+      '/threads?agent=haven-cmo&project=p': { threads: [] }
+    },
+    { chat }
+  )
+  await click('에이전트·연동')
+  await click('스킬')
+  expect(el.querySelectorAll('summary')).toHaveLength(11)
+  await click('CMO에게 시키기')
+  expect(chat).not.toHaveBeenCalled()
+  expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
+  await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
+  await click('보내기')
+  expect(chat).toHaveBeenCalledWith({
+    project: 'p',
+    profile: 'haven-cmo',
+    text: '경쟁사를 조사해 주세요.',
+    session: undefined
+  })
+  await click('에이전트')
+  expect(request).toHaveBeenCalledWith('/threads?agent=haven-cmo&project=p')
+})
+
+it('위임 기록은 자동 작업 지시문의 경로와 내부 키 없이 실제 요청과 제출한 조사 결과를 보여 준다', async () => {
+  const { el, click } = await open({
+    '/runs/run1': { status: 'succeeded', args: { request: '시장 점유율을 조사해 주세요.' } },
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+      messages: [
+        {
+          role: 'user',
+          content: '# Kanban task t_test: running\nWorkspace: /private/tmp/private\nhaven_next'
+        },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              function: {
+                name: 'haven_submit',
+                arguments: JSON.stringify({ result: { summary: '점유율이 늘었습니다.' } })
+              }
+            }
+          ]
+        },
+        { role: 'assistant', content: '끝. 마지막 도구 결과: {"run_id":"run1","status":"succeeded"}' }
+      ]
+    }
+  })
+  await click('이 버전을 만든 대화')
+  expect(el.textContent).toContain('시장 점유율을 조사해 주세요.')
+  expect(el.textContent).toContain('점유율이 늘었습니다.')
+  expect(el.textContent).not.toMatch(/Kanban task|private|haven_next|succeeded|run_id/)
+})
+it('메시지의 출처 표시는 실제 증거만 열고 누락된 증거에는 경고한다', async () => {
+  const { el, click } = await open({
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+      messages: [{ role: 'assistant', content: '근거 [E:ev1] 및 [E:missing]' }]
+    }
+  })
+  await click('이 버전을 만든 대화')
+  const history = el.querySelector('[aria-label="대화 내용"]')!
+  expect(history.textContent).toContain('깨진 출처')
+  expect(history.textContent).not.toContain('missing')
+  await click('출처 1 · 원문 대조', history)
+  expect(el.textContent).toContain('증거 상세')
+  await click('프로젝트')
+  expect(el.textContent).not.toContain('증거 상세')
+})
+
+it('에이전트의 다른 프로젝트 대화는 그 프로젝트의 증거로만 대조한다', async () => {
+  const { click, el } = await workspace({
+    ...fixtures,
+    '/projects': {
+      projects: [
+        { id: 'p', name: '가을' },
+        { id: 'summer', name: '여름 행사' }
+      ]
+    },
+    '/threads?agent=haven-researcher&project=p': { threads: [] },
+    '/threads?agent=haven-researcher': { threads: [{ ...thread, project_id: 'summer' }] },
+    '/projects/summer/evidence': { evidence: [{ ...ev, id: 'summer1', level: 'L3' }] },
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+      messages: [{ role: 'assistant', content: '근거 [E:summer1] 그리고 [E:ev1]' }]
+    },
+    '/evidence/summer1': { ...ev, title: '여름 조사', level: 'L3' }
+  })
+  await click('채팅')
+  await click('에이전트')
+  await act(async () => el.querySelector<HTMLInputElement>('.hv-chat input[type=checkbox]')!.click())
+  const history = el.querySelector('[aria-label="대화 내용"]')!
+  expect(history.textContent).toContain('사람 확인')
+  expect(history.textContent).not.toContain('원문 대조')
+  expect(el.querySelector('.hv-chat')?.textContent).toContain('여름 행사')
+  await click('출처 1 · 사람 확인', history)
+  expect(el.textContent).toContain('여름 조사')
+})
+
+it.each([
+  [
+    'Acme 공식 설문에서 소비자는 발이 편한 신발을 선호한다고 답했다.',
+    'ACME 공식 설문에서 소비자는 발이 편한 신발을 선호한다고 답했다.'
+  ],
+  [
+    '“Acme”의 ‘서울’ 매출은 −１２,３４５원～２０,０００원이다.',
+    '"acme"의 \'서울\' 매출은 -12345원~20000원이다.'
+  ],
+  [
+    'Acme의 신규 고객은 서울에서 첫 주문을 마쳤다.',
+    'acme의 신규 고객은\n서울에서 첫 주문을 마쳤다.'.normalize('NFD')
+  ]
+])('원문 표기를 유지하면서 대조 규칙으로 인용구를 강조한다 · %s', async (original, cited) => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: '표본 3,000명. ' + original + ' 다음 문장.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ ...detail.data.facts[0], quote: cited }] }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')?.textContent).toBe(original)
+})
+
+it('숫자 낱말 가운데 잘린 구절을 건너뛰고 완전한 인용구에 표시한다', async () => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: '지난해 10% 증가했다.2배라는 오기. 실제는 지난해 10% 증가했다.' }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')?.previousSibling?.textContent).toContain('실제는')
+})
+
+it.each([
+  ['disconnected', '연결 안 됨'],
+  ['needs_setup', '설정 필요'],
+  ['error', '오류']
+])('대체 브라우저 사유의 %s 상태를 연동 센터와 같은 말로 표시한다', async (code, label) => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, meta: { fallback: 'ego_browser: ' + code } }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.textContent).toContain('ego 브라우저: ' + label)
+  expect(el.textContent).not.toContain('브라우저: ' + code)
+})
+
+it('대소문자 무시가 꺼진 계약은 다른 표기의 인용구를 강조하지 않는다', async () => {
+  const { el, click } = await open({
+    '/contracts/evidence_rules': {
+      effective: { match: { normalize: rules.match.normalize.filter((s) => s !== 'ignore_case') } }
+    },
+    '/evidence/ev1': { ...ev, text: 'Acme 공식 설문 결과입니다.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ ...detail.data.facts[0], quote: 'ACME 공식 설문 결과입니다.' }] }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')).toBeNull()
+  expect(el.textContent).toContain('저장한 글에서 인용구를 찾지 못했습니다.')
+})
+
+it('여러 글자로 풀리는 대소문자는 원문과 같은 표기만 강조한다', async () => {
+  const { el, click } = await open({
+    '/evidence/ev1': { ...ev, text: 'STRAẞE 공식 설문 결과가 오늘 공개됐다.' },
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: {
+        ...detail.data,
+        facts: [{ ...detail.data.facts[0], quote: 'Straße 공식 설문 결과가 오늘 공개됐다.' }]
+      }
+    }
+  })
+  await click('출처 1 · 원문 대조')
+  expect(el.querySelector('mark')).toBeNull()
+})

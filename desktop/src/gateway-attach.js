@@ -96,11 +96,21 @@ async function identify(hermesHome) {
   return identity
 }
 
-async function mintTicket(hermesHome, identity) {
+async function mintTicket(hermesHome, identity, { profile, interactive = false } = {}) {
+  // 기록과 대화는 해당 프로필의 티켓으로만 연다. 루트 티켓은 다른 프로필에 통하지 않는다.
+  let profileId = identity.hermes_home
+  if (profile) {
+    const target = path.join(identity.hermes_home, 'profiles', profile)
+    const served = identity.served_profiles?.find((entry) => entry.home === target)
+    if (!/^haven-[a-z0-9-]+$/.test(profile) || !served) {
+      throw new AttachError('profile_not_served', '게이트웨이에서 이 에이전트를 찾을 수 없습니다.')
+    }
+    profileId = served.profile_id
+  }
   const result = await controlRequest(controlSocketPath(hermesHome), 'session-ticket', {
-    profile_id: identity.hermes_home,
+    profile_id: profileId,
     instance_id: identity.instance_id,
-    purpose: TICKET_PURPOSE,
+    purpose: interactive ? 'interactive' : TICKET_PURPOSE,
   })
   return result.ticket
 }
@@ -135,7 +145,10 @@ function httpRequest(origin, { method, requestPath, headers, body }) {
 // 플러그인 API 한 번 호출. 반환: { status, body(문자열), json(파싱되면) }.
 async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body } = {}) {
   const identity = await identify(hermesHome)
-  const ticket = await mintTicket(hermesHome, identity)
+  const profile = requestPath.startsWith('/api/sessions/')
+    ? new URL(requestPath, identity.api_origin).searchParams.get('profile')
+    : null
+  const ticket = await mintTicket(hermesHome, identity, { profile })
   const response = await httpRequest(identity.api_origin, {
     method,
     requestPath,

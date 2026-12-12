@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import { readFile, mkdir, writeFile, unlink } from 'node:fs/promises'
+
+export async function exerciseM2({ root, page, slug, api, scratch, button, waitFor }) {
+  const dir = scratch + '/m2'
+  await mkdir(dir)
+  await page.setViewportSize({ width: 1660, height: 2100 })
+  const capture = async (name) => {
+    await root.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await root.screenshot({ path: dir + '/' + name + '.png' })
+  }
+  const click = async (name, where) => button(name, where).click()
+  const project = '/projects/' + slug
+  assert.equal(await root.locator('.hv-tabs').count(), 1)
+  const port = (await readFile(scratch + '/cdp.port', 'utf8')).trim()
+  const connected = await api('/connectors/ego_browser/connect', 'POST', {
+    endpoint: 'ws://127.0.0.1:' + port + '/devtools/browser/fake'
+  })
+  assert.equal(connected.status, 'connected')
+  await click('에이전트·연동')
+  await click('연동')
+  const ego = root.locator('section[aria-label="ego 브라우저"]')
+  await click('연결 시험', ego)
+  await ego.locator('p[role=status]').filter({ hasText: '연결됨' }).waitFor()
+  await root.getByLabel('이 프로젝트의 리서치 브라우저').selectOption('ego_browser')
+  await click('브라우저 저장')
+  await waitFor(async () => (await api(project)).settings.research_browser === 'ego_browser', '브라우저 지정')
+  await click('권한', ego)
+  const level = async (value) =>
+    waitFor(
+      async () =>
+        (await api('/access')).grants.some(
+          (g) => g.agent === 'cmo' && g.connector_id === 'ego_browser' && g.level === value
+        ),
+      'CMO 읽기 권한 ' + value
+    )
+  await click('CMO 읽기', ego)
+  await capture('access')
+  await click('권한 변경', ego)
+  await level('read')
+  await ego.locator('button[aria-label="CMO 읽기"][aria-pressed=true]').waitFor()
+  await click('CMO 없음', ego)
+  await click('권한 변경', ego)
+  await level('none')
+  console.log('연결 시험과 권한 부여·회수 확인')
+  await click('홈')
+  await click('리서치 시작')
+  await root.getByLabel('리서치 제목').fill('Acme 시장 조사')
+  await root.getByLabel('조사 질문').fill('Acme 의 시장 위치와 구매층을 조사해 줘')
+  await click('실행 시작')
+  await root.getByRole('button', { name: /● Acme 시장 조사/ }).waitFor()
+  await click('산출물')
+  await root.getByRole('button', { name: /Acme 시장 조사/ }).click()
+  await root.getByText('사실 2건', { exact: true }).waitFor()
+  assert.equal(await root.locator('tbody q').count(), 2)
+  assert.match(await root.innerText(), /미확인 사유/)
+  await capture('research')
+  await button('이 버전을 만든 대화').press('Enter')
+  await root.getByText(/위임 대화/).waitFor({ timeout: 15000 })
+  await root.locator('[aria-label="대화 내용"] .hv-sheet').first().waitFor({ timeout: 15000 })
+  const chip = root.locator('button.hv-source').first()
+  await chip.press('Enter')
+  await root.locator('mark').waitFor()
+  assert.doesNotMatch(await root.innerText(), /Kanban task|run_id|haven_submit|waiting_human|\/private\/tmp/)
+  assert.match(await root.innerText(), /시장 위치와 구매층/)
+  await capture('conversation')
+  await click('확인함')
+  await root.getByText('✓ 사람 확인', { exact: true }).waitFor()
+  assert.ok((await api(project + '/evidence')).evidence.some((e) => e.level === 'L3'))
+  await button('증거 닫기').press('Escape')
+  await waitFor(() => chip.evaluate((el) => el === document.activeElement), '출처 버튼으로 초점 복귀')
+  await click('에이전트')
+  await root.getByLabel('대화 상대').selectOption('haven-researcher')
+  await root.getByText(/위임 대화/).waitFor()
+  await click('CMO에게 지시하기')
+  await root.getByLabel('메시지').fill('이번 주 캠페인 진행 상황을 알려 주세요.')
+  await click('보내기')
+  await root.getByText('확인.', { exact: true }).waitFor({ timeout: 30000 })
+  console.log('리서치, 버전별 대화와 증거 확인, CMO 직접 대화 확인')
+  await click('칸반')
+  await root
+    .locator('.hv-board')
+    .getByRole('button', { name: /리서치/ })
+    .first()
+    .click()
+  assert.equal(await root.locator('.hv-board > section').count(), 5)
+  await click('검사 결과')
+  await root.getByText('인용구 대조', { exact: true }).waitFor()
+  await capture('board')
+  await click('닫기')
+  // 임계치는 격리 설정에만 쓴다. 스크립트가 종료할 때 원래 값으로 되돌린다.
+  const settings = process.env.HAVEN_HOME + '/config/settings.json'
+  const saved = await readFile(settings, 'utf8').catch((err) => {
+    if (err.code !== 'ENOENT') throw err
+    return '{}'
+  })
+  const start = async () =>
+    api('/runs', 'POST', { project: slug, playbook: 'research.run', args: { request: '경쟁사 가격 조사' } })
+  await writeFile(settings, JSON.stringify({ ...JSON.parse(saved), stall_seconds: { judge: 15 } }))
+  await writeFile(scratch + '/hang', '')
+  const stalled = await start()
+  const turn = root.locator('.hv-board section[aria-label="내 차례"]')
+  await turn.getByRole('button', { name: /정체/ }).click({ timeout: 180000 })
+  const drawer = root.locator('.hv-drawer')
+  await button('재시도', drawer).waitFor()
+  assert.equal(await button('건너뛰기', drawer).count(), 0)
+  await capture('stalled')
+  await click('취소', drawer)
+  await waitFor(async () => (await api('/runs/' + stalled.run_id)).status === 'cancelled', '정체 취소')
+  await unlink(scratch + '/hang')
+  await writeFile(settings, saved)
+  const setRead = (level) =>
+    api('/access', 'PUT', { agent: 'researcher', connector_id: 'ego_browser', level })
+  await setRead('none')
+  const paused = await start()
+  await turn.getByRole('button', { name: /입력 필요/ }).click()
+  await button('건너뛰기', drawer).waitFor()
+  await capture('input')
+  await click('검사 결과', drawer)
+  await drawer.locator('.hv-sheet').getByText(/리서처에게는 .*읽기 권한/).waitFor()
+  assert.doesNotMatch(await drawer.innerText(), /researcher/)
+  await setRead('read')
+  await click('재시도', drawer)
+  await waitFor(
+    async () => (await api('/runs/' + paused.run_id)).status === 'succeeded',
+    '권한 복구 후 재시도'
+  )
+  console.log('정체 자동 감지·취소 및 리서치 권한 복구 후 재시도 확인')
+  await click('에이전트·연동')
+  const agent = (name) => root.locator('section[aria-label="' + name + '"]')
+  async function add(id, name, original) {
+    await click(original ? '복제' : '에이전트 추가', original && agent(original))
+    await root.getByLabel('에이전트 이름').fill(name)
+    await root.getByLabel('아이디').fill(id)
+    await click(original ? '복제하기' : '추가하기')
+    await button('끄기', agent(name)).waitFor({ timeout: 330000 })
+    const found = (await api('/agents')).agents.find((a) => a.id === id)
+    assert.equal(found.guard_pending, false)
+    assert.ok(found.access.every((a) => a.level === 'none'))
+  }
+  await add('insights', '고객 분석가')
+  await add('research-copy', '시장 분석가', '리서처')
+  await click('끄기', agent('고객 분석가'))
+  await button('켜기', agent('고객 분석가')).waitFor()
+  await capture('agents')
+  await click('켜기', agent('고객 분석가'))
+  await button('끄기', agent('고객 분석가')).waitFor({ timeout: 330000 })
+  console.log('에이전트 추가·복제·끄기·켜기 확인')
+}

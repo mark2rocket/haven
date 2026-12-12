@@ -11,12 +11,12 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, shell } = require('electron')
 
 const { apiRequest } = require('./gateway-attach')
 const { connect, havenPaths } = require('./runtime')
 
-const { apiPath, watchEvents, PAGE: PAGE_PATH } = require('./ui-bridge')
+const { chat, apiPath, watchEvents, PAGE: PAGE_PATH } = require('./ui-bridge')
 const E2E_PAGE_WAIT_MS = 20_000
 
 const home = os.homedir()
@@ -67,17 +67,31 @@ function createWindow(connection) {
     }
   })
   // 창은 게이트웨이의 Haven 페이지에만 머문다.
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    const target = new URL(url)
+    if (window.webContents.getURL() === origin + PAGE_PATH && ['https:', 'http:'].includes(target.protocol)
+        && !target.username && !target.password) {
+      void shell.openExternal(target.href).catch(() => {})
+    }
+    return { action: 'deny' }
+  })
   const stayOnGateway = (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault()
   }
   window.webContents.on('will-navigate', stayOnGateway)
   window.webContents.on('will-redirect', stayOnGateway)
 
-  ipcMain.handle('haven:request', async (event, requestPath, method = 'GET', body, file) => {
+  function requirePage(event) {
     if (event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== origin + PAGE_PATH) {
       throw new Error('Haven 페이지에서만 요청할 수 있습니다.')
     }
+  }
+  ipcMain.handle('haven:chat', (event, turn) => {
+    requirePage(event)
+    return chat(connection.hermesHome, turn)
+  })
+  ipcMain.handle('haven:request', async (event, requestPath, method = 'GET', body, file) => {
+    requirePage(event)
     const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body })
     if (response.status < 200 || response.status >= 300) {
       throw new Error(response.json?.error || `Haven API 응답 ${response.status}`)
@@ -101,6 +115,7 @@ function createWindow(connection) {
   window.on('closed', () => {
     stop()
     ipcMain.removeListener('haven:subscribe', replay)
+    ipcMain.removeHandler('haven:chat')
     ipcMain.removeHandler('haven:request')
   })
 
@@ -115,6 +130,7 @@ async function recordE2e(window, connection) {
     page = await window.webContents.executeJavaScript(`({
       title: document.querySelector('.hv-title') && document.querySelector('.hv-title').textContent,
       status: document.querySelector('.hv-status') && document.querySelector('.hv-status').textContent,
+      sidebar: !!document.querySelector('.hv-sidebar nav') && !document.querySelector('.hv-tabs'),
       ready: !!document.querySelector('.hv-content, .hv-onboard') &&
         !Array.from(document.querySelectorAll('.hv-app [role=status]')).some(el => el.textContent.includes('불러오는 중')),
       state: document.querySelector('.hv-status') && document.querySelector('.hv-status').dataset.state || null,

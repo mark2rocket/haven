@@ -1,9 +1,9 @@
 import { useContext, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
-import { display, fieldLabel, names, versionPath, violationMessage } from './model'
-import type { Approval, Detail, Input, Project, Run, Value } from './model'
-import { RunForm } from './RunForm'
+import { display, fieldLabel, names, versionPath } from './model'
+import type { Approval, Detail, Input, Project, Value } from './model'
+import { InputCard } from './InputCard'
 
 interface CardDetail {
   status: Approval['status']
@@ -15,8 +15,12 @@ interface CardDetail {
     before_version: number | null
     after_version: number | null
   }[]
-  evidence_counts?: Record<string, number>
-  checks?: { passed: number; failed: number; items: { rule: string; field: string; message: string }[] }
+  evidence_counts?: Record<string, number> | null
+  checks?: {
+    passed: number
+    failed: number
+    items: { rule: string; field: string; message: string }[]
+  } | null
 }
 type Open = (id: string, n: number) => void
 function summary(detail: Detail) {
@@ -129,7 +133,7 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
               </summary>
               {card.data.checks.items.map((i, n) => (
                 <p key={n}>
-                  {i.rule} · {fieldLabel(i.field)} · {i.message}
+                  {fieldLabel(i.field)} · {i.message}
                 </p>
               ))}
             </details>
@@ -213,74 +217,6 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
     </article>
   )
 }
-function InputCard({ item, project }: { item: Input; project: Project }) {
-  const { host, labels } = useContext(Service),
-    a = useAction(),
-    [editing, edit] = useState(false)
-  const path = '/runs/' + item.ref.id,
-    run = useResource<Run>(editing ? path : null, false)
-  const actions: Record<string, string> = {
-    resume: '재개',
-    'retry-step': '재시도',
-    'skip-step': '건너뛰기',
-    cancel: '취소'
-  }
-  return (
-    <article className="hv-card" tabIndex={0}>
-      <div className="hv-between">
-        <strong className="hv-attention">● {labels.input_needed}</strong>
-        <span className="hv-chip">{labels[item.origin] || names[item.origin]}</span>
-      </div>
-      <h3>{names[item.playbook_id] || '플레이북'}</h3>
-      <p>{item.reason.message || names[item.title] || item.title}</p>
-      {item.reason.violations?.map((v, i) => (
-        <div key={i}>
-          <p>
-            {fieldLabel(v.field)} · {display(v.value, v.field.split('/').at(-1))} · {violationMessage(v)}
-          </p>
-          {v.kind === 'vocab' && v.contract && v.vocab && typeof v.value === 'string' && (
-            <button
-              disabled={a.busy}
-              onClick={() =>
-                void a.act(
-                  () =>
-                    host.request('/contracts/' + v.contract + '/vocab?project=' + project.id, 'POST', {
-                      table: v.vocab,
-                      code: v.value
-                    }),
-                  '어휘에 추가했습니다. 실행을 재개하세요.'
-                )
-              }
-            >
-              어휘에 추가
-            </button>
-          )}
-        </div>
-      ))}
-      <div className="hv-actions">
-        {item.actions.includes('resume') && <button onClick={() => edit(true)}>답하기</button>}
-        {item.actions
-          .filter((k) => actions[k])
-          .map((k) => (
-            <button
-              disabled={a.busy}
-              key={k}
-              onClick={() => void a.act(() => host.request(path + '/' + k, 'POST'))}
-            >
-              {actions[k]}
-            </button>
-          ))}
-      </div>
-      {editing &&
-        (run.data ? (
-          <RunForm playbook={item.playbook_id} project={project.id} run={run.data} done={() => edit(false)} />
-        ) : (
-          <Wait resource={run} />
-        ))}
-      {a.feedback}
-    </article>
-  )
-}
 function Batch({ items }: { items: Approval[] }) {
   const { host } = useContext(Service),
     a = useAction(),
@@ -318,7 +254,15 @@ function Batch({ items }: { items: Approval[] }) {
     </fieldset>
   )
 }
-export function Inbox({ items, project, open }: { items: (Approval | Input)[]; project: Project; open: Open }) {
+export function Inbox({
+  items,
+  project,
+  open
+}: {
+  items: (Approval | Input)[]
+  project: Project
+  open: Open
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const approvals = items.filter((i): i is Approval => i.tag === 'approval')
   const batches = new Map<string, Approval[]>()
@@ -349,7 +293,7 @@ export function Inbox({ items, project, open }: { items: (Approval | Input)[]; p
       }}
     >
       {items.map((item) => {
-        if (item.tag === 'input_needed') return <InputCard key={item.ref.id} item={item} project={project} />
+        if (item.tag !== 'approval') return <InputCard key={item.ref.id} item={item} project={project} />
         const group = item.batch_id && batches.get(item.batch_id)
         if (!group) return <Card key={item.ref.id} item={item} project={project} open={open} />
         if (group[0] !== item) return null
