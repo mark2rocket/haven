@@ -38,7 +38,7 @@
       "approval.created", "approval.resolved", "inbox.changed", "task.stalled",
       "access.changed", "project.created", "project.updated", "artifact.read", "artifact.archived", "task.linked",
       "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed",
-      "evidence.saved", "evidence.level_changed", "connector.connected", "connector.disconnected"
+      "import.completed", "evidence.saved", "evidence.level_changed", "connector.connected", "connector.disconnected"
     ],
     "log_action": [
       "project.created", "project.updated",

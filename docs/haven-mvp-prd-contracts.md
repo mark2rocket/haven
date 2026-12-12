@@ -52,7 +52,7 @@
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
-  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다.
+  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`, 가져온 CSV의 `source.csv`·`table.json`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다. 가져온 CSV(`local_file`, M3)의 내용은 `source.csv`(올린 바이트 그대로)와 `table.json`(`{ kind, columns[], rows[{ line, <표준 열>… }], rounded_cells[] }`: I절의 표준 열로 바꾼 줄, `line`은 원본 파일의 줄 번호)이고, `meta.json`은 웹 증거의 `final_url`·`links`·`fallback`·`error` 대신 `import { kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, rows, rounded, warnings[], summary }`를 가진다(수는 정수뿐이다). `source_uri`는 `import:<종류>`이고 `title`은 올린 파일의 이름이다(기록일 뿐 경로로 쓰지 않는다).
   - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어나고, 읽지 못한 출처(내용이 없는 L0 증거)와 파일이 바뀐 증거에는 할 수 없다.
   - Claim은 M2에서 인덱스 표로 두지 않는다. 리서치 버전의 `data.json`(`facts[]`, `inferences[]`, `open_questions[]`)이 원본이고 읽을 때 뽑는다.
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
@@ -300,7 +300,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|
 | 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결), `GET /threads` (채팅 3축), `GET /projects/{id}/board` (칸반 뷰), `GET /projects/{id}/trust` (신뢰 지표) |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
-| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
+| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV. 소재 폴더는 M4) |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
@@ -313,7 +313,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
 
-**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에 있다. 가져오기는 그것을 만드는 노드가 더한다)
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에, M3가 더한 가져오기는 M3 표에 있다)
 
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
@@ -367,7 +367,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `WS /events` | — | 이벤트 봉투의 흐름 |
 
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
-`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `import.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
 로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`, `task.stalled`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. 연동 상태의 변화는 `connector.connected`·`connector.disconnected` 줄로 나간다(M2. 따로 두려던 `connector.status_changed`는 없앴다).
 
 **M2 경로와 페이로드** (M2가 더한 것. M1 표와 같은 규칙이고 테스트가 같은 방식으로 라우터와 대조한다)
@@ -388,13 +388,20 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
 | `POST /agents/{name}/enable` | — | `GET /agents`의 `agents[]` 한 항목. 다시 켠다. 꺼져 있던(또는 확인을 기다리던) 에이전트는 그 프로필에 차단 훅이 실린 것을 확인하고, 확인하지 못하면 `409`(F절). 이미 켜진 에이전트는 확인 없이 그대로 답한다 |
 | `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
-| `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, intact, verified_files[], has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). `verified_files[]`는 기록한 해시로 확인된 파일 이름이다(바뀐 증거는 빈 목록). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
+| `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, intact, verified_files[], has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). 가져온 파일(`local_file`)은 `text`가 null이고 `meta.import`에 가져오기의 기록이 있다(B절). `verified_files[]`는 기록한 해시로 확인된 파일 이름이다(바뀐 증거는 빈 목록). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
 | `POST /evidence/{id}/confirm` | — | `Evidence` + `{ meta, text, intact, verified_files, has_snapshot, has_screenshot, events[] }`. 사용자의 "확인함": 등급이 L3이 된다. 파일이 저장한 뒤 바뀐 증거는 확인할 수 없다(`409`) |
 | `GET /evidence/{id}/snapshot` | — | 저장한 원문 HTML을 `text/plain`으로(첨부. 화면이 문서로 열지 않는다). 로그인 세션으로 읽은 증거에는 없다(`404`) |
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
 | `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미디어 플랜이 생기는 M3에서 채운다(그 전에는 null) |
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
+
+**M3 경로와 페이로드** (M3가 더한 것. 위 두 표와 같은 규칙이고 `test_rest_m3.py`가 같은 방식으로 라우터와 대조한다)
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /projects/{id}/imports` | — | `{ imports[{ evidence_id, level, captured_at, kind, file_name, rows, bytes, rounded, warnings[], summary }], columns{ <종류>: [{ name, type, required }] }, presets[{ id, title, verified }], limits{ bytes, rows, columns, cell_chars } }`. 그 프로젝트가 가져온 파일들(읽은 순서)과 가져오기 화면이 그릴 것(I절의 표준 열, 매핑 프리셋, 상한) |
+| `POST /projects/{id}/imports` | `{ kind, file_name, content_base64, mapping?, preset?, constants?, channel_map?, dry_run? }`. `kind`는 `performance`, `lift_two_group`, `lift_geo`(I절 (1)~(3)). `content_base64`는 파일의 바이트다. `mapping`은 `{ 표준 열: 원본 열 }`, `preset`은 프리셋 ID, `constants`는 파일에 없는 열의 고정 값(성과 CSV의 `channel`만), `channel_map`은 `{ 원본의 채널 값: 채널 코드 }` | `{ kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, unmapped[], rows, rounded, rounded_cells[{ line, column, from, to }], warnings[], summary, preview[], dry_run, evidence_id, level, events[] }`. `dry_run`이 true면 검증과 미리보기만 하고 저장하지 않는다(`evidence_id`가 null: 화면이 매핑을 확인받는 단계). 저장하면 증거(`local_file`, L1)가 생기고 `evidence.saved`와 `import.completed` 줄이 남는다. 검증 오류는 `422`와 `violations[]`(위반의 모양에 `line`(파일의 줄 번호), `column`(표준 열)을 더한 것. 100건까지)로 돌아오고 아무것도 저장되지 않는다. 깨진 base64, 없는 `kind`·프리셋·표준 열은 `400`이다 |
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다. 칸반 읽기는 `/api/plugins/kanban/board`와 `/api/plugins/kanban/tasks/{id}`(M0 확인됨). 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
 
@@ -477,10 +484,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `channel` | 문자열 (`channel_vocab`의 채널) | 예 |
 | `campaign` | 문자열 | 아니오 |
 | `spend` | 수 (프로젝트 통화) | 예 |
-| `impressions`, `clicks`, `conversions` | 정수 | `conversions`만 필수 |
+| `impressions`, `clicks`, `conversions` | 수 (건수. 기여 모델에 따라 소수일 수 있다) | `conversions`만 필수 |
 | `revenue` | 수 | 아니오 |
 
-가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다. Meta·GA4 내보내기용 매핑 프리셋은 M3에서 실제 내보내기 파일로 확정한다.
+가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다(F절의 `dry_run`). 매핑을 주지 않은 표준 열은 프리셋의 후보 이름, 그다음은 표준 열과 같은 이름의 원본 열로 찾는다(대소문자 무시). 원본에 채널 열이 없으면 `constants.channel`로 정하고, 원본의 채널 값이 계약의 코드와 다르면 `channel_map`으로 잇는다. Meta·GA4 매핑 프리셋(`plugin/haven_marketing/import_presets.json`)은 열 이름의 **후보**이고 실제 내보내기 파일로 확정하지 못했다(`verified: false`. 계정 언어와 열 설정에 따라 이름이 다르면 사용자가 직접 매핑한다).
+
+**CSV는 믿을 수 없는 입력이다** (세 종류 공통. 원본은 `plugin/haven_marketing/imports.py`)
+- 상한: 파일 5MiB, 데이터 줄 50,000개, 열 100개, 칸 1,000자. 넘으면 읽지 않는다.
+- 인코딩: UTF-8(BOM은 있어도 없어도 된다)과 BOM이 있는 UTF-16. 그 밖(CP949 등)은 거부한다. 구분자는 쉼표다. 첫 줄은 열 이름이고 빈 줄은 건너뛴다. 머리말 줄이 있는 내보내기는 그 줄을 지우고 올린다.
+- 파일 이름은 기록(증거의 `title`)으로만 남는다. 폴더 부분과 제어 문자를 떼고 200자까지다. 저장하는 경로는 Haven이 정한 이름(`source.csv`, `table.json`)뿐이다.
+- 수는 숫자와 소수점, 천 단위 쉼표(`1,234.5`)만으로 쓴 것만 수로 읽는다. 부호, 지수 표기, 통화 기호, `%`, 수식(`=1+1`)이 붙은 칸은 수가 아니다(음수는 `negative`, 그 밖은 `format` 오류). 날짜는 `YYYY-MM-DD`만 읽는다.
+- **긴 소수는 거부하지 않는다**(L절의 계산기 입력과 다르다: 매체 내보내기는 긴 소수를 흔히 준다). 금액과 건수는 L절의 자릿수로 반올림해 `table.json`에 쓰고, 올린 값은 `source.csv`에 그대로 남는다. 반올림한 칸 수(`rounded`)는 응답, 증거의 `meta.import`, `import.completed` 줄에 남고, 그 칸들(`rounded_cells[]`: 줄, 열, 올린 값, 읽은 값. 100칸까지)은 응답과 `table.json`에 남으며 `rounded` 경고가 붙는다. 정수여야 하는 열((2)·(3)의 `users`, `conversions`)의 소수는 반올림하지 않고 오류다.
+- 글 칸(`campaign`, `geo`)은 글로만 저장하고 모델에게 주지 않는다(플레이북의 judge 입력에는 계약으로 검증된 채널 코드와 계산기가 낸 수만 실린다). `=`, `+`, `-`, `@`로 시작하는 글 칸은 그대로 저장하되 `formula_like` 경고로 건수를 알리고, CSV로 내보낼 때는 (4)의 규칙대로 앞에 `'`를 붙인다.
 
 **(2) 2집단 홀드아웃** — 집단별 집계
 
@@ -503,7 +518,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `conversions` | 정수 | |
 | `spend`, `revenue` | 수 | 선택 |
 
-검증 오류(가져오기 즉시): 필수 열 없음, 집단 누락, 음수, 날짜 형식, 한 지역이 두 집단에 소속. 경고: 사전·사후 기간 길이 불일치, 표본 부족.
+검증 오류(가져오기 즉시. 하나라도 있으면 저장하지 않고 줄 번호·열·사유를 돌려준다): 필수 열 없음(`missing_column`), 빈 필수 값(`required`), 집단 누락(`missing_group`), 음수(`negative`), 수·날짜 형식(`format`), 계약에 없는 채널(`vocab`), 한 지역이 두 집단에 소속(`geo_in_two_groups`), 같은 지역·날짜의 줄이 둘(`duplicate`), 사전이나 사후 줄이 없는 지역(`missing_period`), 사전 기간이 사후 기간보다 뒤(`period_order`), `test` 줄에 `spend` 없음, 전환이 대상 수보다 많음. 경고(저장은 된다): 사전·사후 기간 길이 불일치(`period_mismatch`), 표본 부족(`small_sample`), 집단당 지역 4개 미만(`ci_unavailable`), 반올림(`rounded`), 수식처럼 시작하는 글(`formula_like`). (2)는 집단별로 줄을 더해 쓰고, 매출·지출이 빈 줄이 있는 집단은 그 합이 없다.
 
 **(4) 내보내기** — 표 산출물의 버전 하나를 `exports/<type>-<artifact_id>-v<n>.csv`로 쓴다. UTF-8(BOM 있음), 줄 끝 CRLF, 첫 줄은 열 이름이다. `=`, `+`, `-`, `@`로 시작하는 칸은 앞에 `'`를 붙인다(스프레드시트 수식 방지).
 
@@ -555,7 +570,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
 | `connector.connected`, `connector.disconnected` | `connector`(연동 ID) | — | `status`(B절의 연동 상태), `via`(`connect`, `test`, `disconnect`, `use`), `error` | — (감사 기록. 연동이 `connected`가 되면 앞의 것, `connected`에서 벗어나거나 사용자가 끊으면 뒤의 것) |
 | `access.changed` | `access`(`<에이전트 ID>:<연동 ID>`) | — | `agent`, `connector_id`, `from`, `to`(B절의 권한 수준) | — (감사 기록. `actor`는 `user`뿐이다) |
-| `import.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
+| `import.completed` | `evidence`(가져온 파일의 증거 ID) | `content_hash` | `kind`(F절의 가져오기 종류), `file`, `rows`, `bytes`, `rounded` | — (감사 기록. 증거 행은 같은 묶음의 `evidence.saved` 줄이 만든다) |
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 
@@ -662,7 +677,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 3.0.0부터 `numbers_missing[]`·`numbers_unclear[]` 대신 `numeric_sentence_matched`를 읽는다. 수치 문장 일치는 true, 불일치·판단 불가는 false(`numeric_sentence_mismatch`, `/claim`, 저장 검사에서는 해당 사실의 `text`), 숫자 없는 주장이나 주장 생략은 null이다. 인용구 위반은 `quote_too_short`와 `quote_not_found`(`/quote`)다. 위반이 하나라도 있으면 `matched`는 false다.
 - 숫자 글자 없이 말로 쓴 수(`절반`, `두 배`) 등은 인용구만 검사한다. L2는 스냅샷과의 대조 결과다. 원문의 진위나 문맥상 뜻은 사람이 확인한다(L3).
 - 증거 저장소는 대조하기 전에 그 증거의 파일이 저장한 그대로인지 본다(B절의 `content_hash`). 대조할 글이 없으면 `no_snapshot`, 파일이 바뀌었으면 `snapshot_changed` 위반이고 등급은 오르지 않는다.
-- 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2. `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
+- 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2다: 가져온 표(`table.json`)에서 선택자(채널·기간)로 고른 줄을 계산기(`mix.actuals`, `lift.*`)에 넣어 다시 계산한 값이 산출물에 적힌 값과 같을 때다(한 칸이 아니라 고른 줄들의 집계를 대조한다). `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
 
 **신뢰 지표 산식** (홈 화면)
 - 계약 통과율 = 첫 시도에 모든 검사를 통과한 `judge` 단계 수 / 전체 `judge` 단계 수 (프로젝트, 최근 30일). 결과가 난 단계(`succeeded`, `failed`)만 세고, 기간은 그 실행이 시작된 때로 가른다. 사람이 재시도시킨 단계는 그 재시도의 시도 횟수로 본다.

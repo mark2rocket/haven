@@ -259,8 +259,9 @@ _ACTUAL_ROW = {**{key: numbers.schema(kind, nullable=True) for key, kind in _ACT
 ACTUALS_ROW_INPUT = {
     "type": "object", "required": ["channel", "spend", "conversions"], "additionalProperties": False,
     "properties": {"channel": _CHANNEL, "spend": numbers.schema("money", **_AMOUNT),
-                   "impressions": {"type": ["integer", "null"], **_AMOUNT}, "clicks": {"type": ["integer", "null"], **_AMOUNT},
-                   "conversions": {"type": "integer", **_AMOUNT}, "revenue": numbers.schema("money", nullable=True, **_AMOUNT)},
+                   "impressions": numbers.schema("count", nullable=True, **_AMOUNT),
+                   "clicks": numbers.schema("count", nullable=True, **_AMOUNT), "conversions": numbers.schema("count", **_AMOUNT),
+                   "revenue": numbers.schema("money", nullable=True, **_AMOUNT)},
 }
 
 CALCULATORS = (

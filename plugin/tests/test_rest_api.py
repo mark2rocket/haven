@@ -28,10 +28,11 @@ ITEMS = [
 
 
 def _route_tables() -> list[str]:
-    """부록 F의 경로 표 둘: M1 이 낸 것과 M2 가 더한 것."""
+    """부록 F의 경로 표 셋: M1 이 낸 것, M2 가 더한 것, M3 가 더한 것."""
     after_m1 = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1]
-    m1, m2 = after_m1.split("**M2 경로와 페이로드**")
-    return [m1, m2.split("\n\n칸반과 채팅 스트림")[0]]
+    m1, after_m2 = after_m1.split("**M2 경로와 페이로드**")
+    m2, m3 = after_m2.split("**M3 경로와 페이로드**")
+    return [m1, m2, m3.split("\n\n칸반과 채팅 스트림")[0]]
 
 
 def _documented_rows() -> dict[tuple[str, str], str]:
@@ -369,8 +370,7 @@ def test_the_event_stream_carries_the_log_lines_as_they_are(api, acme, monkeypat
 
 def test_every_log_action_can_go_out_as_an_event():
     derived = {"inbox.changed"}  # 로그의 줄이 아니라 스트림이 만들어 보내는 것
-    later = {"import.completed"}  # 가져오기를 만드는 노드가 이벤트로 올린다
-    assert set(enums.values("log_action")) - later <= set(enums.values("event_type"))
+    assert set(enums.values("log_action")) <= set(enums.values("event_type"))
     assert set(enums.values("event_type")) - set(enums.values("log_action")) == derived
 
 
@@ -398,7 +398,7 @@ def _keys(shape: str) -> tuple[set[str], set[str]]:
             current = ""
         else:
             current += char
-    names = [re.match(r"\s*([a-z_]+)(.*)", part, flags=re.DOTALL) for part in [*parts, current] if part.strip()]
+    names = [re.match(r"\s*([a-z_0-9]+)(.*)", part, flags=re.DOTALL) for part in [*parts, current] if part.strip()]
     required = {found.group(1) for found in names if not found.group(2).strip().startswith("?")}
     return required, {found.group(1) for found in names} - required
 

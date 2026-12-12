@@ -1,0 +1,34 @@
+{
+  "$comment": "성과 CSV 가져오기의 매핑 프리셋(부록 I (1)): 표준 열 → 그 매체 내보내기에서 그 열일 수 있는 원본 열 이름들(앞의 것부터 찾는다, 대소문자 무시). 제안일 뿐이고 가져오기 화면에서 사용자가 매핑을 확인한다. verified 가 false 인 프리셋은 실제 내보내기 파일로 확인하지 않은 것이다: 계정 언어·열 설정에 따라 이름이 다르면 사용자가 직접 매핑한다.",
+  "presets": {
+    "meta": {
+      "title": "Meta 광고 관리자 내보내기",
+      "verified": false,
+      "constants": {"channel": "meta"},
+      "columns": {
+        "date": ["Day", "Reporting starts", "일", "보고 시작"],
+        "campaign": ["Campaign name", "캠페인 이름"],
+        "spend": ["Amount spent (KRW)", "Amount spent", "지출 금액 (KRW)", "지출 금액"],
+        "impressions": ["Impressions", "노출"],
+        "clicks": ["Link clicks", "Clicks (all)", "링크 클릭", "클릭(전체)"],
+        "conversions": ["Results", "Purchases", "결과", "구매"],
+        "revenue": ["Purchases conversion value", "구매 전환값"]
+      }
+    },
+    "ga4": {
+      "title": "GA4 보고서 내보내기",
+      "verified": false,
+      "constants": {},
+      "columns": {
+        "date": ["Date", "날짜"],
+        "channel": ["Session source", "Session default channel group", "세션 소스"],
+        "campaign": ["Session campaign", "세션 캠페인"],
+        "spend": ["Ads cost", "Cost", "광고 비용"],
+        "impressions": ["Ads impressions", "광고 노출수"],
+        "clicks": ["Ads clicks", "광고 클릭수"],
+        "conversions": ["Key events", "Conversions", "주요 이벤트", "전환"],
+        "revenue": ["Total revenue", "Purchase revenue", "총 수익", "구매 수익"]
+      }
+    }
+  }
+}
