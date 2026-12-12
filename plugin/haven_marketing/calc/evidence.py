@@ -19,7 +19,7 @@ from . import VIOLATIONS, Calculator
 
 # 수 표현 끝에서 떼어도 수가 달라지지 않는 조사·어미. 부록 L 의 목록과 같다(테스트가 잠근다).
 # 수 단위이기도 한 것(만, 도)과 뜻을 바꾸는 것(만큼, 씩)은 넣지 않는다.
-PARTICLES = ("이었다", "입니다", "이다", "였다", "이며", "이고", "라고", "으로", "로", "를", "을", "이", "가", "은", "는", "의", "에", "다")
+PARTICLES = ("이었다", "입니다", "이다", "였다", "이며", "이고", "라고", "으로", "로", "를", "을", "이", "가", "은", "는", "에", "다")
 SIGN_WORDS = ("마이너스", "영하")  # 수 바로 앞에 낱말로 쓴 음수 부호. 수 표현의 일부로 함께 견준다(부록 L)
 RANGE_WORDS = ("내지",)  # 두 수를 범위로 잇는 낱말. 기호(`~`, `-`)처럼 앞뒤 수 표현에 함께 든다(부록 L)
 _SCALES = frozenset("십백천만억조")  # 이 글자로만 된 낱말은 숫자가 없어도 수 낱말이다(`10 만 원`)
@@ -46,7 +46,7 @@ class _Form(NamedTuple):
     key: tuple[str, tuple[str, ...], str]  # (앞 낱말, 마지막 앞의 낱말들, 마지막 수 낱말에 단위를 붙인 것)
     start: int
     end: int  # 인용구가 [start, end) 를 다 담아야 이 모양을 쓸 수 있다
-    then: frozenset[str] | None  # 닫히지 않은 표현의 바로 다음 낱말(줄기 포함). 양쪽 다 이어지면 이것도 같아야 한다
+    then: frozenset[str] | None  # 닫히지 않은 표현의 바로 다음 낱말(줄기 포함). 닫혔으면 None. 주장과 인용구가 이것까지 같아야 한다
 
 
 class _Group(NamedTuple):
@@ -91,9 +91,8 @@ def _has_hangul(word: str) -> bool:
 
 
 def _stems(word: str) -> list[str]:
-    """조사·어미 하나를 뗀 줄기들. 낱말이 통째로 조사면 빈 줄기가 나온다. 분수(`3분의 1`)의 `의` 는 떼지 않는다."""
-    return [word[:-len(particle)] for particle in PARTICLES
-            if word.endswith(particle) and not (particle == "의" and word.endswith("분의"))]
+    """조사·어미 하나를 뗀 줄기들. 낱말이 통째로 조사면 빈 줄기가 나온다."""
+    return [word[:-len(particle)] for particle in PARTICLES if word.endswith(particle)]
 
 
 def _words(text: str) -> list[_Word]:
@@ -238,8 +237,9 @@ def _cuts(group: _Group, start: int, end: int) -> bool:
 
 
 def _same(one: frozenset[str] | None, other: frozenset[str] | None) -> bool:
-    """닫힌 쪽이 있으면 견줄 것이 없다. 둘 다 이어지면 다음 낱말이 같아야 한다(`3천만 미국 달러` ≠ `3천만 미국 센트`)."""
-    return one is None or other is None or not one.isdisjoint(other)
+    """둘 다 닫혔으면 같다. 둘 다 이어지면 다음 낱말이 같아야 한다(`3천만 미국 달러` ≠ `3천만 미국 센트`).
+    한쪽만 이어지면 같다고 할 수 없다(`10만 원 미만` 을 `10만 원이다` 로도, 그 반대로도 옮길 수 없다)."""
+    return (one is None and other is None) or (one is not None and other is not None and not one.isdisjoint(other))
 
 
 def _violation(kind: str, message: str, value: object = None) -> dict:
