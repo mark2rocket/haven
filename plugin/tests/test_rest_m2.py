@@ -174,18 +174,23 @@ def test_trust_metrics_follow_the_appendix_formulas(api, web, acme, board):
     assert later["contract_pass_rate"] == {"count": 0, "total": 0, "rate": None} and later["evidence_ratio"]["total"] == 1
 
 
-def test_sensitive_evidence_is_left_out_of_exports(api, acme):
+@pytest.mark.parametrize(("claim", "withheld"), [
+    ("지난달 전환이 발생했다", False),
+    ("이 계정의 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다.", True),
+    ("이 계정의 지난달 광고비 합계는 3,400,000원이고\n전환은 120건이다.", True),
+    ("광고비 합계", True),
+])
+def test_sensitive_evidence_is_left_out_of_exports(api, acme, claim, withheld):
     """부록 K: 로그인 세션으로 읽은 증거에서 옮긴 인용구는 내보낸 파일에 없다."""
-    secret = "이 계정의 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다."
+    private_quote = "이 계정의 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다. 비교 자료는 아직 없다."
     private = store.save_page("acme", AGENT, url="https://ads.example.com/me", final_url="https://ads.example.com/me", title="내 계정",
-                              text=secret, links=[], via="aside", sensitive=True, html="<html>secret</html>")["evidence_id"]
+                              text=private_quote, links=[], via="aside", sensitive=True, html="<html>secret</html>")["evidence_id"]
     public = store.save_page("acme", AGENT, url=REPORT, final_url=REPORT, title="보고", text=PAGES[REPORT]["text"], links=[],
                              via="builtin", sensitive=False)["evidence_id"]
-    private_quote = "지난달 광고비 합계는 3,400,000원이고 전환은 120건이다"
     for evidence_id, quote in ((private, private_quote), (public, SHARE["quote"])):
         assert store.match_claim("acme", AGENT, evidence_id, quote, None)["matched"]
     data = {**COMMON, "brief_id": None, "questions": ["광고비는?"], "inferences": [], "facts": [
-        {"id": "f1", "text": "지난달 전환이 발생했다", "quote": private_quote, "evidence_ids": [private]},
+        {"id": "f1", "text": claim, "quote": private_quote, "evidence_ids": [private]},
         {**SHARE, "id": "f2", "evidence_ids": [public]}],
         "open_questions": [{"id": "o1", "text": "내려간 사실", "quote": "광고비 합계는 3,400,000원이고 전환은", "evidence_ids": [private],
                             "demoted": {"from": "fact", "reasons": ["수치가 다르다"]}}]}
@@ -195,12 +200,12 @@ def test_sensitive_evidence_is_left_out_of_exports(api, acme):
     page = api.get(f"/projects/acme/exports/{exported['file']}").text
 
     assert "3,400,000" not in page and "광고비 합계" not in page, "로그인 세션에서 온 인용구가 내보내졌다"
-    assert page.count("로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다") == 2
-    assert "지난달 전환이 발생했다" in page and private in page  # 주장 문장과 증거 ID 는 남는다
+    assert page.count("로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다") == 2 + int(withheld)
+    assert (claim in page) == (not withheld) and private in page
     assert "국내 러닝화 시장에서 점유율 12.5%를 기록했다" in page  # 로그인 세션이 아닌 증거의 인용구는 그대로다
     # 로그인 세션으로 읽은 증거는 원문을 저장하지 않는다: 내려 줄 스냅샷이 없다.
     assert api.get(f"/evidence/{private}")["has_snapshot"] is False and api.get(f"/evidence/{private}/snapshot", status=404)["error"]
-    assert versions.read_data(acme, saved["artifact_id"], 1)["facts"][0]["quote"] == private_quote  # 저장된 버전은 그대로다
+    assert versions.read_data(acme, saved["artifact_id"], 1)["facts"] == data["facts"]  # 저장된 버전은 그대로다
 
 
 # ---- 승인 카드의 근거·검사 요약 ----

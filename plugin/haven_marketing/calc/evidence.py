@@ -61,13 +61,14 @@ def _quote_spans(text: str, quote: str) -> Iterator[tuple[int, int]]:
         start = text.find(quote, start + 1)
 
 
-def _literal(text: str) -> str:
+def literal_text(text: str) -> str:
+    """원문 대조와 내보내기에서 같은 글로 보는 범위(부록 L)."""
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
 def _quoted_sentence(text: str, quote: str, claim: str) -> bool:
     """문장 경계는 인용구 밖까지 보이는 스냅샷에서만 정한다."""
-    text, quote, claim = _literal(text), _literal(quote), _literal(claim)
+    text, quote, claim = literal_text(text), literal_text(quote), literal_text(claim)
     if claim not in quote:
         return False
     ends = {match.end() for match in _SENTENCE_END.finditer(text)}
