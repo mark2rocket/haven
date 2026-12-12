@@ -508,7 +508,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다(F절의 `dry_run`). 매핑을 주지 않은 표준 열은 프리셋의 후보 이름, 그다음은 표준 열과 같은 이름의 원본 열로 찾는다(대소문자 무시). 원본에 채널 열이 없으면 `constants.channel`로 정하고, 원본의 채널 값이 계약의 코드와 다르면 `channel_map`으로 잇는다. Meta·GA4 매핑 프리셋(`plugin/haven_marketing/import_presets.json`)은 열 이름의 **후보**이고 실제 내보내기 파일로 확정하지 못했다(`verified: false`. 계정 언어와 열 설정에 따라 이름이 다르면 사용자가 직접 매핑한다).
 
-**CSV는 믿을 수 없는 입력이다** (세 종류 공통. 원본은 `plugin/haven_marketing/imports.py`)
+**CSV는 믿을 수 없는 입력이다** (세 종류 공통. 원본은 `plugin/haven_marketing/imports.py`와 `import_checks.py`)
 - 상한: 파일 5MiB, 데이터 줄 50,000개, 열 100개, 칸 1,000자. 넘으면 읽지 않는다.
 - 인코딩: UTF-8(BOM은 있어도 없어도 된다)과 BOM이 있는 UTF-16. 그 밖(CP949 등)은 거부한다. 구분자는 쉼표다. 첫 줄은 열 이름이고 빈 줄은 건너뛴다. 머리말 줄이 있는 내보내기는 그 줄을 지우고 올린다.
 - 파일 이름은 기록(증거의 `title`)으로만 남는다. 폴더 부분과 제어 문자를 떼고 200자까지다. 저장하는 경로는 Haven이 정한 이름(`source.csv`, `table.json`)뿐이다.

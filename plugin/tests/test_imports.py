@@ -9,7 +9,7 @@ import pytest
 from conftest import read_log
 from test_rest_api import _documented_rows, _keys
 
-from haven_marketing import calc, imports
+from haven_marketing import calc, import_checks, imports
 from haven_marketing.contracts import recalc
 from haven_marketing.contracts import store as contracts_store
 from haven_marketing.evidence import store as evidence
@@ -240,7 +240,7 @@ def test_errors_come_back_with_line_column_and_reason(acme):
 
 def test_only_the_first_hundred_errors_are_reported(acme):
     text = "date,channel,spend,conversions\n" + "2026-11-01,meta,-1,1\n" * 150
-    assert len(refused(text)) == imports.MAX_REPORTED == 100
+    assert len(refused(text)) == import_checks.MAX_REPORTED == 100
 
 
 def test_two_group_files_need_both_groups_and_sane_counts(acme):

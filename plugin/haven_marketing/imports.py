@@ -15,14 +15,12 @@ import csv
 import io
 import json
 import re
-from datetime import date
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .calc import numbers
 from .calc.mix import MAX_ROWS  # 데이터 줄의 상한은 계산기 입력의 상한과 같다
 from .contracts import artifact_types, store
 from .evidence import store as evidence
+from .import_checks import CHECKS, Cells, problem, warn
 from .state import projects
 from .state.workspace import Ctx, StateError, Workspace
 
@@ -30,9 +28,7 @@ KINDS = ("performance", "lift_two_group", "lift_geo")
 MAX_BYTES = 5 * 1024 * 1024
 MAX_COLUMNS = 100
 MAX_CELL_CHARS = 1_000
-MAX_REPORTED = 100  # 응답에 싣는 오류·경고 줄의 상한(건수는 전부 센다)
 PREVIEW_ROWS = 5
-FORMULA_START = ("=", "+", "-", "@")  # 스프레드시트가 수식으로 읽는 칸의 첫 글자(부록 I (4))
 
 # 표준 열(부록 I): 이름 → (형식, 필수). 형식: date, text, channel, money, count, integer, group, period
 COLUMNS: dict[str, dict[str, tuple[str, bool]]] = {
@@ -44,9 +40,6 @@ COLUMNS: dict[str, dict[str, tuple[str, bool]]] = {
     "lift_geo": {"date": ("date", True), "geo": ("text", True), "group": ("group", True), "period": ("period", True),
                  "conversions": ("integer", True), "spend": ("money", False), "revenue": ("money", False)},
 }
-_CHOICES = {"group": ("test", "control"), "period": ("pre", "post")}
-_NUMBER = re.compile(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?")  # ASCII 숫자만(다른 문자 체계의 숫자는 수가 아니다)
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _PRESETS = Path(__file__).resolve().parent / "import_presets.json"
 
 
@@ -59,13 +52,8 @@ def presets() -> dict:
     return json.loads(_PRESETS.read_text(encoding="utf-8"))["presets"]
 
 
-def _problem(line: int | None, column: str | None, kind: str, message: str, value: object = None, **more) -> dict:
-    return {"field": "/" + "/".join(str(part) for part in (line, column) if part is not None), "value": value, "kind": kind,
-            "message": message, "allowed": [], "contract": None, "vocab": None, "line": line, "column": column, **more}
-
-
 def _refuse(kind: str, message: str, column: str | None = None) -> ImportRefused:
-    return ImportRefused([_problem(None, column, kind, message)])
+    return ImportRefused([problem(None, column, kind, message)])
 
 
 # ---- 읽기 ----
@@ -138,7 +126,7 @@ def _mapping(kind: str, header: list[str], body: dict) -> dict[str, str]:
     for column in COLUMNS[kind]:
         if column in given:
             if given[column] not in header:
-                raise ImportRefused([_problem(1, column, "missing_column", f"매핑한 원본 열이 파일에 없다: {given[column]}",
+                raise ImportRefused([problem(1, column, "missing_column", f"매핑한 원본 열이 파일에 없다: {given[column]}",
                                               given[column], allowed=header)])
             mapping[column] = given[column]
             continue
@@ -150,155 +138,6 @@ def _mapping(kind: str, header: list[str], body: dict) -> dict[str, str]:
     if unknown:
         raise ValueError(f"{kind} 의 표준 열이 아니다: {', '.join(unknown)}")
     return mapping
-
-
-# ---- 칸 ----
-
-
-class _Cells:
-    """칸 하나를 표준 형식으로 읽는다. 오류와 반올림을 모은다."""
-
-    def __init__(self, channels: list[str], channel_map: dict[str, str]) -> None:
-        self.channels, self.channel_map = channels, channel_map
-        self.errors: list[dict] = []
-        self.error_count = 0
-        self.rounded: list[dict] = []
-        self.rounded_count = 0
-        self.formula_like = 0
-
-    def fail(self, line: int | None, column: str | None, kind: str, message: str, value: object = None, **more) -> None:
-        self.error_count += 1
-        if len(self.errors) < MAX_REPORTED:
-            self.errors.append(_problem(line, column, kind, message, value, **more))
-
-    def _number(self, raw: str, line: int, column: str, kind: str) -> float | int | None:
-        text = raw.strip()
-        if _NUMBER.fullmatch(text) is None:
-            negative = text.startswith("-") and _NUMBER.fullmatch(text[1:].strip()) is not None
-            self.fail(line, column, "negative" if negative else "format",
-                      "음수는 받지 않는다" if negative else "수가 아니다(숫자와 소수점, 천 단위 쉼표만 쓴다)", raw)
-            return None
-        try:
-            exact = Decimal(text.replace(",", ""))
-        except InvalidOperation:  # 정규식을 통과한 글은 여기 오지 않는다
-            self.fail(line, column, "format", "수가 아니다", raw)
-            return None
-        if exact > numbers.MAX_AMOUNT:
-            self.fail(line, column, "format", "수가 너무 크다", raw)
-            return None
-        if kind == "integer":
-            if exact != exact.to_integral_value():
-                self.fail(line, column, "format", "정수가 아니다", raw)
-                return None
-            return int(exact)
-        value = numbers.rounded(exact, kind)
-        if numbers.dec(value) != exact:
-            self.rounded_count += 1
-            if len(self.rounded) < MAX_REPORTED:
-                self.rounded.append({"line": line, "column": column, "from": text, "to": value})
-        return value
-
-    def read(self, raw: str, line: int, column: str, kind: str, required: bool) -> object:
-        text = raw.strip()
-        if text == "":
-            if required:
-                self.fail(line, column, "required", "값이 비었다")
-            return None
-        if kind in ("money", "count", "integer"):
-            return self._number(raw, line, column, kind)
-        if kind == "text" and text.startswith(FORMULA_START):
-            self.formula_like += 1  # 글로만 저장한다. CSV 로 내보낼 때는 앞에 ' 를 붙인다(exports._cell)
-        if kind == "date":
-            try:
-                if _DATE.fullmatch(text) is None:
-                    raise ValueError(text)
-                return date.fromisoformat(text).isoformat()
-            except ValueError:
-                self.fail(line, column, "format", "YYYY-MM-DD 형식의 날짜가 아니다", raw, allowed=["YYYY-MM-DD"])
-                return None
-        if kind == "channel":
-            code = self.channel_map.get(text, text)
-            if code not in self.channels:
-                self.fail(line, column, "vocab", "channel_vocab 계약의 /channels 에 없는 채널이다", text, allowed=self.channels,
-                          contract="channel_vocab", vocab="/channels")
-                return None
-            return code
-        if kind in _CHOICES:
-            if text not in _CHOICES[kind]:
-                self.fail(line, column, "format", f"{' 또는 '.join(_CHOICES[kind])} 여야 한다", raw, allowed=list(_CHOICES[kind]))
-                return None
-            return text
-        return text
-
-
-# ---- 종류별 검증 ----
-
-
-def _warn(kind: str, message: str, value: object = None) -> dict:
-    return {"field": "/", "value": value, "kind": kind, "message": message, "allowed": [], "contract": None, "vocab": None}
-
-
-def _check_two_group(rows: list[dict], cells: _Cells) -> tuple[dict, list[dict]]:
-    groups: dict[str, dict] = {}
-    for row in rows:
-        total = groups.setdefault(row["group"], {"users": 0, "conversions": 0})
-        for key in ("users", "conversions"):
-            total[key] += row[key] or 0
-        if row["group"] == "test" and row["spend"] is None:
-            cells.fail(row["line"], "spend", "required", "test 집단의 줄에는 spend 가 있어야 한다")
-        if row["users"] == 0:
-            cells.fail(row["line"], "users", "format", "대상 수는 1 이상이어야 한다", 0)
-        elif row["conversions"] is not None and row["users"] is not None and row["conversions"] > row["users"]:
-            cells.fail(row["line"], "conversions", "format", "전환이 대상 수보다 많다", row["conversions"])
-    for group in _CHOICES["group"]:
-        if group not in groups:
-            cells.fail(None, "group", "missing_group", f"{group} 집단의 줄이 없다", allowed=list(_CHOICES["group"]))
-    warnings = []
-    if groups and min(total["conversions"] for total in groups.values()) < 100:
-        warnings.append(_warn("small_sample", "표본 부족: 집단당 전환이 100건 미만이다", min(t["conversions"] for t in groups.values())))
-    return {"groups": groups}, warnings
-
-
-def _check_geo(rows: list[dict], cells: _Cells) -> tuple[dict, list[dict]]:
-    geos: dict[str, dict] = {}
-    for row in rows:
-        geo = geos.setdefault(row["geo"], {"group": row["group"], "pre": set(), "post": set(), "line": row["line"], "split": False})
-        if geo["group"] != row["group"]:
-            geo["split"] = True
-            cells.fail(row["line"], "group", "geo_in_two_groups", f"지역 {row['geo']} 가 두 집단에 속한다", row["group"])
-        elif row["date"] in geo["pre"] or row["date"] in geo["post"]:
-            cells.fail(row["line"], "date", "duplicate", f"지역 {row['geo']} 의 {row['date']} 줄이 두 번 있다", row["date"])
-        else:
-            geo[row["period"]].add(row["date"])
-    for name, geo in geos.items():
-        if geo["split"]:
-            continue
-        if not geo["pre"] or not geo["post"]:
-            cells.fail(geo["line"], "period", "missing_period", f"지역 {name} 에 사전 또는 사후 기간의 줄이 없다")
-        elif max(geo["pre"]) >= min(geo["post"]):
-            cells.fail(geo["line"], "period", "period_order", f"지역 {name} 의 사전 기간이 사후 기간보다 뒤에 있다")
-    counts = {group: sum(1 for geo in geos.values() if geo["group"] == group) for group in _CHOICES["group"]}
-    for group, count in counts.items():
-        if count == 0:
-            cells.fail(None, "group", "missing_group", f"{group} 집단의 지역이 없다", allowed=list(_CHOICES["group"]))
-    days = {period: len({day for geo in geos.values() for day in geo[period]}) for period in _CHOICES["period"]}
-    post = {group: sum(row["conversions"] for row in rows if row["group"] == group and row["period"] == "post") for group in counts}
-    warnings = []
-    if days["pre"] != days["post"] or any(len(geo["pre"]) != len(geo["post"]) for geo in geos.values()):
-        warnings.append(_warn("period_mismatch", "사전 기간과 사후 기간의 길이가 다르다", days["post"]))
-    if min(post.values()) < 100:
-        warnings.append(_warn("small_sample", "표본 부족: 집단당 사후 기간의 전환이 100건 미만이다", min(post.values())))
-    if min(counts.values()) < 4:
-        warnings.append(_warn("ci_unavailable", "집단당 지역이 4개 미만이다: 신뢰구간 산출 불가", min(counts.values())))
-    return {"geos": counts, "days": days}, warnings
-
-
-def _check_performance(rows: list[dict], cells: _Cells) -> tuple[dict, list[dict]]:
-    days = sorted({row["date"] for row in rows})
-    return {"date_from": days[0], "date_to": days[-1], "channels": sorted({row["channel"] for row in rows})}, []
-
-
-_CHECKS = {"performance": _check_performance, "lift_two_group": _check_two_group, "lift_geo": _check_geo}
 
 
 # ---- 진입점 ----
@@ -335,7 +174,7 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
         raise ValueError("constants 는 성과 CSV 의 channel 하나만 정할 수 있다")
 
     channels = sorted(store.load(project).get("channel_vocab")["channels"])
-    cells = _Cells(channels, channel_map)
+    cells = Cells(channels, channel_map)
     spec = COLUMNS[kind]
     missing = [column for column, (_, required) in spec.items() if required and column not in mapping and column not in constants]
     unmapped = [name for name in header if name not in mapping.values()]
@@ -362,13 +201,13 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
             else:
                 row[column] = None
         rows.append(row)
-    summary, warnings = ({}, []) if cells.error_count else _CHECKS[kind](rows, cells)
+    summary, warnings = ({}, []) if cells.error_count else CHECKS[kind](rows, cells)
     if cells.error_count:
         raise ImportRefused(cells.errors)
     if cells.rounded_count:
-        warnings.append(_warn("rounded", f"자릿수를 넘는 수 {cells.rounded_count}칸을 반올림해 읽었다(원본은 그대로 저장한다)", cells.rounded_count))
+        warnings.append(warn("rounded", f"자릿수를 넘는 수 {cells.rounded_count}칸을 반올림해 읽었다(원본은 그대로 저장한다)", cells.rounded_count))
     if cells.formula_like:
-        warnings.append(_warn("formula_like", f"수식처럼 시작하는 글이 {cells.formula_like}칸 있다. 글로만 저장한다", cells.formula_like))
+        warnings.append(warn("formula_like", f"수식처럼 시작하는 글이 {cells.formula_like}칸 있다. 글로만 저장한다", cells.formula_like))
 
     details = {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
                "constants": constants, "channel_map": channel_map, "rows": len(rows), "rounded": cells.rounded_count,
