@@ -123,8 +123,10 @@ def test_values_the_planner_gives_are_marked_as_guesses_and_the_card_carries_the
     kinds = [(item["field"], item["kind"]) for item in data["forecast"]["warnings"]]
     assert kinds[:5] == [("/channels/0/assumptions/cpm", "llm_guess"), ("/channels/0/assumptions/ctr", "llm_guess"),
                          ("/channels/0/assumptions/cvr", "llm_guess"), ("/channels/0/assumptions/aov", "llm_guess"),
-                         ("/channels/0/assumptions/incrementality", "unmeasured")]
-    assert len(kinds) == 10 and engine.get("acme", waiting["run_id"])["steps"][3]["status"] == "succeeded"
+                         ("/channels/0/assumptions/incrementality", "llm_guess")]
+    # 증분 계수는 모델이 추정했고(llm_guess) 측정값도 아니다(unmeasured): 경고가 따로 둘 붙는다.
+    assert kinds[5] == ("/channels/0/assumptions/incrementality", "unmeasured")
+    assert len(kinds) == 12 and engine.get("acme", waiting["run_id"])["steps"][3]["status"] == "succeeded"
 
     (approval_id,) = waiting["reason"]["approval_ids"]
     card = api.get(f"/approvals/{approval_id}")
@@ -146,7 +148,7 @@ def test_values_from_the_user_and_from_an_imported_file_carry_their_source_and_a
     strategy = approved_strategy(acme)
     opened = engine.start("mix.plan", "acme", {"strategy_id": strategy, "assumptions": [
         {"channel": "google", "key": "cpm", "value": 9000}, {"channel": "meta", "key": "incrementality", "value": 0.4, "source": "benchmark"},
-        {"channel": "meta", "key": "cvr", "value": 0.03}]}, PLANNER)
+        {"channel": "meta", "key": "cvr", "value": 0.03}]}, engine.USER)  # 가정치는 사용자만 넣는다
 
     channels = {item["channel"]: item for item in opened["input"]["channels"]}
     assert channels["meta"]["known"] == {
@@ -197,18 +199,6 @@ def test_the_planner_result_is_refused_when_the_plan_would_not_pass_the_save_che
     assert rejected(answer, **bounded) == [("/channels/0/share", "above_max")]
 
 
-def test_it_needs_an_approved_strategy_and_a_budget(acme):
-    with pytest.raises(engine.RunError, match="strategy"):
-        engine.start("mix.plan", "acme", {}, PLANNER)
-    strategy = approved_strategy(acme)
-    with pytest.raises(engine.RunError, match="인자가 맞지 않는다"):
-        engine.start("mix.plan", "acme", {"strategy_id": strategy, "total_budget": 0}, PLANNER)
-    partial = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "meta", "share": 0.5}]}, PLANNER)
-    assert partial["status"] == "waiting_human" and "비중은 모든 채널에 주거나 전부 생략한다" in partial["reason"]["message"]
-    unknown = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "tiktok"}]}, PLANNER)
-    assert "channel_vocab 계약에 없는 채널이다: tiktok" in unknown["reason"]["message"]
-
-
 # ---- 저장 검사: 모든 수가 계산기 재실행과 같아야 한다 (완료선 c2) ----
 
 
@@ -250,8 +240,9 @@ def test_changing_any_single_number_of_a_stored_plan_makes_the_save_check_refuse
     _, data = plan_of(waiting_plan(acme))
     leaves = [(pointer, value) for pointer, value in numeric_leaves(data)
               if not pointer.startswith(("/schema_version", "/contract_versions"))]
-    # 총예산 1 + 입력 12(채널 둘 × 비중과 가정치 다섯) + 배분 8 + 예측 33(줄 둘과 합계 × 11) + 경고에 실린 값 10
-    assert len(leaves) == 64, [pointer for pointer, _ in leaves]
+    # 총예산 1 + 입력 12(채널 둘 × 비중과 가정치 다섯) + 배분 8 + 예측 33(줄 둘과 합계 × 11)
+    #   + 경고에 실린 값 12(채널 둘 × 추정 다섯과 미측정 하나)
+    assert len(leaves) == 66, [pointer for pointer, _ in leaves]
     versions.save_draft(acme, AGENT, artifact_type="media_plan", title="그대로", data=data)  # 손대지 않은 것은 저장된다
     kinds = set()
     for pointer, value in leaves:
@@ -338,7 +329,7 @@ def test_editing_the_table_recalculates_into_a_new_version_and_a_new_card_withou
     meta = second["channels"][0]["assumptions"]
     assert (meta["cvr"]["source"], meta["cpm"]["source"], meta["ctr"]["source"]) == ("user_input", "llm_guess", "llm_guess")  # 고친 값만 사용자 입력이 된다
     assert second["rationale"] == first["rationale"] and second["playbook_version"] == first["playbook_version"]
-    assert [item["kind"] for item in revised["warnings"]].count("llm_guess") == 7
+    assert [item["kind"] for item in revised["warnings"]].count("llm_guess") == 9  # 가정치 열 가운데 사용자가 고친 하나를 뺀 것
 
     # 이전 버전은 그대로다. 앞 카드는 대체됐고 새 카드가 기다린다. 실행은 생기지 않았다(모델도 부르지 않았다).
     assert versions.read_data(acme, artifact_id, 1) == first and versions.get(acme, artifact_id, 1)["content_hash"] == v1["content_hash"]

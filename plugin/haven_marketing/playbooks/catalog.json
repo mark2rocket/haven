@@ -89,8 +89,8 @@
         "properties": {
           "request": {"type": "string", "minLength": 1, "description": "사용자가 대화에서 정한 방향(어느 채널에 무게를 둘지)"},
           "strategy_id": {"type": "string", "description": "따를 전략. 승인된 전략이 하나면 생략한다"},
-          "total_budget": {"type": "number", "exclusiveMinimum": 0, "description": "총예산. 생략하면 브리프의 예산을 쓴다"},
-          "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "통화 코드. 생략하면 브리프의 통화를 쓴다"},
+          "total_budget": {"type": "number", "exclusiveMinimum": 0, "x-haven-user-only": true, "description": "총예산. 생략하면 브리프의 예산을 쓴다. 사용자만 넣는다"},
+          "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "통화 코드. 브리프 예산의 통화와 같아야 한다(환산하지 않는다). 생략하면 브리프의 통화다"},
           "channels": {
             "type": "array",
             "description": "사용자가 정한 채널별 비중과 상·하한. 비중은 모든 채널에 주거나 전부 생략한다(생략하면 플래너가 제안한다)",
@@ -100,15 +100,16 @@
               "additionalProperties": false,
               "properties": {
                 "channel": {"type": "string", "description": "채널 코드 (channel_vocab.channels)"},
-                "share": {"type": "number", "minimum": 0, "maximum": 1},
-                "min_share": {"type": "number", "minimum": 0, "maximum": 1},
-                "max_share": {"type": "number", "minimum": 0, "maximum": 1}
+                "share": {"type": "number", "minimum": 0, "maximum": 1, "x-haven-user-only": true, "description": "사용자가 정한 비중. 사용자만 넣는다"},
+                "min_share": {"type": "number", "minimum": 0, "maximum": 1, "x-haven-user-only": true, "description": "하한. 사용자만 넣는다"},
+                "max_share": {"type": "number", "minimum": 0, "maximum": 1, "x-haven-user-only": true, "description": "상한. 사용자만 넣는다"}
               }
             }
           },
           "assumptions": {
             "type": "array",
-            "description": "사용자가 준 가정치. 출처는 user_input(기본) 또는 benchmark 다",
+            "x-haven-user-only": true,
+            "description": "사용자가 준 가정치. 출처는 user_input(기본) 또는 benchmark 다. 사용자만 넣는다(에이전트가 시작하는 실행은 줄 수 없다)",
             "items": {
               "type": "object",
               "required": ["channel", "key", "value"],
@@ -124,7 +125,7 @@
           "import_evidence_id": {"type": "string", "description": "가정치의 근거로 쓸 성과 CSV 의 증거. 생략하면 가장 나중에 가져온 것을 쓴다(없으면 쓰지 않는다)"},
           "date_from": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "성과 CSV 에서 쓸 기간의 첫날"},
           "date_to": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "성과 CSV 에서 쓸 기간의 끝날"},
-          "title": {"type": "string", "minLength": 1, "description": "미디어 플랜 제목. 없으면 전략 제목을 쓴다"},
+          "title": {"type": "string", "minLength": 1, "x-haven-user-only": true, "description": "미디어 플랜 제목. 사용자만 넣는다. 없으면 코드가 브리프의 기간으로 만든다"},
           "artifact_id": {"type": "string", "description": "고칠 미디어 플랜 산출물. 없으면 새로 만든다"}
         }
       },
@@ -140,6 +141,7 @@
       "id": "lift.design",
       "version": "1.0.0",
       "title": "홀드아웃 설계",
+      "$comment": "설계 값(전환율, 효과, 표본, 대상 수)은 사용자만 넣는다: 화면에서 시작하는 플레이북이다. 채팅의 에이전트는 사용자를 화면으로 안내한다.",
       "agent": "planner",
       "produces": ["incrementality"],
       "requires": [{"type": "media_plan", "state": "effective"}],
@@ -150,13 +152,13 @@
         "properties": {
           "channel": {"type": "string", "description": "실험할 채널 코드 (channel_vocab.channels). 미디어 플랜에 있는 채널이어야 한다"},
           "media_plan_id": {"type": "string", "description": "따를 미디어 플랜. 유효한 플랜이 하나면 생략한다"},
-          "baseline_rate": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "지금의 전환율(0~1)"},
-          "mde_relative": {"type": "number", "exclusiveMinimum": 0, "description": "검출하려는 상대 효과(10%는 0.1). sample_per_group 과 둘 중 하나만 준다"},
-          "sample_per_group": {"type": "integer", "minimum": 2, "description": "집단당 표본. 주면 그 표본으로 검출할 수 있는 최소 효과를 낸다"},
-          "daily_users": {"type": "integer", "minimum": 1, "description": "실험에 들어오는 일평균 대상 수(두 집단의 합)"},
-          "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
-          "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "검정력. 기본 0.8"},
-          "title": {"type": "string", "minLength": 1},
+          "baseline_rate": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "지금의 전환율(0~1)"},
+          "mde_relative": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "description": "검출하려는 상대 효과(10%는 0.1). sample_per_group 과 둘 중 하나만 준다"},
+          "sample_per_group": {"x-haven-user-only": true, "type": "integer", "minimum": 2, "description": "집단당 표본. 주면 그 표본으로 검출할 수 있는 최소 효과를 낸다"},
+          "daily_users": {"x-haven-user-only": true, "type": "integer", "minimum": 1, "description": "실험에 들어오는 일평균 대상 수(두 집단의 합)"},
+          "alpha": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
+          "power": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "검정력. 기본 0.8"},
+          "title": {"type": "string", "minLength": 1, "x-haven-user-only": true, "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"},
           "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
         }
       },
@@ -181,10 +183,10 @@
           "import_evidence_id": {"type": "string", "description": "가져온 증분 CSV 의 증거(2집단 홀드아웃 또는 지역 전후 비교)"},
           "channel": {"type": "string", "description": "어느 채널의 실험인가 (channel_vocab.channels). CSV 에는 채널이 없다"},
           "media_plan_id": {"type": "string", "description": "이 실험이 따르는 미디어 플랜(연결만 한다)"},
-          "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
-          "design_days": {"type": "integer", "minimum": 1, "description": "설계한 기간(일). 2집단 분석에서 관측 기간과 견준다"},
-          "observed_days": {"type": "integer", "minimum": 1, "description": "실제로 관측한 기간(일)"},
-          "title": {"type": "string", "minLength": 1},
+          "alpha": {"x-haven-user-only": true, "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "유의수준. 기본 0.05"},
+          "design_days": {"x-haven-user-only": true, "type": "integer", "minimum": 1, "description": "설계한 기간(일). 2집단 분석에서 관측 기간과 견준다"},
+          "observed_days": {"x-haven-user-only": true, "type": "integer", "minimum": 1, "description": "실제로 관측한 기간(일)"},
+          "title": {"type": "string", "minLength": 1, "x-haven-user-only": true, "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"},
           "artifact_id": {"type": "string", "description": "고칠 증분 분석 산출물. 없으면 새로 만든다"}
         }
       },

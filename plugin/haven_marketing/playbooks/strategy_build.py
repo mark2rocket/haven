@@ -46,8 +46,11 @@ def _basis(context: StepContext) -> dict:
 def _load(context: StepContext) -> dict:
     basis = _basis(context)
     brief, research = basis["brief"], basis["research"]
-    data = versions.read_data(context.workspace, brief["id"], brief["effective_version"])
-    return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "title": brief["title"],
+    # 내용과 함께 읽은 필드의 해시를 남긴다: 저장할 때 이 해시가 근거로 기록된다(그 사이 상위가 바뀌면 카드가 drifted 가 된다).
+    data, read = versions.read_fields(context.workspace, brief["id"], brief["effective_version"], BRIEF_FIELDS)
+    if research:
+        read.update(versions.read_fields(context.workspace, research["artifact_id"], research["version"], ["/facts"])[1])
+    return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "title": brief["title"], "basis": read,
             "brief": {field[1:]: data.get(field[1:]) for field in BRIEF_FIELDS},
             "research_id": research["artifact_id"] if research else None, "research_version": research["version"] if research else None}
 
@@ -120,14 +123,12 @@ def view(data: dict) -> str:
 def _save(context: StepContext) -> dict:
     loaded, draft = context.outputs["load"], context.outputs["draft"]
     data = _data(context, draft)
-    deps = [f"{loaded['brief_id']}#{field}" for field in BRIEF_FIELDS]
-    if loaded["research_id"]:
-        deps.append(f"{loaded['research_id']}#/facts")
     # 수정 요청으로 다시 도는 저장은 이 실행이 앞서 만든 산출물의 새 버전이다.
     artifact_id = context.args.get("artifact_id") or (context.previous or {}).get("artifact_id")
     try:
         saved = versions.save_draft(context.workspace, context.ctx, artifact_type="strategy", artifact_id=artifact_id, data=data,
-                                    title=context.args.get("title") or f"전략 · {loaded['title']}", deps=deps, view_md=view(data))
+                                    title=context.args.get("title") or f"전략 · {loaded['title']}", deps=list(loaded["basis"]),
+                                    basis=loaded["basis"], view_md=view(data))
     except artifact_types.ContractViolation as error:  # 초안 검사 뒤에 계약이 바뀐 경우
         raise StepFailed("전략이 계약 검사를 통과하지 못했다", error.violations) from error
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])

@@ -60,11 +60,15 @@ def save_draft(
     view_md: str | None = None,
     attachments: dict[str, bytes] | None = None,
     origin_kind: str = "generated",
+    basis: dict[str, str | None] | None = None,
+    expected_version: int | None = None,
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
 
     data 에는 schema_version, playbook_version 이 있어야 하고 contract_versions 는 여기서 채운다.
     deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이고, 지금 유효 버전의 해시가 기록된다.
+    basis 를 주면 그 키들은 읽은 때의 해시(`read_fields`)로 기록한다: 읽은 뒤에 상위가 바뀌었으면 카드가 drifted 가 된다.
+    expected_version 을 주면 새 버전의 번호가 그것일 때만 저장한다(그 사이 다른 버전이 생겼으면 StateError, 아무것도 남기지 않는다).
     스키마·계약 위반이면 ContractViolation(위반 필드와 허용 목록)으로 거부하고 아무것도 남기지 않는다.
     """
     enums.require("artifact_type", artifact_type)
@@ -96,6 +100,9 @@ def save_draft(
             version = 1 + tx.db.execute(
                 "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (tx.project, artifact_id)
             ).fetchone()[0]
+        if expected_version is not None and version != expected_version:
+            # 번호를 매기는 이 잠금 안에서 견준다: 같은 버전을 보고 고친 두 요청 가운데 늦은 쪽은 여기서 멈춘다.
+            raise StateError(f"{artifact_id} 의 가장 최근 버전은 v{version - 1} 이다(v{expected_version - 1} 이 아니다). 최근 버전을 다시 읽고 고친다")
 
         for key in deps:
             upstream_id, mark, pointer = key.partition("#")
@@ -105,6 +112,10 @@ def save_draft(
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
         deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)))
+        if basis is not None:
+            if set(basis) - set(deps_hash_map):
+                raise StateError(f"basis 에 deps 에 없는 키가 있다: {sorted(set(basis) - set(deps_hash_map))}")
+            deps_hash_map = {**deps_hash_map, **basis}
 
         _write_version_folder(tx, artifact_type, artifact_id, version, data, view_md, attachments)
         tx.emit(
@@ -169,6 +180,16 @@ def get(workspace: Workspace, artifact_id: str, version: int | None = None) -> d
             raise StateError(f"{artifact_id} 에는 아직 유효 버전이 없다")
         artifact, row = artifacts.require(db, workspace.project, artifact_id, version)
         return artifacts.as_dict(artifact, row)
+
+
+def read_fields(workspace: Workspace, artifact_id: str, version: int, pointers) -> tuple[dict, dict[str, str | None]]:
+    """버전의 내용과, 그 내용에서 읽은 필드들의 해시(`<artifact_id>#<pointer>` → 해시. deps_hash_map 과 같은 규격).
+    상위 산출물을 읽은 쪽이 이 해시를 `save_draft` 의 basis 로 넘기면 "읽은 시점의 근거"가 남는다."""
+    with workspace.read() as db:
+        artifact, row = artifacts.require(db, workspace.project, artifact_id, version)
+        artifact_type, scales = artifact["type"], artifacts.scales(row)
+    data = artifacts.read_data(workspace.project, artifact_type, artifact_id, version)
+    return data, {f"{artifact_id}#{pointer}": hashing.field_hash(data, pointer, scales) for pointer in pointers}
 
 
 def read_data(workspace: Workspace, artifact_id: str, version: int | None = None) -> dict:

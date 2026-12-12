@@ -3,39 +3,67 @@
 - 값의 종류마다 소수 자릿수가 하나다(SCALES). 계산기는 중간값을 자르지 않고 출력만 그 자릿수로 반올림한다.
 - 반올림은 0 에서 먼 쪽으로 올리는 반올림(ROUND_HALF_UP)이다. 표본 수와 기간(일)만 올림이다.
 - 대조에는 허용 오차가 없다: 같은 자릿수로 맞춘 값이 완전히 같아야 한다.
-- 계산기 밖으로는 JSON 수(int, float)만 나간다. Decimal 은 이 모듈과 계산기 안에서만 쓴다.
+- 계산기 밖으로는 JSON 수(int, float)만 나간다. Decimal 과 Fraction 은 이 모듈과 계산기 안에서만 쓴다.
+- JSON 수(배정밀도)가 그 자릿수까지 정확히 담지 못하는 크기는 내지 않는다(OutOfRange). 근사값을 저장하지 않는다.
 """
 from __future__ import annotations
 
 import math
-from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
+from fractions import Fraction
 
 from ..state.hashing import SCALE_KEYWORD
 
 SCALES = {"money": 2, "count": 2, "share": 4, "multiple": 4, "stat": 4, "rate": 6, "p_value": 6}
-PRECISION = 28  # 십진 연산의 유효숫자(mix.*). lift.* 의 통계량은 배정밀도로 계산한 뒤 같은 규칙으로 반올림한다
+PRECISION = 28  # 십진 연산의 유효숫자(mix.*). lift.* 의 점추정은 분수로, 검정 통계량은 배정밀도로 계산한 뒤 같은 규칙으로 반올림한다
 MAX_AMOUNT = 10**12  # 금액·건수 입력의 상한: 배정밀도가 소수 2자리를 정확히 담는 범위 안이다
 
 
-def dec(value: int | float | Decimal) -> Decimal:
-    """JSON 수를 십진수로. float 는 가장 짧은 십진 표기(repr)로 읽는다: 0.1 은 0.1 이다."""
+class OutOfRange(ArithmeticError):
+    """정한 자릿수로 반올림한 값을 JSON 수가 정확히 담지 못한다(너무 크다). 계산기는 이 값을 내지 않는다."""
+
+
+def dec(value: int | float | str | Decimal) -> Decimal:
+    """JSON 수를 십진수로. float 는 가장 짧은 십진 표기(repr)로 읽는다: 0.1 은 0.1 이다. 글은 십진 표기 그대로 읽는다."""
     if isinstance(value, Decimal):
         return value
+    if isinstance(value, str):
+        return Decimal(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"수가 아니다: {value!r}")
     return Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+
+
+def exact(value: int | float | Decimal) -> Fraction:
+    """JSON 수를 정확한 분수로(나눗셈을 해도 오차가 없다). float 는 `dec` 와 같이 가장 짧은 십진 표기로 읽는다."""
+    return Fraction(dec(value))
 
 
 def _unit(kind: str) -> Decimal:
     return Decimal(1).scaleb(-SCALES[kind])
 
 
-def rounded(value: int | float | Decimal, kind: str) -> float:
-    """그 종류의 자릿수로 반올림한 JSON 수. 음의 0 은 0 이다."""
+def _half_up(value: Fraction, places: int) -> Decimal:
+    """분수를 그 자릿수에서 0 에서 먼 쪽으로 반올림한다. 십진 전개를 거치지 않아 절반의 경계가 정확하다."""
+    scaled = abs(value) * 10 ** places
+    whole, rest = divmod(scaled.numerator, scaled.denominator)
+    if 2 * rest >= scaled.denominator:
+        whole += 1
+    return Decimal(-whole if value < 0 else whole).scaleb(-places)
+
+
+def rounded(value: int | float | Decimal | Fraction, kind: str) -> float:
+    """그 종류의 자릿수로 반올림한 JSON 수. 음의 0 은 0 이다. JSON 수가 그 값을 정확히 담지 못하면 OutOfRange."""
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError(f"유한한 수가 아니다: {value!r}")
-    fixed = dec(value).quantize(_unit(kind), rounding=ROUND_HALF_UP)
-    return float(abs(fixed) if fixed == 0 else fixed)
+    try:
+        fixed = _half_up(value, SCALES[kind]) if isinstance(value, Fraction) else dec(value).quantize(_unit(kind), rounding=ROUND_HALF_UP)
+    except InvalidOperation:  # 십진 연산의 유효숫자를 넘는 크기
+        raise OutOfRange(f"{kind} 값이 너무 크다") from None
+    number = float(abs(fixed) if fixed == 0 else fixed)
+    if not math.isfinite(number) or dec(number) != fixed:
+        raise OutOfRange(f"{kind} 값 {fixed} 을 JSON 수가 소수 {SCALES[kind]}자리까지 정확히 담지 못한다")
+    return number
 
 
 def floored(value: Decimal, kind: str) -> Decimal:
@@ -43,8 +71,10 @@ def floored(value: Decimal, kind: str) -> Decimal:
     return value.quantize(_unit(kind), rounding=ROUND_FLOOR)
 
 
-def ceiling(value: int | float | Decimal) -> int:
+def ceiling(value: int | float | Decimal | Fraction) -> int:
     """정수로 올림(표본 수, 기간)."""
+    if isinstance(value, Fraction):
+        return math.ceil(value)
     return int(dec(value).to_integral_value(rounding=ROUND_CEILING))
 
 

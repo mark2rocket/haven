@@ -10,7 +10,7 @@ from ..contracts import artifact_types, recalc
 from ..evidence import store as evidence
 from ..runner.playbook import StepContext, StepFailed
 from ..state import versions
-from ..state.workspace import Workspace
+from ..state.workspace import StateError, Workspace
 from . import catalog, upstream
 
 SCHEMA_VERSION = 1
@@ -116,6 +116,17 @@ DESIGN_STEPS = {
 
 
 # ---- lift.analyze ----
+
+
+def precheck(project: str, args: dict) -> list[str]:
+    """실행을 만들기 전에 본다(부록 C.5 의 선행 조건): 가져온 증분 CSV 가 있어야 시작한다."""
+    try:
+        table = imports.table(project, args["import_evidence_id"])
+    except (StateError, ValueError) as error:
+        return [str(error)]
+    if table["kind"] not in KIND_OF_IMPORT:
+        return [f"{args['import_evidence_id']} 는 증분 CSV 가 아니다({table['kind']}). 2집단 홀드아웃이나 지역 전후 비교 CSV 를 가져온다"]
+    return []
 
 
 def _source(context: StepContext) -> dict:

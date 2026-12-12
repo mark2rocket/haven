@@ -78,11 +78,13 @@ def view(data: dict) -> str:
 # ---- 저장 ----
 
 
-def save(workspace: Workspace, ctx: Ctx, data: dict, *, deps: list[str], title: str | None = None, artifact_id: str | None = None) -> dict:
+def save(workspace: Workspace, ctx: Ctx, data: dict, *, basis: dict[str, str | None], title: str | None = None,
+         artifact_id: str | None = None, expected_version: int | None = None) -> dict:
     """계산기 재실행 검사를 통과한 미디어 플랜 버전을 저장하고 검사 통과로 올린다.
+    `basis` 는 이 내용이 읽은 상위 필드와 읽은 때의 해시다(읽은 뒤에 상위가 바뀌었으면 카드가 drifted 가 된다).
     가져온 값이 다시 구한 값과 같았으므로(저장 검사) 그 파일의 증거를 대조 통과 등급으로 올린다."""
     saved = versions.save_draft(workspace, ctx, artifact_type="media_plan", title=title, artifact_id=artifact_id, data=data,
-                                deps=deps, view_md=view(data))
+                                deps=list(basis), basis=basis, expected_version=expected_version, view_md=view(data))
     events = [*saved["events"], *versions.mark_checked(workspace, ctx, saved["artifact_id"], saved["version"])["events"]]
     imported = {given["evidence_id"] for item in data["channels"] for given in item["assumptions"].values()
                 if given is not None and given["source"] == "imported"}
@@ -94,8 +96,8 @@ def save(workspace: Workspace, ctx: Ctx, data: dict, *, deps: list[str], title: 
 # ---- 표 편집과 증분 반영 ----
 
 
-def _measured(workspace: Workspace, plan: dict, wanted: dict) -> tuple[str, dict, str]:
-    """반영할 증분 분석: (채널, 가정치, 근거 키). 경고가 있는 결과는 확인(`acknowledge_warnings`)이 있어야 반영한다."""
+def _measured(workspace: Workspace, plan: dict, wanted: dict) -> tuple[str, dict, dict[str, str | None]]:
+    """반영할 증분 분석(유효 버전): (채널, 가정치, 읽은 근거 { 키: 해시 }). 경고가 있는 결과는 확인(`acknowledge_warnings`)이 있어야 반영한다."""
     found = versions.get(workspace, wanted["artifact_id"])
     if found["type"] != "incrementality":
         raise StateError(f"{wanted['artifact_id']} 는 증분 분석이 아니다 ({found['type']})")
@@ -110,9 +112,18 @@ def _measured(workspace: Workspace, plan: dict, wanted: dict) -> tuple[str, dict
             "field": "/apply_lift/acknowledge_warnings", "value": None, "kind": "needs_acknowledgement",
             "message": f"이 분석 결과에는 경고가 {len(warnings)}건 있다. 확인한 뒤 반영한다: " + " / ".join(item["message"] for item in warnings),
             "allowed": sorted({item["kind"] for item in warnings}), "contract": None, "vocab": None}])
-    factor = lift[lift["kind"]]["incrementality_factor"]
-    return lift["channel"], assumption(factor, "measured", lift["calc_evidence_id"]), \
-        f"{wanted['artifact_id']}#/{lift['kind']}/incrementality_factor"
+    lift, read = versions.read_fields(workspace, wanted["artifact_id"], found["version"], [f"/{lift['kind']}/incrementality_factor"])
+    return lift["channel"], assumption(lift[lift["kind"]]["incrementality_factor"], "measured", lift["calc_evidence_id"]), read
+
+
+def _factor_keys(workspace: Workspace, basis: dict, channels: set[str]) -> list[str]:
+    """근거 키 가운데 그 채널들의 증분 계수를 읽은 것(증분 분석의 `…/incrementality_factor`)."""
+    found = []
+    for key in basis:
+        lift_id, _, pointer = key.partition("#")
+        if channels and pointer.endswith("/incrementality_factor") and versions.read_data(workspace, lift_id)["channel"] in channels:
+            found.append(key)
+    return found
 
 
 def revise(project: str, artifact_id: str, body: dict, ctx: Ctx) -> dict:
@@ -133,6 +144,11 @@ def revise(project: str, artifact_id: str, body: dict, ctx: Ctx) -> dict:
         raise StateError(f"v{body['base_version']} 는 가장 최근 버전이 아니다(v{latest['version']}). 최근 버전을 고친다")
     base = versions.read_data(workspace, artifact_id, latest["version"])
     channels = {item["channel"]: {**item, "assumptions": dict(item["assumptions"])} for item in base["channels"]}
+    replaced: set[str] = set()  # 증분 계수가 바뀌거나 지워진 채널: 종전 계수의 근거(증분 분석)를 더는 읽지 않는다
+    named = [patch["channel"] for patch in body.get("channels", [])]
+    repeated = sorted({name for name in named if named.count(name) > 1})
+    if repeated:  # 같은 채널을 두 번 고치면 앞의 것이 조용히 덮인다: 받지 않는다
+        raise ValueError(f"channels: 같은 채널이 두 번 있다: {', '.join(repeated)}")
     for index, patch in enumerate(body.get("channels", [])):
         if patch["channel"] not in channels:
             raise artifact_types.ContractViolation([{
@@ -147,15 +163,26 @@ def revise(project: str, artifact_id: str, body: dict, ctx: Ctx) -> dict:
                 row["assumptions"][key] = None
             elif current is None or not numbers.same(current["value"], value):
                 row["assumptions"][key] = assumption(value, "user_input")
-    deps = list(latest["deps_hash_map"])
+            if key == "incrementality" and row["assumptions"][key] is not current:
+                replaced.add(patch["channel"])
+    # 고치는 버전이 읽은 근거를 그대로 물려받는다(다시 읽지 않은 상위의 해시를 새것으로 바꾸지 않는다):
+    # 그 뒤에 상위가 바뀌었으면 새 버전의 카드도 drifted 가 되어 사용자가 확인한다. 다시 읽은 것(apply_lift)만 지금의 해시다.
+    basis = dict(latest["deps_hash_map"])
+    measured = read = None
     if "apply_lift" in body:
-        channel, measured, basis = _measured(workspace, base, body["apply_lift"])
+        channel, measured, read = _measured(workspace, base, body["apply_lift"])
         channels[channel]["assumptions"]["incrementality"] = measured
-        deps = [*[key for key in deps if key != basis], basis]
+        replaced.add(channel)
+    for key in _factor_keys(workspace, basis, replaced):
+        del basis[key]
+    if read:
+        basis.update(read)  # 계수를 읽은 바로 그 버전의 해시
     inputs = {**base, "total_budget": body.get("total_budget", base["total_budget"]), "channels": list(channels.values())}
     data = {**inputs, **recalc.compute_plan(inputs, store.load(project))}
-    saved = save(workspace, ctx, data, deps=deps, artifact_id=artifact_id)
-    card = cards.create(workspace, ctx, artifact_id, saved["version"])
+    # 같은 버전을 보고 고친 두 요청 가운데 늦은 쪽은 버전을 만들지 못한다(StateError → 409).
+    saved = save(workspace, ctx, data, basis=basis, artifact_id=artifact_id, expected_version=latest["version"] + 1)
+    # 그 사이 더 새로운 버전이 생겼으면 카드를 만들지 않는다: 옛 버전의 카드가 최신 버전의 카드를 밀어내지 못한다.
+    card = cards.create(workspace, ctx, artifact_id, saved["version"], latest_only=True)
     return {"artifact_id": artifact_id, "version": saved["version"], "approval_id": card["id"], "status": card["status"],
             "warnings": recalc.plan_warnings(data), "events": [*saved["events"], *card["events"]]}
 
@@ -164,7 +191,8 @@ def revise(project: str, artifact_id: str, body: dict, ctx: Ctx) -> dict:
 
 
 def unmeasured(project: str) -> dict | None:
-    """미측정·추정 건수(부록 L): 유효 미디어 플랜의 `llm_guess` 가정치 수 + 측정값이 아닌 증분 계수 수.
+    """미측정·추정 건수(부록 L): 유효 미디어 플랜의 `llm_guess` 가정치(CPM·CTR·CVR·객단가) 수 + 측정값이 아닌 증분 계수 수.
+    증분 계수는 `not_measured` 로만 센다(모델이 추정한 증분 계수도 한 번이다. 경고는 따로 둘 다 붙는다).
     유효 미디어 플랜이 없으면 None 이다(0건과 다르다)."""
     workspace = Workspace(project)
     plans = [item for item in versions.list_versions(workspace) if item["type"] == "media_plan" and item["effective"] and not item["archived"]]

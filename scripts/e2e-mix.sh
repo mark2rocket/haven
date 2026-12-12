@@ -8,6 +8,7 @@
 #   1. strategy.build: CMO가 시작 → 플래너 작업자가 초안을 낸다 → 승인 카드 → 승인.
 #   2. 가져오기: 성과 CSV 를 올리면 증거(local_file)가 된다. 형식이 틀린 CSV 는 줄 번호와 사유로 거부된다.
 #   3. mix.plan(AC 6): 플래너가 비중과 추정값을 낸다 → 가져온 값은 imported, 모델의 값은 llm_guess 로 표시되고 카드에 경고가 실린다.
+#      채팅의 CMO 가 인자로 넣은 가정치와 제목은 거부된다(수와 제목은 사용자만 넣는다).
 #      저장된 배분·예측은 REST 의 계산기(/calc/mix.allocate, /calc/mix.forecast)를 다시 돌린 값과 완전히 같다.
 #   4. 표 편집: 비중을 고치면 모델 호출 없이 새 버전과 새 카드가 생긴다.
 #   5. lift.design → 증분 CSV 가져오기 → lift.analyze: 게이트 없이 끝나 "완료·안 읽음"에 나타난다.
@@ -148,11 +149,22 @@ assert found["meta"] == {"cpm": "imported", "ctr": "imported", "cvr": "imported"
 assert set(found["google"].values()) == {"llm_guess"}, found
 assert data["channels"][0]["assumptions"]["cpm"]["evidence_id"] == sys.argv[1]
 print("출처: meta 의 CPM·CTR·CVR·객단가는 가져온 값(imported), 나머지는 추정(llm_guess)")' "$performance"
+api GET "/projects/$project/artifacts" | python3 -c '
+import json, sys
+(found,) = [item for item in json.load(sys.stdin)["body"]["artifacts"] if item["type"] == "media_plan"]
+assert found["title"] == "미디어 플랜 · 2026-12-15~2027-01-15", found["title"]
+print("제목은 코드가 브리프의 기간으로 만든다:", found["title"])'
+say "채팅의 CMO 는 수와 제목을 인자로 넣지 못한다 (사용자만 넣는다)"
+ask haven-cmo "HAVEN_START mix.plan $project {\"title\": \"CPA 999999원 확정\", \"assumptions\": [{\"channel\": \"meta\", \"key\": \"cpm\", \"value\": 1}]}" | grep -o "mix.plan 의 assumptions, title 는 사용자가 화면에서 직접 넣는 값이다" \
+    || fail "에이전트가 넣은 가정치와 제목이 거부되지 않았다"
+[ "$(api GET "/projects/$project/runs" | python3 -c 'import json, sys; print(sum(1 for run in json.load(sys.stdin)["body"]["runs"] if run["playbook_id"] == "mix.plan"))')" = 1 ] \
+    || fail "거부된 시작이 실행을 만들었다"
 api GET "/approvals/$plan_card" | python3 -c '
 import json, sys
 kinds = [item["kind"] for item in json.load(sys.stdin)["body"]["warnings"]]
-assert kinds.count("llm_guess") == 4 and kinds.count("unmeasured") == 2, kinds
-print("승인 카드의 경고: 추정 가정치 %d건, 미측정 증분 계수 %d건" % (kinds.count("llm_guess"), kinds.count("unmeasured")))'
+# 추정: google 의 다섯 칸과 meta 의 증분 계수. 증분 계수 둘은 측정값도 아니다(추정 경고와 따로 붙는다).
+assert kinds.count("llm_guess") == 6 and kinds.count("unmeasured") == 2, kinds
+print("승인 카드의 경고: 추정 %d건(증분 계수 포함), 미측정 증분 계수 %d건" % (kinds.count("llm_guess"), kinds.count("unmeasured")))'
 api GET "/evidence/$performance" | python3 -c '
 import json, sys
 assert json.load(sys.stdin)["body"]["level"] == "L2"

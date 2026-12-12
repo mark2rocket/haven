@@ -50,8 +50,8 @@ def imported(text: str, kind: str) -> str:
 
 
 def analysed(evidence_id: str, reading: dict | None = None, **args) -> dict:
-    """`lift.analyze` 를 끝까지: 실행의 응답."""
-    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": evidence_id, "channel": "meta", **args}, PLANNER)
+    """`lift.analyze` 를 사용자가 시작해 끝까지(해석은 플래너가 낸다): 실행의 응답."""
+    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": evidence_id, "channel": "meta", **args}, engine.USER)
     assert (opened["step"], opened["type"]) == ("interpret", "judge"), opened
     return engine.submit("acme", opened["run_id"], reading or READING, PLANNER)
 
@@ -78,7 +78,7 @@ def test_a_holdout_design_is_computed_and_shows_up_as_done_and_unread(acme):
     """기준값은 test_calc_lift 의 손 계산과 같다: 기준 전환율 0.02, 상대 효과 0.2 → 집단당 21,109명? 이 아니라
     p1 = 0.05, p2 = 0.06 → n = 7.848879 × (0.0475 + 0.0564) ÷ 0.0001 = 8,154.98… → 8,155. 일평균 2,000명이면 16,310 ÷ 2,000 → 9일."""
     plan = approved_plan(acme)
-    done = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, PLANNER)
+    done = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, engine.USER)
 
     assert (done["status"], done["reason"]) == ("succeeded", None)
     found, data = saved_lift(acme)
@@ -97,14 +97,14 @@ def test_a_holdout_design_is_computed_and_shows_up_as_done_and_unread(acme):
 
 def test_a_design_needs_a_plan_with_that_channel_and_exactly_one_of_effect_or_sample(acme):
     with pytest.raises(engine.RunError, match="media_plan"):
-        engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, PLANNER)
+        engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, engine.USER)
     approved_plan(acme)
     both = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "sample_per_group": 100,
-                                                "daily_users": 2000}, PLANNER)
+                                                "daily_users": 2000}, engine.USER)
     assert both["status"] == "waiting_human" and "하나만 준다" in both["reason"]["message"]
-    other = engine.start("lift.design", "acme", {"channel": "naver", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, PLANNER)
+    other = engine.start("lift.design", "acme", {"channel": "naver", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, engine.USER)
     assert "미디어 플랜에 naver 채널이 없다" in other["reason"]["message"]
-    long = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.0512345678, "mde_relative": 0.2, "daily_users": 2000}, PLANNER)
+    long = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.0512345678, "mde_relative": 0.2, "daily_users": 2000}, engine.USER)
     assert long["reason"]["violations"][0]["kind"] == "calc_input"  # 자릿수를 넘는 입력은 반올림하지 않는다
     assert [item for item in versions.list_versions(acme) if item["type"] == "incrementality"] == []
 
@@ -114,7 +114,7 @@ def test_a_design_needs_a_plan_with_that_channel_and_exactly_one_of_effect_or_sa
 
 def test_a_two_group_analysis_matches_the_hand_computed_values_and_records_the_calculation(acme):
     source = imported(TWO_GROUP, "lift_two_group")
-    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": source, "channel": "meta"}, PLANNER)
+    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": source, "channel": "meta"}, engine.USER)
 
     assert (opened["step"], opened["type"]) == ("interpret", "judge")
     assert opened["input"]["kind"] == "two_group" and opened["input"]["result"]["incremental_conversions"] == 200
@@ -159,16 +159,17 @@ def test_a_geo_analysis_matches_the_hand_computed_values(acme):
 
 
 def test_an_analysis_needs_an_untouched_lift_file_and_a_known_channel(acme):
+    """선행 조건(부록 C.5)은 실행을 만들기 전에 본다: 가져온 증분 CSV 가 없으면 실행이 생기지 않는다."""
     performance = imported("date,channel,spend,conversions\n2026-11-01,meta,1000,2\n", "performance")
-    wrong_kind = engine.start("lift.analyze", "acme", {"import_evidence_id": performance, "channel": "meta"}, PLANNER)
-    assert wrong_kind["status"] == "waiting_human" and "증분 CSV 가 아니다" in wrong_kind["reason"]["message"]
+    for evidence_id, reason in ((performance, "증분 CSV 가 아니다"), ("ev_000000000000", "없는 가져오기"), ("../x", "없는 가져오기")):
+        with pytest.raises(engine.RunError, match=reason):
+            engine.start("lift.analyze", "acme", {"import_evidence_id": evidence_id, "channel": "meta"}, engine.USER)
+    assert engine.list_runs("acme") == []
     source = imported(TWO_GROUP, "lift_two_group")
     assert "channel_vocab 계약에 없는 채널이다" in engine.start(
-        "lift.analyze", "acme", {"import_evidence_id": source, "channel": "tiktok"}, PLANNER)["reason"]["message"]
-    assert "없는 가져오기" in engine.start(
-        "lift.analyze", "acme", {"import_evidence_id": "ev_000000000000", "channel": "meta"}, PLANNER)["reason"]["message"]
+        "lift.analyze", "acme", {"import_evidence_id": source, "channel": "tiktok"}, engine.USER)["reason"]["message"]
 
-    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": source, "channel": "meta"}, PLANNER)
+    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": source, "channel": "meta"}, engine.USER)
     path = layout.evidence_dir("acme", source) / "table.json"
     path.write_bytes(path.read_bytes().replace(b"700", b"900"))  # 계산한 뒤 저장하기 전에 파일이 바뀌었다
     stopped = engine.submit("acme", opened["run_id"], READING, PLANNER)
@@ -192,7 +193,7 @@ def test_changing_any_single_number_of_a_stored_analysis_never_stores_a_number_t
     approved_plan(acme)
     if kind == "design":
         engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000,
-                                             "alpha": 0.05, "power": 0.8}, PLANNER)
+                                             "alpha": 0.05, "power": 0.8}, engine.USER)
     elif kind == "two_group":
         analysed(imported(TWO_GROUP, "lift_two_group"), alpha=0.05, design_days=14, observed_days=14)
     else:
@@ -317,12 +318,12 @@ def test_a_result_with_warnings_is_applied_only_after_the_user_acknowledges_them
     assert (factor["value"], factor["source"]) == (0.166667, "measured")
 
     # 설계, 다른 유형, 플랜에 없는 채널의 분석은 반영할 수 없다.
-    engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, PLANNER)
+    engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}, engine.USER)
     design, _ = saved_lift(acme)
     latest = applied["version"]
     assert "설계에는 반영할 측정값이 없다" in api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": design["artifact_id"]}}, status=409)["error"]
     assert api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": approved_strategy(acme)}}, status=409)["error"]
-    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": imported(TWO_GROUP, "lift_two_group"), "channel": "naver"}, PLANNER)
+    opened = engine.start("lift.analyze", "acme", {"import_evidence_id": imported(TWO_GROUP, "lift_two_group"), "channel": "naver"}, engine.USER)
     engine.submit("acme", opened["run_id"], READING, PLANNER)
     naver, _ = saved_lift(acme)
     assert "naver 채널이 없다" in api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": naver["artifact_id"]}}, status=409)["error"]

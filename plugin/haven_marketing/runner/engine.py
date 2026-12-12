@@ -20,7 +20,7 @@ from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
-from .playbook import Playbook, Step, StepContext, StepFailed, Transient
+from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
     run_in, run_reply, steps_in, write_output,
@@ -106,8 +106,11 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
                 for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
     if problems:
         raise RunError(f"{playbook_id} 의 인자가 맞지 않는다: {'; '.join(problems)}")
+    refusal = refuse_user_only(playbook_id, playbook.args_schema, args, caller.actor)
+    if refusal:
+        raise RunError(refusal)
     projects.load(project)
-    unmet = unmet_requirements(project, playbook)
+    unmet = [*unmet_requirements(project, playbook), *(playbook.precheck(project, args) if playbook.precheck else [])]
     if unmet:
         raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
     run_id = new_id("run")

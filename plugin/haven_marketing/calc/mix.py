@@ -130,7 +130,7 @@ def forecast(payload: dict, contracts: ContractSet) -> dict:
         for index, item in enumerate(channels):
             given = item["assumptions"]
             base = f"/channels/{index}/assumptions"
-            for key in RATES:
+            for key in _KIND:  # 증분 계수도 모델이 추정했으면 추정 경고가 붙는다(미측정 경고와 따로다)
                 if given.get(key) is not None and given[key]["source"] == GUESS:
                     warnings.append(warning(f"{base}/{key}", "llm_guess", "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
                                             given[key]["value"]))

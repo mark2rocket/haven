@@ -37,10 +37,14 @@ def _require_human(ctx: Ctx) -> None:
         raise StateError(f"승인과 수정 요청은 사람만 한다 (actor={ctx.actor})")
 
 
-def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None) -> str:
+def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest_only: bool = False) -> str:
     artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
     if not enums.is_gate_type(artifact["type"]):
         raise StateError(f"{artifact['type']} 유형은 승인 게이트가 없다 (검사를 통과하면 바로 완료다)")
+    newest = tx.db.execute("SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?",
+                           (tx.project, artifact_id)).fetchone()[0]
+    if latest_only and version != newest:
+        raise StateError(f"{artifact_id} 에 더 새로운 버전(v{newest})이 있다. v{version} 의 카드는 만들지 않는다")
     machine.move_version(tx, artifact_id, version, "card_created")  # checked 가 아니면 여기서 거부된다
     open_cards = tx.db.execute(
         "SELECT * FROM approval WHERE project_id=? AND artifact_id=? AND status IN (?, ?) ORDER BY created_at, id",
@@ -62,10 +66,11 @@ def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None) -> str
     return approval_id
 
 
-def create(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int) -> dict:
-    """checked 인 게이트 유형 버전에 승인 카드를 만든다(버전은 in_review). 카드의 origin 은 ctx.origin 이다."""
+def create(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *, latest_only: bool = False) -> dict:
+    """checked 인 게이트 유형 버전에 승인 카드를 만든다(버전은 in_review). 카드의 origin 은 ctx.origin 이다.
+    `latest_only` 면 그 산출물의 가장 최근 버전일 때만 만든다(실행 없이 버전을 만드는 길: 늦게 온 옛 버전의 카드가 새 카드를 밀어내지 않는다)."""
     with workspace.write(ctx) as tx:
-        approval_id = _create(tx, artifact_id, version, None)
+        approval_id = _create(tx, artifact_id, version, None, latest_only)
         card = as_dict(_card(tx, approval_id))
     return {**card, "events": tx.lines}
 

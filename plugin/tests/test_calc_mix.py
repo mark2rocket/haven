@@ -51,6 +51,25 @@ def test_rounding_is_half_up_at_the_scale_of_each_kind():
     assert numbers.SCALES == {"money": 2, "count": 2, "share": 4, "multiple": 4, "stat": 4, "rate": 6, "p_value": 6}
 
 
+def test_a_value_json_cannot_hold_exactly_is_refused_not_stored_approximately(contracts):
+    """JSON 수(배정밀도)가 정한 자릿수까지 정확히 담지 못하는 크기는 계산하지 않는다(부록 L). 근사값을 저장하지 않는다."""
+    assert numbers.rounded(999999999999.99, "money") == 999999999999.99  # 입력 상한 안의 금액은 정확히 담긴다
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec("19999999999999666666.67"), "money")
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec(10) ** 40, "money")
+    # 예산 599,999,999,999.99, CPM 0.03, CTR = CVR = 1, 객단가 1,000: 매출 = 599,999,999,999.99 ÷ 0.03 × 1000 × 1000
+    #   = 19,999,999,999,999,666,666.67 (유효숫자 22자리). 배정밀도에 담으면 1.999999999999967e+19 로 뭉개진다.
+    huge = {"currency": "KRW", "channels": [{"channel": "meta", "budget": 599999999999.99,
+                                             "assumptions": assumed(0.03, 1, 1, 1000)}]}
+    with pytest.raises(calc.CalcError, match="정확히 담을 수 없다"):
+        calc.run("mix.forecast", huge, contracts)
+    # 예산과 객단가가 각 10¹², CPM 0.01: 매출 = 10¹² ÷ 0.01 × 1000 × 10¹² = 10²⁹. 십진 연산의 유효숫자도 넘는다.
+    overflow = {"currency": "KRW", "channels": [{"channel": "meta", "budget": 10**12, "assumptions": assumed(0.01, 1, 1, 10**12)}]}
+    with pytest.raises(calc.CalcError, match="정확히 담을 수 없다"):
+        calc.run("mix.forecast", overflow, contracts)
+
+
 def test_comparison_has_no_tolerance():
     assert numbers.same({"a": [1, 2.0, None]}, {"a": [1.0, 2, None]})
     assert not numbers.same(0.1 + 0.2, 0.3) and not numbers.same(1, True) and not numbers.same({"a": 1}, {"a": 1, "b": None})
@@ -182,10 +201,11 @@ def test_forecast_matches_the_hand_computed_table(contracts):
 
 def test_forecast_warns_about_guessed_assumptions_and_unmeasured_factors(contracts):
     out = calc.run("mix.forecast", FORECAST, contracts)
+    # meta 의 증분 계수는 모델의 추정이고(llm_guess) 측정값도 아니다(unmeasured): 두 경고가 따로 붙는다. google 의 것은 측정값이다.
     assert kinds(out) == [
-        ("/channels/0/assumptions/cpm", "llm_guess"), ("/channels/0/assumptions/incrementality", "unmeasured"),
-        ("/channels/2/assumptions/incrementality", "unmeasured")]  # google 의 증분 계수는 측정값이다
-    assert [item["value"] for item in out["warnings"]] == [5000, 0.6, None]
+        ("/channels/0/assumptions/cpm", "llm_guess"), ("/channels/0/assumptions/incrementality", "llm_guess"),
+        ("/channels/0/assumptions/incrementality", "unmeasured"), ("/channels/2/assumptions/incrementality", "unmeasured")]
+    assert [item["value"] for item in out["warnings"]] == [5000, 0.6, 0.6, None]
 
 
 def test_forecast_leaves_a_ratio_empty_when_its_denominator_is_zero(contracts):

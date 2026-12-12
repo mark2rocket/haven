@@ -22,6 +22,7 @@ def _registry() -> dict[str, Playbook]:
     implementations = {"brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
                        "mix.plan": mix_plan.STEPS, "research.run": research_run.STEPS, "strategy.build": strategy_build.STEPS,
                        "tracking.build": tracking_build.STEPS}
+    prechecks = {"lift.analyze": lift.precheck, "mix.plan": mix_plan.precheck}
     registry = {}
     for entry in catalog():
         bound = implementations[entry["id"]]
@@ -30,7 +31,7 @@ def _registry() -> dict[str, Playbook]:
         registry[entry["id"]] = Playbook(
             id=entry["id"], version=entry["version"], title=entry["title"], agent=entry["agent"],
             produces=tuple(entry["produces"]), requires=tuple(Requirement(**item) for item in entry["requires"]),
-            args_schema=entry["args_schema"],
+            args_schema=entry["args_schema"], precheck=prechecks.get(entry["id"]),
             steps=tuple(
                 Step(key=step["key"], type=step["type"], title=step.get("title", ""), skippable=step.get("skippable", False),
                      prompt=step.get("prompt"), **bound[step["key"]])
