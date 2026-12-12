@@ -20,7 +20,7 @@ from pathlib import Path
 from .calc.mix import MAX_ROWS  # 데이터 줄의 상한은 계산기 입력의 상한과 같다
 from .contracts import artifact_types, store
 from .evidence import store as evidence
-from .import_checks import CHECKS, Cells, problem, warn
+from .import_checks import CHECKS, Cells, problem, stated_currencies, warn
 from .state import projects
 from .state.workspace import Ctx, StateError, Workspace
 
@@ -148,14 +148,12 @@ def _options(kind: str, body: dict) -> dict:
             "channel_map": channel_map}
 
 
-def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | None) -> dict[str, str]:
-    """표준 열 → 원본 열. 요청의 매핑이 먼저고, 없는 것은 프리셋의 후보, 그다음은 표준 열과 같은 이름의 열이다.
-    이름은 대소문자를 가리지 않고 찾는다. 그렇게 보면 같은 열이 둘 이상이면(spend, Spend) 고르지 않는다: 사용자가 정한다."""
-    by_fold: dict[str, list[str]] = {}
-    for name in header:
-        by_fold.setdefault(name.casefold(), []).append(name)
+def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | None) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """(표준 열 → 원본 열, 고르지 못한 표준 열 → 그 후보들). 요청의 매핑이 먼저다. 없는 것은 프리셋의 후보 이름들과 표준 열의 이름으로
+    찾는다(대소문자 무시). 그렇게 찾은 원본 열이 하나일 때만 고른다: 둘 이상이면(`spend` 와 `Spend`, `Results` 와 `Purchases`)
+    없는 열이 아니라 사용자가 정할 열이다."""
     candidates = presets()[preset]["columns"] if preset else {}
-    mapping = {}
+    mapping, unclear = {}, {}
     for column in COLUMNS[kind]:
         if column in given:
             if given[column] not in header:
@@ -163,13 +161,13 @@ def _mapping(kind: str, header: list[str], given: dict[str, str], preset: str | 
                                               given[column], allowed=header)])
             mapping[column] = given[column]
             continue
-        for candidate in (*candidates.get(column, []), column):
-            found = by_fold.get(candidate.casefold(), [])
-            if found:
-                if len(found) == 1:
-                    mapping[column] = found[0]
-                break
-    return mapping
+        wanted = {name.casefold() for name in (*candidates.get(column, []), column)}
+        found = [name for name in header if name.casefold() in wanted]
+        if len(found) == 1:
+            mapping[column] = found[0]
+        elif found:
+            unclear[column] = found
+    return mapping, unclear
 
 
 # ---- 진입점 ----
@@ -196,19 +194,29 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
     options = _options(kind, body)
     channel_map, dry_run = options["channel_map"], options["dry_run"]
     header, lines = _read(text)
-    mapping = _mapping(kind, header, options["mapping"], options["preset"])
+    mapping, unclear = _mapping(kind, header, options["mapping"], options["preset"])
     if options["constants"] is not None:  # 사용자가 정한 상수: 파일의 같은 열보다 먼저다
         constants = options["constants"]
         mapping = {column: source for column, source in mapping.items() if column not in constants}
-    else:  # 프리셋의 상수: 파일에 그 열이 있으면 쓰지 않는다(다른 채널의 줄을 프리셋의 채널로 덮지 않는다)
-        constants = {column: value for column, value in options["preset_constants"].items() if column not in mapping}
+        unclear = {column: found for column, found in unclear.items() if column not in constants}
+    else:  # 프리셋의 상수: 파일에 그 열이 있으면(고르지 못한 열도 있는 열이다) 쓰지 않는다. 다른 채널의 줄을 프리셋의 채널로 덮지 않는다
+        constants = {column: value for column, value in options["preset_constants"].items()
+                     if column not in mapping and column not in unclear}
 
     channels = sorted(store.load(project).get("channel_vocab")["channels"])
     cells = Cells(channels, channel_map)
     spec = COLUMNS[kind]
-    missing = [column for column, (_, required) in spec.items() if required and column not in mapping and column not in constants]
+    for column, source in mapping.items():
+        # 금액 열의 이름이 다른 통화를 밝히면 읽지 않는다(환산하지 않는다). 자동으로 찾은 열과 사용자가 매핑한 열, 미리보기가 같다.
+        other = [code for code in stated_currencies(source) if code != currency] if spec[column][0] == "money" else []
+        if other:
+            cells.fail(1, column, "currency_mismatch", f"열 이름이 밝힌 통화({', '.join(other)})가 프로젝트의 통화({currency})와 다르다."
+                       " 금액을 환산하지 않는다: 프로젝트 통화의 파일을 올린다", source, allowed=[currency])
+    # 매핑이 더 필요한 표준 열: 없는 필수 열과, 후보가 여럿이라 고르지 못한 열(필수가 아니어도 조용히 빼지 않는다)
+    missing = [column for column, (_, required) in spec.items()
+               if column in unclear or (required and column not in mapping and column not in constants)]
     unmapped = [name for name in header if name not in mapping.values()]
-    if missing and dry_run:
+    if missing and dry_run and not cells.error_count:
         # 프리셋이나 열 이름이 맞지 않은 것은 오류가 아니다: 매핑 화면이 채울 것을 돌려준다(줄은 아직 읽지 않는다).
         return {"kind": kind, "file_name": file_name, "bytes": len(raw), "encoding": encoding, "columns": header, "mapping": mapping,
                 "constants": constants, "channel_map": channel_map, "currency": currency, "rows": len(lines), "rounded": 0,
@@ -216,7 +224,11 @@ def run(project: str, body: dict, ctx: Ctx) -> dict:
                 "rounded_cells": [], "dry_run": True, "unmapped": unmapped, "missing": missing, "preview": [], "evidence_id": None,
                 "level": None, "events": []}
     for column in missing:
-        cells.fail(1, column, "missing_column", f"필수 열이 없다: {column}. 원본 열을 이 표준 열에 매핑한다", allowed=header)
+        if column in unclear:
+            cells.fail(1, column, "ambiguous_column", f"이 표준 열일 수 있는 원본 열이 여럿이다: {', '.join(unclear[column])}."
+                       " 어느 열인지 매핑으로 정한다", allowed=unclear[column])
+        else:
+            cells.fail(1, column, "missing_column", f"필수 열이 없다: {column}. 원본 열을 이 표준 열에 매핑한다", allowed=header)
     position = {column: header.index(source) for column, source in mapping.items()}
     rows = []
     for line, values in lines:

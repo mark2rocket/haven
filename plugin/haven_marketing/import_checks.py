@@ -102,6 +102,22 @@ class Cells:
         return text
 
 
+# ISO 4217 통화 코드. 금액 열의 이름에 이 가운데 하나가 낱말로 적혀 있으면 그 열이 밝힌 통화로 본다.
+CURRENCY_CODES = frozenset("""
+AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNH CNY COP CRC
+CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD
+JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO
+NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT
+TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG""".split())
+_WORD = re.compile(r"[A-Za-z]+")
+
+
+def stated_currencies(name: str) -> list[str]:
+    """열 이름이 밝힌 통화 코드들: 이름을 글자가 아닌 곳에서 끊은 낱말 가운데 통화 코드인 것(대소문자 무시).
+    `Amount spent (KRW)`, `spend_krw`, `Cost USD` 를 알아본다. 기호(₩, $)나 붙여 쓴 이름(`spendKRW`)은 알아보지 못한다."""
+    return [word.upper() for word in _WORD.findall(name) if word.upper() in CURRENCY_CODES]
+
+
 # ---- 종류별 검증 ----
 
 
