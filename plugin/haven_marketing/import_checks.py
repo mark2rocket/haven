@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -100,6 +101,29 @@ class Cells:
                 return None
             return text
         return text
+
+
+# ISO 4217 통화 코드. 금액 열의 이름에 이 가운데 하나가 낱말로 적혀 있으면 그 열이 밝힌 통화로 본다.
+CURRENCY_CODES = frozenset("""
+AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNH CNY COP CRC
+CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD
+JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO
+NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT
+TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG""".split())
+_WORD = re.compile(r"[a-z]+")
+
+
+def fold(name: str) -> str:
+    """열 이름을 견주는 기준 하나: 호환 정규화(NFKC)와 대소문자 접기. 열을 찾을 때와 통화를 찾을 때 같은 것을 쓴다
+    (전각 글자, 켈빈 기호 K 같은 호환 문자가 한쪽에서만 같은 글자로 읽히는 일이 없다)."""
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
+def stated_currencies(name: str) -> list[str]:
+    """열 이름이 밝힌 통화 코드들: `fold` 한 이름을 글자가 아닌 곳에서 끊은 낱말 가운데 통화 코드인 것.
+    `Amount spent (KRW)`, `spend_krw`, `Cost USD` 를 알아본다. 기호(₩, $)나 붙여 쓴 이름(`spendKRW`)은 알아보지 못한다.
+    보조 검사다: 통화의 보증은 요청의 `currency`(사용자의 확인)다(부록 I)."""
+    return [word.upper() for word in _WORD.findall(fold(name)) if word.upper() in CURRENCY_CODES]
 
 
 # ---- 종류별 검증 ----

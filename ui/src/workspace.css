@@ -1,0 +1,112 @@
+.hv-app button[aria-pressed='true'],
+.hv-app button[aria-expanded='true'] {
+  background: var(--hv-raise);
+  color: var(--hv-accent);
+  border-color: currentColor;
+}
+.hv-app tbody th {
+  position: static;
+  background: var(--hv-side);
+  white-space: normal;
+}
+.hv-content,
+.hv-stack,
+.hv-section {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.hv-split {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--hv-lg);
+}
+.hv-split > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.hv-drawer {
+  flex-basis: min(480px, 48%);
+}
+.hv-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(144px, 1fr));
+  overflow: auto;
+  gap: var(--hv-sm);
+}
+.hv-board > section {
+  padding: var(--hv-sm);
+  border-radius: var(--hv-radius);
+  background: var(--hv-side);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--hv-sm);
+}
+.hv-board button {
+  width: 100%;
+  text-align: left;
+  padding: var(--hv-md);
+  gap: var(--hv-xs);
+}
+.hv-content:has(.hv-board) {
+  max-width: none;
+}
+.hv-board h2 {
+  font-size: var(--hv-text);
+}
+.hv-detail-host:not([hidden]) {
+  display: contents;
+}
+.hv-app a,
+.hv-app .hv-source {
+  color: var(--hv-info);
+}
+.hv-app .hv-source {
+  padding: 0 var(--hv-sm);
+  font-size: var(--hv-small);
+  border-color: currentColor;
+  border-radius: var(--hv-radius);
+  background: transparent;
+}
+.hv-app mark {
+  background: var(--hv-raise);
+  color: var(--hv-accent);
+  font-weight: 650;
+  text-decoration: underline;
+}
+.hv-chat {
+  display: grid;
+  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--hv-lg);
+}
+.hv-chat > :first-child {
+  background: var(--hv-side);
+  padding: var(--hv-md);
+  border-radius: var(--hv-radius);
+}
+.hv-prose {
+  white-space: pre-wrap;
+}
+.hv-app .hv-stack {
+  align-content: start;
+}
+@container (max-width: 580px) {
+  .hv-chat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 1100px) {
+  .hv-panel {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    align-self: flex-start;
+  }
+}
+.hv-split:has(.hv-drawer) .hv-board {
+  grid-template-columns: repeat(5, minmax(110px, 1fr));
+}
+.hv-board .hv-sheet, .hv-board .hv-card {
+  grid-template-columns: minmax(0, 1fr);
+}

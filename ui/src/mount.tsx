@@ -1,7 +1,9 @@
+import { sendTurn } from '../../desktop/src/chat.mjs'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import type { Host } from './model'
 import './haven.css'
+import './workspace.css'
 
 const api = '/api/plugins/haven-marketing'
 interface SDK {
@@ -30,8 +32,12 @@ function dashboard(sdk: SDK): Host {
       return gateway_running
     },
     embedded: true,
+    async chat(turn) {
+      const socket = new WebSocket(await sdk.buildWsUrl('/api/ws'))
+      return sendTurn(socket, turn, this.request) as Promise<string>
+    },
     async request(path, method = 'GET', body, file) {
-      const response = await fetchDashboard(api + path, {
+      const response = await fetchDashboard(path.startsWith('/api/') ? path : api + path, {
         method,
         ...(body === undefined
           ? {}

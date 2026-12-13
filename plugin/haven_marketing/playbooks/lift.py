@@ -6,11 +6,12 @@
 from __future__ import annotations
 
 from .. import calc, imports
+from ..calc import numbers
 from ..contracts import artifact_types, recalc
 from ..evidence import store as evidence
 from ..runner.playbook import StepContext, StepFailed
 from ..state import versions
-from ..state.workspace import Workspace
+from ..state.workspace import StateError, Workspace
 from . import catalog, upstream
 
 SCHEMA_VERSION = 1
@@ -29,9 +30,9 @@ def _channel(context: StepContext) -> str:
     return channel
 
 
-def _calculated(calculator_id: str, payload: dict, context: StepContext) -> dict:
+def _calculated(calculator_id: str, data: dict, table: dict | None, context: StepContext) -> dict:
     try:
-        return calc.run(calculator_id, payload, context.contracts)
+        return calc.run(calculator_id, recalc.lift_input(data, table), context.contracts)
     except calc.CalcError as error:
         raise StepFailed("계산기가 입력을 받지 않는다", [{"field": "/params", "kind": "calc_input", "message": problem}
                                                  for problem in error.problems]) from error
@@ -52,7 +53,7 @@ def _shown(value: object) -> str:
         return "—"
     if isinstance(value, bool):
         return "예" if value else "아니오"
-    return f"{int(value):,}" if float(value).is_integer() else f"{value:,}"
+    return numbers.shown(value)
 
 
 def view(data: dict) -> str:
@@ -72,12 +73,27 @@ def _stored(context: StepContext, data: dict, title: str) -> dict:
     artifact_id = context.args.get("artifact_id") or (context.previous or {}).get("artifact_id")
     try:
         saved = versions.save_draft(context.workspace, context.ctx, artifact_type="incrementality", artifact_id=artifact_id,
-                                    title=context.args.get("title") or title, data=data, view_md=view(data))
+                                    title=context.args.get("title") or title, data=data, view_md=view(data),
+                                    fixed=("channel",))  # 한 산출물은 한 채널의 실험이다(`pinned`)
     except artifact_types.ContractViolation as error:
         raise StepFailed("증분 분석이 저장 검사를 통과하지 못했다", error.violations) from error
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
     return {"artifact_id": saved["artifact_id"], "version": saved["version"],
             "warnings": [item["kind"] for item in recalc.lift_warnings(data)]}
+
+
+def pinned(project: str, args: dict) -> list[str]:
+    """실행을 만들기 전에 본다: 고칠 증분 산출물(`artifact_id`)은 처음 만든 채널의 실험이다. 다른 채널의 실험은 새 산출물로 만든다.
+    미디어 플랜의 근거 키(`<증분 분석>#/<종류>/incrementality_factor`)가 한 채널의 계수만 가리키게 하려는 것이다."""
+    listed = versions.list_versions(Workspace(project), args["artifact_id"]) if args.get("artifact_id") else []
+    if not listed:
+        return []
+    if listed[-1]["type"] != "incrementality":
+        return [f"{args['artifact_id']} 는 증분 분석이 아니다({listed[-1]['type']})"]
+    channel = versions.read_data(Workspace(project), args["artifact_id"], listed[-1]["version"])["channel"]
+    if channel != args["channel"]:
+        return [f"{args['artifact_id']} 는 {channel} 채널의 실험이다. {args['channel']} 채널의 실험은 새 산출물로 만든다(artifact_id 를 빼고 시작한다)"]
+    return []
 
 
 # ---- lift.design: 전부 코드 ----
@@ -99,7 +115,7 @@ def _design_load(context: StepContext) -> dict:
 
 def _design_compute(context: StepContext) -> dict:
     data = _data(context, "lift.design", "design")
-    return {"design": _calculated("lift.design", recalc.lift_input(data, None), context)}
+    return {"design": _calculated("lift.design", data, None, context)}
 
 
 def _design_save(context: StepContext) -> dict:
@@ -116,6 +132,17 @@ DESIGN_STEPS = {
 
 
 # ---- lift.analyze ----
+
+
+def precheck(project: str, args: dict) -> list[str]:
+    """실행을 만들기 전에 본다(부록 C.5 의 선행 조건): 가져온 증분 CSV 가 있어야 시작한다."""
+    try:
+        table = imports.table(project, args["import_evidence_id"])
+    except (StateError, ValueError) as error:
+        return [str(error), *pinned(project, args)]
+    if table["kind"] not in KIND_OF_IMPORT:
+        return [f"{args['import_evidence_id']} 는 증분 CSV 가 아니다({table['kind']}). 2집단 홀드아웃이나 지역 전후 비교 CSV 를 가져온다"]
+    return pinned(project, args)
 
 
 def _source(context: StepContext) -> dict:
@@ -149,7 +176,7 @@ def _analyze_compute(context: StepContext) -> dict:
     loaded = context.outputs["load"]
     data = _analysis(context, loaded["kind"])
     table = imports.table(context.project, loaded["evidence_id"], recalc.IMPORT_KIND_OF[loaded["kind"]])
-    return {"kind": loaded["kind"], "result": _calculated(recalc.CALCULATOR_OF[loaded["kind"]], recalc.lift_input(data, table), context)}
+    return {"kind": loaded["kind"], "result": _calculated(recalc.CALCULATOR_OF[loaded["kind"]], data, table, context)}
 
 
 def _interpret_inputs(context: StepContext) -> dict:

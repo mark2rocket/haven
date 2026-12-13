@@ -297,7 +297,7 @@ def test_composition_rechecks_new_brand_ban(acme, api, term, hook):
 
     approved_strategy(acme)
     produce(acme, "content.plan")
-    run = engine.start("copy.write", "acme", {"count": 1}, PRODUCER)
+    run = engine.start("copy.write", "acme", {"count": 1}, engine.USER)
     draft = dict(variants=[variant(hook, "New")], selected=0)
     assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "succeeded"
     produce(acme, "creative.brief")

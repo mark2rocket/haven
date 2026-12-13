@@ -147,3 +147,17 @@ test('경로가 길어 소켓이 다른 곳에 있으면 gateway.sock.path 를 �
   fs.writeFileSync(path.join(home, 'gateway.sock.path'), `${elsewhere}\n`)
   assert.equal(controlSocketPath(home), elsewhere)
 })
+
+test('대화 기록은 게이트웨이가 맡은 해당 프로필의 티켓을 쓴다', async (t) => {
+  const home = tempHome(t)
+  const api = await apiServer(t, (_, response) => response.end('{}'))
+  const served = { profile_id: 'agent-1', home: path.join(home, 'profiles', 'haven-cmo') }
+  const requests = await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin, {
+    served_profiles: [served],
+  }))
+  await apiRequest(home, { path: '/api/sessions/one/messages?profile=haven-cmo&inline_images=false' })
+  assert.equal(requests.find((r) => r.verb === 'session-ticket').params.profile_id, served.profile_id)
+  await assert.rejects(apiRequest(home, { path: '/api/sessions/one/messages?profile=haven-unknown' }),
+    (error) => error.code === 'profile_not_served')
+  assert.equal(api.seen.length, 1)
+})

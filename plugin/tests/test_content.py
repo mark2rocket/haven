@@ -107,7 +107,7 @@ def test_longform_requires_exact_outline_and_body_range(acme):
         draft = FIXTURES["content.plan/" + step]
         reply = engine.submit("acme", reply["run_id"], dict(draft, format="longform") if step == "outline" else draft, PRODUCER)
     assert reply["status"] == "succeeded"
-    reply = engine.start("copy.write", "acme", {"count": 1, "frame": "BAB"}, PRODUCER)
+    reply = engine.start("copy.write", "acme", {"count": 1, "frame": "BAB"}, engine.USER)
     def submit(titles, n):
         sections = [dict(heading=dict(text=title, evidence_ids=[]), body=dict(text="가" * n, evidence_ids=[]))
                     for title in titles]
@@ -144,7 +144,7 @@ def test_banned_variants_cannot_be_submitted_or_saved(acme, api, term, hooks):
     produce(acme, "content.plan")
     original = versions.read_data(acme, produce(acme, "copy.write"))
     api.put("/contracts/brand_kit", {"content": {"banned_words": [term]}}, project="acme")
-    run = engine.start("copy.write", "acme", {"count": 1}, PRODUCER)
+    run = engine.start("copy.write", "acme", {"count": 1}, engine.USER)
     for hook in hooks:
         draft = dict(variants=[variant(hook)], selected=0)
         assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "rejected"

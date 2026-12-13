@@ -183,7 +183,8 @@ def _planned_once(case: dict, spec: dict, provider: Provider, project: str) -> d
         _approved(project, "strategy.build", "haven-planner", {}, spec["strategy"])
     agent = engine.Caller(actor="agent", agent=spec["agent"])
     key = f"{spec['playbook']}/{spec['judge_step']}#{case['id']}"
-    reply = engine.next_step(project, engine.start(spec["playbook"], project, case["args"], agent)["run_id"], agent)
+    # 사례의 인자(비중, 가정치)는 사용자가 화면에서 넣는 값이다: 시작은 사용자가 하고, 결과는 플래너가 낸다.
+    reply = engine.next_step(project, engine.start(spec["playbook"], project, case["args"], engine.USER)["run_id"], agent)
     rewrites = 0
     while reply["status"] == "running" and reply.get("type") == "judge":
         instruction = {name: reply[name] for name in ("title", "instruction", "input", "schema", "feedback", "how")}

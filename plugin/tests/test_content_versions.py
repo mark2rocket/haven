@@ -1,0 +1,91 @@
+"""M3 공용 저장·승인 경계에 프로듀서 실행을 연결한 회귀 검사."""
+import pytest
+from conftest import approved_brief, brief_data
+from planning import approved_strategy
+from test_assets import import_batch, upload
+from test_content import FIXTURES, PRODUCER, produce
+
+from haven_marketing.approvals import cards
+from haven_marketing.runner import controls, engine
+from haven_marketing.state import images, versions
+from haven_marketing.state.workspace import Ctx
+
+USER = Ctx(actor="user")
+
+
+def test_copy_count_has_to_come_from_the_user_at_start_and_resume(acme):
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    for caller in (PRODUCER, engine.Caller(actor="system")):
+        with pytest.raises(engine.RunError, match="count"):
+            engine.start("copy.write", "acme", {"count": 1}, caller)
+    stuck = engine.start("copy.write", "acme", {"plan_id": "missing"}, PRODUCER)
+    with pytest.raises(engine.RunError, match="count"):
+        controls.resume("acme", stuck["run_id"], args={"count": 1}, caller=PRODUCER)
+    reply = controls.resume("acme", stuck["run_id"], args={"count": 1})
+    assert reply["schema"]["properties"]["variants"]["maxItems"] == 1
+
+
+def test_two_writers_cannot_revise_the_same_copy_from_one_version(acme):
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    key = produce(acme, "copy.write")
+    slow = engine.start("copy.write", "acme", {"artifact_id": key}, PRODUCER)
+    assert produce(acme, "copy.write", artifact_id=key) == key
+    result = engine.submit("acme", slow["run_id"], FIXTURES["copy.write/write"], PRODUCER)
+    assert result["status"] != "succeeded"
+    assert [v["version"] for v in versions.list_versions(acme, key)] == [1, 2]
+
+
+def newer_import(workspace, key):
+    data = versions.read_data(workspace, key, 1)
+    versions.save_draft(workspace, USER, artifact_id=key, artifact_type="asset", origin_kind="imported",
+                        data=data, attachments={"image.png": images.read_source("acme", data["source_id"])})
+    versions.mark_checked(workspace, USER, key, 2)
+    cards.create(workspace, USER, key, 2, latest_only=True)
+
+
+def test_newer_asset_between_save_and_gate_leaves_no_partial_batch(acme, api, monkeypatch):
+    create = cards.create_batch
+
+    def late(workspace, ctx, items, **options):
+        newer_import(workspace, items[-1][0])
+        return create(workspace, ctx, items, **options)
+
+    monkeypatch.setattr(cards, "create_batch", late)
+    stopped = import_batch(api)
+    assert stopped["reason"]["kind"] == "error" and "v2" in stopped["reason"]["message"]
+    assert [(c["artifact_id"], c["version"]) for c in cards.open_cards(acme)] == [("cr0002", 2)]
+    assert versions.get(acme, "cr0001", 1)["status"] == "checked"
+
+
+def test_late_asset_revision_cannot_displace_a_newer_card(acme, api, board):
+    batch = import_batch(api, count=1)
+    card = batch["reason"]["approval_ids"][0]
+    api.post(f"/approvals/{card}/request-changes", {"comment": "사진을 바꾼다"})
+    newer_import(acme, "cr0001")
+    args = {"source_ids": [upload(api, size=(1080, 1350))]}
+    stopped = api.post(f"/runs/{batch['run_id']}/resume", {"args": args})
+    assert stopped["reason"]["kind"] == "check_failed"
+    assert [c["version"] for c in cards.open_cards(acme)] == [2]
+    assert [v["version"] for v in versions.list_versions(acme)] == [1, 2]
+
+
+def test_tracking_uses_original_brief_hash_if_approval_races_save(acme, monkeypatch):
+    brief = approved_brief(acme)
+    _, basis = versions.read_fields(acme, brief, 1, ["/goal", "/period"])
+    save = versions.save_draft
+
+    def late(workspace, ctx, **kwargs):
+        if kwargs["artifact_type"] == "naming_table":
+            data = brief_data(goal={"statement": "이용자를 늘린다", "kpi": "신규 가입"})
+            save(acme, USER, artifact_type="brief", artifact_id=brief, data=data)
+            versions.mark_checked(acme, USER, brief, 2)
+            cards.approve(acme, USER, cards.create(acme, USER, brief, 2)["id"])
+        return save(workspace, ctx, **kwargs)
+
+    monkeypatch.setattr(versions, "save_draft", late)
+    item = dict(level="campaign", tokens=dict(brand="acme", channel="meta", objective="conv", date="261215"))
+    result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    card = cards.get(acme, result["reason"]["approval_ids"][0])
+    assert card["status"] == "drifted" and card["deps_hash_map"] == basis

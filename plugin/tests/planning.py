@@ -55,11 +55,12 @@ def plan_answer(**changes) -> dict:
 
 
 def waiting_plan(workspace, answer: dict | None = None, **args) -> dict:
-    """`mix.plan` 을 승인 대기까지 돌린다. 승인된 전략이 없으면 먼저 만든다. 돌려주는 것은 실행의 응답이다."""
+    """`mix.plan` 을 사용자가 시작해 승인 대기까지 돌린다. 승인된 전략이 없으면 먼저 만든다. 돌려주는 것은 실행의 응답이다."""
     from haven_marketing.runner import engine
 
     planner = engine.Caller(actor="agent", agent="haven-planner")
     if "strategy_id" not in args:
         args["strategy_id"] = approved_strategy(workspace)
-    opened = engine.start("mix.plan", workspace.project, args, planner)
+    # 인자의 수(비중, 가정치)는 사용자만 넣는다: 시작은 사용자가 하고, 결과는 플래너가 낸다.
+    opened = engine.start("mix.plan", workspace.project, args, engine.USER)
     return engine.submit(workspace.project, opened["run_id"], answer or plan_answer(), planner)

@@ -57,6 +57,36 @@ class Step:
     cards: Callable[[StepContext], list[tuple[str, int]]] | None = None  # gate: 승인받을 (산출물, 버전)
 
 
+# 카탈로그의 args_schema 에서 인자에 다는 표시: 사용자가 화면에서 직접 넣는 값이다(에이전트가 시작하는 실행은 줄 수 없다).
+USER_ONLY = "x-haven-user-only"
+
+
+def user_only_args(schema: object, value: object, where: str = "") -> list[str]:
+    """인자 가운데 사용자만 넣을 수 있는 자리에 값이 있는 것들(객체의 속성과 배열의 항목 안쪽까지 본다)."""
+    if not isinstance(schema, dict):
+        return []
+    if schema.get(USER_ONLY):
+        return [where or "인자"]
+    found: list[str] = []
+    if isinstance(value, dict):
+        for name, child in value.items():
+            found += user_only_args(schema.get("properties", {}).get(name), child, f"{where}.{name}" if where else name)
+    elif isinstance(value, list):
+        for child in value:
+            found += user_only_args(schema.get("items"), child, f"{where}[]")
+    return sorted(set(found))
+
+
+def refuse_user_only(playbook_id: str, schema: dict, args: dict, actor: str) -> str | None:
+    """사용자가 아닌 호출자가 사용자 전용 인자를 넣었으면 그 사유. 수와 제목은 글에서 옮기지 않는다(부록 C.5):
+    모델이 인자로 넣은 값이 사용자 입력으로 저장되지 않게 한다."""
+    reserved = [] if actor == "user" else user_only_args(schema, args)
+    if not reserved:
+        return None
+    return (f"{playbook_id} 의 {', '.join(reserved)} 는 사용자가 화면에서 직접 넣는 값이다. 에이전트는 이 인자를 줄 수 없다: "
+            "이 값 없이 시작하거나, 꼭 있어야 하는 값이면 사용자에게 화면에서 실행을 시작해 달라고 안내한다")
+
+
 @dataclass(frozen=True)
 class Requirement:
     """시작 전에 있어야 하는 상위 산출물(부록 C.5)."""
@@ -76,6 +106,7 @@ class Playbook:
     requires: tuple[Requirement, ...]
     args_schema: dict
     steps: tuple[Step, ...]
+    precheck: Callable[[str, dict], list[str]] | None = None  # 실행을 만들기 전의 인자 검사(프로젝트, 인자) → 시작할 수 없는 사유
 
     def step(self, key: str | None) -> Step | None:
         return next((step for step in self.steps if step.key == key), None)

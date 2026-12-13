@@ -10,13 +10,16 @@ from . import FIXED, find, upstream
 
 
 def _load(context, *parents):
-    result = {}
+    result = {"basis": {}}
+    if target := context.args.get("artifact_id"):
+        result["expected_version"] = versions.list_versions(context.workspace, target)[-1]["version"] + 1
     for kind, arg in parents:
         item = upstream.pick(context, kind, arg, approved=kind in ("strategy", "brief"))
         if item["stale"]:
             raise StepFailed(f"{kind}의 근거가 낡았다. 먼저 확인한다")
         result[arg] = item["artifact_id"]
-        result[kind] = versions.read_data(context.workspace, item["artifact_id"], item["version"])
+        result[kind], basis = versions.read_fields(context.workspace, item["artifact_id"], item["version"], [""])
+        result["basis"].update(basis)
     return result
 
 
@@ -35,10 +38,12 @@ def _save(context, kind, data, load, view):
     loaded = context.outputs["load"]
     if load(context) != loaded:
         raise StepFailed("작성 중 상위 산출물이 바뀌었다. 처음부터 다시 실행한다")
-    deps = [value + "#" for key, value in loaded.items() if key.endswith("_id")]
-    saved = versions.save_draft(context.workspace, context.ctx, artifact_type=kind, data=data, deps=deps,
+    basis = loaded["basis"]
+    previous = context.previous or {}
+    saved = versions.save_draft(context.workspace, context.ctx, artifact_type=kind, data=data, deps=list(basis), basis=basis,
+                                expected_version=loaded.get("expected_version", previous.get("version", 0) + 1),
                                 title=find(data["playbook_version"].split("@")[0]).title,
-                                artifact_id=context.args.get("artifact_id") or (context.previous or {}).get("artifact_id"),
+                                artifact_id=context.args.get("artifact_id") or previous.get("artifact_id"),
                                 view_md=view)
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
     return {"artifact_id": saved["artifact_id"], "version": saved["version"]}
@@ -47,7 +52,10 @@ def _save(context, kind, data, load, view):
 def _strategy(context):
     loaded = _load(context, ("strategy", "strategy_id"))
     brief_id = loaded["strategy"]["brief_id"]
-    return {**loaded, "brief_id": brief_id, "brief": versions.read_data(context.workspace, brief_id)}
+    item = versions.get(context.workspace, brief_id)
+    brief, basis = versions.read_fields(context.workspace, brief_id, item["version"], [""])
+    loaded["basis"].update(basis)
+    return {**loaded, "brief_id": brief_id, "brief": brief}
 
 
 def _angles(context, answer):

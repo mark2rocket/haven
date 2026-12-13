@@ -1,29 +1,33 @@
 """`lift.design`, `lift.two_group`, `lift.geo_did` (부록 L "통계 정의"): 홀드아웃 설계, 2집단 분석, 지역 전후 비교.
 
-통계량은 배정밀도로 계산하고 출력만 반올림한다(`numbers.py`). 표본 수와 기간은 올림이다.
+배정밀도를 쓰지 않는다(`numbers.py`). 유리수로 정해지는 값(전환율, 차이, Lift, 증분 전환·매출, iCPA, iROAS, 증분 계수, 설계의
+효과와 기대율, 표본 식의 유리수 부분)은 분수로 정확히 계산해 반올림의 경계가 흔들리지 않는다. 무리수인 것(분위수, p 값, 제곱근이 든
+검정 통계량과 신뢰구간의 폭)만 십진 60자리로 계산한다(`stats.py`). 출력만 반올림한다. 표본 수와 기간은 올림이다.
 증분 계수(`incrementality_factor`)는 이 계산기들의 출력이다: 미디어 플랜의 `measured` 가정치는 이 값만 쓴다.
 """
 from __future__ import annotations
 
-import math
 from datetime import date
+from decimal import Decimal
+from fractions import Fraction
 
 from ..contracts.store import ContractSet
 from . import CalcError, Calculator, numbers, stats
 from .mix import MAX_ROWS, WARNINGS, warning
 
-ALPHA, POWER = 0.05, 0.8  # 유의수준(양측)과 검정력의 기본값
+ALPHA, POWER = Fraction(5, 100), Fraction(8, 10)  # 유의수준(양측)과 검정력의 기본값
 MIN_CONVERSIONS = 100  # 집단당 전환이 이보다 적으면 표본 부족 경고
 MIN_GEOS = 4  # 집단당 지역이 이보다 적으면 신뢰구간을 내지 않는다
+MIN_SAMPLE = 2  # 집단당 표본이 이보다 적은 설계는 내지 않는다
 _PROBABILITY = {"exclusiveMinimum": 0, "exclusiveMaximum": 1}
 _COUNT_LIMIT = {"minimum": 0, "maximum": numbers.MAX_AMOUNT}
 
 
-def _round(value: float | None, kind: str) -> float | None:
+def _round(value: Decimal | Fraction | None, kind: str) -> float | None:
     return None if value is None else numbers.rounded(value, kind)
 
 
-def _significance(p_value: float | None, alpha: float, warnings: list[dict]) -> bool | None:
+def _significance(p_value: Decimal | None, alpha: Fraction, warnings: list[dict]) -> bool | None:
     if p_value is None:
         return None
     if p_value < alpha:
@@ -32,32 +36,32 @@ def _significance(p_value: float | None, alpha: float, warnings: list[dict]) -> 
     return False
 
 
-def _small_sample(test: float, control: float, warnings: list[dict]) -> None:
+def _small_sample(test: int | Decimal | Fraction, control: int | Decimal | Fraction, warnings: list[dict]) -> None:
     if min(test, control) < MIN_CONVERSIONS:
         warnings.append(warning("/conversions", "small_sample", f"표본 부족: 집단당 전환이 {MIN_CONVERSIONS}건 미만이다",
-                                min(test, control), [f">= {MIN_CONVERSIONS}"]))
+                                numbers.rounded(min(test, control), "rate"), [f">= {MIN_CONVERSIONS}"]))
 
 
-def _factor(lifted: float, base: float, warnings: list[dict]) -> float | None:
+def _factor(lifted: Fraction, base: Fraction, warnings: list[dict]) -> Fraction | None:
     """증분 계수 = 증분 전환 / 실험 집단의 전환. 증분이 없으면 0, 1 을 넘으면 1 이다."""
     if lifted <= 0:
         warnings.append(warning("/incrementality_factor", "no_lift", "증분이 관측되지 않았다. 증분 계수는 0 이다", 0))
-        return 0.0
+        return Fraction(0)
     if base <= 0:
         warnings.append(warning("/incrementality_factor", "undefined_ratio", "실험 집단의 전환이 0 이라 증분 계수를 계산할 수 없다"))
         return None
     if lifted > base:
         warnings.append(warning("/incrementality_factor", "factor_capped", "증분 전환이 실험 집단의 전환보다 많다. 증분 계수는 1 로 둔다", 1))
-        return 1.0
+        return Fraction(1)
     return lifted / base
 
 
-def _icpa(spend: float | None, lifted: float) -> float | None:
+def _icpa(spend: Fraction | None, lifted: Fraction) -> float | None:
     """iCPA = 지출 / 증분 전환. 증분이 없으면 값이 없다(`no_lift` 경고가 증분 계수와 함께 나간다)."""
     return None if spend is None or lifted <= 0 else numbers.rounded(spend / lifted, "money")
 
 
-def _iroas(revenue: float | None, spend: float | None, warnings: list[dict]) -> float | None:
+def _iroas(revenue: Fraction | None, spend: Fraction | None, warnings: list[dict]) -> float | None:
     """iROAS = 증분 매출 / 지출."""
     if revenue is None or spend is None:
         return None
@@ -70,30 +74,43 @@ def _iroas(revenue: float | None, spend: float | None, warnings: list[dict]) -> 
 # ---- lift.design ----
 
 
+@stats.precise
 def design(payload: dict, contracts: ContractSet) -> dict:
-    alpha, power = payload.get("alpha", ALPHA), payload.get("power", POWER)
+    alpha, power = numbers.exact(payload.get("alpha", ALPHA)), numbers.exact(payload.get("power", POWER))
     effect, sample = payload.get("mde_relative"), payload.get("sample_per_group")
     if (effect is None) == (sample is None):
         raise CalcError(["mde_relative 와 sample_per_group 가운데 하나만 준다"])
-    base = payload["baseline_rate"]
-    strength = (stats.z_quantile(1 - alpha / 2) + stats.z_quantile(power)) ** 2
+    base = numbers.exact(payload["baseline_rate"])
+    critical = stats.z_quantile(1 - alpha / 2) + stats.z_quantile(power)
+    if critical <= 0:  # 검정력이 낮고 유의수준이 높으면 표본 식이 0 이하가 된다: 설계가 아니다
+        raise CalcError(["/power: 이 alpha 와 power 로는 설계할 수 없다(z(1−α/2) + z(power) 가 0 이하다). 검정력을 높이거나 유의수준을 낮춘다"])
+    strength = Fraction(critical) ** 2  # k = (z 합)². 십진 60자리로 구한 z 를 그대로 분수로 옮겨 나머지 식은 정확히 계산한다
     if effect is not None:
-        expected = base * (1 + effect)
+        # 효과와 기대율은 유리수다: d = p₁ × 상대 효과, p₂ = p₁ + d. 표본 식의 분모도 그 d 다.
+        difference = base * numbers.exact(effect)
+        expected = base + difference
         if expected >= 1:
             raise CalcError(["/mde_relative: 기대 전환율이 1 이상이 된다"])
-        sample = numbers.ceiling(strength * (base * (1 - base) + expected * (1 - expected)) / (expected - base) ** 2)
-        difference = expected - base
+        sample = numbers.ceiling(strength * (base * (1 - base) + expected * (1 - expected)) / difference ** 2)
+        if sample < MIN_SAMPLE:
+            raise CalcError([f"/mde_relative: 집단당 표본이 {MIN_SAMPLE} 미만인 설계가 된다. 더 작은 효과나 더 엄격한 alpha·power 로 설계한다"])
+        if sample > numbers.MAX_AMOUNT:  # 역산이 받는 표본의 상한과 같다
+            raise CalcError(["/mde_relative: 집단당 표본이 10^12 을 넘는 설계가 된다. 더 큰 효과나 더 높은 기준 전환율로 설계한다"])
+        relative = difference / base
     else:
-        # 같은 식을 차이 d 에 대해 푼다: (n + k) d² − k(1 − 2p₁) d − 2k p₁(1 − p₁) = 0 의 양의 근
+        # 같은 식을 차이 d 에 대해 푼다: (n + k) d² − k(1 − 2p₁) d − 2k p₁(1 − p₁) = 0 의 양의 근(제곱근이 들어 무리수다)
         a, b, c = sample + strength, -strength * (1 - 2 * base), -2 * strength * base * (1 - base)
-        difference = (-b + math.sqrt(b * b - 4 * a * c)) / (2 * a)
-        expected = base + difference
+        difference = (stats.decimal(-b) + stats.root(b * b - 4 * a * c)) / stats.decimal(2 * a)
+        expected = stats.decimal(base) + difference
+        if expected >= 1:
+            raise CalcError(["/sample_per_group: 기대 전환율이 1 이상이 된다. 이 표본으로 검출할 수 있는 효과가 전환율의 범위를 넘는다. 표본을 늘린다"])
+        relative = difference / stats.decimal(base)
     warnings: list[dict] = []
     _small_sample(sample * base, sample * expected, warnings)
     return {
         "baseline_rate": numbers.rounded(base, "rate"), "expected_rate": numbers.rounded(expected, "rate"),
-        "mde_absolute": numbers.rounded(difference, "rate"), "mde_relative": numbers.rounded(difference / base, "rate"),
-        "sample_per_group": sample, "total_sample": 2 * sample, "days": numbers.ceiling(2 * sample / payload["daily_users"]),
+        "mde_absolute": numbers.rounded(difference, "rate"), "mde_relative": numbers.rounded(relative, "rate"),
+        "sample_per_group": sample, "total_sample": 2 * sample, "days": numbers.ceiling(Fraction(2 * sample, payload["daily_users"])),
         "alpha": numbers.rounded(alpha, "rate"), "power": numbers.rounded(power, "rate"), "warnings": warnings,
     }
 
@@ -101,57 +118,62 @@ def design(payload: dict, contracts: ContractSet) -> dict:
 # ---- lift.two_group ----
 
 
+@stats.precise
 def two_group(payload: dict, contracts: ContractSet) -> dict:
-    test, control, alpha = payload["test"], payload["control"], payload.get("alpha", ALPHA)
+    test, control, alpha = payload["test"], payload["control"], numbers.exact(payload.get("alpha", ALPHA))
     for name, group in (("test", test), ("control", control)):
         if group["conversions"] > group["users"]:
             raise CalcError([f"/{name}/conversions: 전환이 대상 수보다 많다"])
     warnings: list[dict] = []
     n_t, n_c = test["users"], control["users"]
-    p_t, p_c = test["conversions"] / n_t, control["conversions"] / n_c
-    difference = p_t - p_c
+    # 전환율과 분산은 분수다(정확하다). 제곱근과 분위수가 드는 검정 통계량과 구간의 폭만 십진수다.
+    p_t, p_c = Fraction(test["conversions"], n_t), Fraction(control["conversions"], n_c)
+    exact_difference = p_t - p_c
+    difference = stats.decimal(exact_difference)
     critical = stats.z_quantile(1 - alpha / 2)
 
-    pooled = (test["conversions"] + control["conversions"]) / (n_t + n_c)
-    pooled_error = math.sqrt(pooled * (1 - pooled) * (1 / n_t + 1 / n_c))
-    if pooled_error == 0:
+    pooled = Fraction(test["conversions"] + control["conversions"], n_t + n_c)
+    pooled_variance = pooled * (1 - pooled) * (Fraction(1, n_t) + Fraction(1, n_c))
+    if pooled_variance == 0:
         warnings.append(warning("/z", "no_variance", "두 집단의 전환이 전부 0 이거나 전부 전환이라 검정할 수 없다"))
         z = p_value = None
     else:
-        z = difference / pooled_error
+        z = difference / stats.root(pooled_variance)
         p_value = stats.normal_two_sided_p(z)
-    margin = critical * math.sqrt(p_t * (1 - p_t) / n_t + p_c * (1 - p_c) / n_c)
+    margin = critical * stats.root(p_t * (1 - p_t) / n_t + p_c * (1 - p_c) / n_c)
 
     if p_c == 0:
         warnings.append(warning("/lift", "undefined_ratio", "대조 집단의 전환율이 0 이라 Lift 를 계산할 수 없다"))
-        lift = lift_margin = None
+        exact_lift = lift = lift_margin = None
     else:
-        lift = difference / p_c
+        exact_lift = exact_difference / p_c
+        lift = stats.decimal(exact_lift)
         # 비율 p_t/p_c 에 대한 델타 방법(선형 척도): Var = Var(p_t)/p_c² + p_t²·Var(p_c)/p_c⁴
-        lift_margin = critical * math.sqrt(p_t * (1 - p_t) / n_t / p_c ** 2 + p_t ** 2 * (p_c * (1 - p_c) / n_c) / p_c ** 4)
+        lift_margin = critical * stats.root(p_t * (1 - p_t) / n_t / p_c ** 2 + p_t ** 2 * (p_c * (1 - p_c) / n_c) / p_c ** 4)
 
-    lifted = difference * n_t
+    lifted = exact_difference * n_t
     revenue = None
     if test.get("revenue") is not None and control.get("revenue") is not None:
-        revenue = (test["revenue"] / n_t - control["revenue"] / n_c) * n_t
+        revenue = (numbers.exact(test["revenue"]) / n_t - numbers.exact(control["revenue"]) / n_c) * n_t
     significant = _significance(p_value, alpha, warnings)
     _small_sample(test["conversions"], control["conversions"], warnings)
     designed, observed = payload.get("design_days"), payload.get("observed_days")
     if designed is not None and observed is not None and observed < designed:
         warnings.append(warning("/observed_days", "short_period", "관측 기간이 설계 기간보다 짧다", observed, [f">= {designed}"]))
-    factor = _factor(lifted, test["conversions"], warnings)
+    factor = _factor(lifted, Fraction(test["conversions"]), warnings)
+    spend = numbers.exact(test["spend"])
     return {
         "rate_test": numbers.rounded(p_t, "rate"), "rate_control": numbers.rounded(p_c, "rate"),
-        "rate_diff": numbers.rounded(difference, "rate"), "rate_diff_low": numbers.rounded(difference - margin, "rate"),
+        "rate_diff": numbers.rounded(exact_difference, "rate"), "rate_diff_low": numbers.rounded(difference - margin, "rate"),
         "rate_diff_high": numbers.rounded(difference + margin, "rate"), "z": _round(z, "stat"), "p_value": _round(p_value, "p_value"),
-        "significant": significant, "lift": _round(lift, "rate"),
+        "significant": significant, "lift": _round(exact_lift, "rate"),
         "lift_low": None if lift is None else numbers.rounded(lift - lift_margin, "rate"),
         "lift_high": None if lift is None else numbers.rounded(lift + lift_margin, "rate"),
         "incremental_conversions": numbers.rounded(lifted, "count"),
         "incremental_conversions_low": numbers.rounded((difference - margin) * n_t, "count"),
         "incremental_conversions_high": numbers.rounded((difference + margin) * n_t, "count"),
-        "icpa": _icpa(test["spend"], lifted),
-        "incremental_revenue": _round(revenue, "money"), "iroas": _iroas(revenue, test["spend"], warnings),
+        "icpa": _icpa(spend, lifted),
+        "incremental_revenue": _round(revenue, "money"), "iroas": _iroas(revenue, spend, warnings),
         "incrementality_factor": _round(factor, "rate"), "alpha": numbers.rounded(alpha, "rate"), "warnings": warnings,
     }
 
@@ -189,14 +211,14 @@ def _geo_table(rows: list[dict]) -> dict[str, dict]:
     return geos
 
 
-def _daily_mean(days: dict, key: str) -> float | None:
+def _daily_mean(days: dict, key: str) -> Fraction | None:
     values = [row.get(key) for row in days.values()]
-    return None if any(value is None for value in values) else sum(values) / len(values)
+    return None if any(value is None for value in values) else sum(map(numbers.exact, values), Fraction(0)) / len(values)
 
 
 def _did(geos: dict[str, dict], key: str) -> dict | None:
-    """지역별 일평균의 (사후 − 사전)을 집단별로 평균해 뺀다. 그 열이 빈 줄이 있으면 계산하지 않는다."""
-    changes: dict[str, list[float]] = {"test": [], "control": []}
+    """지역별 일평균의 (사후 − 사전)을 집단별로 평균해 뺀다. 그 열이 빈 줄이 있으면 계산하지 않는다. 값은 분수다."""
+    changes: dict[str, list[Fraction]] = {"test": [], "control": []}
     for geo in geos.values():
         before, after = _daily_mean(geo["pre"], key), _daily_mean(geo["post"], key)
         if before is None or after is None:
@@ -206,8 +228,9 @@ def _did(geos: dict[str, dict], key: str) -> dict | None:
     return {"changes": changes, "means": means, "estimate": means["test"] - means["control"]}
 
 
+@stats.precise
 def geo_did(payload: dict, contracts: ContractSet) -> dict:
-    alpha = payload.get("alpha", ALPHA)
+    alpha = numbers.exact(payload.get("alpha", ALPHA))
     geos = _geo_table(payload["rows"])
     warnings: list[dict] = []
     found = _did(geos, "conversions")
@@ -221,22 +244,22 @@ def geo_did(payload: dict, contracts: ContractSet) -> dict:
     else:
         df = n_t + n_c - 2
         squares = sum((value - found["means"][group]) ** 2 for group, values in changes.items() for value in values)
-        error = math.sqrt(squares / df * (1 / n_t + 1 / n_c))  # 합동 분산
-        if error == 0:
+        if squares == 0:
             warnings.append(warning("/t", "no_variance", "지역별 변화량에 차이가 없어 검정할 수 없다"))
         else:
-            t = estimate / error
+            error = stats.root(squares / df * (Fraction(1, n_t) + Fraction(1, n_c)))  # 합동 분산
+            t = stats.decimal(estimate) / error
             p_value = stats.t_two_sided_p(t, df)
             margin = stats.t_quantile(1 - alpha / 2, df) * error
-            low, high = estimate - margin, estimate + margin
+            low, high = stats.decimal(estimate) - margin, stats.decimal(estimate) + margin
 
     test_geos = [geo for geo in geos.values() if geo["group"] == "test"]
     geo_days = sum(len(geo["post"]) for geo in test_geos)  # 실험 지역의 사후 기간 (지역 × 일)
     lifted = estimate * geo_days
-    post = {group: sum(row["conversions"] for geo in geos.values() if geo["group"] == group for row in geo["post"].values())
-            for group in ("test", "control")}
+    post = {group: sum((numbers.exact(row["conversions"]) for geo in geos.values() if geo["group"] == group
+                        for row in geo["post"].values()), Fraction(0)) for group in ("test", "control")}
     spends = [row.get("spend") for geo in test_geos for row in geo["post"].values()]
-    spend = None if any(value is None for value in spends) else sum(spends)
+    spend = None if any(value is None for value in spends) else sum(map(numbers.exact, spends), Fraction(0))
     revenue = _did(geos, "revenue")
     lifted_revenue = None if revenue is None else revenue["estimate"] * geo_days
     pre_days, post_days = ({day for geo in geos.values() for day in geo[period]} for period in ("pre", "post"))
@@ -268,7 +291,7 @@ _USERS = {"type": "integer", "minimum": 1, "maximum": numbers.MAX_AMOUNT}
 _EVENTS = {"type": "integer", **_COUNT_LIMIT}
 _MONEY = numbers.schema("money", **_COUNT_LIMIT)
 _MONEY_OR_NONE = numbers.schema("money", nullable=True, **_COUNT_LIMIT)
-_DAYS = {"type": ["integer", "null"], "minimum": 1}
+_DAYS = {"type": ["integer", "null"], "minimum": 1, "maximum": numbers.MAX_AMOUNT}
 
 
 def _out(kind: str, nullable: bool = False) -> dict:
@@ -291,7 +314,7 @@ DESIGN_INPUT = {
     "type": "object", "required": ["baseline_rate", "daily_users"], "additionalProperties": False, "properties": {
         "baseline_rate": numbers.schema("rate", **_PROBABILITY),
         "mde_relative": numbers.schema("rate", nullable=True, exclusiveMinimum=0, maximum=100),
-        "sample_per_group": {"type": ["integer", "null"], "minimum": 2, "maximum": numbers.MAX_AMOUNT},
+        "sample_per_group": {"type": ["integer", "null"], "minimum": MIN_SAMPLE, "maximum": numbers.MAX_AMOUNT},
         "daily_users": {"type": "integer", "minimum": 1, "maximum": numbers.MAX_AMOUNT}, "alpha": _ALPHA, "power": _ALPHA}}
 DESIGN_OUTPUT = _object({
     "baseline_rate": _out("rate"), "expected_rate": _out("rate"), "mde_absolute": _out("rate"), "mde_relative": _out("rate"),

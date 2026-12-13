@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from .. import calc
 from ..runner.playbook import StepContext, StepFailed
-from ..state import images, versions
+from ..state import hashing, images, versions
 from ..state.workspace import Workspace
 from . import catalog
 
@@ -47,9 +47,9 @@ def approved_brief(context: StepContext) -> dict:
 
 def _load(context: StepContext) -> dict:
     brief = approved_brief(context)
-    data = versions.read_data(context.workspace, brief["id"], brief["effective_version"])
+    data, basis = versions.read_fields(context.workspace, brief["id"], brief["effective_version"], BRIEF_FIELDS)
     return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "title": brief["title"],
-            "period": data.get("period"), "goal": data.get("goal")}
+            "period": data.get("period"), "goal": data.get("goal"), "basis": basis}
 
 
 def _linked(context):
@@ -77,7 +77,7 @@ def _linked(context):
             data, _ = images.read_version(context.project, found)
             if data["brief_id"] and data["brief_id"] != context.outputs["load"]["brief_id"]:
                 raise StepFailed(f"다른 브리프의 소재다: {code}")
-            deps[code + "#/attachments/image.png"] = data["attachments"]["image.png"]
+            deps[code + "#/attachments/image.png"] = hashing.field_hash(data, "/attachments/image.png")
         items.append({**item, "tokens": {**tokens, **dict.fromkeys(keys, code)}, "creative_code": code})
     return {"items": items, "assets": deps}
 
@@ -138,7 +138,6 @@ def _save(context: StepContext) -> dict:
     loaded, composed = context.outputs["load"], context.outputs["compose"]
     common = {"schema_version": SCHEMA_VERSION, "playbook_version": f"tracking.build@{_playbook_version()}",
               "brief_id": loaded["brief_id"]}
-    deps = [f"{loaded['brief_id']}#{field}" for field in BRIEF_FIELDS]
     if _linked(context)["assets"] != composed["assets"]:
         raise StepFailed("추적 표를 만드는 동안 소재가 바뀌었다")
     tables = {"naming_table": ("네이밍 표", composed["naming_rows"]), "utm_table": ("UTM 표", composed["utm_rows"])}
@@ -147,16 +146,18 @@ def _save(context: StepContext) -> dict:
         if not rows:  # 랜딩 주소가 없으면 UTM 표는 만들지 않는다
             saved[artifact_type] = None
             continue
-        asset_deps = [key for key in composed["assets"] if any(row.get("creative_code") == key.split("#")[0] for row in rows)]
+        codes = {row.get("creative_code") for row in rows}
+        basis = {**loaded["basis"], **{key: value for key, value in composed["assets"].items() if key.split("#")[0] in codes}}
         existing = _existing(context.workspace, artifact_type, loaded["brief_id"])
         if existing and existing["rows"] == rows and existing["contract_versions"] == context.contracts.versions() \
-                and set(existing["deps_hash_map"]) == set(deps + asset_deps) and not existing["stale"] and existing["status"] in ("in_review", "approved"):
+                and existing["deps_hash_map"] == basis and not existing["stale"] and existing["status"] in ("in_review", "approved"):
             # 내용도 근거도 그대로다: 같은 버전을 다시 만들지 않는다(승인된 표는 승인된 채로 남는다).
             saved[artifact_type] = {"artifact_id": existing["artifact_id"], "version": existing["version"]}
             continue
         result = versions.save_draft(
             context.workspace, context.ctx, artifact_type=artifact_type, title=f"{label} · {loaded['title']}",
-            artifact_id=existing["artifact_id"] if existing else None, data={**common, "rows": rows}, deps=deps + asset_deps,
+            artifact_id=existing["artifact_id"] if existing else None, data={**common, "rows": rows},
+            deps=list(basis), basis=basis, expected_version=existing["version"] + 1 if existing else 1, fixed=("brief_id",),
         )
         versions.mark_checked(context.workspace, context.ctx, result["artifact_id"], result["version"])
         saved[artifact_type] = {"artifact_id": result["artifact_id"], "version": result["version"]}

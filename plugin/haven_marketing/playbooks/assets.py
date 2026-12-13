@@ -18,8 +18,11 @@ def _load(context):
     if item["stale"]:
         raise StepFailed("근거가 낡은 소재 브리프다")
     brief = versions.read_data(context.workspace, item["artifact_id"], item["version"])
-    copy = versions.read_data(context.workspace, brief["copy_id"])
-    return {"creative_brief_id": item["artifact_id"], "brief": brief, "copy": copy,
+    copy = versions.get(context.workspace, brief["copy_id"])
+    plan = versions.get(context.workspace, brief["plan_id"])
+    basis = {v["artifact_id"] + "#": v["content_hash"] for v in (item, copy, plan)}
+    data = versions.read_data(context.workspace, brief["copy_id"], copy["version"])
+    return {"creative_brief_id": item["artifact_id"], "brief": brief, "copy": data, "basis": basis,
             "items": [{"source_id": context.args["source_id"], "template_id": t} for t in brief["template_ids"]]}
 
 
@@ -45,7 +48,7 @@ def _save(context):
     brief = loaded.get("brief", {})
     links = {k: brief.get(k) for k in ("plan_id", "brief_id", "copy_id", "hypothesis_id")}
     links["creative_brief_id"] = loaded.get("creative_brief_id")
-    deps = [links[k] + "#" for k in ("creative_brief_id", "copy_id", "plan_id") if links[k]]
+    basis = loaded.get("basis", {})
     name = "asset.compose" if brief else "asset.import"
     previous = (context.previous or {}).get("items", [])
     if previous and len(previous) != len(loaded["items"]):
@@ -73,7 +76,9 @@ def _save(context):
                 saved.append(old)
                 continue
             result = versions.save_draft(context.workspace, context.ctx, artifact_type="asset", data=data, title=find(name).title,
-                                         deps=deps, origin_kind="generated" if brief else "imported", attachments={"image.png": raw},
+                                         deps=list(basis), basis=basis, fixed=("creative_code",),
+                                         expected_version=old["version"] + 1 if old else 1,
+                                         origin_kind="generated" if brief else "imported", attachments={"image.png": raw},
                                          artifact_id=old["artifact_id"] if old else None, _tx=tx)
             machine.move_version(tx, result["artifact_id"], result["version"], "checks_passed")
             saved.append({"artifact_id": result["artifact_id"], "version": result["version"]})

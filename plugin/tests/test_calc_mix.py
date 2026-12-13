@@ -44,11 +44,47 @@ def test_the_warning_kinds_and_what_blocks_saving_are_the_appendix_table():
 
 def test_rounding_is_half_up_at_the_scale_of_each_kind():
     # 0.125 → 소수 2자리: 버리는 자리가 정확히 5 이므로 올린다(0.13). 은행원 반올림이면 0.12 다.
-    assert numbers.rounded(0.125, "money") == 0.13 and numbers.rounded(-0.125, "money") == -0.13
-    assert numbers.rounded(2.5, "count") == 2.5 and numbers.rounded(0.00005, "share") == 0.0001
-    assert numbers.rounded(0.0000005, "rate") == 0.000001 and numbers.rounded(0.00000049, "rate") == 0.0
-    assert str(numbers.rounded(-0.0001, "money")) == "0.0"  # 음의 0 을 내지 않는다
+    assert numbers.rounded(numbers.dec(0.125), "money") == 0.13 and numbers.rounded(numbers.dec(-0.125), "money") == -0.13
+    assert numbers.rounded(numbers.dec(2.5), "count") == 2.5 and numbers.rounded(numbers.dec(0.00005), "share") == 0.0001
+    assert numbers.rounded(numbers.dec(0.0000005), "rate") == 0.000001 and numbers.rounded(numbers.dec(0.00000049), "rate") == 0.0
+    assert str(numbers.rounded(numbers.dec(-0.0001), "money")) == "0.0"  # 음의 0 을 내지 않는다
     assert numbers.SCALES == {"money": 2, "count": 2, "share": 4, "multiple": 4, "stat": 4, "rate": 6, "p_value": 6}
+
+
+def test_a_value_json_cannot_hold_exactly_is_refused_not_stored_approximately(contracts):
+    """JSON 수(배정밀도)가 정한 자릿수까지 정확히 담지 못하는 크기는 계산하지 않는다(부록 L). 근사값을 저장하지 않는다."""
+    assert numbers.rounded(numbers.dec(999999999999.99), "money") == 999999999999.99  # 입력 상한 안의 금액은 정확히 담긴다
+    # 한계는 반올림한 뒤의 |값 × 10^자릿수| < 10^15 다: 금액(소수 2자리)은 9,999,999,999,999.99 까지, 비율(6자리)은 999,999,999.999999 까지.
+    assert numbers.rounded(numbers.dec("9999999999999.99"), "money") == 9999999999999.99
+    assert numbers.rounded(numbers.dec("9999999999999.994"), "money") == 9999999999999.99
+    for value, kind in (("10000000000000", "money"), ("9999999999999.995", "money"), ("-10000000000000", "money"), ("1000000000", "rate")):
+        with pytest.raises(numbers.OutOfRange):
+            numbers.rounded(numbers.dec(value), kind)
+    # 60,599,999,999,998,990 은 가장 짧은 십진 표기로는 되돌아오지만 배정밀도의 값은 …998,992 다(정수로 읽으면 2 가 틀린다). 내지 않는다.
+    assert int(float("60599999999998990")) == 60599999999998992
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec("60599999999998990"), "money")
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec("19999999999999666666.67"), "money")
+    with pytest.raises(numbers.OutOfRange):
+        numbers.rounded(numbers.dec(10) ** 40, "money")
+    # 예산 599,999,999,999.99, CPM 0.03, CTR = CVR = 1, 객단가 1,000: 매출 = 599,999,999,999.99 ÷ 0.03 × 1000 × 1000
+    #   = 19,999,999,999,999,666,666.67 (유효숫자 22자리). 배정밀도에 담으면 1.999999999999967e+19 로 뭉개진다.
+    huge = {"currency": "KRW", "channels": [{"channel": "meta", "budget": 599999999999.99,
+                                             "assumptions": assumed(0.03, 1, 1, 1000)}]}
+    with pytest.raises(calc.CalcError, match="정확히 담을 수 없다"):
+        calc.run("mix.forecast", huge, contracts)
+    # 예산과 객단가가 각 10¹², CPM 0.01: 매출 = 10¹² ÷ 0.01 × 1000 × 10¹² = 10²⁹. 십진 연산의 유효숫자도 넘는다.
+    overflow = {"currency": "KRW", "channels": [{"channel": "meta", "budget": 10**12, "assumptions": assumed(0.01, 1, 1, 10**12)}]}
+    with pytest.raises(calc.CalcError, match="정확히 담을 수 없다"):
+        calc.run("mix.forecast", overflow, contracts)
+
+
+def test_text_for_people_is_the_decimal_value_of_the_field():
+    """view.md 의 수(부록 L "서술"): 필드의 십진값 그대로, 천 단위 쉼표만. 지수 표기나 이진 근사가 보이지 않는다."""
+    shown = {2640: "2,640", 1200.0: "1,200", 11363.64: "11,363.64", 0.0125: "0.0125", 0.000001: "0.000001", 0: "0",
+             9999999999999.99: "9,999,999,999,999.99", 8999999999999.1: "8,999,999,999,999.1", -1500.5: "-1,500.5"}
+    assert {value: numbers.shown(value) for value in shown} == shown
 
 
 def test_comparison_has_no_tolerance():
@@ -182,10 +218,11 @@ def test_forecast_matches_the_hand_computed_table(contracts):
 
 def test_forecast_warns_about_guessed_assumptions_and_unmeasured_factors(contracts):
     out = calc.run("mix.forecast", FORECAST, contracts)
+    # meta 의 증분 계수는 모델의 추정이고(llm_guess) 측정값도 아니다(unmeasured): 두 경고가 따로 붙는다. google 의 것은 측정값이다.
     assert kinds(out) == [
-        ("/channels/0/assumptions/cpm", "llm_guess"), ("/channels/0/assumptions/incrementality", "unmeasured"),
-        ("/channels/2/assumptions/incrementality", "unmeasured")]  # google 의 증분 계수는 측정값이다
-    assert [item["value"] for item in out["warnings"]] == [5000, 0.6, None]
+        ("/channels/0/assumptions/cpm", "llm_guess"), ("/channels/0/assumptions/incrementality", "llm_guess"),
+        ("/channels/0/assumptions/incrementality", "unmeasured"), ("/channels/2/assumptions/incrementality", "unmeasured")]
+    assert [item["value"] for item in out["warnings"]] == [5000, 0.6, 0.6, None]
 
 
 def test_forecast_leaves_a_ratio_empty_when_its_denominator_is_zero(contracts):

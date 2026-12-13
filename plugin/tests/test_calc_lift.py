@@ -26,20 +26,20 @@ def kinds(output: dict) -> list[str]:
 
 def test_normal_quantiles_and_tails_equal_the_published_table():
     table = {0.8: 0.841621, 0.9: 1.281552, 0.95: 1.644854, 0.975: 1.959964, 0.995: 2.575829}
-    assert {p: round(stats.z_quantile(p), 6) for p in table} == table
+    assert {p: float(round(stats.z_quantile(p), 6)) for p in table} == table
     # 양측 꼬리 2(1 − Φ(z)): Φ(1) = 0.841345, Φ(2) = 0.977250, Φ(3) = 0.998650
-    assert [round(stats.normal_two_sided_p(z), 6) for z in (0, 1, 2, -2, 3)] == [1, 0.317311, 0.0455, 0.0455, 0.0027]
+    assert [float(round(stats.normal_two_sided_p(z), 6)) for z in (0, 1, 2, -2, 3)] == [1, 0.317311, 0.0455, 0.0455, 0.0027]
 
 
 def test_t_quantiles_equal_the_published_table():
     """스튜던트 t 분포의 양측 5% 임계값 t(0.975, df) — 통계 교과서 부록의 표."""
     table = {1: 12.7062, 2: 4.3027, 3: 3.1824, 4: 2.7764, 5: 2.5706, 6: 2.4469, 7: 2.3646, 8: 2.3060, 9: 2.2622, 10: 2.2281,
              12: 2.1788, 15: 2.1314, 20: 2.0860, 30: 2.0423, 60: 2.0003, 120: 1.9799}
-    assert {df: round(stats.t_quantile(0.975, df), 4) for df in table} == table
-    assert {df: round(stats.t_quantile(0.995, df), 4) for df in (5, 10, 20)} == {5: 4.0321, 10: 3.1693, 20: 2.8453}  # 양측 1%
+    assert {df: float(round(stats.t_quantile(0.975, df), 4)) for df in table} == table
+    assert {df: float(round(stats.t_quantile(0.995, df), 4)) for df in (5, 10, 20)} == {5: 4.0321, 10: 3.1693, 20: 2.8453}  # 양측 1%
     # 임계값에서의 양측 p 값은 그 유의수준이다. 자유도가 크면 정규 분포에 가까워진다.
-    assert round(stats.t_two_sided_p(2.2281, 10), 4) == 0.05 and round(stats.t_two_sided_p(12.7062, 1), 4) == 0.05
-    assert round(stats.t_two_sided_p(1.959964, 100000), 4) == 0.05 and stats.t_two_sided_p(0, 7) == 1
+    assert float(round(stats.t_two_sided_p(2.2281, 10), 4)) == 0.05 and float(round(stats.t_two_sided_p(12.7062, 1), 4)) == 0.05
+    assert float(round(stats.t_two_sided_p(1.959964, 100000), 4)) == 0.05 and stats.t_two_sided_p(0, 7) == 1
 
 
 # ---- lift.design ----
@@ -83,6 +83,15 @@ def test_design_warns_when_the_expected_conversions_are_too_few(contracts):
     ({"baseline_rate": 0.1, "mde_relative": 0, "daily_users": 1000}, "mde_relative"),
     ({"baseline_rate": 0.1, "mde_relative": 0.2, "daily_users": 0}, "daily_users"),
     ({"baseline_rate": 0.1, "mde_relative": 0.2, "daily_users": 1000, "alpha": 1}, "alpha"),
+    # 전환율 0.000001 에서 상대 효과 0.000001: 차이가 10⁻¹² 이라 표본이 10¹⁹ 쯤이다(입력이 받는 표본의 상한 10¹² 을 넘는다).
+    ({"baseline_rate": 0.000001, "mde_relative": 0.000001, "daily_users": 1000}, "10\\^12 을 넘는 설계"),
+    # 역산: 표본 2명으로 검출할 수 있는 차이를 기준 전환율 0.8 에 더하면 1 을 넘는다(전환율이 될 수 없다).
+    ({"baseline_rate": 0.8, "sample_per_group": 2, "daily_users": 20}, "기대 전환율이 1 이상"),
+    # z(1 − 0.5/2) + z(0.25) = 0.6745 − 0.6745 = 0: 표본이 0명인 설계가 된다.
+    ({"baseline_rate": 0.1, "mde_relative": 0.2, "daily_users": 100, "alpha": 0.5, "power": 0.25}, "alpha 와 power"),
+    ({"baseline_rate": 0.1, "sample_per_group": 500, "daily_users": 100, "alpha": 0.5, "power": 0.25}, "alpha 와 power"),
+    # z(1 − 0.9/2) + z(0.5) = 0.1257: n = 0.0158 × (0.09 + 0.25) ÷ 0.16 = 0.03… → 1명. 집단당 2명이 안 되는 설계다.
+    ({"baseline_rate": 0.1, "mde_relative": 4, "daily_users": 100, "alpha": 0.9, "power": 0.5}, "집단당 표본이 2 미만"),
 ])
 def test_design_refuses_inputs_it_cannot_compute(contracts, payload, message):
     with pytest.raises(calc.CalcError, match=message):
@@ -90,6 +99,22 @@ def test_design_refuses_inputs_it_cannot_compute(contracts, payload, message):
 
 
 # ---- lift.two_group ----
+
+
+def test_two_group_point_estimates_are_exact_at_the_rounding_boundary(contracts):
+    """부록 L 의 반올림 예(0.125 → 0.13)가 나눗셈 결과에서도 지켜진다: 점추정은 정확한 분수로 계산한다."""
+    out = calc.run("lift.two_group", {"test": {"users": 14, "conversions": 9, "revenue": 9, "spend": 1},
+                                      "control": {"users": 14, "conversions": 1, "revenue": 1}}, contracts)
+    # 증분 전환 = (9/14 − 1/14) × 14 = 8 (정확히). iCPA = 1 ÷ 8 = 0.125 → 0.13. 배정밀도로는 8/14×14 가 7.999… 가 되어 0.12 가 된다.
+    # 증분 매출 = (9/14 − 1/14) × 14 = 8, iROAS = 8 ÷ 1 = 8. 증분 계수 = 8 ÷ 9 = 0.888888… → 0.888889
+    # 전환율 9/14 = 0.642857142… → 0.642857, 1/14 = 0.071428571… → 0.071429, 차이 8/14 = 0.571428571… → 0.571429
+    # Lift = (8/14) ÷ (1/14) = 8
+    assert (out["incremental_conversions"], out["icpa"], out["incremental_revenue"], out["iroas"]) == (8, 0.13, 8, 8)
+    assert (out["rate_test"], out["rate_control"], out["rate_diff"], out["lift"]) == (0.642857, 0.071429, 0.571429, 8)
+    assert out["incrementality_factor"] == 0.888889
+    # 지출 3, 증분 전환 8: 3 ÷ 8 = 0.375 → 0.38 (절반은 올린다)
+    again = calc.run("lift.two_group", {"test": {"users": 14, "conversions": 9, "spend": 3}, "control": {"users": 14, "conversions": 1}}, contracts)
+    assert again["icpa"] == 0.38
 
 
 def test_two_group_matches_the_hand_computed_analysis(contracts):
@@ -203,6 +228,21 @@ def test_geo_did_matches_the_hand_computed_estimate_and_interval(contracts):
         "test_change": 30, "control_change": 10, "geos": {"test": 4, "control": 4}, "days": {"pre": 2, "post": 2},
         "incremental_conversions": 160, "incremental_conversions_low": 70.65, "incremental_conversions_high": 249.35,
         "icpa": 5000, "incremental_revenue": None, "iroas": None, "incrementality_factor": 0.153846, "alpha": 0.05, "warnings": []}
+
+
+def test_geo_did_point_estimates_are_exact_at_the_rounding_boundary(contracts):
+    """지역 하나씩, 사후 3일. 일평균의 차이가 무한소수여도 증분 전환은 정확한 분수로 구한다."""
+    rows = [{"date": f"2026-10-0{day}", "geo": geo, "group": group, "period": "pre", "conversions": before, "spend": None, "revenue": None}
+            for geo, group, before in (("a", "test", 0), ("b", "control", 0)) for day in (1, 2, 3)]
+    rows += [{"date": f"2026-10-1{day}", "geo": "a", "group": "test", "period": "post", "conversions": count, "spend": 1, "revenue": None}
+             for day, count in ((1, 3), (2, 3), (3, 2))]
+    rows += [{"date": f"2026-10-1{day}", "geo": "b", "group": "control", "period": "post", "conversions": 0, "spend": None, "revenue": None}
+             for day in (1, 2, 3)]
+    out = calc.run("lift.geo_did", {"rows": rows}, contracts)
+    # 실험 지역의 일평균 변화 = 8/3 − 0 = 2.666… → 2.67, 대조 0. 추정치 8/3. 증분 전환 = 8/3 × (지역 1 × 3일) = 8 (정확히).
+    # 지출 3: iCPA = 3 ÷ 8 = 0.375 → 0.38. 증분 계수 = 8 ÷ 사후 실험 전환 8 = 1.
+    assert (out["estimate"], out["test_change"], out["incremental_conversions"], out["icpa"], out["incrementality_factor"]) == (
+        2.67, 2.67, 8, 0.38, 1)
 
 
 def test_geo_did_gives_only_the_estimate_with_fewer_than_four_geos_per_group(contracts):

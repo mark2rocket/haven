@@ -5,11 +5,17 @@ set -euo pipefail
 
 scratch="$(mktemp -d "$HOME/ui-XXXXXX")"
 fake_pid=""
+cdp_pid=""
+prepared=""
+save_config "$HAVEN_HOME/config/roster.yaml" "$HAVEN_HOME/config/access.json" "$HAVEN_HOME/config/connectors.json" "$HAVEN_HOME/config/settings.json"
 dashboard_pid=""
 cleanup() {
     if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     if [ -n "$fake_pid" ]; then kill "$fake_pid" 2>/dev/null || true; wait "$fake_pid" 2>/dev/null || true; fi
+    if [ -n "$cdp_pid" ]; then kill "$cdp_pid" 2>/dev/null || true; wait "$cdp_pid" 2>/dev/null || true; fi
+    if [ -n "$prepared" ]; then hermes haven uninstall >/dev/null; fi
+    restore_config
     "$E2E_SCRIPTS/remove-temp.sh" "$scratch"
 }
 trap cleanup EXIT
@@ -20,14 +26,20 @@ npm run build
 node_modules/.bin/playwright install chromium --only-shell
 
 e2e_prepare
+prepared=1
 hermes haven setup --dispatch-interval 3 >/dev/null
 mkdir -p "$scratch/scripts" "$scratch/evals"
 cp "$E2E_SCRIPTS/fake-llm.py" "$scratch/scripts/"
 cp "$HAVEN_REPO_ROOT/evals/judge-fixtures.json" "$scratch/evals/"
-python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" &
+python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" --hang-flag "$scratch/hang" &
 fake_pid=$!
 wait_for 10 "고정 응답 공급자" test -s "$scratch/model.port"
-for profile in haven-cmo haven-producer; do
+uv run --quiet --no-project --with "$(grep '^websockets' "$HAVEN_REPO_ROOT/plugin/tests/requirements.txt")" \
+    python "$E2E_SCRIPTS/fake-cdp.py" --port-file "$scratch/cdp.port" --html-dir "$HAVEN_REPO_ROOT/evals/pages" \
+    --origin http://research.haven-evals.example --log "$scratch/cdp.log" &
+cdp_pid=$!
+wait_for 120 "고정 페이지 공급자" test -s "$scratch/cdp.port"
+for profile in haven-cmo haven-producer haven-researcher; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$scratch/model.port")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null
@@ -39,7 +51,14 @@ port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p
 "$HERMES_BIN" dashboard --no-open --skip-build --host 127.0.0.1 --port "$port" >"$scratch/dashboard.log" 2>&1 &
 dashboard_pid=$!
 wait_for 60 "Hermes 대시보드" curl --fail --silent "http://127.0.0.1:$port/"
-node test/real-dashboard.mjs "$port" "$scratch" "$HERMES_BIN"
+require_gateway
+runner=(node)
+if [ "$(uname -s)" = Darwin ]; then
+    real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
+    make_real_account_guard "$scratch"
+    runner=(/usr/bin/sandbox-exec -f "$guard" node)
+fi
+TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" test/real-dashboard.mjs "$port" "$scratch" "$HERMES_BIN"
 cleanup
 trap - EXIT
 if command -v launchctl >/dev/null && launchctl list | grep -i -E "hermes|haven"; then fail "launchctl에 남은 작업이 있습니다"; fi

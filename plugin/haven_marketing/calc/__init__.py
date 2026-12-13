@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import InvalidOperation
 from typing import Callable
 
 import jsonschema
@@ -58,7 +59,13 @@ def run(calculator_id: str, payload: object, contracts: ContractSet) -> dict:
         hashing.canonical_json(payload, calculator.input_schema)
     except hashing.HashError as error:
         raise CalcError([str(error)]) from error
-    output = calculator.fn(payload, contracts)
+    from . import numbers
+
+    try:
+        output = calculator.fn(payload, contracts)
+    except (numbers.OutOfRange, InvalidOperation, OverflowError) as error:
+        # 결과를 정한 자릿수의 JSON 수로 정확히 담을 수 없다: 근사값을 내지 않고 입력을 거부한다(부록 L "수의 규칙")
+        raise CalcError([f"/: 결과가 너무 커서 정확히 담을 수 없다. 더 작은 입력으로 계산한다 ({error or type(error).__name__})"]) from None
     jsonschema.Draft202012Validator(calculator.output_schema).validate(output)  # 계산기 자신의 약속
     hashing.canonical_json(output, calculator.output_schema)  # 출력의 수는 스키마가 정한 자릿수로 반올림돼 있다
     return output

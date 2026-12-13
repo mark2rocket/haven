@@ -53,8 +53,11 @@ def two_group_groups(table: dict) -> dict:
         total["conversions"] += row["conversions"]
         for key in ("revenue", "spend"):
             total[key] = None if row[key] is None or total[key] is None else total[key] + numbers.dec(row[key])
-    money = {name: {key: None if total[key] is None else numbers.rounded(total[key], "money") for key in ("revenue", "spend")}
-             for name, total in groups.items()}
+    try:
+        money = {name: {key: None if total[key] is None else numbers.rounded(total[key], "money") for key in ("revenue", "spend")}
+                 for name, total in groups.items()}
+    except numbers.OutOfRange:  # 칸마다는 상한 안이어도 줄을 더하면 넘을 수 있다
+        raise calc.CalcError(["/: 집단의 매출이나 지출을 더한 값이 너무 커서 정확히 담을 수 없다"]) from None
     return {"test": {"users": groups["test"]["users"], "conversions": groups["test"]["conversions"], **money["test"]},
             "control": {"users": groups["control"]["users"], "conversions": groups["control"]["conversions"],
                         "revenue": money["control"]["revenue"]}}
@@ -131,6 +134,17 @@ def lift_warnings(data: dict) -> list[dict]:
     return list(data[data["kind"]]["warnings"]) if data.get(data["kind"]) else []
 
 
+def measurement_problem(record: dict, evidence) -> str | None:
+    """계산 기록이 가리키는 원본 파일을 지금도 믿을 수 있는가: 분석한 뒤에 바뀌었거나 없어졌으면 그 사유.
+    `evidence` 는 증거 ID 로 증거를 읽는 손잡이다(저장 검사의 것과 같다)."""
+    source = evidence(record.get("input_evidence_id")) if record.get("input_evidence_id") else None
+    if source is None:
+        return "이 측정의 원본 파일(가져온 증분 CSV)이 없다"
+    if not source["intact"] or source["content_hash"] != record.get("input_content_hash"):
+        return "이 측정의 원본 파일이 분석한 뒤에 바뀌었다. 다시 가져와 분석한다"
+    return None
+
+
 # ---- 저장 검사 ----
 
 
@@ -187,7 +201,15 @@ def _check_assumption(data: dict, check, channel: str, key: str, given: dict, ba
         if found["table"]["kind"] != "performance":
             check.fail(f"{base}/evidence_id", given["evidence_id"], "evidence_type", "성과 CSV 가 아니다", ["performance"])
             return
-        row = observed(found["table"], channel, data["currency"], check.contracts, date_from=given["date_from"], date_to=given["date_to"])
+        if found["table"].get("currency") != data["currency"]:  # 가져온 금액은 가져올 때의 프로젝트 통화다(부록 I). 환산하지 않는다
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "currency_mismatch",
+                       f"가져온 파일의 통화({found['table'].get('currency')})가 이 플랜의 통화({data['currency']})와 다르다", [data["currency"]])
+            return
+        try:
+            row = observed(found["table"], channel, data["currency"], check.contracts, date_from=given["date_from"], date_to=given["date_to"])
+        except calc.CalcError as error:
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "calc_input", f"가져온 줄로 계산할 수 없다: {error}", [])
+            return
         value = None if row is None else row[key]
         if value is None or not numbers.same(value, given["value"]):
             check.fail(f"{base}/value", given["value"], "import_mismatch",
@@ -201,6 +223,10 @@ def _check_assumption(data: dict, check, channel: str, key: str, given: dict, ba
         if factor is None or not numbers.same(factor, given["value"]):
             check.fail(f"{base}/value", given["value"], "measured_mismatch",
                        "그 채널의 증분 분석 계산 기록에 있는 증분 계수와 다르다", [] if factor is None else _shown(factor))
+            return
+        problem = measurement_problem(record, check.evidence)
+        if problem:
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "snapshot_changed", problem, [], "evidence_rules")
     elif given["evidence_id"] is not None and (given["source"] != "benchmark" or check.evidence(given["evidence_id"]) is None):
         check.fail(f"{base}/evidence_id", given["evidence_id"], "evidence_missing",
                    "사용자 입력과 추정에는 증거가 붙지 않는다. 벤치마크의 증거는 있는 증거여야 한다", [])

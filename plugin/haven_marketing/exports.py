@@ -9,6 +9,7 @@ import errno
 import html
 import io
 
+from .calc import numbers
 from .calc.evidence import literal_text
 from .contracts import rules
 from .evidence import store as evidence
@@ -88,6 +89,8 @@ def _html_value(value: object) -> str:
         return f"<dl>{items}</dl>"
     if isinstance(value, list):
         return "<ul>" + "".join(f"<li>{_html_value(item)}</li>" for item in value) + "</ul>"
+    if isinstance(value, float):
+        return f"{numbers.dec(value):f}"  # 필드의 십진값 그대로(작은 비율을 지수 표기로 적지 않는다)
     return html.escape("" if value is None else str(value))
 
 
