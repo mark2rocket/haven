@@ -119,3 +119,11 @@ def test_rest_reports_one_sentence_verdict_instead_of_guessed_number_lists(api):
     (problem,) = wrong["violations"]
     assert (problem["field"], problem["kind"]) == ("/claim", "numeric_sentence_mismatch")
     assert "원문 문장" in problem["message"] and "추론" in problem["message"]
+
+
+def test_trust_ratios_round_the_way_the_calculators_do():
+    """신뢰 지표의 비율도 계산기의 수 규칙을 따른다(부록 L): 분수로 나누고 0 에서 먼 쪽으로 반올림한다. 배정밀도 나눗셈이 아니다."""
+    from haven_marketing.evidence import claims
+
+    assert claims.ratio(1, 32) == {"count": 1, "total": 32, "rate": 0.0313}  # 0.03125: 배정밀도 반올림은 0.0312 를 낸다
+    assert claims.ratio(2, 3)["rate"] == 0.6667 and claims.ratio(0, 0)["rate"] is None
