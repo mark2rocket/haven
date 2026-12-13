@@ -10,8 +10,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${1:?사용법: scripts/build-plugin.sh <출력 폴더>}"
 marker=".haven-plugin-build"
 
-# 이 스크립트가 만든 폴더만 다시 쓴다.
-if [ -e "$out" ] && [ ! -f "$out/$marker" ]; then
+# 이 스크립트가 만든 폴더만 다시 쓴다. 그 판정은 복사 스크립트의 것과 같다(표식이 링크면 남의 폴더다).
+if { [ -e "$out" ] || [ -L "$out" ]; } && ! "$root/scripts/hermes-plugin-copy.sh" --ours "$out"; then
     echo "build-plugin: 이 스크립트가 만든 폴더가 아니라 덮어쓰지 않는다: $out" >&2
     exit 1
 fi

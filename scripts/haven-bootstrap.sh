@@ -24,17 +24,10 @@ find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_D
 # 앱 묶음 안을 그대로 이으면 Python 이 묶음 안에 캐시를 써서 서명이 깨지고, 앱을 옮기면 연결이 끊긴다(docs/m0-findings.md §7).
 # 저장소에서 돌 때(개발·검증)는 저장소의 plugin/ 을 그대로 잇는다.
 source="$HAVEN_REPO_ROOT/plugin"
+# 그 자리에 Haven이 복사해 둔 것이 아닌 무엇이 있으면 복사 스크립트가 건드리지 않고 멈춘다(scripts/hermes-plugin-copy.sh).
 if [ -f "$source/.haven-plugin-build" ]; then
     target="$HAVEN_HOME/plugin"
-    if [ -e "$target" ] && [ ! -f "$target/.haven-plugin-build" ]; then
-        echo "haven: $target 은 Haven이 복사한 플러그인이 아니라 바꾸지 않는다" >&2
-        exit 1
-    fi
-    staging="$HAVEN_HOME/plugin.new"
-    rm -rf "${staging:?}"
-    cp -R "$source" "$staging"
-    rm -rf "${target:?}"
-    mv "$staging" "$target"
+    "$scripts/hermes-plugin-copy.sh" "$source" "$target"
     source="$target"
 fi
 link="$HERMES_HOME/plugins/haven-marketing"
