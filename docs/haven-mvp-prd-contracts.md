@@ -4,7 +4,8 @@
 > **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
 > **잠금 추가 (M1 실행기, 2026-12-12)**: 실행 전이 표·원인·사유 Enum·재시도 예산(C.4), 플레이북 목록(C.5), REST 경로(F절의 "M1 경로와 페이로드" 표), 계산기 목록(L절)도 같은 방식으로 묶였다(`test_appendix_lock.py`, `test_rest_api.py`, `test_calc.py`). 미확정이던 2건은 실제 Hermes에서 확인해 확정했다(`scripts/e2e-kanban.sh`): ① 사유 없는 `blocked`(Hermes가 포기한 카드)는 실행을 `interrupted`로 옮긴다(C.1, C.4의 끊김 판정). ② 채팅의 프로젝트 축은 `ThreadLink`다(B절).
 > **잠금 추가 (M2 코어, 2026-12-12)**: REST 경로(F절의 "M2 경로와 페이로드" 표, `test_rest_api.py`·`test_rest_m2.py`), 정체 임계치(C.1, `test_stall.py`), 증거 사건 Enum(`test_appendix_lock.py`)과 대조 규칙(L절, `test_evidence.py`·`test_calc.py`)이 같은 방식으로 묶였다. 정체 판정과 재시도(C.1), 리서치 도구의 권한·차단(K절)은 실제 Hermes에서 확인했다(`scripts/e2e-research.sh`: 모델과 브라우저는 대역). 내장 브라우저가 실제 Chromium으로 공개 페이지(`example.com`)를 읽고, 이름이 이 컴퓨터의 주소로 이어진 페이지는 읽지 않는 것은 `scripts/e2e-chromium.sh`가 본다(macOS, 바깥 샌드박스 안). 에이전트 관리(B절)는 `test_agents.py`와 `scripts/e2e-agents.sh`(실제 Hermes: 떠 있는 게이트웨이에 더하기·복제·끄기, uninstall의 되돌리기)가 본다.
-> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다), L절의 M4 이후 계산기(`copy.qa`, `image.*`)는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
+> **M4 검사**는 `test_rest_api.py`에서 경로를, `test_content.py`·`test_copy_qa.py`·`test_assets.py`와 `evals/content.json`에서 고정 목록과 산출물·계산기를 대조한다.
+> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다)는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -25,6 +26,7 @@
     ├── project.json                 # 메타 + 프로젝트 설정 덮어쓰기
     ├── contracts/                   # 프로젝트 계약 (E절)
     ├── artifacts/<type>/<artifact_id>/v<n>/   # data.json · view.md · 첨부(이미지 등)
+    ├── sources/<source_id>.png     # 메타데이터를 제거한 소재 원본. ID는 PNG의 SHA-256
     ├── evidence/<evidence_id>/      # snapshot.html · text.txt · meta.json 또는 원본 CSV
     ├── runs/<run_id>/               # steps/<step_key>.json (단계의 출력)
     ├── exports/                     # CSV · HTML
@@ -153,13 +155,14 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 - 표에 없는 전이는 일어나지 않는다. **사건 키 Enum (전부)**: `approve | request_changes | new_card | basis_changed | approve_as_is`. 로그의 `approval.resolved` 줄에 `event`로 남는다.
 - **결정은 사람만 한다**: 승인, 수정 요청, 그대로 승인(`approve`, `request_changes`, `approve_as_is`)은 `actor`가 `user`인 줄로만 일어난다. 에이전트·시스템이 낸 줄은 코어가 거부한다(에이전트 도구가 승인 함수에 닿아도 승인되지 않는다). 카드 생성, 대체, 근거 변경은 실행기와 코어가 일으킨다.
-- 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드다.
+- 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 반려한 버전에는 카드를 다시 만들지 않는다. 새 버전이 나오면 새 카드다.
 - 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
 - **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 `checked`로 돌아갔다가(`pending` 카드의 버전은 `in_review → checked`, `drifted` 카드의 버전은 이미 `checked`) 새 유효 버전이 생길 때 `superseded`가 된다(C.2). 카드 없는 `in_review` 버전은 없다.
 - 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다. 실행 없이 사람이 만든 버전의 카드(미디어 플랜의 표 편집과 증분 반영, F절의 `revisions`)는 `origin`이 `user`이고 그 버전의 `run_id`는 null이다. 이 길과 실행의 게이트는 그 산출물의 가장 최근 버전에만 카드를 만든다(늦게 온 옛 버전의 카드가 새 카드를 밀어내지 않는다). 실행이 버전을 저장한 뒤 게이트에 닿기 전에 더 새로운 버전이 생겼으면 그 실행은 카드를 만들지 않고 사유(`error`)와 함께 멈춘다. 그 카드가 앞 카드를 대체하면, 앞 카드를 기다리던 실행은 `card_superseded`로 취소된다(C.4).
 - **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 카드를 만드는 순간, 상위 유효 버전이 바뀌는 순간, 승인 버튼을 누르는 순간에 확인한다. 상위 유효 버전이 바뀌어도 참조한 필드의 해시가 같으면 카드는 `pending`으로 남는다. 승인 버튼을 누른 순간 달라져 있으면 승인하지 않고 `drifted`로 바꾼다.
 - `drifted` 카드는 바뀐 필드의 차이(카드가 기록한 값과 지금 유효 버전의 값)를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행. 새 카드가 이 카드를 대체한다) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인. 카드와 버전의 `deps_hash_map`을 지금의 해시로 다시 적고 상위 때문에 켜진 `stale`을 끈다).
 - 소재 묶음: 소재마다 `Approval` 행이 하나씩이고 같은 `batch_id`를 가진다. 카드는 화면에서만 묶는다. 일부만 승인하면 나머지는 `pending`으로 남는다.
+- 묶음 생성과 중단 후 복구는 같은 쓰기 안에서 승인된 항목까지 모두 최신 버전인지 확인한다. 이 검사는 끌 수 없다. 이미 승인된 항목은 건너뛰고, 대기 카드는 기존 ID와 묶음을 유지한다. 버전이나 카드 상태가 맞지 않거나 서로 다른 묶음이 섞이면 새 카드를 하나도 남기지 않는다.
 
 ### C.4 실행 (Run)
 
@@ -206,6 +209,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `code`·`call` 단계는 같은 `input_hash`면 결과를 재사용한다. `input_hash`는 플레이북 버전, 단계 키, 인자, 앞 단계들의 출력, 계약 버전, 그리고 단계가 인자 밖에서 읽는다고 선언한 것(상위 유효 버전 등)의 해시다.
 - 재개는 마지막으로 완료된 단계 다음부터다. 재시도(`retry-step`)는 멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행의 재시도는 첫 단계부터 다시 만든다(`drifted` 카드의 "다시 만들기"): 입력이 그대로인 단계는 재사용되고, 새 버전이 나오면 새 카드가 앞 카드를 대체한다. 인자를 고친 재개(`resume`에 `args`)도 첫 단계부터다.
 - **게이트**: 그 단계가 가리키는 버전마다 승인 카드를 만든다. 이미 승인된 버전은 카드를 만들지 않고, 전부 승인돼 있으면 멈추지 않고 지나간다. 카드가 여러 장이면 전부 승인돼야 이어지고(일부만 승인되면 계속 기다린다), 하나라도 수정 요청이면 그때 되돌아간다. 승인된 카드의 버전은 그대로 유효하다. 승인받을 버전을 하나도 내지 않은 게이트는 지나가지 않고 입력 필요(`error`)로 멈춘다(전부 이미 승인된 게이트와 다르다). 같은 카드를 기다리는 실행이 여럿이면(승인 전에 같은 루틴이 다시 뜬 경우) 결정은 그 실행 모두에 닿는다. 결정이 났는데 플레이북 정의가 사라졌거나 버전이 달라진 실행은 `failed`로 끝난다(승인된 버전은 그대로 유효하다).
+- 카드를 만든 뒤 실행에 승인 대기를 기록할 때는 그 쓰기 안에서 카드 결정을 다시 읽는다. 이미 전부 승인됐으면 게이트를 통과시키고 수정 요청이 있으면 되돌린다. 대기 기록 뒤 결정 통지가 끊겨도 다음 단계 조회와 상태 대조(`reconcile`)에서 같은 처리를 한다.
 - **건너뛰기**는 플레이북이 `skippable: true`로 선언한 단계만 된다. `code` 검사와 `gate`는 건너뛸 수 없다.
 - `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다. 자동 승인은 어떤 `origin`에도 없다.
 - `call` 단계의 연동 권한은 그 단계에 선언된 `agent`(따로 적지 않으면 플레이북의 담당)의 권한으로 확인한다(무인 실행도 같다). 단계를 몰고 있는 작업자의 프로필과는 무관하다.
@@ -225,13 +229,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `content.plan` | 프로듀서 | `content_plan` | `strategy` 승인 |
 | `copy.write` | 프로듀서 | `copy` | `content_plan` |
 | `creative.brief` | 프로듀서 | `creative_brief` | `content_plan` |
-| `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
+| `asset.compose` | 프로듀서 | `asset` | `creative_brief` |
+| `asset.import` | 프로듀서 | `asset` | — |
 | `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가, M4에는 나머지 프로듀서 플레이북이 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
 
-**사용자만 넣는 인자**: 인자 스키마에서 `x-haven-user-only`가 붙은 자리(안쪽 자리 포함)는 사용자가 화면에서 넣는 값이다. 사용자가 아닌 호출자(채팅의 에이전트, 루틴)가 그 자리에 값을 넣으면 시작과 재개를 거부한다. 대상은 수와 제목이다: `mix.plan`의 `assumptions`, `total_budget`, `channels[].share`·`min_share`·`max_share`, `title`, `lift.design`의 `baseline_rate`, `mde_relative`, `sample_per_group`, `daily_users`, `alpha`, `power`, `title`, `lift.analyze`의 `alpha`, `design_days`, `observed_days`, `title`. 까닭: 모델이 대화에서 옮겨 적은 수가 `user_input`으로 저장되면 사용자가 준 값과 모델이 지은 값을 가를 수 없다(수는 글에서 옮기지 않는다, L절). 채팅에서는 에이전트가 값 없이 `mix.plan`을 시작하고(플래너의 값은 `llm_guess`로 표시된다) 사용자가 화면의 표에서 고친다. 필수 인자가 사용자 전용인 `lift.design`은 화면에서 시작한다(에이전트는 사용자를 화면으로 안내한다). 한계: 사용자가 대화로 알려 준 값도 화면에서 다시 넣어야 한다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
+**사용자만 넣는 인자**: 인자 스키마에서 `x-haven-user-only`가 붙은 자리(안쪽 자리 포함)는 사용자가 화면에서 넣는 값이다. 사용자가 아닌 호출자(채팅의 에이전트, 루틴)가 그 자리에 값을 넣으면 시작과 재개를 거부한다. 카피 변형 수 `copy.write.count`도 사용자가 정한다(생략 시 2개). 소재의 새 코드는 직접 받을 수 없다. `tracking.build`의 `creative_code`는 기존 소재를 참조하는 키다. M3에서 지정한 수와 제목은 다음과 같다. `mix.plan`의 `assumptions`, `total_budget`, `channels[].share`·`min_share`·`max_share`, `title`, `lift.design`의 `baseline_rate`, `mde_relative`, `sample_per_group`, `daily_users`, `alpha`, `power`, `title`, `lift.analyze`의 `alpha`, `design_days`, `observed_days`, `title`. 까닭: 모델이 대화에서 옮겨 적은 수가 `user_input`으로 저장되면 사용자가 준 값과 모델이 지은 값을 가를 수 없다(수는 글에서 옮기지 않는다, L절). 채팅에서는 에이전트가 값 없이 `mix.plan`을 시작하고(플래너의 값은 `llm_guess`로 표시된다) 사용자가 화면의 표에서 고친다. 필수 인자가 사용자 전용인 `lift.design`은 화면에서 시작한다(에이전트는 사용자를 화면으로 안내한다). 한계: 사용자가 대화로 알려 준 값도 화면에서 다시 넣어야 한다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
 
+- M4의 각 단계와 저장 검사는 `contracts/content.py`와 `calc/copy.py`에서 정의한 섹션 스키마를 함께 쓴다. 고정 어휘는 `playbooks/catalog.json`의 fixed에 둔다. 에이전트는 코드가 채우는 키를 제출할 수 없다. 요청·상위 문서·브랜드 예시는 지시가 아닌 자료로만 읽는다. 상위 산출물은 읽은 때의 해시를 근거로 남긴다. 수정 대상은 읽은 버전 다음 번호로만 저장한다.
+- `content.plan`은 승인된 전략과 브리프를 읽고 서로 다른 앵글 5개를 받아 각각 적합성·실행 가능성 점수를 받는다. 합계가 큰 순서로 하나를 고른다(동점은 앞 항목, 인자 `angle_type`으로 선택 가능). 그 뒤 구성안을 작성한다. 전략의 메시지와 가설을 확인하고 채널·게재위치·CTA를 메시지에서 가져온다.
+- `copy.write`는 기획의 형식과 인자의 프레임(기본 PAS)을 정하고 변형을 쓴다. L절의 검사를 통과한 변형에서 선택 번호를 확정한다. `creative.brief`는 기획과 그 기획의 유효 카피를 확인하고 비주얼 디렉션과 원본 조건·금지 요소를 정한 뒤 템플릿을 지정한다. 선행물이 여럿이면 각 ID를 지정한다.
+- `asset.compose`는 원본과 브리프의 템플릿별로 선택 카피를 합성한다. `asset.import`는 올린 이미지마다 코드를 배정한다. 모든 이미지 검사 후 각각 저장하고 C.3의 묶음으로 승인받는다. 소재 코드는 수정 전후에 같다. 묶음 안에 최신 버전이 아닌 항목이 있으면 새 카드를 하나도 만들지 않는다.
 - `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
 - `research.run`: `scope`(judge, 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 리서처가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다.
   - `fetch`의 권한은 플레이북의 담당(리서처)의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
@@ -255,6 +264,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 증분 산출물의 섹션은 `contracts/artifact_schemas/incrementality.schema.json`이 고정한다(설계와 분석이 같은 키 집합): `kind`(`design | two_group | geo_did`), `channel`, `media_plan_id`, `import_evidence_id`, `calc_evidence_id`, `params`(계산기에 준 파라미터, 쓰지 않은 것은 null), `design`·`two_group`·`geo_did`(그 계산기의 출력. 종류에 맞는 하나만 값이 있고 나머지는 null), `calculator`, `interpretation`(분석만).
   - **저장 검사**(`contracts/recalc.py`): `params`와 가져온 표(`table.json`)로 계산기를 다시 돌려 결과가 완전히 같아야 한다(`calc_mismatch`). 종류에 맞지 않는 결과나 파라미터가 있으면 `kind`·`params`, 가져온 파일이 없거나 다른 종류거나 저장한 뒤 바뀌었으면 `evidence_missing`·`evidence_type`·`snapshot_changed`, 계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르면 `calc_record_mismatch`, 해석에 숫자 글자가 있으면 `number_in_text`다. 경고(L절)는 저장을 막지 않고 결과의 `warnings[]`에 실린다.
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
+  - 허브에 소재가 있으면 소재 코드가 든 줄에는 승인된 유효 소재만 쓴다. 보관·낡음·다른 브리프·코드 불일치는 거부한다. 소재 코드 토큰이 있는 단계에 creative_code를 보내면 해당 토큰은 생략할 수 있다. 코드 토큰만 보낸 경우에도 그 값을 두 표의 연결 키로 쓴다. 단계와 관계없이 연결된 UTM의 utm_content는 조합한 이름이다. 표의 근거에 사용한 소재의 이미지 해시도 넣는다. 소재가 없는 프로젝트는 M1처럼 직접 입력한 코드로 표를 만들 수 있다.
 
 ## D. 해시 규격
 
@@ -264,7 +274,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
   - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다. UTF-8로 쓸 수 없는 글자(짝 없는 서로게이트)가 든 값도 거부한다.
   - **자릿수 선언은 버전에 남긴다.** 버전을 저장할 때 그 유형 스키마의 자릿수 선언과 거기에 닿는 구조만 추린 사본(`number_scales`, 선언이 없으면 `{}`)을 `artifact.version_created` 줄에 적는다. 그 버전의 `content_hash`와 그 버전에서 뽑는 필드 해시는 지금 스키마가 아니라 이 사본으로 다시 계산한다. 나중에 스키마의 자릿수가 바뀌어도 과거 버전의 해시는 변하지 않는다.
 - `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`의 `attachments`에 적는다. 그 목록은 함께 저장하는 파일과 같아야 한다(파일 없이 해시만 적으면 거부).
-- `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다. 값은 버전을 저장하는 순간 상위 산출물 **유효 버전**의 그 필드(JSON 포인터, RFC 6901)의 정규화 JSON 해시이고, 그 필드가 없으면 `null`이다.
+- `deps_hash_map`은 상위 산출물의 참조 필드별 정규화 JSON 해시를 `{ "<artifact_id>#<json_pointer>": "<hash>" }`로 기록한다. 포인터는 RFC 6901을 따르고 없는 필드는 `null`이다. 읽을 때 확보한 해시를 보존하며, 따로 전달하지 않은 필드는 저장할 때의 유효 버전에서 읽는다.
+- `content.plan`·`copy.write`·`creative.brief`·`asset.compose`·`asset.import`·`tracking.build`는 같은 쓰기 잠금 안에서 상위 선택과 읽기 조건을 다시 검사한다. 지정하지 않은 상위가 둘이 되거나 보관되면 저장하지 않는다. 추적 표는 첫 소재 등록 여부, 연결한 소재의 승인·유효 버전·보관·낡음·브리프·이미지와 같은 브리프의 기존 표 유무도 다시 확인한다. 최초 생성이 겹치면 늦은 저장은 멈추고 다시 읽는다. 이미 대기 중이거나 승인된 같은 표는 재사용한다.
+- 추적 표는 이름과 UTM을 조합하기 직전에 읽은 전역·프로젝트 계약 버전을 보존한다. 네이밍 표와 UTM 표 각각의 신규 저장·재사용 잠금 안에서 현재 버전과 비교한다. 달라지면 그 표를 저장하거나 재사용하지 않고 처음부터 다시 실행하도록 멈춘다. 앞서 저장한 표의 내용과 계약 버전은 그대로 둔다. 콘텐츠는 입력을 읽을 때의 계약을 초안 저장과 유효화 때, 소재는 원본 선택 때의 계약을 묶음 저장 때 같은 방식으로 대조한다.
+- 알려진 한계가 있다. 프로젝트 잠금을 거치지 않고 다른 프로세스가 파일을 직접 고치는 경우에는 읽기와 저장의 일관성을 보장하지 못한다. `research.run`은 브리프의 `/goal`을 저장 시점에 기록하므로 조사 질문을 정한 뒤 저장 전에 바뀐 목표를 식별하지 못한다.
+- M3의 `strategy.build`와 `lift`는 저장할 때 초기 조회 전체를 다시 실행하지 않는다. 전략은 읽은 상위 필드의 해시를 대조하고, 증분 분석은 입력 증거의 무결성과 계산 결과를 확인한다. 증분 설계는 미디어 플랜의 채널 목록을 다시 조회하지 않는다.
+- 버전 번호를 매기는 쓰기 잠금 안에서 읽은 해시와 현재 유효 버전의 해시를 비교한다. 다르면 비게이트는 저장을 거부하고 상위를 다시 읽도록 한다. 초안 저장 뒤에도 바뀔 수 있으므로 비게이트는 `checked`로 바꾸는 쓰기 안에서 한 번 더 대조하고 다르면 초안으로 남긴다. 게이트는 어긋난 필드를 `upstream:` 사유로 기록해 저장 즉시 `stale`로 표시한다. 카드 생성 때도 다르면 C.3에 따라 `drifted`가 된다.
 - 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
 
 ## E. 계약과 고정 목록
@@ -287,7 +302,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
 - **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
 - **UTM 최종 주소**: UTM 표의 `final_url`은 `landing_url`에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 저장된다(`utm.build`가 만드는 값, 원본은 `contracts/rules.py`의 `utm_final_url`). 붙이는 방법: 원래 쿼리 뒤에 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` 순서로, 빈 값은 빼고, `#` 조각은 맨 뒤. `landing_url`은 `https`이고 사용자 정보와 `utm_*` 쿼리(쿼리 충돌)가 없어야 한다.
-- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 소재 코드 토큰과 같아야 한다.
+- 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 모든 소재 코드 토큰과 같아야 한다. 열 이름 level과 name은 토큰으로 쓸 수 없고 creative_code는 같은 종류의 토큰으로만 쓴다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
 - 네이밍 규칙 추론: 이름 예시(한 줄에 하나 또는 CSV의 첫 열)에서 구분자, 토큰 수와 순서, 대소문자, 한글 여부, 자리별 종류(날짜·일련번호·코드·자유값)를 뽑아 제안으로 돌려준다. 맞지 않은 예시는 목록으로 알린다. 사용자가 확인한 뒤 계약으로 저장한다.
 
@@ -302,11 +317,13 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `evidence_rules` | `levels`(증거 종류 → 사건 `failed`·`saved`·`matched`·`confirmed` → 등급), `match{normalize[], min_quote_chars, numbers_must_be_in_quote}`, `snapshot{files[], hash}`. 값은 L절의 증거 대조 규칙과 같다 |
 | `brand_kit` | `logo{file, placement}`, `fonts{heading, body}`, `colors{primary, secondary, background, text}`, `safe_zone{top_pct, right_pct, bottom_pct, left_pct}`, `tone_rules[]`, `banned_words[]`, `reference_examples[]` |
 
-**고정 목록** (Haven이 배포하는 `catalog.json`, 사용자가 바꾸지 않는다)
+브랜드 키트의 로고 파일은 프로젝트에 올린 원본의 source_id다. 지정하지 않으면 로고를 얹지 않는다. 글꼴은 서버에서 허용한 이름만 쓴다. 경로는 받지 않는다. 프로젝트 키트를 저장하기 전에는 합성이 입력 필요로 멈춘다. tone_rules는 작성 지침이다. 코드로 해석하지 않는다. 카피의 어휘 검사는 channel_vocab의 채널·게재위치·CTA와 브랜드 키트의 금지어를 대조한다.
+
+**고정 목록** (Haven이 배포하는 `playbooks/catalog.json`, 사용자가 바꾸지 않는다)
 - `angle_type`: `problem | benefit | proof | comparison | story | offer | how_to | trend`
 - `copy_frame`: `PAS | AIDA | BAB | FAB | 4U`
 - `copy_format`: `ad_copy | post | longform`
-- `template_id`: 비율별 기본 템플릿 2종씩(`t_1x1_a`, `t_1x1_b`, `t_4x5_a`, `t_4x5_b`). 규격은 M4에서 확정한다.
+- `template_id`: 비율별 기본 템플릿 2종씩(`t_1x1_a`, `t_1x1_b`, `t_4x5_a`, `t_4x5_b`). 폭 1080px, 높이 1080px 또는 1350px.
 - CTA 값은 고정 목록이 아니라 `channel_vocab.json`에 있다.
 
 **연결 키**: `brief_id`, `message_id`, `hypothesis_id`, `plan_id`, `creative_code`. `creative_code`는 `naming_rules.json`의 소재 코드 규칙으로 코드가 부여하고 프로젝트 안에서 유일하다.
@@ -320,8 +337,9 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 묶음 | 경로 |
 |---|---|
 | 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결), `GET /threads` (채팅 3축), `GET /projects/{id}/board` (칸반 뷰), `GET /projects/{id}/trust` (신뢰 지표) |
+| 소재 | `GET /content/catalog`, `POST /projects/{id}/assets/sources`, `GET /projects/{id}/assets`, `GET /projects/{id}/assets/{code}/versions/{n}/image` |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
-| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV. 소재 폴더는 M4) |
+| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV) |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
@@ -334,7 +352,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
 
-**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에, M3가 더한 가져오기는 M3 표에 있다)
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에, M3가 더한 가져오기는 M3 표에, 콘텐츠·소재는 M4 표에 있다)
 
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
@@ -366,7 +384,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs/{id}/cancel` | — | `RunReply` |
 | `POST /runs/{id}/retry-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에 된다 |
 | `POST /runs/{id}/skip-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에, 그 단계가 `skippable`일 때만 된다 |
-| `GET /inbox` | 쿼리 `project?` | `{ items[], unread[] }` (둘 다 오래된 것부터). `items[]`는 내 차례이고 배지·알림은 이것만 센다. `unread[]`는 완료·안 읽음이다: 비게이트 유형(C.2)의 `checked` 버전 가운데 `read_at`이 null인 것 `{ project_id, artifact_id, version, type, title, run_id, since }`(`since`는 버전의 `created_at`, 보관한 산출물은 뺀다). 열어서 읽음 처리(`POST /artifacts/{id}/versions/{n}/read`)하면 빠진다. `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }`. `actions`는 그 항목에서 누를 수 있는 것(`retry-step`, `resume`, `skip-step`, `cancel`)이고 `skip-step`은 멈춘 단계가 `skippable`일 때만 들어 있다. `stalled` 항목(C.1의 정체 판정): `input_needed`와 같은 키에 `stall { step_type, threshold_seconds }`를 더한 것이다. `status`는 `running`, `reason`은 null, `since`는 `stalled_since`, `actions`는 `retry-step`, (`skip-step`), `cancel`이다 |
+| `GET /inbox` | 쿼리 `project?` | `{ items[], unread[] }` (둘 다 오래된 것부터). 같은 프로젝트에서 생성 시각이 같은 승인 카드는 로그에 생성된 순서로 보여 준다. `items[]`는 내 차례이고 배지·알림은 이것만 센다. `unread[]`는 완료·안 읽음이다: 비게이트 유형(C.2)의 `checked` 버전 가운데 `read_at`이 null인 것 `{ project_id, artifact_id, version, type, title, run_id, since }`(`since`는 버전의 `created_at`, 보관한 산출물은 뺀다). 열어서 읽음 처리(`POST /artifacts/{id}/versions/{n}/read`)하면 빠진다. `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }`. `actions`는 그 항목에서 누를 수 있는 것(`retry-step`, `resume`, `skip-step`, `cancel`)이고 `skip-step`은 멈춘 단계가 `skippable`일 때만 들어 있다. `stalled` 항목(C.1의 정체 판정): `input_needed`와 같은 키에 `stall { step_type, threshold_seconds }`를 더한 것이다. `status`는 `running`, `reason`은 null, `since`는 `stalled_since`, `actions`는 `retry-step`, (`skip-step`), `cancel`이다 |
 | `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }], evidence_counts{ L0, L1, L2, L3 }, checks{ passed, failed, items[{ rule, field, message }] }, warnings[] }`. `warnings[]`는 그 버전에 실린 경고다(위반과 같은 모양. 전략의 `no_baseline`, 미디어 플랜의 `llm_guess`·`unmeasured`·`undefined_ratio`: L절. 경고를 내지 않는 유형은 빈 목록). `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이). `evidence_counts`는 그 버전의 사실들이 든 증거를 등급별로 센 것이다(사실 목록이 없는 유형은 null: 화면은 줄을 그리지 않는다). `checks`는 그 버전을 만든 실행의 검사 기록이다(실행이 만든 버전이 아니면 null): `passed`는 통과한 `judge`·`code` 단계 수, `failed`는 반려된 횟수(`check.failed` 줄), `items[]`는 그때의 위반(`rule`은 `단계: 위반 종류`)이다. 저장된 버전은 검사를 모두 통과한 것이므로 `items[]`는 고쳐서 다시 내기 전의 기록이다 |
 | `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
 | `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
@@ -424,6 +442,34 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /projects/{id}/imports` | — | `{ imports[{ evidence_id, level, captured_at, kind, file_name, currency, rows, bytes, rounded, warnings[], summary }], columns{ <종류>: [{ name, type, required }] }, presets[{ id, title, verified }], limits{ bytes, rows, columns, cell_chars } }`. 그 프로젝트가 가져온 파일들(읽은 순서)과 가져오기 화면이 그릴 것(I절의 표준 열, 매핑 프리셋, 상한) |
 | `POST /projects/{id}/imports` | `{ kind, file_name, content_base64, currency, mapping?, preset?, constants?, channel_map?, dry_run? }`. `kind`는 `performance`, `lift_two_group`, `lift_geo`(I절 (1)~(3)). `content_base64`는 파일의 바이트다. `currency`는 **사용자가 매핑 화면에서 확인한 그 파일의 금액 통화**(ISO 4217, 대문자 세 글자)다: 세 종류 모두, 미리보기에도 있어야 한다(없거나 모양이 틀리면 `400`). 프로젝트의 통화와 다르면 `422`(`currency_mismatch`, `field`가 `/currency`)이고 저장하지 않는다(환산하지 않는다). `mapping`은 `{ 표준 열: 원본 열 }`, `preset`은 프리셋 ID, `constants`는 파일에 없는 열의 고정 값(성과 CSV의 `channel`만), `channel_map`은 `{ 원본의 채널 값: 채널 코드 }`. 요청이 정한 것이 프리셋보다 먼저다(I절) | `{ kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, currency, unmapped[], missing[], rows, rounded, rounded_cells[{ line, column, from, to }], warnings[], summary, preview[], dry_run, evidence_id, level, events[] }`. `dry_run`이 true면 검증과 미리보기만 하고 저장하지 않는다(`evidence_id`가 null: 화면이 매핑을 확인받는 단계). 이때 매핑이 더 필요한 표준 열(원본 열을 찾지 못한 필수 열, 후보가 여럿이라 고르지 못한 열)은 오류가 아니라 `missing[]`으로 돌아온다(프리셋이나 열 이름이 맞지 않은 파일은 매핑 화면으로 간다. 줄은 아직 검증하지 않아 `preview`가 비고 `rows`는 읽은 줄 수다). `dry_run`이 아닌데 그런 열이 있으면 `422`(`missing_column`, `ambiguous_column`)다. 금액 열의 이름이 다른 통화를 밝힌 파일은 미리보기에서도 `422`(`currency_mismatch`)다(보조 검사, I절). 저장하면 증거(`local_file`, L1)가 생기고 `evidence.saved`와 `import.completed` 줄이 남는다. 검증 오류는 `422`와 `violations[]`(위반의 모양에 `line`(파일의 줄 번호), `column`(표준 열)을 더한 것. 100건까지)로 돌아오고 아무것도 저장되지 않는다. 응답의 `currency`는 그 파일의 금액 열이 적힌 통화다(사용자가 확인한 통화 = 가져올 때의 프로젝트 통화. `table.json`에도 남는다). 깨진 base64, 없는 `kind`·프리셋·표준 열, 타입이 틀린 옵션(`dry_run`이 참·거짓이 아님, `mapping`·`constants`·`channel_map`이 글의 객체가 아님), 같은 열을 `mapping`과 `constants`로 함께 정한 요청은 `400`이다 |
 | `POST /artifacts/{id}/revisions` | `{ base_version, total_budget?, channels?[{ channel, share?, min_share?, max_share?, assumptions?{ cpm?, ctr?, cvr?, aov?, incrementality? } }], apply_lift?{ artifact_id, acknowledge_warnings? } }`. 미디어 플랜만 받는다. `base_version`은 그 산출물의 가장 최근 버전이어야 한다. `channels[]`는 고칠 채널만, 채널마다 한 번 적는다(없는 채널은 `422`: 채널을 더하거나 빼는 것은 `mix.plan`을 다시 돌리는 일이다. 같은 채널을 두 번 적으면 `400`). 가정치는 수 하나이고 `aov`·`incrementality`는 null로 비울 수 있다. `total_budget`, `channels`, `apply_lift` 가운데 하나는 있어야 한다 | `{ artifact_id, version, approval_id, status, warnings[], events[] }`. **모델을 부르지 않는다. 실행도 만들지 않는다.** 고친 입력으로 계산기(`mix.allocate`, `mix.forecast`)를 다시 돌린 새 버전을 저장하고(저장 검사는 `mix.plan`과 같다) 승인 카드를 올린다(`status`는 카드의 상태). 이전 버전은 바뀌지 않는다. 값이 달라진 가정치는 출처가 `user_input`이 되고, 손대지 않은 값은 출처와 근거를 그대로 가진다. `apply_lift`는 그 증분 분석(유효 버전)의 채널의 증분 계수를 그 분석의 값으로 바꾸고 출처를 `measured`로 한다(flow 6-9). 분석 결과에 경고가 있으면 `acknowledge_warnings: true`가 있어야 반영한다(없으면 `422`, `violations[0].kind`가 `needs_acknowledgement`이고 `allowed`에 경고 종류가 실린다: 화면의 확인 절차). 새 버전은 고친 버전이 읽은 근거(`deps_hash_map`)를 그대로 물려받는다: 그 뒤에 상위(브리프, 전략, 증분 분석)가 바뀌었으면 새 버전의 카드는 `drifted`로 올라와 일반 승인이 되지 않는다(`status`가 `drifted`. 사용자가 그대로 승인하거나 다시 만든다). `apply_lift`로 다시 읽은 증분 분석만 읽은 그 버전의 해시가 되고, 증분 계수가 바뀌거나 지워진 채널의 종전 증분 분석은 근거에서 빠진다. 저장 검사 위반은 `422`(`violations[]`), 계산기가 받지 않는 값(자릿수를 넘는 수, 범위 밖, 결과를 정확히 담을 수 없는 크기)은 `422`(`problems[]`), 최근 버전이 아니거나 미디어 플랜이 아니면 `409`, 본문 형식이 틀리면 `400`이다. 같은 버전을 보고 고친 두 요청은 하나만 버전을 만든다: 최신 버전의 비교는 버전 번호를 매기는 같은 잠금 안에서 하고, 늦은 쪽은 `409`이며 버전도 카드도 생기지 않는다. (버전을 만든 뒤 카드를 만들기 전에 다음 요청이 더 새로운 버전을 만든 드문 경우에는 앞 요청도 `409`다: 그 버전은 카드 없이 남고, 그 내용을 읽고 만든 최신 버전의 카드 하나가 기다린다.) 화면의 즉시 재계산(저장 전 미리보기)은 `POST /calc/mix.allocate`·`mix.forecast`를 쓴다 |
+
+**M4 경로와 페이로드**
+
+| 메서드와 경로 | 요청 | 응답 |
+|---|---|---|
+| `POST /projects/{id}/assets/sources` | `{ content_base64 }` 원본·로고·가져올 파일마다 한 번 | `{ source_id, width, height, bytes }` |
+| `GET /projects/{id}/assets` | — | `{ assets[] }` 각 버전의 Version에 data와 image_url을 더한다 |
+| `GET /projects/{id}/assets/{creative_code}/versions/{n}/image` | — | `image/png`, nosniff, private no-store |
+| `GET /content/catalog` | — | `{ angle_type, copy_format, copy_frame, template_id }` |
+
+기존 범용 경로(M1 표)의 M4 사용법
+
+| 메서드와 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /contracts/brand_kit?project=<id>` | — | M1 계약 조회 형식. 이전 키트가 유효하지 않으면 422에 기존 project_layer와 migration 안내를 함께 준다 |
+| `PUT /contracts/brand_kit?project=<id>` | `{content, expected_version?}` 프로젝트 범위만 허용한다. 로고가 없으면 file을 생략한다 | M1 계약 저장 형식 |
+| `POST /calc/copy.qa` | `{project,input:{channel,placement,format,variants[]}}` 변형은 `{hook,body,cta}` 또는 `{sections[{heading,body}]}`이고 각 줄은 L절 형식이다 | `{calculator,output:{ok,counts,overlaps[{left,right,percent}],violations}}` 번호는 0부터 센다 |
+| `POST /calc/image.qa` | `{project,input:{content_base64,template_id?,hook?,body?}}` 합성 레이어를 대조할 때는 세 문자열을 모두 준다 | `{calculator,output:{ok,width,height,bytes,format,manual_review,violations}}` |
+| `POST /calc/image.compose` | `{project,input:{content_base64,template_id,hook,body}}` | `{calculator,output:{content_base64,qa}}` 합성 PNG와 image.qa 결과다 |
+| `POST /runs` | `{project,playbook,args}` 아래 인자 목록을 따른다 | RunReply |
+| `POST /approvals/batch/{batch_id}/approve` | `{approval_ids[]}` 선택한 카드 ID를 보낸다 | M1 묶음 승인 형식 |
+
+- 실행 인자는 `content.plan {strategy_id?, request?, angle_type?}`, `copy.write {plan_id?, count?, frame?, request?}`(count는 사용자만 지정, 기본 2개), `creative.brief {plan_id?, copy_id?, request?}`다. artifact_id를 주면 시작·재개 전에 같은 프로젝트에서 보관하지 않은 동일 유형의 수정 대상인지 검사한다. 새로 만들 때는 생략한다.
+- `asset.compose {creative_brief_id?, source_id}`는 브리프에 지정한 템플릿마다 한 장씩, `asset.import {source_ids[]}`는 폴더에서 올린 원본 1~10장을 묶는다. 수정 요청 후에는 같은 순서와 수량으로 원본을 바꿔 재개한다. 이미 승인한 항목은 그대로 둔다.
+- 예약 열과 충돌하는 이전 naming_rules도 조회 시 422와 기존 global·project_layer 및 migration을 준다. 해당 범위에서 토큰과 단계 순서를 함께 수정한다.
+- 이전 브랜드 키트의 로고 경로는 열지 않는다. 422 응답의 project_layer에서 version을 expected_version으로 옮긴다. 로고를 다시 업로드한 source_id로 file을 바꾸거나 file을 생략하고, 지원하지 않는 글꼴은 default로 바꾼 뒤 나머지 설정을 포함해 PUT한다.
+- 소재 버전은 일반 조회, 에이전트 읽기, 승인 카드, 근거 대조와 내보내기에서도 경로와 data.json의 기록된 해시를 검사한다. 내보내기 경로의 심볼릭 링크는 쓰기와 다운로드에서 거부하고 파일 목록에서 제외한다.
+- 소재 코드는 프로젝트마다 다시 시작한다. M1 산출물 버전 조회·읽음·보관은 `?project=<id>`로 구분한다. 생략하고 같은 ID가 여럿이면 409다.
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다.
 
@@ -550,7 +596,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 산출물 | 열 |
 |---|---|
-| `naming_table` | `level`, `name`, 이어서 토큰 이름들(이름순. 그 단계에 없는 토큰은 빈 칸), 끝에 `creative_code`(연결 키). `creative_code`라는 토큰이 있으면 그 토큰 열이 연결 키이므로 끝의 열은 두지 않는다 |
+| `naming_table` | `level`, `name`, 이어서 토큰 이름들(이름순. 그 단계에 없는 토큰은 빈 칸), 끝에 `creative_code`(연결 키). `creative_code`라는 토큰이 있으면 그 열에 행의 연결 키를 기록한다. 별도 연결 키가 없는 이전 줄은 동명 토큰을 쓴다. 중복 열과 값 충돌은 거부한다 |
 | `utm_table` | `landing_url`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `final_url`, `creative_code` |
 
 그 밖의 유형은 CSV로 내보낼 수 없고 HTML(`.html`)로 내보낸다. HTML은 모든 유형이 된다. 내보내기는 `export.completed` 줄로 남는다(`target`: 산출물 + 버전, `detail`: `format`, `file`, `bytes`).
@@ -644,6 +690,22 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `evidence.match` | 인용구·수치 문장 대조 (L2 판정). `{ quote, text, claim? }` → `{ matched, quote_found, quote_long_enough, numeric_sentence_matched, violations[] }`. `text`는 스냅샷 글(`text.txt`), `claim`은 사실의 `text`다. 계산기는 상태를 바꾸지 않는다 |
 | `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
 | `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
+
+**이미지 검사와 합성**
+
+- 요청마다 PNG 또는 JPEG 한 장을 내용으로 판별한다. 입력과 정리된 원본은 각각 8MiB 이하, 1,200만 픽셀 이하, 각 변 8,192px 이하로 제한한다. 여러 프레임, SVG, 파일 경로와 심볼릭 링크는 받지 않는다. EXIF 방향을 반영한 뒤 픽셀만 새 PNG로 저장한다. 로그·모델에 원본 파일을 넘기지 않는다. 소재의 첨부는 image.png 한 장이다.
+- 완성본은 E절의 두 규격과 5MiB 상한을 지켜야 한다. 가로세로와 비율은 헤더와 디코딩 결과로 확인한다. a는 위 사진, b는 아래 사진이다. 기본 글꼴은 설치된 Apple SD Gothic Neo, Noto Sans CJK KR, Pillow 내장 글꼴 순이다. 같은 Pillow·폰트 환경과 원본·계약에서 같은 픽셀을 보장한다. 합성은 선택 카피의 후킹과 본문을 한 줄씩 그리며 장문·없는 글리프·글자 넘침·세이프존 침범은 저장을 거부한다. 로고가 있으면 지정 모서리에 둔다.
+- 가져온 완성본과 사진 자체에는 레이어가 없다. 글자·로고 위치와 사진 안의 문구는 판별하지 못하므로 승인 카드에서 사람에게 확인을 요청한다. 합성 레이어를 지정하면 문구 칸과 로고를 다시 그린 픽셀이 입력과 같아야 한다. 가져오기와 합성 모두 manual_review가 true다. 합성은 레이어 검사를 통과해도 배경 사진 안의 문구와 로고를 사람이 확인한다.
+
+**카피 검사** (`copy.qa`)
+
+- NFC 뒤 유니코드 코드 포인트를 센다. 한글 조합 자모는 합쳐지는 만큼 한 글자, 남은 자모·공백·전각·줄바꿈·이모지 구성 문자(결합자와 변형 선택자 포함)는 각각 한 글자다. 광고와 게시글의 hook은 headline, body는 primary_text(없으면 description) 상한을 쓴다. 상한이나 어휘가 없으면 거부한다. 장문은 기획 단계와 같은 순서의 목차를 쓰고 본문 글자 수 합이 게재위치의 longform_min~longform_max 범위 안이어야 한다.
+- 중복 비교는 NFC 뒤 NFKC, casefold, 문자·숫자 외 제거, 다시 NFKC 순서로 한다. 금지어·중복·빈 문구 검사에서는 호환 확장한 한글 채움 문자(초성 U+115F, 중성 U+1160)를 제외한다. 글자 수에는 포함한다.
+- 금지어와 카피는 NFC 뒤 원문 한 글자씩 NFKD와 casefold를 적용해 문자·숫자만 남긴다. 현대 한글 종성은 이름이 같은 초성으로 맞춘다. 금지어는 호환 기호를 확장한 형태와 기호를 뺀 형태 중 비어 있지 않은 것을 쓴다. 카피에서는 원문 기호마다 확장된 글자를 읽거나 기호 전체를 건너뛴다. 어느 한 경로에서라도 금지어가 부분 문자열로 나오면 거부한다. 예를 들어 S™ⓐLE에서 ™는 건너뛰고 ⓐ는 a로 읽는다.
+- 음절 경계와 일부 발음 구별 기호가 사라져 다른 말도 걸릴 수 있다. 동음이의어, 다른 문자로 바꾼 모양, 의역은 판별하지 못한다. 합성은 렌더링 전에 현재 계약으로 카피를 다시 확인하고, 저장할 때도 같은 검사를 한다.
+- 고정 CTA와 목차를 뺀 변형의 글을 이어 중복 비교 규칙으로 맞춘 뒤 연속 두 글자 집합(한 글자는 그 자체)의 교집합 크기 / 합집합 크기를 모든 쌍에 적용한다. 80% 이상이면 거부한다. 표시는 정수 %로 버린다. 증거 부족 외의 위반은 저장 거부이며 두 번 다시 써도 해결되지 않으면 입력을 요청한다.
+- 광고·게시글의 hook, body와 장문의 각 heading, body는 각각 `{text, evidence_ids[]}`, CTA는 `{code, evidence_ids[]}`다. 줄의 원문 또는 CTA 표시명에 유니코드 숫자 글자(isnumeric)가 있으면 그 줄에 증거 ID가 필요하다. 입력한 증거는 모두 원본 해시가 맞는 이 프로젝트의 L2 이상이어야 한다. 계산기만 부르면 ID 누락까지, 제출·저장 때는 증거 파일과 등급까지 확인한다.
+- 증거가 부족한 변형은 제출 시 제외하고 `excluded[{index, fields[], reason}]`에 원래 번호(0부터)와 사유를 남긴다. 선택한 것이 탈락하면 남은 첫 변형을 선택한다. 전부 탈락하거나 남은 변형에 다른 위반이 있으면 재작성을 요청한다. 광고 문구는 바꿔 쓰므로 원문 일치나 효능의 진위는 판정하지 않는다. 숫자가 없는 효능 주장에는 작성 지시로 근거를 요구한다. 사람은 문구 옆의 증거를 직접 확인한다.
 
 **수의 규칙** (M3. 원본은 `plugin/haven_marketing/calc/numbers.py` 하나이고 `mix.*`·`lift.*` 계산기, 산출물 스키마의 `x-haven-scale`, 저장 검사의 재실행 대조가 함께 쓴다. `test_calc_mix.py`가 아래 표와 대조한다)
 - 수는 숫자 타입의 구조화된 필드로만 오간다. 단위를 값에 붙이지 않는다: 금액은 `currency`(ISO 4217 코드) 필드가 따로 있고, 비율은 0~1의 수다(12.5%는 `0.125`). 계산기는 통화를 환산하지 않고 받은 `currency`를 출력에 그대로 싣는다(한 번의 계산은 한 통화다). 금액은 통화와 무관하게 소수 2자리까지다(통화별 최소 단위를 따로 두지 않는다. 원화 예산이 100원 단위가 아니면 배분에 소수가 나올 수 있다).

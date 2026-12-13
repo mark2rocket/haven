@@ -365,3 +365,26 @@ def api(module):
             return call
 
     return Client()
+
+
+def before_save_write(monkeypatch, change, *, number=1):
+    """실행의 save 단계가 쓰기 잠금을 얻기 직전에 다른 정상 요청을 완료시킨다."""
+    from haven_marketing.runner import engine
+    from haven_marketing.state.workspace import Workspace
+
+    write = Workspace.write
+
+    def interleave(workspace, ctx, **options):
+        nonlocal number
+        for run in engine.list_runs(workspace.project, active_only=True):
+            if run["id"] != ctx.run_id or run["current_step"] != "save":
+                continue
+            steps = engine.get(workspace.project, ctx.run_id)["steps"]
+            if any(s["step_key"] == "save" and s["status"] == "running" for s in steps):
+                number -= 1
+                if not number:
+                    monkeypatch.setattr(Workspace, "write", write)
+                    change()
+        return write(workspace, ctx, **options)
+
+    monkeypatch.setattr(Workspace, "write", interleave)

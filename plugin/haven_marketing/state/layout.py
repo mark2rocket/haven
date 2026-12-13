@@ -9,7 +9,7 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 
 def check_id(value: object, what: str) -> str:
-    if not isinstance(value, str) or not _ID.match(value):
+    if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ValueError(f"{what} 형식이 맞지 않는다: {value!r} (영문 소문자·숫자로 시작, 소문자·숫자·_·- 64자 이내)")
     return value
 
@@ -84,6 +84,10 @@ def artifact_dir(project_slug: str, artifact_type: str, artifact_id: str) -> Pat
 
 def version_dir(project_slug: str, artifact_type: str, artifact_id: str, version: int) -> Path:
     return artifact_dir(project_slug, artifact_type, artifact_id) / f"v{version}"
+
+
+def source_file(project_slug: str, source_id: str) -> Path:
+    return workspace_dir(project_slug) / "sources" / f"{source_id}.png"
 
 
 def evidence_dir(project_slug: str, evidence_id: str) -> Path:

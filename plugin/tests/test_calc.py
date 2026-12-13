@@ -20,7 +20,8 @@ def test_every_calculator_has_an_id_a_version_and_valid_schemas():
     documented = {name.strip("` ") for row in table_rows(section("## L. 계산기 카탈로그")) for name in row[0].split(",")}
     catalog = calc.catalog()
     assert [item["id"] for item in catalog] == ["naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match",
-                                                "mix.allocate", "mix.forecast", "mix.actuals", "lift.design", "lift.two_group", "lift.geo_did"]
+                                                "mix.allocate", "mix.forecast", "mix.actuals", "lift.design", "lift.two_group", "lift.geo_did",
+                                                "copy.qa", "image.compose", "image.qa"]
     assert {item["id"] for item in catalog} <= documented
     for item in catalog:
         assert item["version"] and item["title"]
@@ -104,8 +105,8 @@ def test_utm_lint_checks_encoding_vocabulary_required_values_conflicts_and_dupli
 
 
 def test_an_unknown_calculator_or_a_wrong_input_is_refused(acme):
-    with pytest.raises(calc.CalcError, match="없는 계산기: copy.qa"):
-        calc.run("copy.qa", {}, store.load("acme"))
+    with pytest.raises(calc.CalcError, match="없는 계산기: unknown.qa"):
+        calc.run("unknown.qa", {}, store.load("acme"))
     with pytest.raises(calc.CalcError) as refused:
         calc.run("utm.build", {"items": [{"landing_url": "https://a.example"}]}, store.load("acme"))
     assert any("utm_source" in problem for problem in refused.value.problems)

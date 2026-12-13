@@ -28,6 +28,7 @@ from haven_marketing.contracts import artifact_types, changes  # noqa: E402
 from haven_marketing.evidence import claims  # noqa: E402
 from haven_marketing.roster import load_roster  # noqa: E402
 from haven_marketing.rest import agents as rest_agents  # noqa: E402
+from haven_marketing.rest import assets as rest_assets  # noqa: E402
 from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
@@ -36,7 +37,7 @@ from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
-from haven_marketing.state.workspace import Ctx, Workspace  # noqa: E402
+from haven_marketing.state.workspace import Ctx, Workspace, guard_path  # noqa: E402
 
 USER = rest.USER
 
@@ -45,7 +46,7 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
-for _part in (rest_agents, rest_config, rest_connectors, rest_evidence, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
+for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 
@@ -159,11 +160,13 @@ def list_artifacts(project_id: str):
 
 
 @router.get("/artifacts/{artifact_id}/versions/{version}")
-def get_version(artifact_id: str, version: int):
-    project = projects.owner_of("artifact", artifact_id)
+def get_version(artifact_id: str, version: int, project: str | None = None):
+    project = projects.owner_of("artifact", artifact_id, project)
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
     view = layout.version_dir(project, found["type"], artifact_id, version) / "view.md"
+    if found["type"] == "asset":
+        guard_path(view)
     waiting = [card for card in cards.open_cards(workspace) if (card["artifact_id"], card["version"]) == (artifact_id, version)]
     return {**found, "project_id": project, "data": versions.read_data(workspace, artifact_id, version),
             "view_md": view.read_text(encoding="utf-8") if view.is_file() else None,
@@ -171,18 +174,18 @@ def get_version(artifact_id: str, version: int):
 
 
 @router.post("/artifacts/{artifact_id}/versions/{version}/read")
-def mark_read(artifact_id: str, version: int):
-    workspace = Workspace(projects.owner_of("artifact", artifact_id))
+def mark_read(artifact_id: str, version: int, project: str | None = None):
+    workspace = Workspace(projects.owner_of("artifact", artifact_id, project))
     marked = versions.mark_read(workspace, USER, artifact_id, version)
     return {**marked, "read_at": versions.get(workspace, artifact_id, version)["read_at"]}
 
 
 @router.post("/artifacts/{artifact_id}/archive")
-def archive(artifact_id: str, body: dict = Body(default={})):
+def archive(artifact_id: str, body: dict = Body(default={}), project: str | None = None):
     archived = rest.as_object(body).get("archived", True)
     if not isinstance(archived, bool):
         raise ValueError("archived 는 true 또는 false 여야 한다")
-    return versions.set_archived(Workspace(projects.owner_of("artifact", artifact_id)), USER, artifact_id, archived)
+    return versions.set_archived(Workspace(projects.owner_of("artifact", artifact_id, project)), USER, artifact_id, archived)
 
 
 # ---- 실행 ----

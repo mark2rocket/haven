@@ -37,7 +37,7 @@ def _require_human(ctx: Ctx) -> None:
         raise StateError(f"승인과 수정 요청은 사람만 한다 (actor={ctx.actor})")
 
 
-def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest_only: bool = False) -> str:
+def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest_only: bool, reuse: bool) -> str:
     artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
     if not enums.is_gate_type(artifact["type"]):
         raise StateError(f"{artifact['type']} 유형은 승인 게이트가 없다 (검사를 통과하면 바로 완료다)")
@@ -45,9 +45,22 @@ def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest
                            (tx.project, artifact_id)).fetchone()[0]
     if latest_only and version != newest:
         raise StateError(f"{artifact_id} 에 더 새로운 버전(v{newest})이 있다. v{version} 의 카드는 만들지 않는다")
+    # 수정 요청도 버전을 checked 로 돌려놓으므로 버전 상태만 보고 카드를 만들 수 없다.
+    prior = tx.db.execute(
+        "SELECT id, status FROM approval WHERE project_id=? AND artifact_id=? AND version=?",
+        (tx.project, artifact_id, version),
+    ).fetchall()
+    if any(card["status"] == "rejected" for card in prior):
+        raise StateError(f"{artifact_id} v{version} 은 수정 요청된 버전이다. 새 버전으로 다시 제출한다")
+    if reuse and prior:
+        expected = {"pending": "in_review", "drifted": "checked", "approved": "approved"}
+        matches = [card for card in prior if expected.get(card["status"]) == row["status"]]
+        if len(matches) != 1:
+            raise StateError(f"{artifact_id} v{version} 의 승인 카드 상태를 확인한다")
+        return matches[0]["id"]
     machine.move_version(tx, artifact_id, version, "card_created")  # checked 가 아니면 여기서 거부된다
     open_cards = tx.db.execute(
-        "SELECT * FROM approval WHERE project_id=? AND artifact_id=? AND status IN (?, ?) ORDER BY created_at, id",
+        "SELECT * FROM approval WHERE project_id=? AND artifact_id=? AND status IN (?, ?) ORDER BY created_at, rowid",
         (tx.project, artifact_id, *machine.OPEN_CARD),
     ).fetchall()
     for old in open_cards:
@@ -66,24 +79,39 @@ def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest
     return approval_id
 
 
-def create(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *, latest_only: bool = False) -> dict:
+def create(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *,
+           latest_only: bool = False, reuse: bool = False) -> dict:
     """checked 인 게이트 유형 버전에 승인 카드를 만든다(버전은 in_review). 카드의 origin 은 ctx.origin 이다.
-    `latest_only` 면 그 산출물의 가장 최근 버전일 때만 만든다(실행 없이 버전을 만드는 길: 늦게 온 옛 버전의 카드가 새 카드를 밀어내지 않는다)."""
+    `latest_only` 면 가장 최근 버전만 받는다. 실행기에서 `reuse` 를 켜면 대기 중이거나 승인한 카드를 그대로 돌려준다."""
     with workspace.write(ctx) as tx:
-        approval_id = _create(tx, artifact_id, version, None, latest_only)
+        approval_id = _create(tx, artifact_id, version, None, latest_only, reuse)
         card = as_dict(_card(tx, approval_id))
     return {**card, "events": tx.lines}
 
 
-def create_batch(workspace: Workspace, ctx: Ctx, items: list[tuple[str, int]]) -> dict:
-    """여러 산출물(소재)의 카드를 같은 batch_id 로 한 번에 만든다."""
+def create_batch(workspace: Workspace, ctx: Ctx, items: list[tuple[str, int]], *,
+                 grouped: bool = True) -> dict:
+    """게이트 전체를 생성하거나 복구한다. 추적 표처럼 따로 승인하는 카드에는 묶음 ID를 붙이지 않는다."""
     if not items or len({artifact_id for artifact_id, _ in items}) != len(items):
         raise StateError("묶음에는 서로 다른 산출물이 하나 이상 있어야 한다")
-    batch_id = new_id("bat")
+    batch_id = new_id("bat") if grouped else None
     with workspace.write(ctx) as tx:
-        ids = [_create(tx, artifact_id, version, batch_id) for artifact_id, version in items]
+        ids = [_create(tx, artifact_id, version, batch_id, latest_only=True, reuse=True) for artifact_id, version in items]
         cards = [as_dict(_card(tx, approval_id)) for approval_id in ids]
-    return {"batch_id": batch_id, "cards": cards, "events": tx.lines}
+        waiting = [card for card in cards if card["status"] != "approved"]
+        if grouped and waiting:
+            batch_id = waiting[0]["batch_id"]
+            if not batch_id or any(card["batch_id"] != batch_id for card in waiting):
+                raise StateError("서로 다른 묶음의 승인 카드를 함께 복구할 수 없다")
+    return {"batch_id": batch_id if waiting else None, "cards": waiting, "events": tx.lines}
+
+
+def _verify_asset(tx, card):
+    from ..contracts import artifact_types
+    from ..state import images
+    artifact, row = artifacts.require(tx.db, tx.project, card["artifact_id"], card["version"])
+    if artifact["type"] == "asset" and artifact_types.TYPES["asset"].assign_id:
+        images.read_version(tx.project, artifacts.as_dict(artifact, row))
 
 
 def _approve(tx: Tx, card: sqlite3.Row) -> dict:
@@ -94,6 +122,7 @@ def _approve(tx: Tx, card: sqlite3.Row) -> dict:
     if changed:
         machine.drift_card(tx, card, changed)
         return {"id": card["id"], "status": "drifted", "changed": changed}
+    _verify_asset(tx, card)
     machine.move_card(tx, card, "approve")
     machine.move_version(tx, card["artifact_id"], card["version"], "approved")
     machine.effective_changed(tx, card["artifact_id"])
@@ -151,6 +180,7 @@ def approve_as_is(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
         card = _card(tx, approval_id)
         _, row = artifacts.require(tx.db, tx.project, card["artifact_id"], card["version"])
         acknowledged = machine.current_basis(tx, list(json.loads(card["deps_hash_map"])))
+        _verify_asset(tx, card)
         machine.move_card(tx, card, "approve_as_is", deps_hash_map=acknowledged)
         machine.move_version(tx, card["artifact_id"], card["version"], "approved_as_is")
         # 근거를 새 해시로 다시 적는다. 상위 때문에 켜진 근거 낡음은 꺼지고 계약 때문에 켜진 것은 남는다.
@@ -172,7 +202,7 @@ def open_cards(workspace: Workspace) -> list[dict]:
     """사람을 기다리는 카드(pending, drifted). 인박스의 approval 태그가 여기서 나온다."""
     with workspace.read() as db:
         rows = db.execute(
-            "SELECT * FROM approval WHERE project_id=? AND status IN (?, ?) ORDER BY created_at, id",
+            "SELECT * FROM approval WHERE project_id=? AND status IN (?, ?) ORDER BY created_at, rowid",
             (workspace.project, *machine.OPEN_CARD),
         ).fetchall()
         return [as_dict(row) for row in rows]

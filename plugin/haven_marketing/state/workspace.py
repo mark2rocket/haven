@@ -7,10 +7,13 @@
 """
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Iterator
 
 from . import index, layout, lock, log
@@ -18,6 +21,26 @@ from . import index, layout, lock, log
 
 class StateError(Exception):
     """호출자에게 그대로 돌려줄 거부 사유(없는 대상, 허용되지 않는 전이 등)."""
+
+
+def guard_path(path: Path):
+    if ".." in path.parts or not path.is_relative_to(layout.haven_home()) or any(p.is_symlink() for p in (path, *path.parents)):
+        raise StateError("허용되지 않은 경로이거나 심볼릭 링크가 있다")
+
+
+def read_regular(path: Path, maximum: int | None = None) -> bytes:
+    guard_path(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise StateError("일반 파일만 읽을 수 있다")
+            data = stream.read(maximum + 1 if maximum is not None else -1)
+    except OSError:
+        raise StateError("없는 파일이거나 열 수 없는 파일이다") from None
+    if maximum is not None and len(data) > maximum:
+        raise StateError("파일 크기 상한을 넘었다")
+    return data
 
 
 @dataclass(frozen=True)
@@ -45,6 +68,11 @@ class Tx:
         self.lines: list[dict] = []
         self._next_seq = last_seq + 1
         self._undo: list[Callable[[], None]] = []
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """쓰기 안에서 같은 읽기 검증을 실행할 때는 현재 트랜잭션의 연결을 쓴다."""
+        yield self.db
 
     def emit(
         self, action: str, target: dict, *, hashes: dict | None = None, detail: dict | None = None, result: str = "ok"

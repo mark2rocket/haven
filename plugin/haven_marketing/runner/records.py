@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .. import playbooks
-from ..state import layout, projects
+from ..state import artifacts, layout, projects
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
 from ..state.workspace import Ctx, StateError, Tx, Workspace
@@ -137,6 +137,16 @@ def find_by_task(task_id: str) -> tuple[str, dict] | None:
 # ---- 로그 줄 쓰기 ----
 
 
+def check_revision_target(tx: Tx, playbook: Playbook, args: dict) -> None:
+    """artifact_id는 수정 대상이다. 새 산출물의 ID는 저장소만 정한다."""
+    if "artifact_id" not in args:
+        return
+    target = layout.check_id(args["artifact_id"], "수정할 산출물 ID")
+    existing = artifacts.artifact_row(tx.db, tx.project, target)
+    if not existing or existing["archived"] or existing["type"] not in playbook.produces:
+        raise RunError(f"{playbook.id}에서 수정할 수 있는 산출물이 아니다: {target}")
+
+
 def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | None = None, **extra) -> None:
     sources, to = RUN_TRANSITIONS[cause]
     if run["status"] not in sources:
@@ -144,6 +154,43 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     tx.emit("run.updated", {"kind": "run", "id": run["id"]},
             detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
     run.update(status=to, current_step=step, reason=reason)
+
+
+def apply_gate_decision(tx: Tx, run: dict) -> bool:
+    """대기 기록과 같은 잠금에서 카드 결정을 읽고, 진행하거나 되돌렸을 때만 True를 돌려준다."""
+    if run["status"] != "waiting_human" or (run["reason"] or {}).get("kind") != "approval":
+        return False
+    ids = run["reason"]["approval_ids"]
+    marks = ",".join("?" for _ in ids)
+    decided = {row["id"]: row for row in tx.db.execute(
+        f"SELECT id, status, comment FROM approval WHERE project_id=? AND id IN ({marks})", (tx.project, *ids))}
+    rejected = next((decided[item] for item in ids if decided[item]["status"] == "rejected"), None)
+    if rejected is None and not all(decided[item]["status"] == "approved" for item in ids):
+        return False
+    playbook = playbooks.find(run["playbook_id"])
+    if playbook is None or playbook.version != run["playbook_version"]:
+        move_run(tx, run, "gate_approved" if rejected is None else "changes_requested", step=run["current_step"])
+        move_run(tx, run, "failed", step=run["current_step"], reason={
+            "kind": "error", "message": f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다"})
+        return True
+    gate = playbook.step(run["current_step"])
+    if rejected is not None:
+        judge = playbook.judge_before(gate.key)
+        comment = {"comment": rejected["comment"], "approval_id": rejected["id"]}
+        if judge is None:
+            move_run(tx, run, "changes_need_input", step=gate.key, reason={
+                **comment, "kind": "changes_requested", "message": f"수정 요청: {rejected['comment']}", "step": gate.key})
+        else:
+            reset_steps_from(tx, run, playbook, judge.key)
+            mark_step(tx, run, judge, "running", attempt=1, agent=playbook.agent, error={**comment, "message": "수정 요청"})
+            move_run(tx, run, "changes_requested", step=judge.key)
+        return True
+    path = write_output(tx.project, run["id"], gate.key, None, {"approval_ids": ids})
+    mark_step(tx, run, gate, "succeeded", attempt=1, output_path=path)
+    move_run(tx, run, "gate_approved", step=playbook.after(gate.key))
+    if run["current_step"] is None:
+        move_run(tx, run, "completed", step=None)
+    return True
 
 
 def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,

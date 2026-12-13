@@ -68,8 +68,8 @@ def current_basis(tx: Tx, keys) -> dict[str, str | None]:
                 loaded[artifact_id] = None
             else:
                 version = upstream["effective_version"]
-                data = artifacts.read_data(tx.project, upstream["type"], artifact_id, version)
-                loaded[artifact_id] = (data, artifacts.scales(artifacts.version_row(tx.db, tx.project, artifact_id, version)))
+                row = artifacts.version_row(tx.db, tx.project, artifact_id, version)
+                loaded[artifact_id] = (artifacts.read_data(tx.project, upstream["type"], row), artifacts.scales(row))
         found = loaded[artifact_id]
         basis[key] = hashing.field_hash(found[0], pointer, found[1]) if found else None
     return basis

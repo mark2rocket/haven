@@ -8,7 +8,7 @@ from ..contracts import changes, naming_infer, store
 from ..roster import load_roster
 from ..state import projects
 from ..state.workspace import StateError
-from . import USER, as_object, new_router
+from . import USER, as_object, error, new_router
 
 router = new_router()
 
@@ -34,8 +34,23 @@ def get_contract(name: str, project: str | None = None):
     if project is not None:
         projects.load(project)
     contracts = store.load(project)
+    try:
+        effective = contracts.get(name)
+    except store.ContractError as failure:
+        if name == "brand_kit" and project:
+            guidance = ("이전 로고 경로는 열지 않는다. 다시 올린 source_id를 logo.file에 넣거나 file을 생략한다. "
+                        "지원하지 않는 글꼴은 default로 바꾼다.")
+        elif name == "naming_rules":
+            guidance = ("level과 name은 토큰 이름으로 쓸 수 없고 creative_code는 같은 종류의 토큰만 허용한다. "
+                        "해당 범위에서 tokens와 levels를 함께 수정한다.")
+        else:
+            raise
+        return error(422, str(failure), problems=failure.problems,
+                     migration=guidance + " 기존 version을 expected_version으로 지정해 PUT한다.",
+                     **{"global": store.read_layer(name, store.GLOBAL),
+                        "project_layer": store.read_layer(name, store.PROJECT, project)})
     return {
-        "name": name, "project": project, "scopes": list(store.SCOPES[name]), "effective": contracts.get(name),
+        "name": name, "project": project, "scopes": list(store.SCOPES[name]), "effective": effective,
         "global": store.read_layer(name, store.GLOBAL), "project_layer": store.read_layer(name, store.PROJECT, project),
         "default": store.default(name), "versions": contracts.versions()[name], "schema": store.schema(name),
     }

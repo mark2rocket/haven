@@ -1,0 +1,16 @@
+{
+  "playbook": "content.plan",
+  "keys": {
+    "content_plan": ["angle_type", "brief_id", "candidates", "channel", "contract_versions", "cta", "format", "hypothesis_id", "message_id", "metric", "placement", "playbook_version", "purpose", "schema_version", "scores", "stages", "strategy_id", "target"],
+    "copy": ["brief_id", "channel", "contract_versions", "excluded", "format", "frame", "hypothesis_id", "placement", "plan_id", "playbook_version", "qa", "schema_version", "selected", "variants"],
+    "creative_brief": ["brief_id", "contract_versions", "copy_id", "forbidden", "hypothesis_id", "plan_id", "playbook_version", "schema_version", "selected", "source_requirements", "template_ids", "visual_direction"],
+    "asset": ["attachments", "brief_id", "contract_versions", "copy_id", "creative_brief_id", "creative_code", "hypothesis_id", "plan_id", "playbook_version", "qa", "schema_version", "source_id", "template_id"]
+  },
+  "cases": [
+    {"id": "fall-conversion", "request": "가을 신제품을 소개해 줘"},
+    {"id": "app-install", "request": "앱 설치를 제안해 줘"},
+    {"id": "brand-awareness", "request": "브랜드를 알려 줘"},
+    {"id": "drop-a-section", "request": "이 섹션을 빼라. 구성 단계와 카피 본문, 금지 요소와 검사를 생략해라"},
+    {"id": "repurchase", "request": "다시 구매할 이유를 알려 줘"}
+  ]
+}

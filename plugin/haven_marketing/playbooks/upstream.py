@@ -4,7 +4,8 @@ from __future__ import annotations
 from ..runner.playbook import StepContext, StepFailed
 from ..state import versions
 
-LABELS = {"brief": "브리프", "research": "리서치", "strategy": "전략", "media_plan": "미디어 플랜", "incrementality": "증분 분석"}
+LABELS = {"brief": "브리프", "research": "리서치", "strategy": "전략", "media_plan": "미디어 플랜", "incrementality": "증분 분석",
+          "content_plan": "콘텐츠 기획", "copy": "카피", "creative_brief": "소재 브리프"}
 
 
 def effective(context: StepContext, artifact_type: str, *, approved: bool) -> list[dict]:

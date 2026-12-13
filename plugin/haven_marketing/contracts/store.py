@@ -106,6 +106,10 @@ def validate(name: str, content: object) -> None:
         problems += rules.naming_rules_problems(content)
     if not problems and name == "utm_rules":
         problems += rules.utm_rules_problems(content)
+    if not problems and name == "brand_kit":
+        from ..calc.copy import ban_forms
+        if any(not ban_forms(word) for word in content["banned_words"]):
+            problems.append("금지어에는 글자나 숫자가 있어야 한다")
     if problems:
         raise ContractError(problems)
 
@@ -122,8 +126,8 @@ class ContractSet:
         if name not in self._effective:
             base = read_layer(name, GLOBAL) or default(name)
             effective = merge(base, read_layer(name, PROJECT, self.project) or {})
-            if name == "evidence_rules":
-                validate(name, effective)  # 기존 파일에도 등급과 대조의 하한을 적용한다
+            if name in ("evidence_rules", "brand_kit", "naming_rules"):
+                validate(name, effective)
             self._effective[name] = effective
         return self._effective[name]
 

@@ -22,7 +22,7 @@ from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
-    USER, Board, Caller, RunError, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
+    USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
     run_in, run_reply, steps_in, write_output,
 )
 
@@ -122,6 +122,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         except StateError as off:
             raise RunError(str(off)) from None
         with Workspace(project).write(caller.ctx(run)) as tx:
+            check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
                   args=args, agent=playbook.agent)
     uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))
@@ -145,6 +146,12 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
 
 def next_step(project: str, run_id: str, caller: Caller, board: Board | None = None) -> dict:
     """담당 에이전트의 `haven_next`: 현재 단계의 지시를 받는다. code·call 단계는 이 안에서 돈다."""
+    workspace = Workspace(project)
+    with workspace.read() as db:
+        run = run_in(db, project, run_id)
+    if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
+        with workspace.write(caller.ctx(run)) as tx:
+            apply_gate_decision(tx, run_in(tx.db, project, run_id))
     return drive(project, run_id, caller, board)
 
 
@@ -359,25 +366,17 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     wanted = [tuple(item) for item in step.cards(context)]
     if not wanted:  # 승인받을 것이 없는 게이트는 지나가는 것이 아니라 잘못된 것이다(전부 이미 승인된 게이트와 다르다)
         return _needs_input(project, run, step, caller, "error", f"{step.key} 게이트가 승인받을 버전을 하나도 내지 않았다", [], 1)
-    waiting: list[tuple[str, int, str | None]] = []  # (산출물, 버전, 이미 있는 대기 카드)
-    with workspace.read() as db:
-        for artifact_id, version in wanted:
-            key = (project, artifact_id, version)
-            status = db.execute(
-                "SELECT status FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?", key).fetchone()
-            if status is not None and status["status"] == "approved":
-                continue
-            card = db.execute(
-                "SELECT id FROM approval WHERE project_id=? AND artifact_id=? AND version=? AND status='pending'", key
-            ).fetchone()
-            waiting.append((artifact_id, version, card["id"] if card else None))
-    # 카드 만들기는 코어의 쓰기다. 여기서 끊겨도 다음에 같은 카드를 다시 찾아 쓴다.
+    # 중단 뒤에도 같은 쓰기 안에서 각 버전과 카드 상태를 확인하고 기존 대기 카드를 찾는다.
+    grouped = playbook.produces == ("asset",)
     try:
-        approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version, latest_only=True)["id"]
-                        for artifact_id, version, card_id in waiting]
-    except StateError as newer:
-        # 저장과 게이트 사이에 사용자가 더 새로운 버전을 만들었다(표 편집): 옛 버전의 카드로 그 버전의 카드를 밀어내지 않는다.
-        return _needs_input(project, run, step, caller, "error", str(newer), [], 1)
+        if grouped or len(wanted) > 1:
+            batch = cards.create_batch(workspace, caller.ctx(run), wanted, grouped=grouped)
+            waiting = batch["cards"]
+        else:
+            card = cards.create(workspace, caller.ctx(run), *wanted[0], latest_only=True, reuse=True)
+            waiting = [] if card["status"] == "approved" else [card]
+    except StateError as error:
+        return _needs_input(project, run, step, caller, "error", str(error), [], 1)
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
@@ -386,10 +385,13 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
             _advance(tx, current, playbook, step.key)
             return
         mark_step(tx, current, step, "running", attempt=1, agent=caller.agent)
-        artifact_ids = [artifact_id for artifact_id, _, _ in waiting]
+        artifact_ids = [card["artifact_id"] for card in waiting]
+        approval_ids = [card["id"] for card in waiting]
         move_run(tx, current, "gate_reached", step=step.key, reason={
             "kind": "approval", "step": step.key, "approval_ids": approval_ids, "artifact_ids": artifact_ids,
             "message": "승인을 기다린다",
         })
         if current["kanban_task_id"]:
             link_task(tx, current["kanban_task_id"], run["id"], step.key, artifact_ids, approval_ids[0])
+        # 카드 생성 직후 사람이 결정하면 통지 시점에는 이 실행이 아직 running 이다.
+        apply_gate_decision(tx, current)

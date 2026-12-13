@@ -8,13 +8,15 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Callable
+from contextlib import nullcontext
 
 from .. import enums
 from ..contracts import artifact_types, store
 from ..evidence import store as evidence_store
 from . import artifacts, hashing, layout, machine
 from .atomic import sync_dir, write_durable
-from .workspace import Ctx, StateError, Workspace, new_id
+from .workspace import Ctx, StateError, Tx, Workspace, guard_path, new_id
 
 _RESERVED_FILES = ("data.json", "view.md")
 
@@ -24,6 +26,9 @@ def _write_version_folder(tx, artifact_type: str, artifact_id: str, version: int
     """임시 폴더에 다 쓴 뒤 v<n> 으로 이름을 바꾼다. 로그에 없는 v<n> 은 쓰다 끊긴 흔적이라 치운다."""
     folder = layout.version_dir(tx.project, artifact_type, artifact_id, version)
     temporary = folder.with_name(f".{folder.name}.haven-tmp")
+    if artifact_type == "asset":
+        guard_path(folder)
+        guard_path(temporary)
     for leftover in (temporary, folder):
         if leftover.exists():
             shutil.rmtree(leftover)
@@ -48,6 +53,11 @@ def _check_attachments(data: dict, attachments: dict[str, bytes]) -> None:
         raise StateError("data.json 의 attachments 는 함께 저장하는 첨부 파일의 바이트 해시와 같아야 한다 (부록 D)")
 
 
+def _require_current(changed: list[str]) -> None:
+    if changed:
+        raise StateError(f"작성 중 상위 근거가 바뀌었다 ({', '.join(changed)}). 상위를 다시 읽고 처음부터 실행한다")
+
+
 def save_draft(
     workspace: Workspace,
     ctx: Ctx,
@@ -63,12 +73,14 @@ def save_draft(
     basis: dict[str, str | None] | None = None,
     expected_version: int | None = None,
     fixed: tuple[str, ...] = (),
+    recheck: Callable[[Tx], None] | None = None,
+    _tx=None,  # 소재 묶음 전체를 한 잠금과 로그 쓰기로 확정한다
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
 
     data 에는 schema_version, playbook_version 이 있어야 하고 contract_versions 는 여기서 채운다.
-    deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이고, 지금 유효 버전의 해시가 기록된다.
-    basis 를 주면 그 키들은 읽은 때의 해시(`read_fields`)로 기록한다: 읽은 뒤에 상위가 바뀌었으면 카드가 drifted 가 된다.
+    deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이다. basis 가 없는 키는 현재 유효 버전에서 읽는다.
+    basis 는 읽은 때의 해시다. 유효 근거와 다르면 비게이트는 저장을 거부하고 게이트는 근거 낡음을 표시한다.
     expected_version 을 주면 새 버전의 번호가 그것일 때만 저장한다(그 사이 다른 버전이 생겼으면 StateError, 아무것도 남기지 않는다).
     fixed 는 그 산출물의 앞 버전과 값이 같아야 하는 최상위 필드다(다르면 StateError). 번호를 매기는 잠금 안에서 견준다.
     스키마·계약 위반이면 ContractViolation(위반 필드와 허용 목록)으로 거부하고 아무것도 남기지 않는다.
@@ -79,10 +91,14 @@ def save_draft(
         raise StateError("data 는 JSON 객체여야 한다")
     attachments = attachments or {}
 
-    with workspace.write(ctx) as tx:
+    with (nullcontext(_tx) if _tx is not None else workspace.write(ctx)) as tx:
         # 계약은 잠금 안에서 읽는다: 검사한 계약과 저장 사이에 계약이 바뀌는 틈이 없다.
         contracts = store.load(workspace.project)
         data = {**data, "contract_versions": contracts.versions()}
+        spec = artifact_types.TYPES.get(artifact_type)
+        if spec and spec.assign_id:
+            artifact_id = spec.assign_id(tx, contracts, data, artifact_id, origin_kind)
+            data["creative_code"] = artifact_id
         vocab_refs = artifact_types.check(
             artifact_type, data, contracts, evidence=lambda evidence_id: evidence_store.for_check(tx.db, tx.project, evidence_id))
         _check_attachments(data, attachments)
@@ -103,7 +119,8 @@ def save_draft(
                 "SELECT MAX(version) FROM artifact_version WHERE project_id=? AND artifact_id=?", (tx.project, artifact_id)
             ).fetchone()[0]
         if fixed and version > 1:
-            before = artifacts.read_data(tx.project, artifact_type, artifact_id, version - 1)
+            previous = artifacts.version_row(tx.db, tx.project, artifact_id, version - 1)
+            before = artifacts.read_data(tx.project, artifact_type, previous)
             for key in fixed:
                 if before.get(key) != data.get(key):
                     raise StateError(f"{artifact_id} 의 {key} 는 새 버전에서 바꿀 수 없다: {before.get(key)!r} (받은 값 {data.get(key)!r})."
@@ -119,12 +136,17 @@ def save_draft(
                 raise StateError(f"deps 는 다른 산출물의 `<artifact_id>#<json_pointer>` 여야 한다: {key!r}")
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
-        deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)))
-        if basis is not None:
-            if set(basis) - set(deps_hash_map):
-                raise StateError(f"basis 에 deps 에 없는 키가 있다: {sorted(set(basis) - set(deps_hash_map))}")
-            deps_hash_map = {**deps_hash_map, **basis}
+        current = machine.current_basis(tx, dict.fromkeys(deps))
+        basis = basis or {}
+        if extra := basis.keys() - current.keys():
+            raise StateError(f"basis 에 deps 에 없는 키가 있다: {sorted(extra)}")
+        changed = sorted(key for key, value in basis.items() if current[key] != value)
+        if not enums.is_gate_type(artifact_type):
+            _require_current(changed)
+        deps_hash_map = {**current, **basis}
 
+        if recheck:
+            recheck(tx)
         _write_version_folder(tx, artifact_type, artifact_id, version, data, view_md, attachments)
         tx.emit(
             "artifact.version_created", {"kind": "artifact", "id": artifact_id, "version": version},
@@ -132,6 +154,8 @@ def save_draft(
             detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs,
                     "number_scales": number_scales},
         )
+        if changed:
+            machine.set_stale(tx, artifact_id, version, [f"upstream:{key}" for key in changed])
         # 새 버전을 만들면 이전 버전의 근거 낡음이 꺼진다. 유효 버전의 것은 그 버전이 대체될 때까지 남는다(부록 C.2).
         stale = tx.db.execute(
             "SELECT version FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND stale=1"
@@ -144,16 +168,22 @@ def save_draft(
             "deps_hash_map": deps_hash_map, "events": tx.lines}
 
 
-def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int) -> dict:
+def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *,
+                 recheck: Callable[[Tx], None] | None = None) -> dict:
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
     with workspace.write(ctx) as tx:
-        artifact, _ = artifacts.require(tx.db, tx.project, artifact_id, version)
+        artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
         if artifact_types.TYPES[artifact["type"]].reads_evidence:
-            data = artifacts.read_data(tx.project, artifact["type"], artifact_id, version)
+            data = artifacts.read_data(tx.project, artifact["type"], row)
             artifact_types.check(artifact["type"], data, store.load(tx.project),
                                  evidence=lambda eid: evidence_store.for_check(tx.db, tx.project, eid))
+        becomes_effective = not enums.is_gate_type(artifact["type"])
+        if becomes_effective:
+            _require_current(machine.changed_basis(tx, json.loads(row["deps_hash_map"])))
+        if recheck:
+            recheck(tx)
         machine.move_version(tx, artifact_id, version, "checks_passed")
-        if not enums.is_gate_type(artifact["type"]):
+        if becomes_effective:
             machine.effective_changed(tx, artifact_id)
     return {"artifact_id": artifact_id, "version": version, "status": "checked", "events": tx.lines}
 
@@ -196,14 +226,14 @@ def read_fields(workspace: Workspace, artifact_id: str, version: int, pointers) 
     with workspace.read() as db:
         artifact, row = artifacts.require(db, workspace.project, artifact_id, version)
         artifact_type, scales = artifact["type"], artifacts.scales(row)
-    data = artifacts.read_data(workspace.project, artifact_type, artifact_id, version)
+    data = artifacts.read_data(workspace.project, artifact_type, row)
     return data, {f"{artifact_id}#{pointer}": hashing.field_hash(data, pointer, scales) for pointer in pointers}
 
 
 def read_data(workspace: Workspace, artifact_id: str, version: int | None = None) -> dict:
     """버전의 내용(data.json). version 을 주지 않으면 유효 버전이다. 하위 산출물은 상위의 유효 버전을 읽는다."""
     found = get(workspace, artifact_id, version)
-    return artifacts.read_data(workspace.project, found["type"], artifact_id, found["version"])
+    return artifacts.read_data(workspace.project, found["type"], found)
 
 
 def list_versions(workspace: Workspace, artifact_id: str | None = None) -> list[dict]:
@@ -227,6 +257,13 @@ def verify(workspace: Workspace) -> list[str]:
     problems = []
     for row in rows:
         label = f"{row['artifact_id']} v{row['version']}"
+        if row["type"] == "asset":
+            from .images import read_version
+            try:
+                read_version(workspace.project, row)
+            except StateError as error:
+                problems.append(f"{label}: {error}")
+            continue
         folder = layout.version_dir(workspace.project, row["type"], row["artifact_id"], row["version"])
         try:
             data = json.loads((folder / "data.json").read_text(encoding="utf-8"))

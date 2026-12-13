@@ -19,9 +19,10 @@ def items(project: str | None = None) -> list[dict]:
         if project is not None and slug != project:
             continue
         with Workspace(slug).read() as db:
+            # 한 쓰기의 카드는 시각이 같다. 인덱스가 로그 순으로 삽입한 순서를 유지한다.
             cards = db.execute(
                 "SELECT p.*, a.type, a.title FROM approval p JOIN artifact a ON a.project_id=p.project_id AND a.id=p.artifact_id"
-                " WHERE p.project_id=? AND p.status IN ('pending', 'drifted') ORDER BY p.created_at, p.id", (slug,),
+                " WHERE p.project_id=? AND p.status IN ('pending', 'drifted') ORDER BY p.created_at, p.rowid", (slug,),
             ).fetchall()
             runs = db.execute(
                 "SELECT * FROM run WHERE project_id=? AND status IN ('waiting_human', 'interrupted') ORDER BY updated_at, id",

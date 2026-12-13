@@ -70,6 +70,8 @@ def naming_rules_problems(naming: dict) -> list[str]:
             if token not in naming["tokens"]:
                 problems.append(f"/levels/{level}: 토큰 {token} 의 정의(/tokens/{token})가 없다")
     for token, spec in naming["tokens"].items():
+        if token in ("level", "name") or (token == "creative_code" and spec["kind"] != "creative_code"):
+            problems.append(f"/tokens/{token}: 네이밍 표의 예약 열과 충돌한다")
         if spec["kind"] == "code" and token not in naming["codes"]:
             problems.append(f"/tokens/{token}: 코드 토큰인데 코드 표(/codes/{token})가 없다")
     for token, table in naming["codes"].items():

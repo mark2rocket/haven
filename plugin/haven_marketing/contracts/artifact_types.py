@@ -19,7 +19,7 @@ from .. import calc, enums
 from ..calc import numbers
 from ..calc.evidence import match as evidence_match
 from ..state import hashing
-from . import recalc, rules
+from . import asset, content, recalc, rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -141,7 +141,7 @@ def _check_naming_table(data: dict, check: Check) -> None:
                        [f"{rule['prefix']} + 숫자 {rule['digits']}자리"], "naming_rules", "/creative_code")
         elif code is not None:
             in_name = [tokens[token] for token in order if naming["tokens"][token]["kind"] == "creative_code"]
-            if in_name and code not in in_name:  # 줄이 가리키는 소재와 이름에 든 소재 코드가 다르다
+            if any(value != code for value in in_name):  # 줄이 가리키는 소재와 이름에 든 소재 코드가 다르다
                 check.fail(f"{base}/creative_code", code, "link_mismatch", "이름의 소재 코드와 다르다", in_name, "naming_rules")
 
 
@@ -265,10 +265,15 @@ class TypeSpec:
     schema: Callable[[ContractSet], dict]
     check: Callable[[dict, Check], None] | None = None
     warnings: Callable[[dict], list[dict]] | None = None  # 그 버전에 실린 경고(승인 카드의 `warnings`)
+    assign_id: Callable | None = None
     reads_evidence: bool = False  # 검사가 증거를 읽는다: 검사 통과로 올릴 때 한 번 더 본다(그 사이 증거가 바뀌었을 수 있다)
 
 
 TYPES: dict[str, TypeSpec] = {
+    "asset": TypeSpec(lambda contracts: asset.SCHEMA, asset.check_asset, asset.warnings, assign_id=asset.assign),
+    "copy": TypeSpec(content.copy_schema, content.check_copy, reads_evidence=True),
+    "creative_brief": TypeSpec(lambda contracts: content.BRIEF, content.check_brief),
+    "content_plan": TypeSpec(lambda contracts: content.PLAN, content.check_plan),
     "brief": TypeSpec(lambda contracts: contracts.get("brief"), _check_brief),
     "naming_table": TypeSpec(_packaged_schema("naming_table"), _check_naming_table),
     "utm_table": TypeSpec(_packaged_schema("utm_table"), _check_utm_table),

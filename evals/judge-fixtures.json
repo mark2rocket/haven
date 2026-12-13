@@ -1097,5 +1097,46 @@
   "lift.analyze/interpret": {
     "summary": "광고를 본 집단의 전환이 뚜렷하게 많았다",
     "cautions": []
-  }
+  },
+  "content.plan/angles": {
+    "candidates": [
+      {"angle_type": "problem", "idea": "첫 러닝화 선택의 고민"},
+      {"angle_type": "benefit", "idea": "가벼운 첫 걸음"},
+      {"angle_type": "comparison", "idea": "산책과 러닝"},
+      {"angle_type": "story", "idea": "일요일 아침"},
+      {"angle_type": "how_to", "idea": "동네 공원 코스"}
+    ]
+  },
+  "content.plan/score": {
+    "scores": [
+      {"fit": 4, "feasibility": 3, "reason": "공감대를 만들 수 있다"},
+      {"fit": 5, "feasibility": 5, "reason": "전략의 메시지와 맞다"},
+      {"fit": 3, "feasibility": 2, "reason": "비교 사진이 필요하다"},
+      {"fit": 4, "feasibility": 4, "reason": "일상 장면이 익숙하다"},
+      {"fit": 2, "feasibility": 3, "reason": "코스에 따라 다르다"}
+    ]
+  },
+  "content.plan/outline": {
+    "purpose": "러닝화 구매", "target": "입문 러너", "message_id": "m1", "hypothesis_id": "h1",
+    "format": "ad_copy", "stages": ["공감", "제안"], "metric": "구매 전환"
+  },
+  "copy.write/write": {
+    "variants": [
+      {
+        "hook": {"text": "첫 걸음을 함께", "evidence_ids": []},
+        "body": {"text": "가까운 공원에서 달리기를 시작해 보세요", "evidence_ids": []},
+        "cta": {"code": "shop_now", "evidence_ids": []}
+      },
+      {
+        "hook": {"text": "내게 맞는 러닝화를 찾아보세요", "evidence_ids": []},
+        "body": {"text": "오늘은 어디로 떠나볼까요", "evidence_ids": []},
+        "cta": {"code": "shop_now", "evidence_ids": []}
+      }
+    ],
+    "selected": 0
+  },
+  "creative.brief/direction": {
+    "visual_direction": "아침 공원에 놓인 러닝화", "source_requirements": "신발이 중앙에 보이는 사진", "forbidden": ["할인 문구"]
+  },
+  "creative.brief/templates": {"template_ids": ["t_1x1_a", "t_4x5_b"]}
 }

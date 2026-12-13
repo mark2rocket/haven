@@ -5,7 +5,7 @@ import json
 import sqlite3
 
 from . import layout
-from .workspace import StateError
+from .workspace import StateError, read_regular
 
 
 def artifact_row(db: sqlite3.Connection, project: str, artifact_id: str) -> sqlite3.Row | None:
@@ -26,10 +26,13 @@ def require(db: sqlite3.Connection, project: str, artifact_id: str, version: int
     return artifact, row
 
 
-def read_data(project: str, artifact_type: str, artifact_id: str, version: int) -> dict:
-    """버전의 내용. 원본은 data.json 이다."""
-    path = layout.version_dir(project, artifact_type, artifact_id, version) / "data.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+def read_data(project: str, artifact_type: str, row: sqlite3.Row | dict) -> dict:
+    """버전의 내용. 소재는 버전 행의 해시와 대조한 뒤에만 읽는다."""
+    if artifact_type == "asset":
+        from .images import metadata
+        return metadata(project, row)
+    path = layout.version_dir(project, artifact_type, row["artifact_id"], row["version"]) / "data.json"
+    return json.loads(read_regular(path))
 
 
 def scales(row: sqlite3.Row) -> dict:

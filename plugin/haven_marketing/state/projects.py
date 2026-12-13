@@ -78,14 +78,21 @@ def list_all() -> list[dict]:
     return [load(slug) for slug in slugs]
 
 
-def owner_of(table: str, item_id: str) -> str:
+def owner_of(table: str, item_id: str, project: str | None = None) -> str:
     """ID 로 그것이 속한 프로젝트를 찾는다(REST 경로에 프로젝트가 없는 것: 산출물, 승인 카드, 실행, 증거)."""
     if table not in ("artifact", "approval", "run", "evidence"):
         raise ValueError(table)
     layout.check_id(item_id, "ID")
-    for meta in list_all():
+    found = None
+    for meta in [load(project)] if project is not None else list_all():
         with Workspace(meta["slug"]).read() as db:
             if db.execute(f"SELECT 1 FROM {table} WHERE project_id=? AND id=?", (meta["slug"], item_id)).fetchone():
-                return meta["slug"]
+                if table != "artifact":
+                    return meta["slug"]
+                if found:
+                    raise StateError("여러 프로젝트에 같은 산출물 ID가 있다. project를 지정한다")
+                found = meta["slug"]
+    if found:
+        return found
     label = {"artifact": "산출물", "approval": "승인 카드", "run": "실행", "evidence": "증거"}[table]
     raise StateError(f"없는 {label}: {item_id}")

@@ -33,7 +33,7 @@ def runner_sets() -> list[str]:
 
 
 def test_every_set_has_five_fixed_inputs_for_a_playbook_that_exists(runner):
-    assert runner_sets() == sorted(runner.SETS) == ["brief", "media_plan", "research", "strategy", "tracking"]
+    assert runner_sets() == sorted(runner.SETS) == ["brief", "content", "media_plan", "research", "strategy", "tracking"]
     for name in runner_sets():
         spec = json.loads((EVALS / f"{name}.json").read_text(encoding="utf-8"))
         assert playbooks.find(spec["playbook"]) is not None
@@ -210,3 +210,10 @@ def test_the_fake_worker_opens_the_scripted_pages_then_submits_with_real_evidenc
     rejected = [*messages, _tool({"status": "rejected", "playbook": "research.run", "step": "extract", "violations": []})]
     name, arguments = fake_llm.decide({"tools": tools, "messages": rejected})["tool"]
     assert name == "haven_submit" and arguments["result"]["facts"][1]["evidence_ids"] == ["ev_buyers"]
+
+
+
+def test_producer_five_briefs_five_runs_with_real_section_removals(runner, provider):
+    results = runner.run_set("content", provider)
+    assert all(item["passed"] and item["runs"] == 5 for item in results), results
+    assert next(item["rewrites"] for item in results if item["case"] == "drop-a-section") == 15
