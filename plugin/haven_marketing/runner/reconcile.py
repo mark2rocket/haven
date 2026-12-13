@@ -8,7 +8,7 @@ from .. import playbooks, settings
 from ..state import projects
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import Workspace
-from .controls import cancel
+from .controls import cancel, sync_gate
 from .records import Board, Caller, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
@@ -31,15 +31,25 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
     for meta in projects.list_all():
         project = meta["slug"]
         for run in list_runs(project, active_only=True):
+            system = Caller(actor="system")
+            if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
+                ids = run["reason"]["approval_ids"]
+                marks = ",".join("?" for _ in ids)
+                with Workspace(project).read() as db:
+                    statuses = [row["status"] for row in db.execute(
+                        f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
+                if "superseded" in statuses:
+                    changed.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
+                                          caller=system, kind="card_superseded"))
+                    continue
+                if "rejected" in statuses or set(statuses) == {"approved"}:
+                    changed.append(sync_gate(project, run, board, system))
+                    continue
             reason = _lost(project, run, board, now)
             if reason is None:
                 stalled = _stall(project, run, board, now)
                 if stalled is not None:
                     changed.append(stalled)
-                continue
-            system = Caller(actor="system")
-            if reason["kind"] == "card_superseded":
-                changed.append(cancel(project, run["id"], board, message=reason["message"], caller=system, kind=reason["kind"]))
                 continue
             with Workspace(project).write(system.ctx(run)) as tx:
                 current = run_in(tx.db, project, run["id"])
@@ -50,14 +60,6 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
 
 
 def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:
-    if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
-        with Workspace(project).read() as db:
-            ids = run["reason"]["approval_ids"]
-            marks = ",".join("?" for _ in ids)
-            statuses = [row["status"] for row in db.execute(
-                f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
-        if "superseded" in statuses:
-            return {"kind": "card_superseded", "message": "기다리던 승인 카드가 새 카드로 대체됐다"}
     if run["status"] == "interrupted":
         return None
     task_id = run["kanban_task_id"]

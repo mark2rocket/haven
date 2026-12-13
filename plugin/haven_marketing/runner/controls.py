@@ -12,7 +12,7 @@ from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
     USER, Board, Caller, RunError, as_run, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    stall_in, steps_in, write_output,
+    apply_gate_decision, stall_in, steps_in,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -25,58 +25,22 @@ def after_decision(project: str, approval_id: str, board: Board | None = None, c
     with Workspace(project).read() as db:
         waiting = [as_run(row) for row in db.execute(
             "SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,))]
-    replies = [_decided(project, run, board, caller) for run in waiting
+    replies = [sync_gate(project, run, board, caller) for run in waiting
                if (run["reason"] or {}).get("kind") == "approval" and approval_id in run["reason"]["approval_ids"]]
     return replies[0] if replies else None
 
 
-def _decided(project: str, run: dict, board: Board | None, caller: Caller) -> dict:
-    """승인을 기다리는 실행 하나를 그 카드들의 지금 결정에 맞춘다."""
-    workspace = Workspace(project)
-    ids = run["reason"]["approval_ids"]
-    with workspace.read() as db:
-        marks = ",".join("?" for _ in ids)
-        decided = {row["id"]: row for row in db.execute(
-            f"SELECT id, status, comment FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))}
-    rejected = next((decided[item] for item in ids if decided[item]["status"] == "rejected"), None)
-    if rejected is None and not all(decided[item]["status"] == "approved" for item in ids):
-        return run_reply(run)
-    playbook = playbooks.find(run["playbook_id"])
-    if playbook is None or playbook.version != run["playbook_version"]:
-        # 결정은 이미 확정됐다. 이어 갈 정의가 없는 실행은 여기서 끝낸다(부록 C.4의 `failed`).
-        with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            move_run(tx, current, "gate_approved" if rejected is None else "changes_requested", step=current["current_step"])
-            move_run(tx, current, "failed", step=current["current_step"], reason={
-                "kind": "error", "message": f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다"})
-        return run_reply(current)
-    gate = playbook.step(run["current_step"])
-    if rejected is not None:
-        judge = playbook.judge_before(gate.key)
-        comment = {"message": "수정 요청", "comment": rejected["comment"], "approval_id": rejected["id"]}
-        with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            if judge is None:
-                move_run(tx, current, "changes_need_input", step=gate.key, reason={
-                    "kind": "changes_requested", "step": gate.key, "comment": rejected["comment"],
-                    "approval_id": rejected["id"], "message": f"수정 요청: {rejected['comment']}",
-                })
-                return run_reply(current)
-            reset_steps_from(tx, current, playbook, judge.key)
-            mark_step(tx, current, judge, "running", attempt=1, agent=playbook.agent, error=comment)
-            move_run(tx, current, "changes_requested", step=judge.key)
-        return _kick(project, run["id"], caller, board)
-    with workspace.write(caller.ctx(run)) as tx:
+def sync_gate(project: str, run: dict, board: Board | None, caller: Caller) -> dict:
+    """결정 통지와 복구가 겹쳐도 같은 게이트를 한 번만 진행한다."""
+    with Workspace(project).write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
-        path = write_output(project, run["id"], gate.key, None, {"approval_ids": ids})
-        mark_step(tx, current, gate, "succeeded", attempt=1, output_path=path)
-        move_run(tx, current, "gate_approved", step=playbook.after(gate.key))
-        if current["current_step"] is None:
-            move_run(tx, current, "completed", step=None)
+        if current["reason"] != run["reason"] or not apply_gate_decision(tx, current):
+            return run_reply(current)
+    if current["status"] == "running":
+        return _kick(project, run["id"], caller, board)
     if current["status"] == "succeeded":
         settle_card(current, caller, board)
-        return run_reply(current)
-    return _kick(project, run["id"], caller, board)
+    return run_reply(current)
 
 
 def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, reclaim: bool = False) -> dict:

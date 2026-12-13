@@ -90,13 +90,13 @@ def create(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *,
 
 
 def create_batch(workspace: Workspace, ctx: Ctx, items: list[tuple[str, int]], *,
-                 latest_only: bool = True, grouped: bool = True) -> dict:
+                 grouped: bool = True) -> dict:
     """게이트 전체를 생성하거나 복구한다. 추적 표처럼 따로 승인하는 카드에는 묶음 ID를 붙이지 않는다."""
     if not items or len({artifact_id for artifact_id, _ in items}) != len(items):
         raise StateError("묶음에는 서로 다른 산출물이 하나 이상 있어야 한다")
     batch_id = new_id("bat") if grouped else None
     with workspace.write(ctx) as tx:
-        ids = [_create(tx, artifact_id, version, batch_id, latest_only, reuse=True) for artifact_id, version in items]
+        ids = [_create(tx, artifact_id, version, batch_id, latest_only=True, reuse=True) for artifact_id, version in items]
         cards = [as_dict(_card(tx, approval_id)) for approval_id in ids]
         waiting = [card for card in cards if card["status"] != "approved"]
         if grouped and waiting:

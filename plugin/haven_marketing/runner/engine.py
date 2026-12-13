@@ -22,7 +22,7 @@ from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
-    USER, Board, Caller, RunError, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
+    USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
     run_in, run_reply, steps_in, write_output,
 )
 
@@ -146,6 +146,12 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
 
 def next_step(project: str, run_id: str, caller: Caller, board: Board | None = None) -> dict:
     """담당 에이전트의 `haven_next`: 현재 단계의 지시를 받는다. code·call 단계는 이 안에서 돈다."""
+    workspace = Workspace(project)
+    with workspace.read() as db:
+        run = run_in(db, project, run_id)
+    if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
+        with workspace.write(caller.ctx(run)) as tx:
+            apply_gate_decision(tx, run_in(tx.db, project, run_id))
     return drive(project, run_id, caller, board)
 
 
@@ -364,7 +370,7 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     grouped = playbook.produces == ("asset",)
     try:
         if grouped or len(wanted) > 1:
-            batch = cards.create_batch(workspace, caller.ctx(run), wanted, latest_only=True, grouped=grouped)
+            batch = cards.create_batch(workspace, caller.ctx(run), wanted, grouped=grouped)
             waiting = batch["cards"]
         else:
             card = cards.create(workspace, caller.ctx(run), *wanted[0], latest_only=True, reuse=True)
@@ -387,3 +393,5 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
         })
         if current["kanban_task_id"]:
             link_task(tx, current["kanban_task_id"], run["id"], step.key, artifact_ids, approval_ids[0])
+        # 카드 생성 직후 사람이 결정하면 통지 시점에는 이 실행이 아직 running 이다.
+        apply_gate_decision(tx, current)

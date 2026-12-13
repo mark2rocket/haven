@@ -98,3 +98,61 @@ def test_recovery_keeps_drifted_cards_and_blocks_normal_approval(acme, api, monk
     assert result["reason"]["approval_ids"] == [c["id"] for c in batch]
     assert {c["status"] for c in cards.open_cards(acme)} == {"drifted"}
     api.post(f"/approvals/{batch[0]['id']}/approve", status=409)
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_approvals_between_batch_and_run_record_do_not_strand_run(acme, api, monkeypatch, recover):
+    from haven_marketing.runner.reconcile import reconcile
+
+    if recover:
+        run, _ = interrupted_batch(api, monkeypatch)
+    create = cards.create_batch
+
+    def approve_before_record(workspace, ctx, items, **options):
+        batch = create(workspace, ctx, items, **options)
+        api.post(f"/approvals/batch/{batch['batch_id']}/approve",
+                 {"approval_ids": [card["id"] for card in batch["cards"]]})
+        return batch
+
+    monkeypatch.setattr(cards, "create_batch", approve_before_record)
+    if recover:
+        engine.next_step("acme", run, PRODUCER)
+    else:
+        run = import_batch(api, count=3)["run_id"]
+    assert not cards.open_cards(acme)
+    assert [v["status"] for v in versions.list_versions(acme)] == ["approved"] * 3
+    reconcile()
+    assert engine.next_step("acme", run, PRODUCER)["status"] == "succeeded"
+
+
+def test_batch_latest_check_cannot_be_disabled(acme, api, monkeypatch):
+    items = []
+    def stop(workspace, ctx, wanted, **options):
+        items.extend(wanted)
+        raise RuntimeError("카드 만들기 직전")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cards, "create_batch", stop)
+        with pytest.raises(RuntimeError, match="직전"):
+            engine.start("asset.import", "acme", {"source_ids": [upload(api)] * 2}, PRODUCER)
+    newer_import(acme, items[1][0])
+    with pytest.raises(TypeError, match="latest_only"):
+        cards.create_batch(acme, Ctx(actor="user"), items, latest_only=False)
+    with pytest.raises(StateError, match="v2"):
+        cards.create_batch(acme, Ctx(actor="user"), items)
+    assert [(c["artifact_id"], c["version"]) for c in cards.open_cards(acme)] == [(items[1][0], 2)]
+
+
+@pytest.mark.parametrize("recover_by", ["next_step", "reconcile"])
+def test_decided_gate_recovers_even_if_notification_is_lost(acme, api, recover_by):
+    from haven_marketing.runner.reconcile import reconcile
+
+    run = import_batch(api)
+    ids = run["reason"]["approval_ids"]
+    batch_id = cards.get(acme, ids[0])["batch_id"]
+    cards.approve_batch(acme, Ctx(actor="user"), batch_id, ids)
+    if recover_by == "reconcile":
+        reconcile()
+    else:
+        engine.next_step("acme", run["run_id"], PRODUCER)
+    assert engine.get("acme", run["run_id"])["status"] == "succeeded"
