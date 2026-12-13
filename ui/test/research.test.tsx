@@ -154,6 +154,11 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
   await click('에이전트·연동')
   await click('스킬')
   expect(el.querySelectorAll('summary')).toHaveLength(11)
+  // 기본 스킬은 모두 플레이북이 있다: 준비 중인 것이 없다.
+  expect([...el.querySelectorAll('summary')].filter((x) => x.textContent!.includes('준비 중'))).toHaveLength(0)
+  expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
+    '콘텐츠 기획 · 홈에서 시작'
+  )
   await click('CMO에게 시키기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
