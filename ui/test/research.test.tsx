@@ -103,6 +103,17 @@ it('산출물 10개 중 과거 버전에서 한 번에 위임 대화, 두 번에
   expect(el.querySelector('img,script')).toBeNull()
   expect(el.textContent?.split(unsafe).length).toBeGreaterThanOrEqual(4)
 })
+it('수치 사실 앞에 딸려 온 원문의 제목 줄은 문장과 떼어 흐리게 보인다(글은 바꾸지 않는다)', async () => {
+  const { el } = await open({
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ id: 'f1', text: '연간 보고 2025\n' + quote, quote, evidence_ids: ['ev1'] }] }
+    }
+  })
+  const cell = el.querySelector('table[aria-label="사실과 인용구"] td')!
+  expect(cell.querySelector('.hv-meta')?.textContent).toBe('연간 보고 2025')
+  expect(cell.querySelector('.hv-fact')?.textContent).toBe('1. ' + quote)
+})
 it.each([
   'javascript:alert(1)',
   'file:///tmp/a',

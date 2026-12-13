@@ -48,6 +48,23 @@ function Chips({ items }: { items: Source[] }) {
     </div>
   )
 }
+// 수치가 든 사실은 원문 문장 그대로다(부록 L). 마침표 없는 제목 줄이 문장 앞에 딸려 올 수 있어, 글은 바꾸지 않고 그 줄만 떼어 흐리게 보인다.
+function FactText({ number, text }: { number: number; text: string }) {
+  const lines = text.split('\n')
+  const sentence = lines.pop()
+  return (
+    <>
+      {lines.map((line, i) => (
+        <div className="hv-meta" key={i}>
+          {line}
+        </div>
+      ))}
+      <div className="hv-fact">
+        {number}. {sentence}
+      </div>
+    </>
+  )
+}
 export function VersionSources({ id, n }: { id: string; n: number }) {
   const version = useResource<Detail>(versionPath(id, n))
   if (!version.data) return <Wait resource={version} />
@@ -86,7 +103,7 @@ export function Research({ detail }: { detail: Detail }) {
               {data.facts.map((f, i) => (
                 <tr key={f.id}>
                   <td>
-                    {i + 1}. {f.text}
+                    <FactText number={i + 1} text={f.text} />
                   </td>
                   <td>
                     <q>{f.quote}</q>
