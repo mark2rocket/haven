@@ -15,10 +15,11 @@ from typing import Callable
 
 import jsonschema
 
-from .. import enums
+from .. import calc, enums
+from ..calc import numbers
 from ..calc.evidence import match as evidence_match
 from ..state import hashing
-from . import rules
+from . import recalc, rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -69,8 +70,24 @@ class Check:
         return True
 
 
+def _resolved(node: object) -> object:
+    """스키마 파일의 두 키를 푼다: `x-haven-number: <종류>` 는 그 종류의 자릿수 선언(calc/numbers.py)으로,
+    `x-haven-calc-output: <계산기>` 는 그 계산기의 출력 스키마로(`nullable` 이면 null 도 받는다). 자릿수와 출력 모양의 원본은 하나다."""
+    if isinstance(node, list):
+        return [_resolved(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    if "x-haven-calc-output" in node:
+        output = calc.get(node["x-haven-calc-output"]).output_schema
+        return {**output, "type": [output["type"], "null"]} if node.get("nullable") else output
+    resolved = {key: _resolved(value) for key, value in node.items() if key != "x-haven-number"}
+    if "x-haven-number" in node:
+        resolved[hashing.SCALE_KEYWORD] = numbers.SCALES[node["x-haven-number"]]
+    return resolved
+
+
 def _packaged_schema(name: str) -> Callable[[ContractSet], dict]:
-    return lambda contracts: json.loads((_PACKAGE / "artifact_schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
+    return lambda contracts: _resolved(json.loads((_PACKAGE / "artifact_schemas" / f"{name}.schema.json").read_text(encoding="utf-8")))
 
 
 def _check_brief(data: dict, check: Check) -> None:
@@ -200,17 +217,65 @@ def _check_research(data: dict, check: Check) -> None:
                            "이 버전의 확인된 사실에 없는 ID다", sorted(facts))
 
 
+def warning(field: str, kind: str, message: str) -> dict:
+    """저장을 막지 않고 산출물에 실려 화면과 승인 카드에 보이는 경고(위반과 같은 모양)."""
+    return {"field": field, "value": None, "kind": kind, "message": message, "allowed": [], "contract": None, "vocab": None}
+
+
+def strategy_warnings(data: dict) -> list[dict]:
+    """전략의 경고(PRD §5.2): 기준선이 없는 KPI. 코드가 붙이고 저장 검사가 같은 함수로 다시 구해 대조한다."""
+    return [warning(f"/kpis/{index}/baseline", "no_baseline", f"KPI {kpi['name']} 의 기준선이 없다. 목표를 판정할 기준이 없다")
+            for index, kpi in enumerate(data["kpis"]) if kpi["baseline"] is None]
+
+
+def _check_strategy(data: dict, check: Check) -> None:
+    """어휘 계약(타기팅 키, 채널, 게재위치, 입찰, CTA), 항목 ID 의 연결, 경고. 필수 섹션과 가설의 세 칸은 스키마가 본다.
+    서술의 수(타깃 연령, 기간)는 계산기가 검증하지 않는다(부록 L)."""
+    ids: dict[str, set[str]] = {}
+    for group in ("kpis", "segments", "messages", "hypotheses"):
+        ids[group] = set()
+        for index, item in enumerate(data[group]):
+            if item["id"] in ids[group]:
+                check.fail(f"/{group}/{index}/id", item["id"], "duplicate", "항목 ID가 겹친다", [])
+            ids[group].add(item["id"])
+    for index, segment in enumerate(data["segments"]):
+        for position, target in enumerate(segment["targeting"]):
+            check.vocab(f"/segments/{index}/targeting/{position}/key", target["key"], "channel_vocab", "targeting_keys")
+    for index, message in enumerate(data["messages"]):
+        base = f"/messages/{index}"
+        if message["segment_id"] not in ids["segments"]:
+            check.fail(f"{base}/segment_id", message["segment_id"], "segment_missing", "이 전략의 세그먼트에 없는 ID다", sorted(ids["segments"]))
+        if check.vocab(f"{base}/channel", message["channel"], "channel_vocab", "channels"):
+            if message["channel"] in check.contracts.get("channel_vocab")["placements"]:
+                check.vocab(f"{base}/placement", message["placement"], "channel_vocab", "placements", message["channel"])
+            else:
+                check.fail(f"{base}/placement", message["placement"], "vocab", f"channel_vocab 계약에 {message['channel']} 의 게재위치 표가 없다",
+                           [], "channel_vocab", f"/placements/{message['channel']}")
+        check.vocab(f"{base}/bid_strategy", message["bid_strategy"], "channel_vocab", "bid_strategies")
+        check.vocab(f"{base}/cta", message["cta"], "channel_vocab", "cta")
+    for index, hypothesis in enumerate(data["hypotheses"]):
+        if hypothesis["kpi_id"] not in ids["kpis"]:
+            check.fail(f"/hypotheses/{index}/kpi_id", hypothesis["kpi_id"], "kpi_missing", "이 전략의 KPI에 없는 ID다", sorted(ids["kpis"]))
+    if data["warnings"] != strategy_warnings(data):
+        check.fail("/warnings", None, "warnings_mismatch", "경고가 코드가 다시 구한 것과 다르다", [])
+
+
 @dataclass(frozen=True)
 class TypeSpec:
     schema: Callable[[ContractSet], dict]
     check: Callable[[dict, Check], None] | None = None
+    warnings: Callable[[dict], list[dict]] | None = None  # 그 버전에 실린 경고(승인 카드의 `warnings`)
+    reads_evidence: bool = False  # 검사가 증거를 읽는다: 검사 통과로 올릴 때 한 번 더 본다(그 사이 증거가 바뀌었을 수 있다)
 
 
 TYPES: dict[str, TypeSpec] = {
     "brief": TypeSpec(lambda contracts: contracts.get("brief"), _check_brief),
     "naming_table": TypeSpec(_packaged_schema("naming_table"), _check_naming_table),
     "utm_table": TypeSpec(_packaged_schema("utm_table"), _check_utm_table),
-    "research": TypeSpec(_packaged_schema("research"), _check_research),
+    "research": TypeSpec(_packaged_schema("research"), _check_research, reads_evidence=True),
+    "media_plan": TypeSpec(_packaged_schema("media_plan"), recalc.check_media_plan, recalc.plan_warnings, reads_evidence=True),
+    "incrementality": TypeSpec(_packaged_schema("incrementality"), recalc.check_incrementality, recalc.lift_warnings, reads_evidence=True),
+    "strategy": TypeSpec(_packaged_schema("strategy"), _check_strategy, lambda data: data["warnings"]),
 }
 
 
@@ -247,6 +312,12 @@ def check(artifact_type: str, data: object, contracts: ContractSet, evidence: Ev
     if result.violations:
         raise ContractViolation(result.violations)
     return sorted(result.refs)
+
+
+def warnings(artifact_type: str, data: dict) -> list[dict]:
+    """그 버전에 실린 경고. 경고를 내지 않는 유형은 빈 목록이다."""
+    spec = TYPES.get(artifact_type)
+    return list(spec.warnings(data)) if spec and spec.warnings else []
 
 
 def violations(artifact_type: str, data: dict, contracts: ContractSet) -> list[dict]:

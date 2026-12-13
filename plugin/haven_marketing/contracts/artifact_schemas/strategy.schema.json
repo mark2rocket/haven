@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "haven:artifact:strategy",
+  "title": "전략 data.json: 포지셔닝, KPI·기준선, 세그먼트, 메시지 매트릭스, 가설, 포기 항목 (PRD §5.2). 예산·성과 수치는 여기 두지 않는다(미디어 플랜의 일)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "playbook_version",
+    "contract_versions",
+    "brief_id",
+    "research_id",
+    "positioning",
+    "kpis",
+    "segments",
+    "messages",
+    "hypotheses",
+    "not_doing",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "playbook_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract_versions": {
+      "type": "object"
+    },
+    "brief_id": {
+      "type": "string",
+      "description": "연결 키: 이 전략이 따르는 브리프 산출물"
+    },
+    "research_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "연결 키: 참고한 리서치 산출물(없으면 null)"
+    },
+    "positioning": {
+      "type": "object",
+      "required": [
+        "target",
+        "category",
+        "benefit",
+        "reason_to_believe"
+      ],
+      "additionalProperties": false,
+      "description": "포지셔닝: 누구에게, 어떤 범주에서, 무슨 이점을, 왜 믿을 수 있는가",
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "benefit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason_to_believe": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "kpis": {
+      "type": "array",
+      "minItems": 1,
+      "description": "KPI와 기준선. 기준선이 없으면(null) 경고가 붙는다. 값은 글이고 계산기가 검증하지 않는다",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "baseline",
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "description": "세그먼트. 타기팅 키는 channel_vocab 계약의 /targeting_keys 값만 쓴다",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "targeting"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targeting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "description": "메시지 매트릭스: 세그먼트마다 무슨 말을 어느 채널·게재위치에서 어떤 입찰·CTA로 하는가. 채널·게재위치·입찰·CTA는 channel_vocab 계약 값만 쓴다",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "segment_id",
+          "message",
+          "proof",
+          "channel",
+          "placement",
+          "bid_strategy",
+          "cta"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "segment_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "proof": {
+            "type": "string",
+            "minLength": 1
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "placement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bid_strategy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cta": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "hypotheses": {
+      "type": "array",
+      "minItems": 1,
+      "description": "가설: If → Then → Measured by. kpi_id 는 이 전략의 KPI를 가리킨다",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "if",
+          "then",
+          "measured_by",
+          "kpi_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "if": {
+            "type": "string",
+            "minLength": 1
+          },
+          "then": {
+            "type": "string",
+            "minLength": 1
+          },
+          "measured_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kpi_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          }
+        }
+      }
+    },
+    "not_doing": {
+      "type": "array",
+      "minItems": 1,
+      "description": "포기 항목: 하지 않기로 한 것과 까닭",
+      "items": {
+        "type": "object",
+        "required": [
+          "item",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "코드가 붙이는 경고(기준선 없음). 모델이 쓰지 않는다",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "value",
+          "kind",
+          "message",
+          "allowed",
+          "contract",
+          "vocab"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "type": "null"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contract": {
+            "type": "null"
+          },
+          "vocab": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  }
+}

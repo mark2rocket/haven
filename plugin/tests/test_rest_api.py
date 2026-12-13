@@ -28,10 +28,11 @@ ITEMS = [
 
 
 def _route_tables() -> list[str]:
-    """부록 F의 경로 표 둘: M1 이 낸 것과 M2 가 더한 것."""
+    """부록 F의 경로 표 셋: M1 이 낸 것, M2 가 더한 것, M3 가 더한 것."""
     after_m1 = section("## F. 인터페이스").split("**M1 경로와 페이로드**")[1]
-    m1, m2 = after_m1.split("**M2 경로와 페이로드**")
-    return [m1, m2.split("\n\n칸반과 채팅 스트림")[0]]
+    m1, after_m2 = after_m1.split("**M2 경로와 페이로드**")
+    m2, m3 = after_m2.split("**M3 경로와 페이로드**")
+    return [m1, m2, m3.split("\n\n칸반과 채팅 스트림")[0]]
 
 
 def _documented_rows() -> dict[tuple[str, str], str]:
@@ -71,7 +72,18 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
     assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
-        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match"]
+        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals",
+        "lift.design", "lift.two_group", "lift.geo_did"]
+
+
+def _requirements(cell: str) -> list[dict]:
+    """C.5 의 "필요한 상위" 칸: `유형` 승인 → 승인된 유효 버전, `유형` → 유효 버전, `유형`(있으면) → 없어도 시작한다."""
+    found = []
+    for part in [] if cell == "—" else cell.split(", "):
+        name, rest = re.fullmatch(r"`(\w+)`(.*)", part).groups()
+        assert rest in (" 승인", "", "(있으면)"), part
+        found.append({"type": name, "state": "approved" if rest == " 승인" else "effective", **({"optional": True} if rest == "(있으면)" else {})})
+    return found
 
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
@@ -82,8 +94,7 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
         _, agent, produces, requires = rows[entry["id"]]
         assert entry["agent"] == agents[agent]
         assert entry["produces"] == [item.strip("` ") for item in produces.split(",")]
-        expected = [] if requires == "—" else [{"type": requires.split("`")[1], "state": "approved"}]
-        assert entry["requires"] == expected
+        assert entry["requires"] == _requirements(requires)
         # 게이트 유형(C.2)을 만드는 플레이북은 승인 게이트 하나로 끝나고, 비게이트 유형만 만드는 플레이북에는 게이트가 없다.
         gated = any(enums.is_gate_type(name) for name in entry["produces"])
         types = [step["type"] for step in entry["steps"]]
@@ -309,7 +320,15 @@ def test_calculators_run_over_rest_with_the_projects_contracts(api, acme):
         "level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"},
         "name": "acme_meta_conv_261215"}], "violations": []}}
     assert api.post("/calc/naming.compose", {"input": {"rows": []}}, status=422)["problems"]
-    assert api.post("/calc/mix.allocate", {"input": {}}, status=422)["error"].startswith("없는 계산기")
+    assert api.post("/calc/copy.qa", {"input": {}}, status=422)["error"].startswith("없는 계산기")
+    # 배분표의 즉시 재계산(PRD §6.4 C): 모델 없이 계산기만 돈다. 프로젝트를 주지 않아도 된다.
+    allocated = api.post("/calc/mix.allocate", {"input": {"currency": "KRW", "total_budget": 1000, "channels": [
+        {"channel": "meta", "share": 0.6}, {"channel": "google", "share": 0.3}]}})["output"]
+    assert [row["budget"] for row in allocated["rows"]] == [600, 300] and allocated["unallocated"] == 100
+    assert [item["kind"] for item in allocated["warnings"]] == ["share_sum_mismatch"]
+    refused = api.post("/calc/mix.allocate", {"input": {"currency": "KRW", "total_budget": 1000, "channels": [
+        {"channel": "meta", "share": 0.33333}]}}, status=422)
+    assert "소수 4자리를 넘는다" in refused["problems"][0]
 
 
 def test_a_chat_session_made_inside_a_project_is_linked_to_it(api, acme):
@@ -360,8 +379,7 @@ def test_the_event_stream_carries_the_log_lines_as_they_are(api, acme, monkeypat
 
 def test_every_log_action_can_go_out_as_an_event():
     derived = {"inbox.changed"}  # 로그의 줄이 아니라 스트림이 만들어 보내는 것
-    later = {"import.completed"}  # 가져오기를 만드는 노드가 이벤트로 올린다
-    assert set(enums.values("log_action")) - later <= set(enums.values("event_type"))
+    assert set(enums.values("log_action")) <= set(enums.values("event_type"))
     assert set(enums.values("event_type")) - set(enums.values("log_action")) == derived
 
 
@@ -389,7 +407,7 @@ def _keys(shape: str) -> tuple[set[str], set[str]]:
             current = ""
         else:
             current += char
-    names = [re.match(r"\s*([a-z_]+)(.*)", part, flags=re.DOTALL) for part in [*parts, current] if part.strip()]
+    names = [re.match(r"\s*([a-z_0-9]+)(.*)", part, flags=re.DOTALL) for part in [*parts, current] if part.strip()]
     required = {found.group(1) for found in names if not found.group(2).strip().startswith("?")}
     return required, {found.group(1) for found in names} - required
 
@@ -457,7 +475,7 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     version_keys, _ = _keys(named["Version"])
     card_keys, _ = _keys(named["Card"])
     assert set(version) == version_keys | {"project_id", "data", "view_md", "approval_id"}
-    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks"}
+    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks", "warnings"}
     assert set(card["artifact"]) == version_keys
     same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
     same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")

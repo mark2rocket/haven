@@ -252,13 +252,14 @@ def utm_data(*rows: dict, brief_id: str | None = None) -> dict:
 
 @pytest.fixture
 def loose_types(monkeypatch):
-    """스키마가 아직 없는 유형(다른 노드의 몫)에 느슨한 스키마를 걸어 상태 전이를 시험할 수 있게 한다."""
+    """상태 전이를 시험하는 테스트용: 브리프·추적 표·리서치 밖의 유형에 느슨한 스키마를 건다.
+    그 유형들의 내용 검사는 유형마다 자기 테스트가 본다(전략은 test_strategy_build.py). 여기서는 버전·카드의 전이만 본다."""
     from haven_marketing import enums
     from haven_marketing.contracts import artifact_types
 
     loose = artifact_types.TypeSpec(lambda contracts: {"type": "object", "required": ["schema_version", "playbook_version"]})
     for name in enums.values("artifact_type"):
-        if name not in artifact_types.TYPES:
+        if name not in ("brief", "naming_table", "utm_table", "research"):
             monkeypatch.setitem(artifact_types.TYPES, name, loose)
 
 

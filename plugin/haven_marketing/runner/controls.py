@@ -9,7 +9,7 @@ import jsonschema
 from .. import playbooks
 from ..state.workspace import Workspace, new_id
 from .engine import card_body, drive, settle_card
-from .playbook import Playbook
+from .playbook import Playbook, refuse_user_only
 from .records import (
     USER, Board, Caller, RunError, as_run, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
     stall_in, steps_in, write_output,
@@ -123,6 +123,11 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
     problems = [error.message for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
     if problems:
         raise RunError(f"인자가 맞지 않는다: {'; '.join(problems)}")
+    # 인자를 바꿔 다시 돌리는 것도 시작과 같다: 사용자 전용 인자와 시작 전 검사를 같은 기준으로 본다.
+    refusal = refuse_user_only(playbook.id, playbook.args_schema, args, caller.actor)
+    unmet = playbook.precheck(project, args) if playbook.precheck else []
+    if refusal or unmet:
+        raise RunError(refusal or f"{playbook.id} 를 다시 시작할 수 없다: {'; '.join(unmet)}")
     with Workspace(project).write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
         reset_steps_from(tx, current, playbook, playbook.steps[0].key)

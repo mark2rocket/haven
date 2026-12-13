@@ -17,9 +17,12 @@ def catalog() -> list[dict]:
 
 @cache
 def _registry() -> dict[str, Playbook]:
-    from . import brief_create, research_run, tracking_build
+    from . import brief_create, lift, mix_plan, research_run, strategy_build, tracking_build
 
-    implementations = {"brief.create": brief_create.STEPS, "research.run": research_run.STEPS, "tracking.build": tracking_build.STEPS}
+    implementations = {"brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
+                       "mix.plan": mix_plan.STEPS, "research.run": research_run.STEPS, "strategy.build": strategy_build.STEPS,
+                       "tracking.build": tracking_build.STEPS}
+    prechecks = {"lift.analyze": lift.precheck, "lift.design": lift.pinned, "mix.plan": mix_plan.precheck}
     registry = {}
     for entry in catalog():
         bound = implementations[entry["id"]]
@@ -28,7 +31,7 @@ def _registry() -> dict[str, Playbook]:
         registry[entry["id"]] = Playbook(
             id=entry["id"], version=entry["version"], title=entry["title"], agent=entry["agent"],
             produces=tuple(entry["produces"]), requires=tuple(Requirement(**item) for item in entry["requires"]),
-            args_schema=entry["args_schema"],
+            args_schema=entry["args_schema"], precheck=prechecks.get(entry["id"]),
             steps=tuple(
                 Step(key=step["key"], type=step["type"], title=step.get("title", ""), skippable=step.get("skippable", False),
                      prompt=step.get("prompt"), **bound[step["key"]])

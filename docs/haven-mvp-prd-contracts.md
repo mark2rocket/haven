@@ -4,7 +4,7 @@
 > **잠금 (M1, 2026-12-11)**: 이 문서의 Enum, 파일 경로(A절), 버전·승인 전이 표(C.2, C.3), 계약의 이름·범위(E절), 이벤트 `type`(F절), 로그 줄과 `action`(J절)은 코드와 묶여 있다. Enum의 원본 파일은 `plugin/haven_marketing/enums.json` 하나이고 플러그인과 UI가 함께 읽는다. `plugin/tests/test_appendix_lock.py`와 `plugin/tests/test_state_tables.py`가 이 문서를 읽어 코드와 대조하므로 한쪽만 바꾸면 `scripts/check.sh`가 실패한다. 바꿀 때는 이 문서를 먼저 고치고 같은 커밋에서 코드를 맞춘다.
 > **잠금 추가 (M1 실행기, 2026-12-12)**: 실행 전이 표·원인·사유 Enum·재시도 예산(C.4), 플레이북 목록(C.5), REST 경로(F절의 "M1 경로와 페이로드" 표), 계산기 목록(L절)도 같은 방식으로 묶였다(`test_appendix_lock.py`, `test_rest_api.py`, `test_calc.py`). 미확정이던 2건은 실제 Hermes에서 확인해 확정했다(`scripts/e2e-kanban.sh`): ① 사유 없는 `blocked`(Hermes가 포기한 카드)는 실행을 `interrupted`로 옮긴다(C.1, C.4의 끊김 판정). ② 채팅의 프로젝트 축은 `ThreadLink`다(B절).
 > **잠금 추가 (M2 코어, 2026-12-12)**: REST 경로(F절의 "M2 경로와 페이로드" 표, `test_rest_api.py`·`test_rest_m2.py`), 정체 임계치(C.1, `test_stall.py`), 증거 사건 Enum(`test_appendix_lock.py`)과 대조 규칙(L절, `test_evidence.py`·`test_calc.py`)이 같은 방식으로 묶였다. 정체 판정과 재시도(C.1), 리서치 도구의 권한·차단(K절)은 실제 Hermes에서 확인했다(`scripts/e2e-research.sh`: 모델과 브라우저는 대역). 내장 브라우저가 실제 Chromium으로 공개 페이지(`example.com`)를 읽고, 이름이 이 컴퓨터의 주소로 이어진 페이지는 읽지 않는 것은 `scripts/e2e-chromium.sh`가 본다(macOS, 바깥 샌드박스 안). 에이전트 관리(B절)는 `test_agents.py`와 `scripts/e2e-agents.sh`(실제 Hermes: 떠 있는 게이트웨이에 더하기·복제·끄기, uninstall의 되돌리기)가 본다.
-> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다), L절의 M3 이후 계산기는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
+> **문장으로만 정해진 것**: C.1의 문장(동작은 단위 테스트와 `scripts/e2e-kanban.sh`·`scripts/e2e-research.sh`가 본다), I절의 내보내기 열(동작 테스트만 있다), K절(동작 테스트만 있다), L절의 M4 이후 계산기(`copy.qa`, `image.*`)는 표를 읽어 대조하는 테스트가 없다. 만드는 노드가 같은 방식으로 묶는다.
 > "M0 확인"이 붙은 항목은 Hermes 동작에 의존하므로 PoC 결과로 확정한다([implementation-plan.md](implementation-plan.md)의 M0 체크리스트).
 
 ## A. 파일 구조와 원본 규칙
@@ -52,11 +52,11 @@
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
-  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다.
+  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`, 가져온 CSV의 `source.csv`·`table.json`, 계산 기록의 `calc.json`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다. 가져온 CSV(`local_file`, M3)의 내용은 `source.csv`(올린 바이트 그대로)와 `table.json`(`{ kind, columns[], rows[{ line, <표준 열>… }], rounded_cells[] }`: I절의 표준 열로 바꾼 줄, `line`은 원본 파일의 줄 번호)이고, `meta.json`은 웹 증거의 `final_url`·`links`·`fallback`·`error` 대신 `import { kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, rows, rounded, warnings[], summary }`를 가진다(수는 정수뿐이다). `source_uri`는 `import:<종류>`이고 `title`은 올린 파일의 이름이다(기록일 뿐 경로로 쓰지 않는다). 계산 기록(`calc`, M3)의 내용은 `calc.json`(C.5의 `lift.analyze`)이고 `source_uri`는 `calc:<계산기 ID>`, `meta.json`은 `calc { calculator_id, calculator_version, channel, input_evidence_id, input_content_hash }`를 가진다.
   - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어나고, 읽지 못한 출처(내용이 없는 L0 증거)와 파일이 바뀐 증거에는 할 수 없다.
   - Claim은 M2에서 인덱스 표로 두지 않는다. 리서치 버전의 `data.json`(`facts[]`, `inferences[]`, `open_questions[]`)이 원본이고 읽을 때 뽑는다.
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
-- **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`
+- **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`. 인덱스 표를 따로 두지 않는다(M3): 미디어 플랜 버전의 `data.json`에서 읽는다(`channels[].assumptions.<key>` = `{ value, source, evidence_id, date_from, date_to }`, `key`는 `cpm | ctr | cvr | aov | incrementality`). `imported`의 `evidence_id`는 가져온 성과 파일이고 `date_from`·`date_to`는 그 파일에서 쓴 기간이다. `measured`의 `evidence_id`는 증분 분석의 계산 기록(`calc` 증거)이다
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
 - **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
 - **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`, `input_hash`, `output_path`, `attempt`, `error`
@@ -156,7 +156,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 - 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 새 버전이 나오면 새 카드다.
 - 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
 - **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 `checked`로 돌아갔다가(`pending` 카드의 버전은 `in_review → checked`, `drifted` 카드의 버전은 이미 `checked`) 새 유효 버전이 생길 때 `superseded`가 된다(C.2). 카드 없는 `in_review` 버전은 없다.
-- 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다.
+- 카드는 `checked`인 게이트 유형 버전에만 만든다. 카드의 `origin`은 그 카드를 만든 실행의 `origin`이다. 실행 없이 사람이 만든 버전의 카드(미디어 플랜의 표 편집과 증분 반영, F절의 `revisions`)는 `origin`이 `user`이고 그 버전의 `run_id`는 null이다. 이 길과 실행의 게이트는 그 산출물의 가장 최근 버전에만 카드를 만든다(늦게 온 옛 버전의 카드가 새 카드를 밀어내지 않는다). 실행이 버전을 저장한 뒤 게이트에 닿기 전에 더 새로운 버전이 생겼으면 그 실행은 카드를 만들지 않고 사유(`error`)와 함께 멈춘다. 그 카드가 앞 카드를 대체하면, 앞 카드를 기다리던 실행은 `card_superseded`로 취소된다(C.4).
 - **`drifted` 판정**: 카드 생성 때 기록한 `deps_hash_map`과, 각 상위 산출물 **현재 유효 버전**의 같은 필드 해시를 비교한다. 카드를 만드는 순간, 상위 유효 버전이 바뀌는 순간, 승인 버튼을 누르는 순간에 확인한다. 상위 유효 버전이 바뀌어도 참조한 필드의 해시가 같으면 카드는 `pending`으로 남는다. 승인 버튼을 누른 순간 달라져 있으면 승인하지 않고 `drifted`로 바꾼다.
 - `drifted` 카드는 바뀐 필드의 차이(카드가 기록한 값과 지금 유효 버전의 값)를 보여 주고 두 가지를 제시한다: **다시 만들기**(새 버전 실행. 새 카드가 이 카드를 대체한다) 또는 **그대로 승인**(바뀐 근거를 확인했다는 기록과 함께 새 해시로 승인. 카드와 버전의 `deps_hash_map`을 지금의 해시로 다시 적고 상위 때문에 켜진 `stale`을 끈다).
 - 소재 묶음: 소재마다 `Approval` 행이 하나씩이고 같은 `batch_id`를 가진다. 카드는 화면에서만 묶는다. 일부만 승인하면 나머지는 `pending`으로 남는다.
@@ -220,19 +220,40 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `research.run` | 리서처 | `research` | `brief` 승인 |
 | `strategy.build` | 플래너 | `strategy` | `brief` 승인, `research`(있으면) |
 | `mix.plan` | 플래너 | `media_plan` | `strategy` 승인 |
-| `lift.design`, `lift.analyze` | 플래너 | `incrementality` | `media_plan`(설계), CSV(분석) |
+| `lift.design` | 플래너 | `incrementality` | `media_plan` |
+| `lift.analyze` | 플래너 | `incrementality` | — |
 | `content.plan` | 프로듀서 | `content_plan` | `strategy` 승인 |
 | `copy.write` | 프로듀서 | `copy` | `content_plan` |
 | `creative.brief` | 프로듀서 | `creative_brief` | `content_plan` |
 | `asset.compose`, `asset.import` | 프로듀서 | `asset` | `creative_brief`(합성), 없음(가져오기) |
 | `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이 들어 있다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
+
+**사용자만 넣는 인자**: 인자 스키마에서 `x-haven-user-only`가 붙은 자리(안쪽 자리 포함)는 사용자가 화면에서 넣는 값이다. 사용자가 아닌 호출자(채팅의 에이전트, 루틴)가 그 자리에 값을 넣으면 시작과 재개를 거부한다. 대상은 수와 제목이다: `mix.plan`의 `assumptions`, `total_budget`, `channels[].share`·`min_share`·`max_share`, `title`, `lift.design`의 `baseline_rate`, `mde_relative`, `sample_per_group`, `daily_users`, `alpha`, `power`, `title`, `lift.analyze`의 `alpha`, `design_days`, `observed_days`, `title`. 까닭: 모델이 대화에서 옮겨 적은 수가 `user_input`으로 저장되면 사용자가 준 값과 모델이 지은 값을 가를 수 없다(수는 글에서 옮기지 않는다, L절). 채팅에서는 에이전트가 값 없이 `mix.plan`을 시작하고(플래너의 값은 `llm_guess`로 표시된다) 사용자가 화면의 표에서 고친다. 필수 인자가 사용자 전용인 `lift.design`은 화면에서 시작한다(에이전트는 사용자를 화면으로 안내한다). 한계: 사용자가 대화로 알려 준 값도 화면에서 다시 넣어야 한다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
 
 - `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
 - `research.run`: `scope`(judge, 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 리서처가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다.
   - `fetch`의 권한은 플레이북의 담당(리서처)의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
   - `verify`: 사실의 인용구가 가리킨 증거 각각의 스냅샷에 있으면 그 증거를 L2로 올린다. 통과하지 못한 사실은 `open_questions`로 내리고(`demoted.from=fact`, 까닭), 그 사실을 근거로 든 추론도 내린다(`demoted.from=inference`). 다시 쓰게 하지 않는다(재시도 예산을 쓰지 않는다).
+- `strategy.build`: `load`(code, 승인된 브리프와 있으면 리서치의 유효 버전) → `draft`(judge, 플래너가 고정 섹션을 채운다) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate). 섹션은 `contracts/artifact_schemas/strategy.schema.json`이 고정한다: `positioning`, `kpis`, `segments`, `messages`(메시지 매트릭스), `hypotheses`(If → Then → Measured by), `not_doing`(포기 항목). 빼거나 비우거나 더한 결과는 반려된다.
+  - 검사: 타기팅 키·채널·게재위치(그 채널의 것)·입찰·CTA는 `channel_vocab` 계약의 코드, 메시지의 세그먼트와 가설의 KPI는 그 전략에 있는 ID, 항목 ID는 섹션 안에서 겹치지 않는다. 기준선이 없는 KPI에는 `no_baseline` 경고가 `warnings[]`에 붙는다(저장은 된다. 코드가 붙이고 저장 검사가 다시 구해 대조한다).
+  - 리서치의 사실·추론은 "신뢰할 수 없는 데이터" 표시와 함께 judge 입력에 실린다(K절). 리서치를 인자로 고르지 않으면 그 브리프 아래에서 가장 나중에 만든 것을 쓴다.
+  - 근거로 기록하는 것: 브리프의 `/goal`, `/period`, `/market`, `/constraints`, 리서치의 `/facts`. 해시는 `load` 단계가 읽은 때의 것이다: 플래너를 기다리는 동안 상위가 바뀌었으면 저장된 버전의 카드는 만들 때 `drifted`가 된다(C.3. 옛 근거로 쓴 것이 지금 근거의 것처럼 승인되지 않는다).
+  - 전략에는 예산·성과 수치를 두지 않는다(스키마에 그런 필드가 없다. 미디어 플랜의 일이다). 서술에 든 수(타깃 연령, 기간, KPI의 기준선·목표 글)는 계산기가 검증하지 않는다.
+- `mix.plan`: `load`(code, 입력 확인) → `assume`(judge, 플래너가 비중과 근거 없는 가정치의 추정값, 까닭을 낸다) → `compute`(code, `mix.allocate`·`mix.forecast`) → `save`(code) → `approve`(gate). 섹션은 `contracts/artifact_schemas/media_plan.schema.json`이 고정한다: `currency`, `total_budget`, `period`, `channels[]`(입력: 비중, 상·하한, 가정치와 출처), `allocation`(= `mix.allocate` 출력), `forecast`(= `mix.forecast` 출력), `calculators`(그 수를 낸 계산기 ID와 버전), `rationale`(서술).
+  - **모든 수는 계산기가 낸다.** 플래너의 결과 스키마에는 예산·전환·CPA 자리가 없다. 총예산과 기간은 브리프(사용자의 인자 `total_budget`이 먼저), 채널은 전략의 메시지 매트릭스(인자 `channels`로 더할 수 있다)에서 온다. 통화는 브리프 예산의 통화다(없으면 프로젝트의 통화). 환산하지 않는다: 인자 `currency`는 그 통화와 같을 때만 받고 다르면 멈춘다. 제목은 코드가 브리프의 기간으로 만든다(`미디어 플랜 · <시작>~<끝>`. 사용자의 인자 `title`이 먼저다). 다른 산출물의 제목을 옮기지 않는다.
+  - **출처는 코드가 붙인다**(플래너는 출처를 정할 수 없다). 채널·가정치마다 앞의 것이 먼저다: ① 사용자의 인자 `assumptions`의 값 → `user_input`(또는 `benchmark`), ② 증분 계수는 그 채널의 가장 나중 증분 분석(유효 버전)의 값 → `measured`. 단, 그 분석 결과에 경고가 하나라도 있거나 분석한 뒤에 원본 파일이 바뀌었으면 자동으로 반영하지 않는다(더 앞의 경고 없는 분석으로 되돌아가지도 않는다). 그 칸은 플래너의 추정으로 남고, judge 입력의 `measured_not_applied`가 그 사실을 알린다. 경고가 있는 측정은 사용자가 확인하고 반영한다(F절의 `apply_lift`), ③ `cpm`·`ctr`·`cvr`·`aov`는 가져온 성과 CSV(인자 `import_evidence_id`, 없으면 이 플랜과 같은 통화로 가져온 것 가운데 가장 나중 것. 기간은 `date_from`·`date_to`)에서 `mix.actuals`로 구한 그 채널의 값 → `imported`(계산기가 받는 범위 밖이거나 구할 수 없는 값은 쓰지 않는다). 가리킨 파일의 통화가 플랜의 통화와 다르면 멈춘다(추정으로 바꾸지 않는다), ④ 플래너가 낸 값 → `llm_guess`(L절의 자릿수로 반올림해 싣는다). `aov`만 비워 둘 수 있다. 비중은 가정치가 아니라 결정값이다: 인자로 전부 주거나, 전부 생략해 플래너가 제안하게 한다. 사람이 승인한다.
+  - judge 입력에는 계약으로 검증된 채널 코드와 계산기가 낸 수만 실린다(가져온 파일의 글 칸은 실리지 않는다).
+  - **저장 검사**(`contracts/recalc.py`. `assume` 결과를 받을 때도 같은 검사를 미리 돌려 반려한다): 저장하려는 내용의 입력 필드로 계산기를 다시 돌려 `allocation`·`forecast`·`calculators`가 그 결과와 완전히 같아야 한다(다른 자리마다 `calc_mismatch`). L절의 "막음" 경고가 있으면 저장하지 않는다. 가정치마다 출처가 있어야 하고(`cpm`·`ctr`·`cvr`·`aov`는 `measured`가 될 수 없고 증분 계수는 `imported`가 될 수 없다), `imported` 값은 그 증거(바뀌지 않은 성과 CSV)의 그 채널·기간 줄에서 `mix.actuals`로 다시 구한 값과 같아야 하며(`import_mismatch`), `measured` 값은 그 증거(증분 분석의 계산 기록)의 그 채널 증분 계수와 같아야 하고(`measured_mismatch`), 그 기록이 가리키는 원본 파일이 분석한 때 그대로여야 한다(없거나 바뀌었으면 `snapshot_changed`). `imported` 값을 준 파일의 통화는 플랜의 통화와 같아야 한다(`currency_mismatch`). 증거가 없거나(`evidence_missing`) 다른 종류거나(`evidence_type`) 저장한 뒤 바뀌었으면(`snapshot_changed`) 저장하지 않는다. `user_input`·`llm_guess`에는 증거가 붙지 않고, `benchmark`의 값은 대조하지 않는다(사용자가 벤치마크라고 밝힌 값이다. 한계). `rationale`에 숫자 글자가 있으면 `number_in_text`, 채널마다 까닭이 하나씩 없으면 `channels`다.
+  - 저장되면 참조한 성과 CSV의 증거가 L2로 오른다(L절). 근거로 기록하는 것: 전략의 `/messages`, 브리프의 `/budget`·`/period`, `measured` 증분 계수를 준 증분 분석의 `/<종류>/incrementality_factor`. 해시는 `load` 단계가 읽은 때의 것이다(`strategy.build`와 같다: 그 사이 상위가 바뀌었으면 카드가 `drifted`가 된다).
+  - 표 편집과 증분 반영은 실행 없이 `POST /artifacts/{id}/revisions`가 한다(F절).
+- `lift.design`: `load`(code, 그 채널이 유효 미디어 플랜에 있는지) → `compute`(code, `lift.design`) → `save`(code). 전부 코드 단계이고 게이트가 없다. 인자: `channel`, `baseline_rate`, `daily_users`, 그리고 `mde_relative`와 `sample_per_group` 가운데 하나(`alpha`, `power`는 선택). 수 인자는 사용자만 넣는다: 화면에서 시작하는 플레이북이다.
+- **증분 산출물 하나는 한 채널의 실험이다.** `lift.design`·`lift.analyze`의 인자 `artifact_id`(고칠 증분 산출물)로 새 버전을 만들 때 `channel`이 그 산출물의 채널과 다르면 실행을 만들지 않고 시작(과 재개)을 거부한다. 저장할 때도 버전 번호를 매기는 같은 잠금 안에서 앞 버전의 채널과 견준다. 다른 채널의 실험은 새 산출물로 만든다. 까닭: 미디어 플랜의 근거 키(`<증분 분석>#/<종류>/incrementality_factor`)가 한 채널의 계수만 가리켜야, 그 채널의 계수가 바뀔 때만 그 키가 빠지고 다른 채널을 고쳐도 측정값의 근거가 남는다(F절의 `revisions`).
+- `lift.analyze`: `load`(code, 가져온 증분 CSV의 종류: I절 (2)면 `two_group`, (3)이면 `geo_did`) → `compute`(code, `lift.two_group` 또는 `lift.geo_did`) → `interpret`(judge, 플래너가 해석을 쓴다: `summary`, `cautions[]`. 숫자 글자를 쓸 수 없다) → `save`(code). 게이트가 없다. 인자: `import_evidence_id`, `channel`(CSV에는 채널이 없다), 선택으로 `media_plan_id`(연결만 한다), `alpha`, `design_days`, `observed_days`.
+  - `save`는 계산기를 돌린 기록을 증거로 남기고(`calc`, L2. `calc.json` = `{ calculator_id, calculator_version, channel, input_evidence_id, input_content_hash, params, output }`) 산출물의 `calc_evidence_id`에 적는다. 미디어 플랜의 `measured` 증분 계수는 이 기록을 가리킨다. 저장되면 가져온 CSV의 증거가 L2로 오른다.
+- 증분 산출물의 섹션은 `contracts/artifact_schemas/incrementality.schema.json`이 고정한다(설계와 분석이 같은 키 집합): `kind`(`design | two_group | geo_did`), `channel`, `media_plan_id`, `import_evidence_id`, `calc_evidence_id`, `params`(계산기에 준 파라미터, 쓰지 않은 것은 null), `design`·`two_group`·`geo_did`(그 계산기의 출력. 종류에 맞는 하나만 값이 있고 나머지는 null), `calculator`, `interpretation`(분석만).
+  - **저장 검사**(`contracts/recalc.py`): `params`와 가져온 표(`table.json`)로 계산기를 다시 돌려 결과가 완전히 같아야 한다(`calc_mismatch`). 종류에 맞지 않는 결과나 파라미터가 있으면 `kind`·`params`, 가져온 파일이 없거나 다른 종류거나 저장한 뒤 바뀌었으면 `evidence_missing`·`evidence_type`·`snapshot_changed`, 계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르면 `calc_record_mismatch`, 해석에 숫자 글자가 있으면 `number_in_text`다. 경고(L절)는 저장을 막지 않고 결과의 `warnings[]`에 실린다.
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
 
 ## D. 해시 규격
@@ -300,7 +321,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|
 | 프로젝트 | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `GET/POST /projects/{id}/threads` (채팅 세션 연결), `GET /threads` (채팅 3축), `GET /projects/{id}/board` (칸반 뷰), `GET /projects/{id}/trust` (신뢰 지표) |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
-| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `POST /projects/{id}/imports` (성과 CSV, 증분 CSV, 소재 폴더) |
+| 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV. 소재 폴더는 M4) |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
@@ -313,7 +334,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 화면 버튼과 대응: 승인 → `approve`. 수정 요청 → `request-changes`. 그대로 승인 → `approve-drifted`. 다시 만들기(`drifted` 카드) → 그 카드를 기다리는 실행의 `retry-step`. 재시도 → `retry-step`. 건너뛰기(정체·입력 필요 카드에서만) → `skip-step`. 재개 → `resume`(인자를 고쳐 다시 돌릴 때는 `args`를 싣는다). 취소 → `cancel`.
 
-**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에 있다. 가져오기는 그것을 만드는 노드가 더한다)
+**M1 경로와 페이로드** (플러그인이 지금 제공하는 것 전부. 테스트가 이 표와 라우터를 양쪽으로 대조한다. M2가 더한 증거·연동·권한·에이전트 관리는 아래 M2 표에, M3가 더한 가져오기는 M3 표에 있다)
 
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
@@ -346,7 +367,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /runs/{id}/retry-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에 된다 |
 | `POST /runs/{id}/skip-step` | — | `RunReply`. 입력을 기다리는 실행과 정체된 실행(C.1)에, 그 단계가 `skippable`일 때만 된다 |
 | `GET /inbox` | 쿼리 `project?` | `{ items[], unread[] }` (둘 다 오래된 것부터). `items[]`는 내 차례이고 배지·알림은 이것만 센다. `unread[]`는 완료·안 읽음이다: 비게이트 유형(C.2)의 `checked` 버전 가운데 `read_at`이 null인 것 `{ project_id, artifact_id, version, type, title, run_id, since }`(`since`는 버전의 `created_at`, 보관한 산출물은 뺀다). 열어서 읽음 처리(`POST /artifacts/{id}/versions/{n}/read`)하면 빠진다. `approval` 항목: `{ tag, ref{kind:"approval", id}, origin, project_id, status, artifact_id, version, type, title, batch_id, run_id, since }`. `input_needed` 항목: `{ tag, ref{kind:"run", id}, origin, project_id, status, playbook_id, step, reason, title, kanban_task_id, actions[], since }`. `actions`는 그 항목에서 누를 수 있는 것(`retry-step`, `resume`, `skip-step`, `cancel`)이고 `skip-step`은 멈춘 단계가 `skippable`일 때만 들어 있다. `stalled` 항목(C.1의 정체 판정): `input_needed`와 같은 키에 `stall { step_type, threshold_seconds }`를 더한 것이다. `status`는 `running`, `reason`은 null, `since`는 `stalled_since`, `actions`는 `retry-step`, (`skip-step`), `cancel`이다 |
-| `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }], evidence_counts{ L0, L1, L2, L3 }, checks{ passed, failed, items[{ rule, field, message }] } }`. `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이). `evidence_counts`는 그 버전의 사실들이 든 증거를 등급별로 센 것이다(사실 목록이 없는 유형은 null: 화면은 줄을 그리지 않는다). `checks`는 그 버전을 만든 실행의 검사 기록이다(실행이 만든 버전이 아니면 null): `passed`는 통과한 `judge`·`code` 단계 수, `failed`는 반려된 횟수(`check.failed` 줄), `items[]`는 그때의 위반(`rule`은 `단계: 위반 종류`)이다. 저장된 버전은 검사를 모두 통과한 것이므로 `items[]`는 고쳐서 다시 내기 전의 기록이다 |
+| `GET /approvals/{id}` | — | `Card` + `{ project_id, artifact: Version, changes[{ key, artifact_id, pointer, before_version, before, after_version, after }], evidence_counts{ L0, L1, L2, L3 }, checks{ passed, failed, items[{ rule, field, message }] }, warnings[] }`. `warnings[]`는 그 버전에 실린 경고다(위반과 같은 모양. 전략의 `no_baseline`, 미디어 플랜의 `llm_guess`·`unmeasured`·`undefined_ratio`: L절. 경고를 내지 않는 유형은 빈 목록). `changes`는 근거가 바뀐 필드다(`drifted` 카드가 보여 줄 차이). `evidence_counts`는 그 버전의 사실들이 든 증거를 등급별로 센 것이다(사실 목록이 없는 유형은 null: 화면은 줄을 그리지 않는다). `checks`는 그 버전을 만든 실행의 검사 기록이다(실행이 만든 버전이 아니면 null): `passed`는 통과한 `judge`·`code` 단계 수, `failed`는 반려된 횟수(`check.failed` 줄), `items[]`는 그때의 위반(`rule`은 `단계: 위반 종류`)이다. 저장된 버전은 검사를 모두 통과한 것이므로 `items[]`는 고쳐서 다시 내기 전의 기록이다 |
 | `POST /approvals/{id}/approve` | — | `{ id, status, changed[], events[], run }`. 누른 순간 근거가 달라져 있으면 `status`가 `drifted`이고 `changed[]`에 바뀐 근거 키가 온다(승인되면 빈 목록). `run`은 그 카드를 기다리던 실행의 `RunReply`(없으면 null) |
 | `POST /approvals/{id}/request-changes` | `{ comment }` | `{ id, status, events[], run }` |
 | `POST /approvals/{id}/approve-drifted` | — | `{ id, status, deps_hash_map, events[], run }` |
@@ -367,7 +388,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `WS /events` | — | 이벤트 봉투의 흐름 |
 
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
-`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `import.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
 로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`, `task.stalled`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. 연동 상태의 변화는 `connector.connected`·`connector.disconnected` 줄로 나간다(M2. 따로 두려던 `connector.status_changed`는 없앴다).
 
 **M2 경로와 페이로드** (M2가 더한 것. M1 표와 같은 규칙이고 테스트가 같은 방식으로 라우터와 대조한다)
@@ -388,13 +409,21 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
 | `POST /agents/{name}/enable` | — | `GET /agents`의 `agents[]` 한 항목. 다시 켠다. 꺼져 있던(또는 확인을 기다리던) 에이전트는 그 프로필에 차단 훅이 실린 것을 확인하고, 확인하지 못하면 `409`(F절). 이미 켜진 에이전트는 확인 없이 그대로 답한다 |
 | `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
-| `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, intact, verified_files[], has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). `verified_files[]`는 기록한 해시로 확인된 파일 이름이다(바뀐 증거는 빈 목록). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
+| `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, intact, verified_files[], has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). 가져온 파일(`local_file`)은 `text`가 null이고 `meta.import`에 가져오기의 기록이 있다(B절). `verified_files[]`는 기록한 해시로 확인된 파일 이름이다(바뀐 증거는 빈 목록). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
 | `POST /evidence/{id}/confirm` | — | `Evidence` + `{ meta, text, intact, verified_files, has_snapshot, has_screenshot, events[] }`. 사용자의 "확인함": 등급이 L3이 된다. 파일이 저장한 뒤 바뀐 증거는 확인할 수 없다(`409`) |
 | `GET /evidence/{id}/snapshot` | — | 저장한 원문 HTML을 `text/plain`으로(첨부. 화면이 문서로 열지 않는다). 로그인 세션으로 읽은 증거에는 없다(`404`) |
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
-| `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미디어 플랜이 생기는 M3에서 채운다(그 전에는 null) |
+| `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미측정·추정 건수 `{ count, llm_guess, not_measured, plans }`다(L절): `llm_guess`는 추정 가정치 수, `not_measured`는 측정값이 아닌 증분 계수 수, `count`는 둘의 합, `plans`는 센 유효 미디어 플랜 수. 유효 미디어 플랜이 없으면 null이다(0건과 다르다) |
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
+
+**M3 경로와 페이로드** (M3가 더한 것. 위 두 표와 같은 규칙이다. 경로는 `test_rest_api.py`가, 페이로드는 `test_imports.py`와 `test_mix_plan.py`가 이 표와 대조한다)
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /projects/{id}/imports` | — | `{ imports[{ evidence_id, level, captured_at, kind, file_name, currency, rows, bytes, rounded, warnings[], summary }], columns{ <종류>: [{ name, type, required }] }, presets[{ id, title, verified }], limits{ bytes, rows, columns, cell_chars } }`. 그 프로젝트가 가져온 파일들(읽은 순서)과 가져오기 화면이 그릴 것(I절의 표준 열, 매핑 프리셋, 상한) |
+| `POST /projects/{id}/imports` | `{ kind, file_name, content_base64, currency, mapping?, preset?, constants?, channel_map?, dry_run? }`. `kind`는 `performance`, `lift_two_group`, `lift_geo`(I절 (1)~(3)). `content_base64`는 파일의 바이트다. `currency`는 **사용자가 매핑 화면에서 확인한 그 파일의 금액 통화**(ISO 4217, 대문자 세 글자)다: 세 종류 모두, 미리보기에도 있어야 한다(없거나 모양이 틀리면 `400`). 프로젝트의 통화와 다르면 `422`(`currency_mismatch`, `field`가 `/currency`)이고 저장하지 않는다(환산하지 않는다). `mapping`은 `{ 표준 열: 원본 열 }`, `preset`은 프리셋 ID, `constants`는 파일에 없는 열의 고정 값(성과 CSV의 `channel`만), `channel_map`은 `{ 원본의 채널 값: 채널 코드 }`. 요청이 정한 것이 프리셋보다 먼저다(I절) | `{ kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, currency, unmapped[], missing[], rows, rounded, rounded_cells[{ line, column, from, to }], warnings[], summary, preview[], dry_run, evidence_id, level, events[] }`. `dry_run`이 true면 검증과 미리보기만 하고 저장하지 않는다(`evidence_id`가 null: 화면이 매핑을 확인받는 단계). 이때 매핑이 더 필요한 표준 열(원본 열을 찾지 못한 필수 열, 후보가 여럿이라 고르지 못한 열)은 오류가 아니라 `missing[]`으로 돌아온다(프리셋이나 열 이름이 맞지 않은 파일은 매핑 화면으로 간다. 줄은 아직 검증하지 않아 `preview`가 비고 `rows`는 읽은 줄 수다). `dry_run`이 아닌데 그런 열이 있으면 `422`(`missing_column`, `ambiguous_column`)다. 금액 열의 이름이 다른 통화를 밝힌 파일은 미리보기에서도 `422`(`currency_mismatch`)다(보조 검사, I절). 저장하면 증거(`local_file`, L1)가 생기고 `evidence.saved`와 `import.completed` 줄이 남는다. 검증 오류는 `422`와 `violations[]`(위반의 모양에 `line`(파일의 줄 번호), `column`(표준 열)을 더한 것. 100건까지)로 돌아오고 아무것도 저장되지 않는다. 응답의 `currency`는 그 파일의 금액 열이 적힌 통화다(사용자가 확인한 통화 = 가져올 때의 프로젝트 통화. `table.json`에도 남는다). 깨진 base64, 없는 `kind`·프리셋·표준 열, 타입이 틀린 옵션(`dry_run`이 참·거짓이 아님, `mapping`·`constants`·`channel_map`이 글의 객체가 아님), 같은 열을 `mapping`과 `constants`로 함께 정한 요청은 `400`이다 |
+| `POST /artifacts/{id}/revisions` | `{ base_version, total_budget?, channels?[{ channel, share?, min_share?, max_share?, assumptions?{ cpm?, ctr?, cvr?, aov?, incrementality? } }], apply_lift?{ artifact_id, acknowledge_warnings? } }`. 미디어 플랜만 받는다. `base_version`은 그 산출물의 가장 최근 버전이어야 한다. `channels[]`는 고칠 채널만, 채널마다 한 번 적는다(없는 채널은 `422`: 채널을 더하거나 빼는 것은 `mix.plan`을 다시 돌리는 일이다. 같은 채널을 두 번 적으면 `400`). 가정치는 수 하나이고 `aov`·`incrementality`는 null로 비울 수 있다. `total_budget`, `channels`, `apply_lift` 가운데 하나는 있어야 한다 | `{ artifact_id, version, approval_id, status, warnings[], events[] }`. **모델을 부르지 않는다. 실행도 만들지 않는다.** 고친 입력으로 계산기(`mix.allocate`, `mix.forecast`)를 다시 돌린 새 버전을 저장하고(저장 검사는 `mix.plan`과 같다) 승인 카드를 올린다(`status`는 카드의 상태). 이전 버전은 바뀌지 않는다. 값이 달라진 가정치는 출처가 `user_input`이 되고, 손대지 않은 값은 출처와 근거를 그대로 가진다. `apply_lift`는 그 증분 분석(유효 버전)의 채널의 증분 계수를 그 분석의 값으로 바꾸고 출처를 `measured`로 한다(flow 6-9). 분석 결과에 경고가 있으면 `acknowledge_warnings: true`가 있어야 반영한다(없으면 `422`, `violations[0].kind`가 `needs_acknowledgement`이고 `allowed`에 경고 종류가 실린다: 화면의 확인 절차). 새 버전은 고친 버전이 읽은 근거(`deps_hash_map`)를 그대로 물려받는다: 그 뒤에 상위(브리프, 전략, 증분 분석)가 바뀌었으면 새 버전의 카드는 `drifted`로 올라와 일반 승인이 되지 않는다(`status`가 `drifted`. 사용자가 그대로 승인하거나 다시 만든다). `apply_lift`로 다시 읽은 증분 분석만 읽은 그 버전의 해시가 되고, 증분 계수가 바뀌거나 지워진 채널의 종전 증분 분석은 근거에서 빠진다. 저장 검사 위반은 `422`(`violations[]`), 계산기가 받지 않는 값(자릿수를 넘는 수, 범위 밖, 결과를 정확히 담을 수 없는 크기)은 `422`(`problems[]`), 최근 버전이 아니거나 미디어 플랜이 아니면 `409`, 본문 형식이 틀리면 `400`이다. 같은 버전을 보고 고친 두 요청은 하나만 버전을 만든다: 최신 버전의 비교는 버전 번호를 매기는 같은 잠금 안에서 하고, 늦은 쪽은 `409`이며 버전도 카드도 생기지 않는다. (버전을 만든 뒤 카드를 만들기 전에 다음 요청이 더 새로운 버전을 만든 드문 경우에는 앞 요청도 `409`다: 그 버전은 카드 없이 남고, 그 내용을 읽고 만든 최신 버전의 카드 하나가 기다린다.) 화면의 즉시 재계산(저장 전 미리보기)은 `POST /calc/mix.allocate`·`mix.forecast`를 쓴다 |
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다.
 
@@ -481,10 +510,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `channel` | 문자열 (`channel_vocab`의 채널) | 예 |
 | `campaign` | 문자열 | 아니오 |
 | `spend` | 수 (프로젝트 통화) | 예 |
-| `impressions`, `clicks`, `conversions` | 정수 | `conversions`만 필수 |
+| `impressions`, `clicks`, `conversions` | 수 (건수. 기여 모델에 따라 소수일 수 있다) | `conversions`만 필수 |
 | `revenue` | 수 | 아니오 |
 
-가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다. Meta·GA4 내보내기용 매핑 프리셋은 M3에서 실제 내보내기 파일로 확정한다.
+가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다(F절의 `dry_run`). 매핑을 주지 않은 표준 열은 프리셋의 후보 이름들과 표준 열의 이름으로 원본 열을 찾는다(호환 정규화 NFKC와 대소문자 무시: 전각으로 적은 `ｓｐｅｎｄ`도 `spend`다. 열 이름을 견주는 곳은 이 기준 하나를 쓴다). **그렇게 찾은 원본 열이 하나일 때만 고른다.** 둘 이상이면(`spend`와 `Spend`, 프리셋 `meta`의 `Results`와 `Purchases`) 고르지 않는다: 그 표준 열은 없는 열이 아니라 사용자가 정할 열이다. 필수가 아닌 열도 같고, 프리셋의 상수가 그 자리를 채우지도 않는다. 미리보기는 그 열을 `missing[]`에 돌려주고, 저장하는 요청은 `422`(`ambiguous_column`, `allowed`에 후보 열)다. 원본에 채널 열이 없으면 `constants.channel`로 정하고, 원본의 채널 값이 계약의 코드와 다르면 `channel_map`으로 잇는다. **파일과 요청이 프리셋보다 먼저다**: 프리셋의 상수는 파일에서 그 열을 찾지 못했을 때만 쓴다(요청의 매핑, 프리셋의 후보, 같은 이름 가운데 어느 것으로든 찾았으면 그 열을 읽는다: 프리셋 `meta`의 `channel=meta`가 다른 채널의 줄을 덮지 않는다). 요청의 `constants`는 비어 있어도 프리셋의 상수를 대신하고, 사용자가 정한 것이므로 파일의 같은 열보다 먼저다. **통화의 보증은 사용자의 확인이다.** 금액 열(`spend`, `revenue`. 세 종류 공통)의 통화는 파일만 보고는 알 수 없다: 요청의 `currency`(사용자가 매핑 화면에서 확인한 그 파일의 금액 통화, 필수)를 받아 프로젝트의 통화와 다르면 저장하지 않는다(`422` `currency_mismatch`. 환산하지 않는다). 받은 통화는 `table.json`과 응답의 `currency`에 적고, 다른 통화의 미디어 플랜은 그 파일의 값을 쓰지 못한다(C.5). **열 이름 검사는 보조다**: 금액 열에 매핑된 원본 열의 이름이 다른 통화를 밝히면 사용자의 확인과 어긋나므로 읽지 않는다(`422` `currency_mismatch`. 프리셋이 찾은 열, 사용자가 매핑한 열, 미리보기가 같다). 위의 기준(NFKC와 대소문자 무시)으로 맞춘 이름을 글자가 아닌 곳에서 끊은 낱말 가운데 ISO 4217 통화 코드가 있고 프로젝트의 통화와 다를 때다(`Amount spent (KRW)`, `spend_krw`, `Cost USD`, 켈빈 기호 K나 전각 글자로 적은 것). **못 알아보는 표기는 한계다**(이 검사가 통화를 보증하지 않는다): 기호(`₩`, `$`, `원`), 붙여 쓴 이름(`spendKRW`), 다른 문자의 닮은 글자, 통화를 따로 적은 열(`Currency code`)은 알아보지 못하고 사용자가 확인한 통화로 읽는다. 통화 코드와 같은 낱말이 든 금액 열 이름(`Cost (all)`: ALL)은 거부된다(열 이름을 고쳐 올린다). Meta·GA4 매핑 프리셋(`plugin/haven_marketing/import_presets.json`)은 열 이름의 **후보**이고 실제 내보내기 파일로 확정하지 못했다(`verified: false`. 계정 언어와 열 설정에 따라 이름이 다르면 사용자가 직접 매핑한다).
+
+**CSV는 믿을 수 없는 입력이다** (세 종류 공통. 원본은 `plugin/haven_marketing/imports.py`와 `import_checks.py`)
+- 상한: 파일 5MiB, 데이터 줄 50,000개, 열 100개, 칸 1,000자. 넘으면 읽지 않는다.
+- 인코딩: UTF-8(BOM은 있어도 없어도 된다)과 BOM이 있는 UTF-16. 그 밖(CP949 등)은 거부한다. 구분자는 쉼표다. 첫 줄은 열 이름이고 빈 줄은 건너뛴다. 머리말 줄이 있는 내보내기는 그 줄을 지우고 올린다.
+- 파일 이름은 기록(증거의 `title`)으로만 남는다. 폴더 부분과 제어 문자를 떼고 200자까지다. 저장하는 경로는 Haven이 정한 이름(`source.csv`, `table.json`)뿐이다.
+- 수는 숫자와 소수점, 천 단위 쉼표(`1,234.5`)만으로 쓴 것만 수로 읽는다. 부호, 지수 표기, 통화 기호, `%`, 수식(`=1+1`)이 붙은 칸은 수가 아니다(음수는 `negative`, 그 밖은 `format` 오류). 날짜는 `YYYY-MM-DD`만 읽는다.
+- **긴 소수는 거부하지 않는다**(L절의 계산기 입력과 다르다: 매체 내보내기는 긴 소수를 흔히 준다). 금액과 건수는 L절의 자릿수로 반올림해 `table.json`에 쓰고, 올린 값은 `source.csv`에 그대로 남는다. 반올림한 칸 수(`rounded`)는 응답, 증거의 `meta.import`, `import.completed` 줄에 남고, 그 칸들(`rounded_cells[]`: 줄, 열, 올린 값, 읽은 값. 100칸까지)은 응답과 `table.json`에 남으며 `rounded` 경고가 붙는다. 정수여야 하는 열((2)·(3)의 `users`, `conversions`)의 소수는 반올림하지 않고 오류다.
+- 글 칸(`campaign`, `geo`)은 글로만 저장하고 모델에게 주지 않는다(플레이북의 judge 입력에는 계약으로 검증된 채널 코드와 계산기가 낸 수만 실린다). `=`, `+`, `-`, `@`로 시작하는 글 칸은 그대로 저장하되 `formula_like` 경고로 건수를 알리고, CSV로 내보낼 때는 (4)의 규칙대로 앞에 `'`를 붙인다.
 
 **(2) 2집단 홀드아웃** — 집단별 집계
 
@@ -507,7 +544,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `conversions` | 정수 | |
 | `spend`, `revenue` | 수 | 선택 |
 
-검증 오류(가져오기 즉시): 필수 열 없음, 집단 누락, 음수, 날짜 형식, 한 지역이 두 집단에 소속. 경고: 사전·사후 기간 길이 불일치, 표본 부족.
+검증 오류(가져오기 즉시. 하나라도 있으면 저장하지 않고 줄 번호·열·사유를 돌려준다): 필수 열 없음(`missing_column`), 후보가 여럿이라 고르지 못한 열(`ambiguous_column`), 금액 열 이름의 통화가 프로젝트 통화와 다름(`currency_mismatch`), 빈 필수 값(`required`), 집단 누락(`missing_group`), 음수(`negative`), 수·날짜 형식(`format`), 계약에 없는 채널(`vocab`), 한 지역이 두 집단에 소속(`geo_in_two_groups`), 같은 지역·날짜의 줄이 둘(`duplicate`), 사전이나 사후 줄이 없는 지역(`missing_period`), 사전 기간이 사후 기간보다 뒤(`period_order`), `test` 줄에 `spend` 없음, 전환이 대상 수보다 많음. 경고(저장은 된다): 사전·사후 기간 길이 불일치(`period_mismatch`), 표본 부족(`small_sample`), 집단당 지역 4개 미만(`ci_unavailable`), 반올림(`rounded`), 수식처럼 시작하는 글(`formula_like`). (2)는 집단별로 줄을 더해 쓰고, 매출·지출이 빈 줄이 있는 집단은 그 합이 없다.
 
 **(4) 내보내기** — 표 산출물의 버전 하나를 `exports/<type>-<artifact_id>-v<n>.csv`로 쓴다. UTF-8(BOM 있음), 줄 끝 CRLF, 첫 줄은 열 이름이다. `=`, `+`, `-`, `@`로 시작하는 칸은 앞에 `'`를 붙인다(스프레드시트 수식 방지).
 
@@ -559,7 +596,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `export.completed` | `artifact` + `version` | `content_hash` | `format`, `file`, `bytes` | — (감사 기록) |
 | `connector.connected`, `connector.disconnected` | `connector`(연동 ID) | — | `status`(B절의 연동 상태), `via`(`connect`, `test`, `disconnect`, `use`), `error` | — (감사 기록. 연동이 `connected`가 되면 앞의 것, `connected`에서 벗어나거나 사용자가 끊으면 뒤의 것) |
 | `access.changed` | `access`(`<에이전트 ID>:<연동 ID>`) | — | `agent`, `connector_id`, `from`, `to`(B절의 권한 수준) | — (감사 기록. `actor`는 `user`뿐이다) |
-| `import.completed` | 만드는 노드가 정한다 | | | — (감사 기록) |
+| `import.completed` | `evidence`(가져온 파일의 증거 ID) | `content_hash` | `kind`(F절의 가져오기 종류), `file`, `rows`, `bytes`, `rounded` | — (감사 기록. 증거 행은 같은 묶음의 `evidence.saved` 줄이 만든다) |
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 
@@ -598,19 +635,67 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|
 | `naming.compose`, `naming.lint` | 토큰 조합, 규칙 위반 검사. `compose`: `{ items[{ level, tokens, creative_code? }] }` → `{ rows[{ …, name }], violations[] }`(조합할 수 없는 줄은 `name`이 null). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 이름 중복을 더해 본다 |
 | `utm.build`, `utm.lint` | UTM 생성, 인코딩·중복·쿼리 충돌·미등록 값 검사. `build`: `{ items[{ landing_url, utm_source, utm_medium, utm_campaign?, utm_content?, utm_term?, creative_code? }] }` → `{ rows[{ …, final_url }], violations[] }`. 값을 계약의 인코딩 규칙으로 바꾸고(NFC, 앞뒤 공백 제거, 소문자, 공백은 정한 글자, 나머지는 퍼센트 인코딩. 이미 인코딩된 `%XX`는 그대로 둔다) 최종 주소를 붙인다(E절). `lint`: `{ rows[] }` → `{ ok, violations[] }`. 저장 검사와 같은 규칙에 최종 주소 중복을 더해 본다 |
-| `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인 |
-| `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용 |
-| `lift.design` | 2집단 홀드아웃 표본·기간 산출 |
-| `lift.two_group` | 2집단 분석 |
-| `lift.geo_did` | 지역 전후 비교 |
+| `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인. `{ currency, total_budget, channels[{ channel, share, min_share?, max_share? }] }` → `{ currency, total_budget, rows[{ channel, share, budget }], share_total, allocated, unallocated, warnings[] }` |
+| `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용. `{ currency, channels[{ channel, budget, assumptions{ cpm, ctr, cvr, aov?, incrementality? } }] }`(가정치 하나는 `{ value, source }`) → `{ currency, rows[{ channel, budget, impressions, clicks, conversions, cpa, revenue, roas, incremental_conversions, icpa, incremental_revenue, iroas }], total{ 줄과 같은 수 키 }, warnings[] }` |
+| `mix.actuals` | 가져온 성과 줄(I절 (1))을 채널별로 더해 관측 지표를 낸다. `imported` 가정치의 원본이다. `{ currency, rows[{ channel, spend, impressions?, clicks?, conversions, revenue? }] }` → `{ currency, rows[{ channel, spend, impressions, clicks, conversions, revenue, cpm, ctr, cvr, aov, cpa, roas }], total{ 줄과 같은 수 키 }, warnings[] }` |
+| `lift.design` | 2집단 홀드아웃 표본·기간 산출. `{ baseline_rate, mde_relative 또는 sample_per_group, daily_users, alpha?, power? }` → `{ baseline_rate, expected_rate, mde_absolute, mde_relative, sample_per_group, total_sample, days, alpha, power, warnings[] }` |
+| `lift.two_group` | 2집단 분석. `{ test{ users, conversions, revenue?, spend }, control{ users, conversions, revenue? }, alpha?, design_days?, observed_days? }` → `{ rate_test, rate_control, rate_diff, rate_diff_low, rate_diff_high, z, p_value, significant, lift, lift_low, lift_high, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
+| `lift.geo_did` | 지역 전후 비교. `{ rows[I절 (3)의 줄], alpha? }` → `{ estimate, ci_low, ci_high, t, df, p_value, significant, test_change, control_change, geos{ test, control }, days{ pre, post }, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
 | `evidence.match` | 인용구·수치 문장 대조 (L2 판정). `{ quote, text, claim? }` → `{ matched, quote_found, quote_long_enough, numeric_sentence_matched, violations[] }`. `text`는 스냅샷 글(`text.txt`), `claim`은 사실의 `text`다. 계산기는 상태를 바꾸지 않는다 |
 | `copy.qa` | 글자 수, 금지어, 어휘, 변형 간 중복률 |
 | `image.compose`, `image.qa` | 템플릿 합성, 규격·세이프존·넘침·용량 검사 |
 
-**통계 정의** (유의수준 0.05 양측, 검정력 0.8 기본)
-- `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정. 전환율 차이의 95% 신뢰구간은 비합동 Wald. Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법. 증분 전환 = (p_t − p_c) × n_t. iCPA = 지출 / 증분 전환. iROAS = 증분 매출 / 지출.
-- `lift.design`: 집단당 표본 n = (z₀.₉₇₅ + z₀.₈)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₁ − p₂)². 일평균 대상 수로 기간을 환산한다. 주어진 표본에서의 최소 검출 효과는 같은 식을 거꾸로 푼다.
-- `lift.geo_did`: 지역별 일평균 전환의 (사후 − 사전)을 구해 실험 지역 평균에서 대조 지역 평균을 뺀다. 신뢰구간은 지역별 변화량에 대한 두 집단 t 검정. 집단당 지역이 4개 미만이면 추정치만 내고 "신뢰구간 산출 불가"를 표시한다.
+**수의 규칙** (M3. 원본은 `plugin/haven_marketing/calc/numbers.py` 하나이고 `mix.*`·`lift.*` 계산기, 산출물 스키마의 `x-haven-scale`, 저장 검사의 재실행 대조가 함께 쓴다. `test_calc_mix.py`가 아래 표와 대조한다)
+- 수는 숫자 타입의 구조화된 필드로만 오간다. 단위를 값에 붙이지 않는다: 금액은 `currency`(ISO 4217 코드) 필드가 따로 있고, 비율은 0~1의 수다(12.5%는 `0.125`). 계산기는 통화를 환산하지 않고 받은 `currency`를 출력에 그대로 싣는다(한 번의 계산은 한 통화다). 금액은 통화와 무관하게 소수 2자리까지다(통화별 최소 단위를 따로 두지 않는다. 원화 예산이 100원 단위가 아니면 배분에 소수가 나올 수 있다).
+
+| 종류 | 소수 자릿수 | 쓰는 값 |
+|---|---|---|
+| `money` | 2 | 예산, 지출, 매출, CPM, 객단가(`aov`), CPA·iCPA |
+| `count` | 2 | 노출, 클릭, 전환(예측·증분), 지역·일당 전환 |
+| `share` | 4 | 비중 |
+| `multiple` | 4 | ROAS·iROAS |
+| `stat` | 4 | z, t |
+| `rate` | 6 | CTR, CVR, 전환율과 그 차이, Lift, 증분 계수, 유의수준, 검정력 |
+| `p_value` | 6 | p 값 |
+
+- **반올림**: 출력만 위 자릿수로 반올림한다. 버리는 자리가 정확히 절반이면 0에서 먼 쪽이다(`ROUND_HALF_UP`: 0.125 → 0.13). 표본 수와 기간(일)만 올림이다. 한 계산기 안의 중간값은 자르지 않는다(노출 → 클릭 → 전환은 자르기 전 값으로 잇는다). 합계는 반올림한 줄 값의 합이고(표가 그대로 더해진다), 합계의 비율(전체 CPA 등)은 그 합으로 구한다. 계산기 사이는 저장된(반올림된) 값으로 잇는다(`mix.forecast`의 예산은 `mix.allocate`가 낸 값이다).
+- **계산**: 계산기는 입력을 받은 때부터 마지막 반올림까지 배정밀도(float)로 계산하지 않는다. JSON 수는 그 가장 짧은 십진 표기로 읽고(`numbers.dec` 한 곳: `0.1`은 0.1이다), 유리수로 정해지는 값은 **분수로 정확히** 계산한다: `mix.*`의 전부, `lift.*`의 전환율·차이·Lift·증분 전환·매출·iCPA·iROAS·증분 계수, `lift.design`의 효과·기대율과 표본 식의 유리수 부분. 나눗셈을 자릿수에서 끊지 않으므로 절반의 경계가 정확하다(예산 1, CPM 9, CTR 0.000855의 클릭은 정확히 0.095 → 0.10). 무리수인 값(정규·t 분포의 분위수와 꼬리 확률, 제곱근이 든 검정 통계량과 신뢰구간의 폭, 역산의 효과)만 **십진 60자리**로 계산한다(`stats.py`. 분위수는 소수 50자리까지 맞는다. π는 소수 80자리 상수다). 그 값이 반올림의 경계에서 10⁻⁵⁰ 안에 있는 경우는 가리지 못한다(한계. 무리수는 경계에 정확히 놓이지 않는다). 양측 꼬리 확률은 |z| > 15이면 0으로 낸다(10⁻⁴⁹보다 작다). 배정밀도는 마지막 반올림에서 JSON 수로 나갈 때만 쓰고(`numbers.rounded` 한 곳), 그 함수는 배정밀도 수를 받지 않는다: 계산 중간에 float가 섞이면 값이 나가지 않고 멈춘다. 잠금: `test_calc_exact.py`(소스에 float 리터럴·`math`·`float(`가 없음, 연산이 막힌 수를 넣어도 결과가 같음), `test_calc_properties.py`(무작위 입력을 구현과 독립인 분수 계산과 대조).
+- **입력**: 자릿수를 넘는 수는 반올림하지 않고 거부한다(`422`, 예: 비중 `0.33333`). 음수, 허용 범위 밖의 값, 문자열로 쓴 수, 값이 있어야 하는 자리의 `null`도 거부한다. 금액과 건수는 10¹² 이하다. 같은 채널이 두 번 있으면 거부한다. **결과의 한계: 정한 자릿수로 반올림한 뒤 |값 × 10^자릿수| < 10¹⁵ 인 값만 낸다**(금액·건수는 9,999,999,999,999.99 까지, 비율은 999,999,999.999999 까지). 넘으면 계산하지 않고 거부한다(`422`. 가져온 줄을 더한 값이 넘을 때도 같다: 플레이북은 추정으로 바꾸지 않고 사유와 함께 멈춘다). 정수 인자(표본, 일평균 대상, 기간의 일수)도 10¹² 이하다. 이 범위에서는 JSON 수(배정밀도)가 십진값을 그대로 담아서 어느 쪽에서 읽어도(정수 변환, 십진 변환, 화면의 수) 같은 값이다. 범위를 넘으면 가장 짧은 십진 표기는 되돌아와도 정수로 읽은 값이 달라질 수 있다(60,599,999,999,998,990 은 …998,992 로 읽힌다): 근사값을 저장하지 않는다. 한계: 입력 상한 안의 예산(10¹²)이라도 매출이 10¹³ 이상이 되는 플랜은 저장되지 않는다.
+- **0으로 나눔**: 분모가 0인 값은 `null`이고 `undefined_ratio` 경고가 붙는다(예산이 0인 채널의 CPA, 전환이 0인 CPA). 분자나 분모가 없는 값(`null`)은 경고 없이 `null`이다(객단가를 주지 않은 채널의 매출).
+- **대조**: 산출물의 수와 계산기를 다시 돌린 수는 허용 오차 없이 같아야 한다(둘 다 위 자릿수의 값이다). 미디어 플랜과 증분 분석은 저장할 때마다 이 대조를 한다(C.5의 저장 검사, AC6).
+- **서술**: 미디어 플랜의 `rationale`과 증분 분석의 `interpretation`(모델이 쓰는 글)에는 숫자 글자를 쓸 수 없다(유니코드의 수 글자 전부. `number_in_text`). 글에서 수를 읽어 대조하지 않는다: 수는 구조화된 필드에만 있고, 사람이 읽는 `view.md`의 수는 코드가 그 필드 값을 틀에 끼워 만든다(한 함수가 필드의 십진값 그대로, 천 단위 쉼표만 넣어 적는다. 지수 표기나 이진 근사의 정수 변환을 거치지 않는다. HTML 내보내기도 십진값을 적는다). 한글로 풀어 쓴 수("절반", "삼천만")는 잡지 못한다(한계). 전략에는 이 금지가 없다: 전략의 서술에 든 수는 계산기가 검증하지 않는다(C.5).
+- **경고**: 계산기는 계산할 수 있으면 답을 내고 조건을 `warnings[]`에 싣는다(위반과 같은 모양, `value`는 수 하나 또는 `null`). 화면의 즉시 재계산이 고치는 중의 표에도 답을 받게 하려는 것이다. "저장"이 "막음"인 경고가 있으면 그 산출물 버전은 저장되지 않고, "남김"인 경고는 산출물에 실려 화면과 승인 카드에 보인다.
+
+| 경고 | 내는 계산기 | 조건 | 저장 |
+|---|---|---|---|
+| `share_sum_mismatch` | `mix.allocate` | 비중의 합이 1이 아니다 | 막음 |
+| `below_min`, `above_max` | `mix.allocate` | 비중이 그 채널의 하한(`min_share`)보다 작거나 상한(`max_share`)보다 크다 | 막음 |
+| `llm_guess` | `mix.forecast` | 가정치(`cpm`, `ctr`, `cvr`, `aov`, 증분 계수)의 출처가 `llm_guess`다 | 남김 |
+| `unmeasured` | `mix.forecast` | 증분 계수가 없거나 출처가 `measured`가 아니다(미측정 가정). 모델이 추정한 증분 계수에는 `llm_guess`와 함께 둘 다 붙는다 | 남김 |
+| `undefined_ratio` | 전부 | 분모가 0이라 값을 낼 수 없다 | 남김 |
+| `small_sample` | `lift.*` | 표본 부족: 집단당 전환이 100건 미만이다(설계는 예상 전환, 지역 비교는 사후 기간의 전환) | 남김 |
+| `short_period` | `lift.two_group` | 관측 기간(`observed_days`)이 설계 기간(`design_days`)보다 짧다 | 남김 |
+| `period_mismatch` | `lift.geo_did` | 사전 기간과 사후 기간의 길이(일 수)가 다르다 | 남김 |
+| `ci_unavailable` | `lift.geo_did` | 집단당 지역이 4개 미만이다: "신뢰구간 산출 불가" | 남김 |
+| `no_variance` | `lift.two_group`, `lift.geo_did` | 분산이 0이라 검정할 수 없다(전환이 전부 0이거나 전부 전환, 지역별 변화량이 전부 같음) | 남김 |
+| `not_significant` | `lift.two_group`, `lift.geo_did` | p 값이 유의수준 이상이다 | 남김 |
+| `no_lift` | `lift.two_group`, `lift.geo_did` | 증분 전환이 0 이하다. 증분 계수는 0이다 | 남김 |
+| `factor_capped` | `lift.geo_did` | 증분 전환이 실험 집단의 전환보다 많다. 증분 계수는 1이다 | 남김 |
+
+`lift.*`의 경고가 하나라도 있는 분석 결과를 배분표에 반영하려면 사용자의 확인이 따로 있어야 한다(F절의 `revisions`).
+
+**미디어믹스 정의**
+- `mix.allocate`: 채널 예산 = 총예산 × 비중. 금액의 가장 작은 단위(0.01)로 내림한 뒤, 목표 합계(총예산 × 비중의 합을 반올림한 값)에서 모자란 금액을 0.01씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다(최대 잔여법). 비중의 합이 1이면 예산의 합은 총예산과 같다. `unallocated` = 총예산 − 배분한 합(비중의 합이 1을 넘으면 음수). 계산기는 상·하한을 확인만 하고 비중을 고치지 않는다.
+- `mix.forecast` (채널마다): 노출 = 예산 ÷ CPM × 1000, 클릭 = 노출 × CTR, 전환 = 클릭 × CVR, CPA = 예산 ÷ 전환, 매출 = 전환 × 객단가, ROAS = 매출 ÷ 예산, 증분 전환 = 전환 × 증분 계수, iCPA = 예산 ÷ 증분 전환, 증분 매출 = 매출 × 증분 계수, iROAS = 증분 매출 ÷ 예산. 객단가나 증분 계수가 없는 채널은 그것을 쓰는 값이 `null`이고, 그런 채널이 하나라도 있으면 그 열의 합계도 `null`이다.
+- `mix.actuals`: 채널별로 지출·노출·클릭·전환·매출을 더한다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다). CPM = 지출 ÷ 노출 × 1000, CTR = 클릭 ÷ 노출, CVR = 전환 ÷ 클릭, 객단가 = 매출 ÷ 전환, CPA = 지출 ÷ 전환, ROAS = 매출 ÷ 지출.
+- **가정치**는 `cpm`, `ctr`, `cvr`, `aov`이고 **증분 계수**(`incrementality`, 0~1: 전환 가운데 광고가 없었으면 일어나지 않았을 몫)는 따로 센다. 둘 다 `{ value, source }`로 계산기에 들어간다. 비중은 가정치가 아니라 계획의 결정값이다(출처가 없고 사람이 승인한다).
+
+**통계 정의** (유의수준 `alpha` 0.05 양측, 검정력 `power` 0.8 기본. 정규·t 분포는 십진 60자리로 구한다: 정규 분포는 erf의 급수, t 분포는 정수 자유도의 닫힌 식, 분위수는 뉴턴법. 공표된 분포표(`test_calc_lift.py`)와, 다른 방법으로 구한 값(`test_calc_exact.py`)과 대조한다)
+- 유리수로 정해지는 값(전환율, 차이, Lift, 증분 전환·매출, iCPA, iROAS, 증분 계수, 지역 변화량, 설계의 절대 효과 d = p₁ × 상대 효과와 기대율 p₂ = p₁ + d)은 분수로 정확히 계산해 반올림한다: 증분 전환 8건에 지출 1이면 iCPA는 0.125 → 0.13이고, 기준 전환율 0.01075에 상대 효과 0.05면 절대 효과는 0.0005375 → 0.000538이다. 설계의 표본은 k = (z 합)²만 십진 60자리의 값이고 나머지 식은 분수라 올림까지 정확하다(p₁ 0.25, 상대 효과 0.00001이면 집단당 470,934,353,830명). 무리수인 값의 계산은 "수의 규칙"의 "계산"을 따른다.
+- `lift.two_group`: 전환율 p = 전환/대상. 검정은 합동 분산 두 비율 z 검정(p̄ = 두 집단의 전환 합 ÷ 대상 합, SE = √(p̄(1−p̄)(1/n_t + 1/n_c)), 양측 p 값). 전환율 차이의 95% 신뢰구간은 비합동 Wald(SE = √(p_t(1−p_t)/n_t + p_c(1−p_c)/n_c)). Lift % = (p_t − p_c) / p_c, 신뢰구간은 델타 방법: 비율 p_t/p_c의 선형 척도 근사 Var = Var(p_t)/p_c² + p_t²·Var(p_c)/p_c⁴ (Var(p) = p(1−p)/n)로 Lift ± z·√Var다(로그 척도가 아니다). 증분 전환 = (p_t − p_c) × n_t, 구간은 차이의 구간 × n_t. iCPA = 지출 / 증분 전환(증분 전환이 0 이하면 `null`). 증분 매출 = (대상당 매출의 차이) × n_t, iROAS = 증분 매출 / 지출. 대조 집단의 전환이 0이면 Lift는 `null`이다.
+- `lift.design`: 집단당 표본 n = (z₀.₉₇₅ + z₀.₈)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₁ − p₂)²의 올림(p₂ = p₁ × (1 + `mde_relative`)). 두 집단은 같은 크기이고 일평균 대상 수(`daily_users`)는 두 집단의 합이다: 기간 = 2n ÷ 일평균 대상 수의 올림(일). 주어진 표본(`sample_per_group`)에서의 최소 검출 효과는 같은 식을 차이 d = p₂ − p₁에 대해 푼 (n + k)d² − k(1 − 2p₁)d − 2k·p₁(1−p₁) = 0의 양의 근이다(k는 위 z 합의 제곱). `mde_relative`와 `sample_per_group` 가운데 하나만 준다. 설계가 될 수 없는 입력은 거부한다(`422`): z(1−α/2) + z(power)가 0 이하(검정력이 낮고 유의수준이 높다), 기대 전환율 p₂가 1 이상(정방향과 역산 모두), 집단당 표본이 2 미만이거나 10¹² 초과(역산이 받는 표본의 상한과 같다).
+- `lift.geo_did`: 지역별 일평균 전환의 (사후 − 사전)을 구해 실험 지역 평균에서 대조 지역 평균을 뺀다(추정치의 단위는 지역·일당 전환). 일평균은 그 지역·기간에 줄이 있는 날의 평균이다. 신뢰구간은 지역별 변화량에 대한 두 집단 t 검정이고 합동 분산이다(Welch가 아니다): s² = 두 집단의 편차 제곱합 ÷ (n_t + n_c − 2), SE = √(s²(1/n_t + 1/n_c)), 자유도 n_t + n_c − 2. 집단당 지역이 4개 미만이면 추정치만 내고 "신뢰구간 산출 불가"를 표시한다(`ci_low`·`ci_high`·`t`·`df`·`p_value`가 `null`). 증분 전환 = 추정치 × 실험 지역의 사후 기간(지역 × 일). iCPA = 실험 지역의 사후 지출 / 증분 전환, 증분 매출은 매출로 같은 계산을 한 것이다(지출·매출이 빈 줄이 있으면 `null`). 계산하지 않고 거부하는 것(`422`): 한 지역이 두 집단에 소속, 같은 지역·날짜의 줄이 둘, 사전이나 사후 줄이 없는 지역, 사전 기간이 사후 기간보다 뒤, 한 집단의 지역이 없음.
+- **증분 계수**(`incrementality_factor`)는 `lift.two_group`·`lift.geo_did`의 출력이다: 증분 전환 ÷ 실험 집단의 전환(2집단은 (p_t − p_c) / p_t, 지역 비교는 증분 전환 ÷ 실험 지역의 사후 전환). 증분 전환이 0 이하면 0(`no_lift`), 실험 집단의 전환보다 많으면 1(`factor_capped`)이다. 유의하지 않은 결과에도 값은 나오고 `not_significant` 경고가 붙는다. 미디어 플랜의 `measured` 증분 계수는 이 출력만 쓴다(플레이북이 따로 유도하지 않는다). 증분 CSV에는 채널 열이 없으므로 어느 채널의 실험인지는 분석을 시작할 때 인자로 정한다(C.5).
 - 표본 부족 경고: 집단당 전환 100건 미만, 또는 관측 기간이 설계 기간보다 짧음.
 
 **증거 대조 규칙** (`evidence.match`)
@@ -621,9 +706,9 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 3.0.0부터 `numbers_missing[]`·`numbers_unclear[]` 대신 `numeric_sentence_matched`를 읽는다. 수치 문장 일치는 true, 불일치·판단 불가는 false(`numeric_sentence_mismatch`, `/claim`, 저장 검사에서는 해당 사실의 `text`), 숫자 없는 주장이나 주장 생략은 null이다. 인용구 위반은 `quote_too_short`와 `quote_not_found`(`/quote`)다. 위반이 하나라도 있으면 `matched`는 false다.
 - 숫자 글자 없이 말로 쓴 수(`절반`, `두 배`) 등은 인용구만 검사한다. L2는 스냅샷과의 대조 결과다. 원문의 진위나 문맥상 뜻은 사람이 확인한다(L3).
 - 증거 저장소는 대조하기 전에 그 증거의 파일이 저장한 그대로인지 본다(B절의 `content_hash`). 대조할 글이 없으면 `no_snapshot`, 파일이 바뀌었으면 `snapshot_changed` 위반이고 등급은 오르지 않는다.
-- 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2. `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
+- 등급: `web_url`은 실패 L0, 저장 L1, 대조 통과 L2, 사람 확인 L3. `local_file`은 저장 L1, 참조한 행·열의 값이 일치하면 L2다: 가져온 표(`table.json`)에서 선택자(채널·기간)로 고른 줄을 계산기(`mix.actuals`, `lift.*`)에 넣어 다시 계산한 값이 산출물에 적힌 값과 같을 때다(한 칸이 아니라 고른 줄들의 집계를 대조한다). `calc`는 재현 가능하므로 L2. `user_input`은 사용자가 직접 넣은 값이므로 L3이며 "사용자 제공"으로 표시한다.
 
 **신뢰 지표 산식** (홈 화면)
 - 계약 통과율 = 첫 시도에 모든 검사를 통과한 `judge` 단계 수 / 전체 `judge` 단계 수 (프로젝트, 최근 30일). 결과가 난 단계(`succeeded`, `failed`)만 세고, 기간은 그 실행이 시작된 때로 가른다. 사람이 재시도시킨 단계는 그 재시도의 시도 횟수로 본다.
 - 증거 비율 = 증거 등급 L2 이상인 `fact` 주장 수 / 전체 `fact` 주장 수 (유효 버전 기준). 주장이 든 증거가 전부 L2 이상이어야 센다. 보관한 산출물은 뺀다.
-- 미측정·추정 건수 = 유효 미디어 플랜의 `source=llm_guess` 가정치 수 + `measured`가 아닌 증분 계수 수.
+- 미측정·추정 건수 = 유효 미디어 플랜의 `source=llm_guess` 가정치(`cpm`, `ctr`, `cvr`, `aov`) 수 + `measured`가 아닌 증분 계수 수. 증분 계수가 비어 있는 채널도 측정값이 아닌 것으로 센다. 모델이 추정한 증분 계수는 뒤의 것으로 한 번만 센다(경고는 `llm_guess`와 `unmeasured`가 따로 붙지만 집계는 합이다). 보관한 산출물은 뺀다.

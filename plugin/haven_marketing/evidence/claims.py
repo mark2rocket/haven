@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .. import enums
+from .. import enums, media_plan
 from ..state import layout, log, versions
 from ..state.workspace import Workspace
 from . import store
@@ -79,4 +79,4 @@ def trust(project: str, *, now: datetime | None = None) -> dict:
         return {"count": part, "total": whole, "rate": round(part / whole, 4) if whole else None}
 
     return {"window_days": WINDOW_DAYS, "contract_pass_rate": ratio(first_try, len(judged)),
-            "evidence_ratio": ratio(verified, len(facts)), "unmeasured": None}
+            "evidence_ratio": ratio(verified, len(facts)), "unmeasured": media_plan.unmeasured(project)}

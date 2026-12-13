@@ -20,7 +20,7 @@ from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import StateError, Tx, Workspace, new_id
-from .playbook import Playbook, Step, StepContext, StepFailed, Transient
+from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
     run_in, run_reply, steps_in, write_output,
@@ -106,8 +106,11 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
                 for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
     if problems:
         raise RunError(f"{playbook_id} 의 인자가 맞지 않는다: {'; '.join(problems)}")
+    refusal = refuse_user_only(playbook_id, playbook.args_schema, args, caller.actor)
+    if refusal:
+        raise RunError(refusal)
     projects.load(project)
-    unmet = unmet_requirements(project, playbook)
+    unmet = [*unmet_requirements(project, playbook), *(playbook.precheck(project, args) if playbook.precheck else [])]
     if unmet:
         raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
     run_id = new_id("run")
@@ -369,8 +372,12 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
             ).fetchone()
             waiting.append((artifact_id, version, card["id"] if card else None))
     # 카드 만들기는 코어의 쓰기다. 여기서 끊겨도 다음에 같은 카드를 다시 찾아 쓴다.
-    approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version)["id"]
-                    for artifact_id, version, card_id in waiting]
+    try:
+        approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version, latest_only=True)["id"]
+                        for artifact_id, version, card_id in waiting]
+    except StateError as newer:
+        # 저장과 게이트 사이에 사용자가 더 새로운 버전을 만들었다(표 편집): 옛 버전의 카드로 그 버전의 카드를 밀어내지 않는다.
+        return _needs_input(project, run, step, caller, "error", str(newer), [], 1)
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
