@@ -137,6 +137,9 @@ def test_a_two_group_analysis_matches_the_hand_computed_values_and_records_the_c
     record = evidence.get("acme", data["calc_evidence_id"])
     assert (record["source_type"], record["level"], record["intact"], record["source_uri"]) == ("calc", "L2", True, "calc:lift.two_group")
     assert record["meta"]["calc"]["input_evidence_id"] == source
+    assert set(record["calc"]) == {"calculator_id", "calculator_version", "channel", "input_evidence_id", "input_content_hash", "params", "output"}
+    assert record["calc"]["output"]["incremental_conversions"] == 200  # 계산 칩의 패널이 그릴 파라미터와 결과(design §5.2)
+    assert evidence.get("acme", source)["calc"] is None  # 계산 증거가 아니면 없다
     assert record["meta"]["calc"]["input_content_hash"] == evidence.get("acme", source)["content_hash"]
     assert evidence.get("acme", source)["level"] == "L2"  # 결과가 가져온 파일에서 다시 계산한 값과 같았다
 

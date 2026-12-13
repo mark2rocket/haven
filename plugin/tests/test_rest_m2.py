@@ -375,9 +375,9 @@ def test_the_m2_payloads_have_the_keys_the_appendix_lists(api, web, acme, board,
         assert set(api.post(f"/connectors/{target}/{action}")) == connector_keys | {"hint", "events"}, action
     assert set(seen[("GET", "/projects/{}/evidence")]["evidence"][0]) == evidence_keys
     found = api.get(f"/evidence/{evidence_id}")
-    assert set(found) == evidence_keys | {"meta", "text", "intact", "verified_files", "has_snapshot", "has_screenshot", "cited_by"}
+    assert set(found) == evidence_keys | {"meta", "text", "calc", "intact", "verified_files", "has_snapshot", "has_screenshot", "cited_by"}
     assert set(found["meta"]) >= {"final_url", "links", "fallback", "error"}
-    assert set(api.post(f"/evidence/{evidence_id}/confirm")) == evidence_keys | {"meta", "text", "intact", "verified_files", "has_snapshot", "has_screenshot", "events"}
+    assert set(api.post(f"/evidence/{evidence_id}/confirm")) == evidence_keys | {"meta", "text", "calc", "intact", "verified_files", "has_snapshot", "has_screenshot", "events"}
     api.post("/projects/acme/threads", {"session_id": "s-1", "agent": "haven-cmo"})
     for key, name, item in (
         (("GET", "/access"), "grants", seen[("GET", "/access")]["grants"][0]),
