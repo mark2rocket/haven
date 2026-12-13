@@ -33,16 +33,19 @@ def _check_url(base_url: str) -> str:
     return base_url.rstrip("/")
 
 
-def probe(base_url: str, model: str, api_key: str, *, timeout: float = 20.0) -> None:
-    """시험 호출 한 번(가장 짧은 채팅 요청). 실패하면 까닭을 한 줄로 알린다. 키는 메시지에 싣지 않는다."""
-    body = json.dumps({"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
+def probe(base_url: str, model: str, api_key: str, *, timeout: float = 30.0) -> None:
+    """시험 호출 한 번(가장 짧은 채팅 요청). 실패하면 까닭을 한 줄로 알린다. 키는 메시지에 싣지 않는다.
+    길이 제한 같은 선택 인자는 보내지 않는다: 공급자마다 받는 이름이 달라 멀쩡한 키가 거부된다."""
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
     request = urllib.request.Request(base_url + "/chat/completions", data=body, method="POST", headers={
         "Content-Type": "application/json", "Authorization": f"Bearer {api_key}"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             json.load(response)
     except urllib.error.HTTPError as refused:
-        raise StateError(f"모델 연결을 확인하지 못했다: HTTP {refused.code}. 주소·모델 이름·키를 확인한다") from None
+        said = " ".join(refused.read(600).decode("utf-8", "replace").split())[:200].replace(api_key, "(키)")
+        raise StateError(f"모델 연결을 확인하지 못했다: HTTP {refused.code}. 주소·모델 이름·키를 확인한다"
+                         + (f" (공급자의 답: {said})" if said else "")) from None
     except (urllib.error.URLError, TimeoutError, ValueError) as failed:
         reason = getattr(failed, "reason", failed)
         raise StateError(f"모델 연결을 확인하지 못했다: {reason}") from None

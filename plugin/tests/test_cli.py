@@ -216,10 +216,14 @@ def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profi
 def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, capsys, monkeypatch):
     """flow.md §1: 키는 시험 호출로 확인한다. 확인하지 못한 연결은 쓰지 않는다."""
     import http.server
+    import json
     import threading
+
+    sent: list[dict] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
+            sent.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             ok = self.headers.get("Authorization") == "Bearer sk-good"
             body = b'{"choices": []}' if ok else b'{"error": "bad key"}'
             self.send_response(200 if ok else 401)
@@ -240,7 +244,11 @@ def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, ca
         before = root.read_bytes()
         url = f"http://127.0.0.1:{server.server_port}/v1"
         assert _model(monkeypatch, key="sk-bad", base_url=url, no_check=False) == 1
-        assert "HTTP 401" in capsys.readouterr().err and root.read_bytes() == before
+        refused = capsys.readouterr().err
+        assert "HTTP 401" in refused and "공급자의 답: {\"error\": \"bad key\"}" in refused and "sk-bad" not in refused
+        assert root.read_bytes() == before
         assert _model(monkeypatch, key="sk-good", base_url=url, no_check=False) == 0 and root.read_bytes() != before
+        # 공급자마다 이름이 다른 선택 인자(길이 제한 등)는 보내지 않는다: 멀쩡한 키가 거부되지 않게.
+        assert all(set(body) == {"model", "messages"} for body in sent)
     finally:
         server.shutdown()
