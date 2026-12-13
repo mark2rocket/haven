@@ -53,3 +53,14 @@ def test_two_first_writers_do_not_create_duplicate_tables(acme, monkeypatch):
     assert sorted(v["type"] for v in versions.list_versions(acme)) == ["brief", "naming_table", "utm_table"]
     assert delayed["reason"]["kind"] == "check_failed" or delayed["reason"]["approval_ids"] == ids
     assert track()["reason"]["approval_ids"] == ids
+
+
+def test_tracking_inbox_follows_creation_order_when_timestamps_tie(acme, api, monkeypatch):
+    approved_brief(acme)
+    ids = iter(["apr_zzzz", "apr_aaaa"])
+    monkeypatch.setattr(cards, "new_id", lambda _: next(ids))
+    reply = engine.start("tracking.build", "acme", {"items": ITEMS}, PRODUCER)
+    assert reply["reason"]["approval_ids"] == ["apr_zzzz", "apr_aaaa"]
+    items = api.get("/inbox", project="acme")["items"]
+    assert [item["type"] for item in items] == ["naming_table", "utm_table"]
+    assert [card["id"] for card in cards.open_cards(acme)] == reply["reason"]["approval_ids"]

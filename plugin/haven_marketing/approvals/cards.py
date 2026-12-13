@@ -60,7 +60,7 @@ def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest
         return matches[0]["id"]
     machine.move_version(tx, artifact_id, version, "card_created")  # checked 가 아니면 여기서 거부된다
     open_cards = tx.db.execute(
-        "SELECT * FROM approval WHERE project_id=? AND artifact_id=? AND status IN (?, ?) ORDER BY created_at, id",
+        "SELECT * FROM approval WHERE project_id=? AND artifact_id=? AND status IN (?, ?) ORDER BY created_at, rowid",
         (tx.project, artifact_id, *machine.OPEN_CARD),
     ).fetchall()
     for old in open_cards:
@@ -202,7 +202,7 @@ def open_cards(workspace: Workspace) -> list[dict]:
     """사람을 기다리는 카드(pending, drifted). 인박스의 approval 태그가 여기서 나온다."""
     with workspace.read() as db:
         rows = db.execute(
-            "SELECT * FROM approval WHERE project_id=? AND status IN (?, ?) ORDER BY created_at, id",
+            "SELECT * FROM approval WHERE project_id=? AND status IN (?, ?) ORDER BY created_at, rowid",
             (workspace.project, *machine.OPEN_CARD),
         ).fetchall()
         return [as_dict(row) for row in rows]
