@@ -1,11 +1,13 @@
 """샘플 프로젝트(PRD §2.2, flow.md §1): 설치할 때 실제 실행기로 만든 한 벌. 설치 직후의 홈이 flow.md §1 의 끝 상태다."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -113,8 +115,6 @@ def test_once_the_sample_is_made_only_a_person_decides_in_it(home, hermes):
     assert (plan["status"], plan["approved_by"]) == ("approved", "user")
 
 
-def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
-    """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
 def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board):
     """샘플의 실행은 칸반 카드 없이 만들어졌다. 사람이 수정 요청을 하면 판단 단계로 돌아가므로 그때 작업자를 부를 카드를 건다."""
     slug = sample.create()
@@ -140,6 +140,8 @@ def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board
     assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]
 
 
+def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
+    """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
     fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
     projects.create("mine", "내 프로젝트", USER)
     reply = engine.start("brief.create", "mine", {"request": fixed["brief"]["request"]}, engine.USER)
@@ -180,7 +182,7 @@ def test_a_sample_cut_off_while_being_made_never_shows_and_the_next_setup_makes_
             raise KeyboardInterrupt
         return answer(project, playbook, *args, **kwargs)
 
-    def cut_landing(project):
+    def cut_landing(seed, project):
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patched:
@@ -237,6 +239,191 @@ def test_a_setup_process_killed_right_after_project_json_leaves_nothing_in_works
 
     assert sample.create() == "sample" and _end_state() == (1, 2, 7)
     assert versions.verify(Workspace("sample")) == []
+
+
+# ---- 만드는 자리(seed)에서 치우는 것은 설치가 만든 것뿐이다 ----
+
+
+def _cut_off_install(monkeypatch) -> Path:
+    """샘플을 만들다 끊긴 설치를 남기고 만드는 자리를 돌려준다."""
+    def cut(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", cut)
+        with pytest.raises(KeyboardInterrupt):
+            sample.create()
+    return layout.seed_dir()
+
+
+def test_clearing_the_seed_place_removes_only_what_the_installer_made(home, hermes, monkeypatch, tmp_path):
+    """끊긴 설치가 남긴 것만 치운다. 그 자리의 무관한 파일과, 안에 있는 링크가 가리키는 다른 폴더는 그대로다."""
+    seed = _cut_off_install(monkeypatch)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep.txt").write_text("남의 것", encoding="utf-8")
+    (seed / "메모.txt").write_text("무관한 파일", encoding="utf-8")
+    (seed / "workspaces" / "sample" / "link").symlink_to(elsewhere, target_is_directory=True)
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+
+    assert sorted(path.name for path in seed.iterdir()) == ["메모.txt"], "설치가 만든 것만 치웠다"
+    assert (seed / "메모.txt").read_text(encoding="utf-8") == "무관한 파일"
+    assert _files(elsewhere) == {"keep.txt": "남의 것".encode()}
+
+
+def test_a_seed_place_that_is_a_link_is_not_followed(home, hermes, tmp_path):
+    """seed 자리가 다른 폴더를 가리키는 링크면 따라가지 않는다: 그 폴더에서 샘플을 만들지도, 그 안의 것을 지우지도 않고 멈춘다."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep.txt").write_text("남의 것", encoding="utf-8")
+    before = _files(elsewhere)
+    layout.haven_home().mkdir(parents=True, exist_ok=True)
+    layout.seed_dir().symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(StateError, match="건드리지 않는다"):
+        sample.create()
+
+    assert layout.seed_dir().is_symlink() and _files(elsewhere) == before
+    assert not layout.workspace_dir("sample").exists()
+
+
+@pytest.mark.parametrize("unclear", ["no_mark", "linked_workspaces", "linked_db"])
+def test_what_the_installer_cannot_tell_is_its_own_is_left_and_the_sample_is_not_made(home, hermes, monkeypatch, tmp_path, unclear):
+    """표식 없이 그 자리에 있는 것, 설치가 만드는 자리에 놓인 링크는 누구 것인지 알 수 없다: 그대로 두고 멈춘다."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep.txt").write_text("남의 것", encoding="utf-8")
+    seed = layout.seed_dir()
+    if unclear == "no_mark":
+        (seed / "workspaces" / "sample").mkdir(parents=True)
+        (seed / "workspaces" / "sample" / "project.json").write_text('{"mine": true}', encoding="utf-8")
+    else:
+        seed = _cut_off_install(monkeypatch)
+        name = "workspaces" if unclear == "linked_workspaces" else "db"
+        (seed / name).rename(tmp_path / "moved")
+        (seed / name).symlink_to(elsewhere, target_is_directory=True)
+    before = {path.name: path.is_symlink() for path in seed.iterdir()}, _files(seed), _files(elsewhere)
+
+    with pytest.raises(StateError, match="건드리지 않는다"):
+        sample.create()
+
+    assert ({path.name: path.is_symlink() for path in seed.iterdir()}, _files(seed), _files(elsewhere)) == before
+    assert not layout.workspace_dir("sample").exists()
+
+
+# ---- 옮기기: 사람이 그새 차지한 이름과 그 인덱스는 그대로, 옮기지 못한 것은 숨기지 않는다 ----
+
+
+def _index_names() -> list[str]:
+    """인덱스에 지금 적혀 있는 sample 프로젝트의 이름(로그를 따라잡지 않고 읽는다)."""
+    db = index.connect()
+    try:
+        return [row[0] for row in db.execute("SELECT name FROM project WHERE id='sample'")]
+    finally:
+        db.close()
+
+
+def test_a_project_a_person_made_under_that_name_meanwhile_keeps_its_files_and_index(home, hermes, monkeypatch):
+    """샘플을 만드는 동안 사람이 같은 이름의 프로젝트를 먼저 만들었다: 그 프로젝트도, 그 인덱스 행도 건드리지 않는다."""
+    land = sample._land
+
+    def person_first(seed, project):
+        projects.create("sample", "내가 만든 프로젝트", USER)
+        return land(seed, project)
+
+    monkeypatch.setattr(sample, "_land", person_first)
+
+    assert sample.create() is None
+
+    assert _index_names() == ["내가 만든 프로젝트"], "사람의 프로젝트의 인덱스 행을 지웠다"
+    assert [line["actor"] for line in read_log("sample")] == ["user"] and projects.load("sample")["name"] == "내가 만든 프로젝트"
+    assert not any(layout.seed_dir().iterdir())
+
+
+def _installer(home: Path) -> subprocess.Popen:
+    """다른 프로세스에서 도는 설치의 샘플 만들기. 끝나면 만든 슬러그(또는 None)를 한 줄로 낸다."""
+    plugin = Path(sample.__file__).resolve().parents[1]
+    return subprocess.Popen([sys.executable, "-c", "from haven_marketing import sample; print(sample.create())"],
+                            env={**os.environ, "HOME": str(home), "PYTHONPATH": str(plugin)},
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def test_two_installs_at_once_make_one_sample(home, hermes):
+    """실제 프로세스 둘이 같은 때 만든다: 하나만 만들고 다른 하나는 아무것도 하지 않는다."""
+    children = [_installer(home), _installer(home)]
+    made = []
+    for child in children:
+        out, err = child.communicate(timeout=120)
+        assert child.returncode == 0, err
+        made.append(out.strip())
+
+    assert sorted(made) == ["None", "sample"] and _end_state() == (1, 2, 7)
+    assert versions.verify(Workspace("sample")) == [] and not any(layout.seed_dir().iterdir())
+
+
+def test_a_person_and_an_install_making_that_name_at_once_leave_one_whole_project(home, hermes):
+    """실제 프로세스가 샘플을 만드는 도중에 사람이 같은 이름의 프로젝트를 만든다. 누가 먼저든 한쪽의 온전한 프로젝트만 남는다."""
+    child = _installer(home)
+    staged = layout.seed_dir() / "workspaces" / "sample" / "project.json"
+    deadline = time.time() + 60
+    while not staged.exists():
+        assert child.poll() is None and time.time() < deadline, child.stderr.read()
+        time.sleep(0.001)
+    try:
+        projects.create("sample", "내가 만든 프로젝트", USER)
+        mine = True
+    except StateError:  # 설치가 먼저 옮겼다: 이미 있는 프로젝트
+        mine = False
+    out, err = child.communicate(timeout=120)
+    assert child.returncode == 0, err
+
+    if mine:
+        assert out.strip() == "None" and _index_names() == ["내가 만든 프로젝트"]
+        assert [line["actor"] for line in read_log("sample")] == ["user"] and projects.load("sample")["name"] == "내가 만든 프로젝트"
+    else:
+        assert out.strip() == "sample" and _end_state() == (1, 2, 7) and versions.verify(Workspace("sample")) == []
+    assert not any(layout.seed_dir().iterdir())
+
+
+def test_files_put_in_that_place_at_the_last_moment_are_kept_and_the_index_is_not_touched(home, hermes, monkeypatch):
+    """자리를 확인한 뒤 옮기기 직전에 누가(잠금을 쓰지 않는 손) 그 폴더에 파일을 넣었다: 옮기지 않고 그대로 둔다."""
+    projects.create("sample", "지워진 옛 프로젝트", USER)
+    for path in sorted(layout.workspace_dir("sample").rglob("*"), reverse=True):
+        path.unlink() if path.is_file() else path.rmdir()
+    layout.workspace_dir("sample").rmdir()  # 폴더만 손으로 지운 프로젝트: 인덱스 행은 남아 있다
+    rename, place = os.rename, layout.workspace_dir("sample")
+
+    def dropped_in(source, target):
+        if Path(target) == place:  # 옮기는 그 한 번
+            place.mkdir()
+            (place / "내 파일.txt").write_text("내 것", encoding="utf-8")
+        return rename(source, target)
+
+    monkeypatch.setattr(os, "rename", dropped_in)
+
+    assert sample.create() is None
+
+    assert _files(layout.workspace_dir("sample")) == {"내 파일.txt": "내 것".encode()}
+    assert _index_names() == ["지워진 옛 프로젝트"], "옮기지 못했는데 인덱스 행을 지웠다"
+
+
+def test_a_move_that_fails_is_an_error_and_the_next_setup_makes_the_sample(home, hermes, monkeypatch):
+    """이름이 차지된 것이 아닌 까닭으로 옮기지 못하면 성공인 척하지 않는다."""
+    rename, place = os.rename, layout.workspace_dir("sample")
+
+    def cannot_move(source, target):
+        if Path(target) == place:  # 옮기는 그 한 번
+            raise OSError(errno.EACCES, "Permission denied")
+        return rename(source, target)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "rename", cannot_move)
+        with pytest.raises(OSError, match="Permission denied"):
+            sample.create()
+    assert not layout.workspace_dir("sample").exists() and projects.list_all() == []
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
 
 
 def test_a_persons_project_named_sample_and_a_sample_they_changed_are_left_byte_for_byte(home, hermes):

@@ -8,12 +8,14 @@
 그래서 샘플의 승인은 로그와 화면에서 사람의 승인과 구분된다: 사람의 줄(`actor=user`)은 하나도 없다.
 
 만드는 자리는 `~/.haven/workspaces/` 가 아니라 설치 절차만 쓰는 `~/.haven/seed/` 다. 다 만든 한 벌만 이름 바꾸기 한 번으로 옮긴다.
-도중에 끊기면 `workspaces/sample` 은 생기지 않고, 다음 설치가 seed 자리를 비우고 처음부터 다시 만든다. 사람의 프로젝트는 지우지 않는다.
+도중에 끊기면 `workspaces/sample` 은 생기지 않고, 다음 설치가 seed 자리에서 앞의 설치가 남긴 것을 치우고 처음부터 다시 만든다.
+치우는 것은 설치 절차가 만든 것뿐이다(표식 파일로 가린다). 누구 것인지 알 수 없는 것과 사람의 프로젝트는 지우지 않는다.
 끝 상태는 flow.md §1 과 같다: 내 차례 1장(미디어 플랜 승인 카드), 완료·안 읽음 2건(리서치, 콘텐츠 기획).
 """
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import shutil
@@ -58,28 +60,56 @@ def _approve(project: str, waiting: dict) -> None:
         controls.after_decision(project, approval_id, caller=SYSTEM)
 
 
-def _clear_seed() -> None:
-    """seed 자리를 비운다. 설치 절차만 쓰는 자리라 사람이 만든 것이 없다(앞의 설치가 끊기며 남긴 것뿐이다)."""
-    for leftover in layout.seed_dir().iterdir():
-        shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink()
+_SEED_MARK = ".haven-seed"  # seed 자리의 아래 두 폴더가 설치 절차의 것임을 가리는 표식. 만들기 전에 먼저 쓴다
+_SEED_OWN = ("workspaces", "db")  # 설치 절차가 seed 자리에 만드는 것 전부(layout.seeding 이 돌려놓는 두 자리)
 
 
-def _land(project: str) -> bool:
-    """seed 자리에서 다 만든 프로젝트를 workspaces/ 로 옮긴다(이름 바꾸기 한 번). 그 이름이 그새 생겼으면 옮기지 않는다."""
+def _seed_place() -> Path:
+    """seed 자리. 다른 곳을 가리키는 링크이거나 폴더가 아니면 Haven 이 만든 자리가 아니다: 따라가지 않고 멈춘다."""
+    seed = layout.seed_dir()
+    if seed.is_symlink() or (seed.exists() and not seed.is_dir()):
+        raise StateError(f"{seed} 는 Haven 이 만든 폴더가 아니라 건드리지 않는다. 옮기거나 지운 뒤 다시 설치한다")
+    return seed
+
+
+def _clear_seed(seed: Path) -> None:
+    """설치 절차가 seed 자리에 만든 것을 치운다(끊긴 설치가 남긴 것, 다 옮기고 남은 것). 그 자리의 다른 파일은 그대로 둔다.
+    표식 없이 놓여 있거나 링크인 것은 누가 만든 것인지 알 수 없다: 건드리지 않고 멈춘다."""
+    mark = seed / _SEED_MARK
+    present = [path for path in (seed / name for name in _SEED_OWN) if path.is_symlink() or path.exists()]
+    if present and (not mark.is_file() or any(path.is_symlink() or not path.is_dir() for path in present)):
+        names = ", ".join(str(path) for path in present)
+        raise StateError(f"{names} 는 설치가 만든 것인지 알 수 없어 건드리지 않는다. 옮기거나 지운 뒤 다시 설치한다")
+    for path in present:
+        shutil.rmtree(path)  # 안에 있는 링크는 링크만 지운다(가리키는 곳은 그대로)
+    mark.unlink(missing_ok=True)
+
+
+def _land(seed: Path, project: str) -> bool:
+    """seed 자리에서 다 만든 프로젝트를 workspaces/ 로 옮긴다(이름 바꾸기 한 번). 그 이름을 그새 사람이 차지했으면 옮기지 않는다.
+    프로젝트를 만드는 쓰기는 인덱스의 쓰기 트랜잭션 안에서 자리를 확인하고 쓴다(Workspace.write). 같은 트랜잭션 안에서
+    확인하고 옮기므로 그 쓰기와 겹치지 않는다. 지워진 같은 이름 프로젝트의 인덱스 행은 옮겨졌을 때만 지운다."""
     target = layout.workspace_dir(project)
     target.parent.mkdir(parents=True, exist_ok=True)
     db = index.connect()
-    try:  # 지워진 같은 이름 프로젝트의 행이 남아 있으면 로그를 처음부터 따라가지 못한다
+    try:
         db.execute("BEGIN IMMEDIATE")
-        index.forget(db, project)
-        db.execute("COMMIT")
+        landed = False
+        try:
+            if not (target.is_symlink() or target.exists()):
+                index.forget(db, project)  # 지워진 같은 이름 프로젝트의 행이 남아 있으면 로그를 처음부터 따라가지 못한다
+                try:
+                    os.rename(seed / "workspaces" / project, target)
+                    landed = True
+                except OSError as failed:
+                    # 확인한 뒤에 그 자리에 파일이 놓였다(잠금을 쓰지 않는 손): 그대로 둔다. 그 밖의 실패는 숨기지 않는다.
+                    if failed.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                        raise
+        finally:
+            db.execute("COMMIT" if landed else "ROLLBACK")
     finally:
         db.close()
-    try:
-        os.rename(layout.seed_dir() / "workspaces" / project, target)
-    except OSError:  # 비어 있지 않은 폴더로는 옮겨지지 않는다: 사람이 그새 만든 프로젝트다
-        return False
-    return True
+    return landed
 
 
 def create() -> str | None:
@@ -91,14 +121,16 @@ def create() -> str | None:
     project = fixed["project"]["slug"]
     if layout.workspace_dir(project).exists():  # 넣어 둔 샘플이든 사람이 만든 같은 이름의 프로젝트든 건드리지 않는다
         return None
-    with lock.locked(layout.seed_dir()):  # 설치가 겹쳐도 만드는 것은 한 번에 하나다
+    seed = _seed_place()
+    with lock.locked(seed):  # 설치가 겹쳐도 만드는 것은 한 번에 하나다
         if layout.workspace_dir(project).exists():
             return None
-        _clear_seed()
+        _clear_seed(seed)
+        (seed / _SEED_MARK).write_text("haven\n", encoding="utf-8")
         with layout.seeding():
             _build(root, fixed, project)
-        landed = _land(project)
-        _clear_seed()
+        landed = _land(seed, project)
+        _clear_seed(seed)
     return project if landed else None
 
 
