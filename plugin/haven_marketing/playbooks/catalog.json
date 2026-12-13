@@ -9,7 +9,7 @@
   "playbooks": [
     {
       "id": "brief.create",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "title": "브리프 만들기",
       "agent": "cmo",
       "produces": ["brief"],

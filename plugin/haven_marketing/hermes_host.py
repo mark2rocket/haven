@@ -257,6 +257,9 @@ def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+CARD_CREATOR = "haven"  # Haven 실행의 카드에 적는 만든 이(created_by). 실행과 잇는 줄이 붙기 전에도 Haven 카드임을 안다
+
+
 class KanbanBoard:
     """Hermes 칸반(원본)에 카드를 만들고 상태를 바꾼다.
 
@@ -273,7 +276,7 @@ class KanbanBoard:
 
         with kanban_db_connect.connect_closing() as conn:
             return kanban_db.create_task(
-                conn, title=title, body=body, assignee=assignee, created_by="haven", idempotency_key=idempotency_key
+                conn, title=title, body=body, assignee=assignee, created_by=CARD_CREATOR, idempotency_key=idempotency_key
             )
 
     def card_status(self, task_id: str) -> dict | None:
@@ -288,7 +291,7 @@ class KanbanBoard:
         if task is None:
             return None
         # heartbeat_at: 작업자의 마지막 활동. claimed_at: 지금 작업자가 카드를 잡은 때(끝난 시도면 None). 정체 판정이 쓴다.
-        return {"status": task.status, "assignee": task.assignee, "block_kind": task.block_kind, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
+        return {"status": task.status, "assignee": task.assignee, "block_kind": task.block_kind, "by_haven": task.created_by == CARD_CREATOR, "heartbeat_at": iso(getattr(task, "last_heartbeat_at", None)),
                 "claimed_at": iso(attempt.started_at) if attempt is not None and attempt.ended_at is None else None}
 
     def reclaim_card(self, task_id: str, reason: str) -> bool:

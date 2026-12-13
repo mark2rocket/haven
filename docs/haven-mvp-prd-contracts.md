@@ -90,7 +90,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 **Haven 실행에 연결된 카드는 실행 상태(C.4)가 판정의 원본이다.** Hermes 카드 상태만으로는 "내 차례"를 가릴 수 없는 경우가 둘 있다(M0 확인됨). ① 같은 카드가 같은 사유로 두 번째 막히면 Hermes가 `blocked` 대신 `triage`로 보낸다(게이트가 둘 이상인 플레이북의 두 번째 게이트부터). ② 작업자가 종료 도구 없이 3번 끝나면 Hermes가 그 카드를 포기한다(`gave_up`): 사유 없는 `blocked`가 되고 자동으로 다시 뜨지 않는다. 승인되면 Haven이 카드를 `ready`로 올린다(`blocked`는 풀기, `triage`는 `todo`를 거쳐서).
 
-**카드 상태는 Haven만 바꾼다.** Haven 실행이 실린 카드의 작업자가 종료 도구(`kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes`)를 직접 부르면 차단 훅이 거부한다(실행을 건너뛰고 카드를 닫을 수 없다). 작업자의 막힘·완료는 `haven_next`·`haven_submit` 안에서 Haven이 Hermes의 같은 도구를 대신 부른다. 작업자 밖에서 끝난 실행(마지막 단계가 게이트인 실행의 승인, 취소)의 카드는 Haven이 직접 닫는다.
+**카드 상태는 Haven만 바꾼다.** Haven 실행이 실린 카드의 작업자가 종료 도구(`kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes`)를 직접 부르면 차단 훅이 거부한다(실행을 건너뛰고 카드를 닫을 수 없다). 작업자의 막힘·완료는 `haven_next`·`haven_submit` 안에서 Haven이 Hermes의 같은 도구를 대신 부른다. 작업자 밖에서 끝난 실행(마지막 단계가 게이트인 실행의 승인, 취소)의 카드는 Haven이 직접 닫는다. Haven이 만든 카드(`created_by=haven`)는 실행과 잇는 `task.linked` 줄이 붙기 전(카드를 만든 직후)에도 같은 거부를 받고, 그때 뜬 작업자의 `haven_next`는 연결을 잠깐 기다린 뒤 다시 부르라고 답한다.
 
 **칸반 카드가 없는 실행도 있다.** 카드는 사람이 시킨 실행(`origin=user`)과 `judge` 단계가 있는 플레이북에 만든다. `judge` 단계가 없는 무인 실행(루틴의 추적 표 등)은 카드 없이 시작한 프로세스 안에서 돌고 모델을 부르지 않는다. 이런 실행은 칸반에는 없고 인박스와 실행 목록에만 나타난다.
 
@@ -193,7 +193,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 - 표에 없는 전이는 일어나지 않는다. **실행 원인 키 Enum (전부)**: `created | started | step_changed | gate_reached | input_needed | gate_approved | changes_requested | changes_need_input | retried | skipped | interrupted | resumed | completed | failed | cancelled`. 로그의 `run.updated` 줄에 `cause`로 남는다.
 - **멈춘 사유**(`Run.reason`, `run.updated` 줄의 `reason`): `{ "kind", "message", "step", … }`. **사유 Enum (전부)**: `approval | check_failed | budget_exhausted | call_failed | changes_requested | worker_gave_up | card_closed | no_progress | card_superseded | error | user`. `approval`은 `approval_ids[]`와 `artifact_ids[]`를, 검사 실패는 `violations[]`를, 수정 요청은 `comment`를 함께 가진다. 인박스 태그: `approval`은 그 카드들이 `approval`로, 그 밖에 `waiting_human`·`interrupted`인 실행은 `input_needed`로 나타난다. `failed`는 끝난 상태라 인박스에 없고 실행 목록에 사유와 함께 남는다.
-- **끊김 판정**: Haven이 실행을 칸반과 맞춰 볼 때 정한다(인박스·실행 읽기, `doctor`). ① 카드가 사유 없는 `blocked`다(Hermes가 포기한 카드, C.1) → `worker_gave_up`. ② 카드가 실행 밖에서 닫혔거나 없어졌다 → `card_closed`. ③ 카드 없는 실행이 10분 넘게 `running`에서 움직이지 않는다(돌리던 프로세스가 죽었다) → `no_progress`. 게이트웨이 재시작만으로는 끊기지 않는다: Hermes가 죽은 작업자의 카드를 다시 배정하고, 새 작업자는 `haven_next`로 현재 단계부터 잇는다.
+- **끊김 판정**: Haven이 실행을 칸반과 맞춰 볼 때 정한다(인박스·실행 읽기, `doctor`). ① 카드가 사유 없는 `blocked`다(Hermes가 포기한 카드, C.1) → `worker_gave_up`. ② 카드가 실행 밖에서 닫혔거나 없어졌다 → `card_closed`. ③ 카드 없는 실행이 10분 넘게 `running`에서 움직이지 않는다(돌리던 프로세스가 죽었다) → `no_progress`. 게이트웨이 재시작만으로는 끊기지 않는다: Hermes가 죽은 작업자의 카드를 다시 배정하고, 새 작업자는 `haven_next`로 현재 단계부터 잇는다. 판정은 프로젝트마다 따로 한다: 한 프로젝트의 로그가 깨져 읽을 수 없어도 다른 프로젝트의 판정과 인박스는 그대로 돈다(그 프로젝트를 읽는 요청만 오류를 낸다). 한계: ③은 카드 없이 도는 단계가 10분 넘게 걸리면 살아 있는 실행도 끊긴 것으로 본다(MVP의 `code`·`call` 단계는 그보다 짧다. 그렇게 끊긴 실행은 재개하면 현재 단계부터 다시 돈다).
 
 재시도 예산 (실행기가 소유한다. 에이전트는 재시도를 결정하지 않는다)
 
@@ -484,7 +484,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|---|
 | `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
-| `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다 |
+| `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다. 결과를 적기 전에 쓰기 잠금 안에서 단계와 시도 수를 다시 본다: 겹쳐 들어온 결과 가운데 늦은 것은 받지 않는다(반려 하나가 시도 하나다) |
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록. 증거는 `{ evidence_id, level, source_uri, via, sensitive, captured_at, intact, error, content }`이고 `content`는 K절의 신뢰할 수 없는 데이터 포장이다. `intact`가 false인 증거(파일이 저장 뒤 바뀜)는 사실의 근거로 쓸 수 없다 |
 | `haven_research_open` | 전원에게 보이고, 부를 때마다 권한표로 확인한다(읽기 권한이 없으면 거부하고 `tool.denied`를 남긴다) | K절의 `open`. `{ project, url, screenshot? }` → `{ evidence_id, level, url, final_url, via, sensitive, fallback, content }`. 그 페이지만 못 읽었으면 `{ evidence_id, level: "L0", url, via, error }` |
 

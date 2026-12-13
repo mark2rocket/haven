@@ -47,7 +47,8 @@ def register(ctx) -> None:
         except Exception:
             log.exception("현재 맡은 카드를 확인할 수 없어 종료 도구를 막는다")
             return True
-        return not card or card["status"] != "running" or card.get("assignee") != hermes_host.active_profile()
+        # by_haven: Haven이 만든 카드다. 실행과 잇는 줄이 붙기 전(만든 직후)에도 작업자가 직접 닫지 못한다.
+        return not card or card.get("by_haven") or card["status"] != "running" or card.get("assignee") != hermes_host.active_profile()
 
     def log_denied(tool_name: str, profile: str, session_id: str | None) -> None:
         """거부를 그 세션이 이어진 프로젝트의 로그에 남긴다(부록 J의 tool.denied). 프로젝트를 모르면 남길 곳이 없다."""

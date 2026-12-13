@@ -260,9 +260,9 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
 
 
 def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str, message: str, violations: list[dict],
-                 attempt: int, input_hash: str | None = None) -> None:
+                 attempt: int, input_hash: str | None = None, *, judged: bool = False) -> None:
     with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
+        current = _still_judging(tx, run["id"], step, attempt) if judged else run_in(tx.db, project, run["id"])
         error = {"message": message, "violations": violations}
         mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, agent=caller.agent, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
@@ -312,6 +312,20 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
     )
 
 
+_NOT_JUDGING = "지금은 결과를 받는 단계가 아니다. haven_next 로 현재 단계를 확인한다."
+
+
+def _still_judging(tx: Tx, run_id: str, step: Step, attempt: int) -> dict:
+    """검사는 잠금 밖에서 한다. 결과를 적기 전에 잠금 안에서 다시 본다: 그 사이 다른 submit 이 이 단계를 넘겼거나
+    시도 수를 올렸으면 이 결과는 받지 않는다(반려 하나가 시도 하나다. 늦은 결과가 저장된 출력을 덮지 않는다)."""
+    current = run_in(tx.db, tx.project, run_id)
+    row = steps_in(tx.db, tx.project, run_id).get(step.key)
+    if (current["status"] != "running" or current["current_step"] != step.key or row is None or row["status"] != "running"
+            or row["attempt"] != attempt):
+        raise RunError(_NOT_JUDGING)
+    return current
+
+
 def submit(project: str, run_id: str, result: object, caller: Caller, board: Board | None = None) -> dict:
     """현재 judge 단계의 결과를 받는다. 검사에 실패하면 위반 내용을 돌려주고, 예산이 다하면 사람에게 넘긴다."""
     workspace = Workspace(project)
@@ -322,23 +336,23 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     step = playbook.step(run["current_step"]) if playbook else None
     row = recorded.get(step.key) if step else None
     if run["status"] != "running" or step is None or step.type != "judge" or row is None or row["status"] != "running":
-        raise RunError("지금은 결과를 받는 단계가 아니다. haven_next 로 현재 단계를 확인한다.")
+        raise RunError(_NOT_JUDGING)
     context = _context(project, run, playbook, step.key, caller, recorded)
     violations = _judge_violations(step, context, result)
     if not violations:
-        path = write_output(project, run_id, step.key, None, result)
         with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run_id)
+            current = _still_judging(tx, run_id, step, row["attempt"])
+            path = write_output(project, run_id, step.key, None, result)
             mark_step(tx, current, step, "succeeded", attempt=row["attempt"], output_path=path, agent=caller.agent)
             _advance(tx, current, playbook, step.key)
         return drive(project, run_id, caller, board)
     if row["attempt"] > RETRY_BUDGET["judge"]:
         _needs_input(project, run, step, caller, "budget_exhausted", "검사를 통과하지 못했고 자동 재시도를 다 썼다",
-                     violations, row["attempt"])
+                     violations, row["attempt"], judged=True)
         return drive(project, run_id, caller, board)
     failure = {"message": "검사를 통과하지 못했다", "violations": violations}
     with workspace.write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run_id)
+        current = _still_judging(tx, run_id, step, row["attempt"])
         tx.emit("check.failed", {"kind": "step", "id": f"{run_id}/{step.key}"}, result="failed", detail=failure)
         mark_step(tx, current, step, "running", attempt=row["attempt"] + 1, agent=caller.agent, error=failure)
     return run_reply(run, status="rejected", violations=violations, attempts_left=RETRY_BUDGET["judge"] + 1 - row["attempt"],

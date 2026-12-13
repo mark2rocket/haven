@@ -287,6 +287,7 @@ def tools(hermes, board, monkeypatch):
     from haven_marketing.runner import agent_tools
 
     monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    monkeypatch.setattr(agent_tools, "LINK_WAIT", (0, 0, 0))  # 연결을 기다리는 횟수는 그대로, 쉬는 시간만 없앤다
     ctx = FakeToolContext()
     agent_tools.register(ctx, load_roster())
 

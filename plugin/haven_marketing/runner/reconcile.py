@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 from .. import playbooks, settings
 from ..state import projects
+from ..state.log import LogCorrupt
 from ..state.transitions import RUN_TRANSITIONS
-from ..state.workspace import Workspace
+from ..state.workspace import StateError, Workspace
 from .controls import cancel, sync_gate
 from .records import Board, Caller, list_runs, move_run, run_in, run_reply, stall_in
 
@@ -27,35 +28,44 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
     - 카드가 `running` 인 실행이 단계 유형의 임계치 넘게 기척이 없다 → 정체: 한 번 다시 시키고, 그래도 그대로면 인박스 `stalled`.
     """
     now = now or datetime.now(timezone.utc)
-    changed = []
+    changed: list[dict] = []
     for meta in projects.list_all():
-        project = meta["slug"]
-        for run in list_runs(project, active_only=True):
-            system = Caller(actor="system")
-            if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
-                ids = run["reason"]["approval_ids"]
-                marks = ",".join("?" for _ in ids)
-                with Workspace(project).read() as db:
-                    statuses = [row["status"] for row in db.execute(
-                        f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
-                if "superseded" in statuses:
-                    changed.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
-                                          caller=system, kind="card_superseded"))
-                    continue
-                if "rejected" in statuses or set(statuses) == {"approved"}:
-                    changed.append(sync_gate(project, run, board, system))
-                    continue
-            reason = _lost(project, run, board, now)
-            if reason is None:
-                stalled = _stall(project, run, board, now)
-                if stalled is not None:
-                    changed.append(stalled)
+        try:
+            changed += _reconcile_project(meta["slug"], board, now)
+        except (LogCorrupt, StateError):
+            # 한 프로젝트의 깨진 로그가 다른 프로젝트의 판정(과 그것을 부르는 인박스)을 막지 않게 한다. 그 프로젝트를 읽는 쪽이 오류를 보인다.
+            log.exception("끊김 판정을 건너뛴다: 프로젝트 %s 를 읽을 수 없다", meta["slug"])
+    return changed
+
+
+def _reconcile_project(project: str, board: Board | None, now: datetime) -> list[dict]:
+    changed = []
+    for run in list_runs(project, active_only=True):
+        system = Caller(actor="system")
+        if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
+            ids = run["reason"]["approval_ids"]
+            marks = ",".join("?" for _ in ids)
+            with Workspace(project).read() as db:
+                statuses = [row["status"] for row in db.execute(
+                    f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
+            if "superseded" in statuses:
+                changed.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
+                                      caller=system, kind="card_superseded"))
                 continue
-            with Workspace(project).write(system.ctx(run)) as tx:
-                current = run_in(tx.db, project, run["id"])
-                if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
-                    move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
-                    changed.append(run_reply(current))
+            if "rejected" in statuses or set(statuses) == {"approved"}:
+                changed.append(sync_gate(project, run, board, system))
+                continue
+        reason = _lost(project, run, board, now)
+        if reason is None:
+            stalled = _stall(project, run, board, now)
+            if stalled is not None:
+                changed.append(stalled)
+            continue
+        with Workspace(project).write(system.ctx(run)) as tx:
+            current = run_in(tx.db, project, run["id"])
+            if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
+                move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
+                changed.append(run_reply(current))
     return changed
 
 

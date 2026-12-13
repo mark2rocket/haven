@@ -60,7 +60,7 @@ def test_brief_create_runs_judge_then_code_and_stops_at_the_gate_until_approved(
     brief = versions.get(acme, card["artifact_id"], 1)
     assert (card["status"], card["origin"], brief["status"], brief["type"]) == ("pending", "user", "in_review", "brief")
     assert brief["run_id"] == opened["run_id"]
-    assert versions.read_data(acme, card["artifact_id"], 1)["playbook_version"] == "brief.create@1.0.0"
+    assert versions.read_data(acme, card["artifact_id"], 1)["playbook_version"] == "brief.create@1.0.1"
 
     done = approve(acme, waiting)
 
@@ -540,3 +540,60 @@ def test_a_decision_on_a_run_whose_playbook_is_gone_fails_the_run_instead_of_rai
 
     assert (ended["status"], ended["reason"]["kind"]) == ("failed", "error")
     assert controls.after_decision("acme", waiting["reason"]["approval_ids"][1]) is None
+
+
+def _interleave_second_submit(monkeypatch, run_id: str, second: dict, seen: list) -> None:
+    """첫 submit 이 검사하는 동안(잠금 밖) 같은 실행에 둘째 submit 이 끝까지 들어온다: 모델이 한 턴에 두 번 낸 경우."""
+    check, nested = engine._judge_violations, []
+
+    def checking(step, context, result):
+        if not nested:
+            nested.append(True)
+            seen.append(engine.submit("acme", run_id, second, CMO))
+        return check(step, context, result)
+
+    monkeypatch.setattr(engine, "_judge_violations", checking)
+
+
+def test_two_rejections_that_overlap_each_spend_an_attempt(acme, monkeypatch):
+    """m1-runner 검토 사소 4: 겹친 반려 둘이 시도 수를 한 칸만 올리지 않는다. 늦은 쪽은 잠금 안에서 다시 보고 받지 않는다."""
+    opened = engine.start("brief.create", "acme", {"request": "가을 캠페인"}, CMO)
+    inner: list = []
+    _interleave_second_submit(monkeypatch, opened["run_id"], {"goal": {}}, inner)
+
+    with pytest.raises(RunError, match="haven_next"):
+        engine.submit("acme", opened["run_id"], {"goal": {}}, CMO)
+
+    assert inner[0]["status"] == "rejected"
+    step = engine.get("acme", opened["run_id"])["steps"][0]
+    assert (step["step_key"], step["status"], step["attempt"]) == ("draft", "running", 2), "받은 반려는 하나고 시도도 하나 늘었다"
+
+
+def test_a_late_passing_result_does_not_overwrite_the_output_that_was_saved(acme, monkeypatch):
+    """m1-runner 검토 사소 4: 통과한 결과 둘이 겹치면 늦은 쪽은 거부되고, 단계 출력 파일은 저장된 버전의 내용 그대로다."""
+    opened = engine.start("brief.create", "acme", {"request": "가을 캠페인"}, CMO)
+    inner: list = []
+    first = {**DRAFT, "constraints": ["먼저 낸 결과"]}
+    _interleave_second_submit(monkeypatch, opened["run_id"], first, inner)
+
+    with pytest.raises(RunError, match="haven_next"):
+        engine.submit("acme", opened["run_id"], {**DRAFT, "constraints": ["늦게 낸 결과"]}, CMO)
+
+    assert inner[0]["status"] == "waiting_human"
+    (artifact_id,) = inner[0]["reason"]["artifact_ids"]
+    assert versions.read_data(acme, artifact_id, 1)["constraints"] == ["먼저 낸 결과"]
+    assert engine.read_output("acme", opened["run_id"], "draft")["output"]["constraints"] == ["먼저 낸 결과"]
+
+
+def test_one_project_with_a_broken_log_does_not_stop_the_others_from_being_reconciled(acme):
+    """m1-runner 검토 사소 11: 끊김 판정은 프로젝트마다 따로 한다. 한 프로젝트의 깨진 로그가 다른 프로젝트의 판정을 막지 않는다."""
+    from haven_marketing.state import layout, projects
+
+    projects.create("broken", "깨진 프로젝트", USER)
+    with layout.state_log_file("broken").open("a", encoding="utf-8") as stream:
+        stream.write("{이 줄은 JSON 이 아니다\n")
+    cardless = engine.start("brief.create", "acme", {"request": "가을 캠페인"}, CMO)
+
+    changed = reconcile(now=datetime.now(timezone.utc) + timedelta(minutes=11))
+
+    assert [(run["run_id"], run["status"]) for run in changed] == [(cardless["run_id"], "interrupted")]
