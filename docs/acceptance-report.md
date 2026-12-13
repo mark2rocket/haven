@@ -1,7 +1,7 @@
 # Haven MVP 인수 보고서 (M5)
 
 - 기준: [haven-mvp-prd.md](haven-mvp-prd.md) §10의 인수 기준 1~14. 실행한 날 2026-12-13.
-- 검증한 코드: 브랜치 `feat/m5-accept`. 제품 코드(플러그인·앱·UI)는 커밋 `601b480`에서 멈췄다. 그 뒤 `2af04fc`까지는 검증 스크립트 세 개(`e2e-research.sh`, `compat-hermes.sh`, `e2e-path-b.sh`)만 달라졌고, 그 뒤의 커밋은 이 보고서·화면 캡처·부록 A의 한 줄뿐이다. 아래 표에 명령마다 돌린 커밋을 적었다.
+- 검증한 코드: 브랜치 `feat/m5-accept`. 플레이북·API·화면은 커밋 `601b480`에서 멈췄다. 그 뒤 `6df7a44`까지 바뀐 것은 검증 스크립트 셋(`e2e-research.sh`, `compat-hermes.sh`, `e2e-path-b.sh`)과, 앱을 띄우는 검증에만 걸리는 세 가지(준비 화면의 검증 실행, 모델 시험 호출의 요청 본문, 제거 안내문)다. 그 셋을 쓰는 Path A·Path B·데스크탑 검증과 `check.sh`·회귀 세트는 `6df7a44` 이후에 다시 돌렸다. 그 뒤의 커밋은 이 보고서와 화면 캡처뿐이다. 아래 표에 명령마다 돌린 커밋을 적었다.
 - 기기: macOS(Darwin 25.5, arm64) 한 대. Hermes는 고정 커밋 v1.0.2(`750c82d8c6ea`).
 - 판정 말: **통과**(기준 전부를 이 저장소의 명령으로 확인) · **부분**(자동으로 볼 수 있는 부분은 통과, 나머지는 사람이 해야 함) · **미충족** · **미검증**.
 
@@ -38,16 +38,16 @@ MVP는 **조건부로 인수할 수 있는 상태**다. 14개 기준 가운데 1
 | 명령 | 본 것 | 결과 | 커밋 |
 |---|---|---|---|
 | `bash scripts/check.sh` | 단위 테스트 전부, 타입 검사, UI 번들, 셸 문법 | 통과: pytest 1172, node 39, UI 137 | 이 보고서의 커밋 |
-| `python evals/run.py` (가짜 공급자) | 유형 6가지 × 사례 5개 × 5회, 키 집합·검사 | 통과: 30개 사례 전부 ✓ | `2af04fc` |
-| `scripts/e2e-path-a.sh` (새 HOME) | Path A: DMG, 설치, 모델 연결, 샘플 화면, 자동 시작, 제거 | 통과 | `601b480` |
-| `scripts/e2e-path-b.sh` (Hermes만 있는 HOME) | Path B: 플러그인 설치, Hermes 화면 승인, Attach, 제거 후 파일 비교 | 통과 | `2af04fc` |
+| `python evals/run.py` (가짜 공급자) | 유형 6가지 × 사례 5개 × 5회, 키 집합·검사 | 통과: 30개 사례 전부 ✓ | `6df7a44` |
+| `scripts/e2e-path-a.sh` (새 HOME) | Path A: DMG, 설치, 모델 연결, 샘플 화면, 자동 시작, 제거 | 통과 | `6df7a44` |
+| `scripts/e2e-path-b.sh` (Hermes만 있는 HOME) | Path B: 플러그인 설치, Hermes 화면 승인, Attach, 제거 후 파일 비교 | 통과 | `6df7a44` |
 | `scripts/compat-hermes.sh pinned` | Hermes 계약 테스트 4개(install·setup·kanban·agents) | 통과 4/4 | `eaa928d` |
 | `scripts/e2e-research.sh` | 리서치 한 줄기, 권한, 정체 판정, 인박스 | 통과 | `eaa928d` |
 | `scripts/e2e-mix.sh` | 전략 → 미디어 플랜 → 증분, 계산기 재실행 대조 | 통과 | `601b480` |
 | `scripts/e2e-content.sh` | 콘텐츠 고정 단계, 부분 승인, 추적 표 | 통과 | `eaa928d` |
 | `scripts/e2e-chromium.sh` | 내장 Chromium으로 공개 페이지 읽기, 내부 주소 거부 | 통과 | `601b480` |
 | `scripts/e2e-ui.sh` | Hermes 대시보드의 Haven 화면 M1~M4(실제 Chromium) | 통과 | `eaa928d` |
-| `scripts/e2e-desktop.sh` | 데스크탑 앱 안의 화면(M3·M4 포함), 묶인 앱 | 통과 | `601b480` |
+| `scripts/e2e-desktop.sh` | 데스크탑 앱 안의 화면(M3·M4 포함), 묶인 앱 | 통과 | `6df7a44` |
 | `scripts/compat-hermes.sh latest` | 최신 Hermes에서 같은 계약 테스트 | 통과 4/4 | `eaa928d` |
 
 처음 돌렸을 때 실패한 것 둘(둘 다 검증 스크립트 쪽이고 고쳐서 다시 돌렸다): `e2e-research.sh`는 리서치에 `load` 단계가 생긴 것을 모르는 단계 목록을 기대했고,
@@ -64,7 +64,7 @@ MVP는 **조건부로 인수할 수 있는 상태**다. 14개 기준 가운데 1
 
 - `npm run dmg` → `Haven-0.1.0-arm64.dmg`(116MB). `hdiutil verify` VALID, 형식 UDZO. 서명 없음(`Signature=adhoc`, `TeamIdentifier=not set`). 마운트하지 않았다.
 - `.app`을 격리 HOME의 `Applications/`로 복사해 실행 → 준비 화면(고르기 → 진행 → 모델 연결) → Hermes 설치·기동 → 샘플 프로젝트 화면.
-  **앱 시작부터 샘플 화면까지 242초**(기준 15분. 다른 검증과 함께 돌린 값이고 세 번의 실행이 221~242초였다. 앱 묶기는 따로 약 23초).
+  **앱 시작부터 샘플 화면까지 242초**(기준 15분. 네 번의 실행이 221~242초였다. 앱 묶기는 따로 23~35초).
 - 화면: 프로젝트 `샘플 · 담소 티 봄 정기배송`, 내 차례 1장(미디어 플랜 승인 대기), 완료·안 읽음 2건(리서치, 콘텐츠 기획). 캡처 `captures/m5/path-a-sample.png`, `path-a-setup.png`.
 - 설치 결과: Hermes 고정 커밋, `.managed` 잠금, 플러그인은 `~/.haven/plugin`(앱에서 복사)에 연결, 앱 묶음 안 `__pycache__` 0개, CMO 프로필에 Haven 스킬 11개.
 - 모델 연결: 앱이 넣은 주소·모델·키가 루트와 프로필 4개의 `config.yaml`(권한 600)에 적혔다. 가짜 공급자는 키가 틀리면 401을 내는데, 시험 호출 1건과 CMO 한 턴의 요청 2건이 모두 저장한 키를 실어 왔다.
@@ -75,7 +75,7 @@ MVP는 **조건부로 인수할 수 있는 상태**다. 14개 기준 가운데 1
 
 - `hermes plugins install file://<배포 묶음 저장소> --enable --yes-deps` → `hermes haven setup`(프로필 4개, 샘플 프로젝트) → `doctor` 전부 ✓. Haven 전용 런타임은 생기지 않았다.
 - `hermes dashboard`의 Haven 탭을 실제 Chromium으로 열어 미디어 플랜 카드의 "승인"을 눌렀다 → 내 차례 0, 버전 `approved`. 캡처 `captures/m5/path-b-hermes-before.png`, `path-b-hermes-approved.png`.
-- Haven 앱은 이 계정의 Hermes를 찾아 "기존 Hermes에 연결"을 보였고 그것을 골라 붙었다(`mode: attached`, 설치·기동 없음). 다시 열면 묻지 않고 붙는다. 캡처 `captures/m5/path-b-attach.png`.
+- Haven 앱(서명 없는 묶음)은 이 계정의 Hermes를 찾아 "기존 Hermes에 연결"을 보였고, 그 버튼을 누르니 붙었다(`mode: attached`, 설치·기동 없음). 다시 열면 묻지 않고 붙는다. 캡처 `captures/m5/path-b-attach.png`.
 - 사용자의 Hermes에는 Haven이 모델 설정을 쓰지 않는다(`hermes haven model` 거부 확인).
 
 **(c) 제거 후 파일 비교** 같은 스크립트. `hermes haven uninstall` → `hermes plugins remove haven-marketing` 뒤에
@@ -85,6 +85,8 @@ MVP는 **조건부로 인수할 수 있는 상태**다. 14개 기준 가운데 1
 
 - **Gatekeeper 경고 없음은 미검증: 서명 필요.** 서명 없는 DMG는 다른 Mac에서 열 때 Gatekeeper가 막는다.
 - 새 macOS 사용자 계정이 아니라 새 격리 HOME이 대역이다. 키체인, TCC 권한 창, 로그인 항목의 실제 동작, DMG를 끌어다 놓는 과정은 보지 못했다. 검증의 앱은 바깥 샌드박스 안에서 `--no-sandbox`로 돈다(출시 설정과 다르다).
+- 준비 화면은 창을 보이지 않게 띄우고 사람 대신 그 화면의 버튼·입력 칸을 눌러서 봤다("준비하기", "기존 Hermes에 연결", 모델 연결 폼과 "확인하고 저장", 자동 시작 체크 상자). 눌러 보지 않은 것: 실패 화면의 "다시 시도"·"연결 방식 다시 고르기"와 "나중에"(순서는 단위 테스트 `setup-flow.test.js`가 본다), 앱 메뉴의 "AI 모델 연결…"·"로그인할 때 Haven 시작"·"연결 방식 다시 고르기"(한 번도 돌려 보지 않았다).
+- 모델 연결의 시험 호출은 가짜 공급자로만 통했다. 실제 공급자가 이 요청(모델과 메시지 하나)을 받는지는 미검증: 실키 필요.
 - (c)는 두 명령을 다 했을 때다. `hermes haven uninstall`만 하면 `plugins.enabled`의 `haven-marketing` 한 줄이 남는다(그 줄은 Hermes의 `plugins install --enable`이 쓴 것이라 `plugins remove`가 지운다).
 - 비교의 기준선은 게이트웨이를 한 번 띄워 본 Hermes다. 한 번도 띄운 적 없는 설치는 첫 기동 때 Hermes가 스스로 `gateway.multiplex_profiles: true`를 적어서 그 줄이 차이로 잡힌다(실제로 잡혔고, Haven이 쓴 값이 아님을 Hermes 소스에서 확인했다). `cron/ticker_*`(게이트웨이가 돌 때마다 고쳐 쓰는 시각 파일)는 비교에서 뺐다.
 - Path B의 플러그인은 격리 HOME 안의 Git 저장소에서 받았다. 공개 저장소에서 받는 것과 다른 점은 주소뿐이지만 배포 주소는 아직 없다.
@@ -177,7 +179,7 @@ MVP는 **조건부로 인수할 수 있는 상태**다. 14개 기준 가운데 1
 | 리서치 사실 글 앞의 페이지 제목 | 화면 표시만 다듬음(9d26fd6). 저장된 글과 인용구 대조 규칙은 그대로다 |
 | `GET /agents`의 `guard_pending` (7149f40) | 확인. 테스트 `test_agents.py`, 그리고 실제 게이트웨이의 응답에 에이전트 4개 모두 `disabled=false`, `guard_pending=false`가 따로 실려 온다 |
 | `GET /evidence/{id}`의 `calc` (60419ad) | 확인. 테스트 `test_rest_m2.py`·`test_lift_playbooks.py`, 그리고 실제 게이트웨이에서 계산 증거 하나를 읽으니 `calc`(`calculator_id=lift.two_group`, 버전, 파라미터, 입력 증거, 결과)가 함께 왔다 |
-| M3·M4 화면을 데스크탑 앱 안에서 | `e2e-desktop.sh`가 묶인 앱 안에서 전략·미디어 플랜·콘텐츠 기획·소재 허브를 열고 찍는다. `captures/m5/desktop-m3-*.png`, `desktop-m4-*.png` |
+| M3·M4 화면을 데스크탑 앱 안에서 | **일부만.** `e2e-desktop.sh`가 묶인 앱 안에서 샘플 프로젝트의 전략·미디어 플랜·콘텐츠 기획·(빈) 소재 허브를 열고 찍는다. `captures/m5/desktop-m3-*.png`, `desktop-m4-*.png`. 앱 안에서 열어 보지 않은 것: 증분 화면, 소재 목록·부분 승인·버전 비교·브랜드 키트. 샘플에 소재가 없고, 소재를 만들려면 모델이 붙은 작업자가 필요해서다. 그래서 **이미지·파일이 앱의 요청 다리(IPC)를 지나는 길은 앱에서 미검증**이다(같은 화면 묶음을 Hermes 대시보드에서는 `e2e-ui.sh`가 전부 본다) |
 
 **부록(계약 문서)을 고친 곳** — 코드와 같은 커밋에서 먼저 고쳤다.
 A(모델 연결 명령, 샘플 프로젝트와 그 승인 줄의 예외, 배포 묶음과 `~/.haven/plugin`, 셸 선택 파일, 자동 시작, 제거), C.1·C.4·F(실행기 고침), C.5·D(리서치 근거), F(작업자에게 `skill_view`는 막혀 있고 스킬은 목록의 설명으로 고른다), L(비율).
@@ -199,10 +201,12 @@ A(모델 연결 명령, 샘플 프로젝트와 그 승인 줄의 예외, 배포 
 | 실제 모델로 품질 고정 5회 (AC10) | 실키 없음 | `python evals/run.py --base-url … --model … --api-key-env …` |
 | 실제 Aside·ego 브라우저 연결·시험 (AC11) | 운영자의 브라우저에 닿지 않기로 함 | 에이전트·연동 탭에서 연결 → 시험 → 리서치 한 번 |
 | 실제 매체 CSV 가져오기 (AC6·8) | 더미 CSV만 있음 | 매체에서 내려받은 파일로 "CSV 가져오기" → 프리셋 열 이름 확인 뒤 `verified` 올리기 |
+| 실제 공급자로 "AI 모델 연결"의 시험 호출 | 실키 없음 | §8의 2번. 막히면 그 줄의 우회 명령 |
+| 데스크탑 앱 안의 소재·증분 화면, 앱 메뉴 | 모델이 붙은 작업자·사람 손이 필요 | §8의 4번 뒤 소재를 가져와 앱에서 열어 보기, 메뉴 Haven의 세 항목 눌러 보기 |
 
 ## 7. 알려진 한계와 남은 위험
 
-- **모델 연결은 OpenAI 호환 끝점 하나**(주소·모델·키)다. Hermes의 다른 로그인 방식(OAuth 등)은 Path A에서 쓸 수 없다. 기준 모델 등급 안내("품질 미보증")는 없다(PRD §0.2-5 결정 대기). 키는 런타임의 `config.yaml`(권한 600)에 평문으로 있다.
+- **모델 연결은 OpenAI 호환 끝점 하나**(주소·모델·키)다. Hermes의 다른 로그인 방식(OAuth 등)은 Path A에서 쓸 수 없다. 기준 모델 등급 안내("품질 미보증")는 없다(PRD §0.2-5 결정 대기). 키는 런타임의 `config.yaml`(권한 600)에 평문으로 있고, 제거 스크립트를 돌려도 `~/.haven`을 지울 때까지 남는다.
 - **샘플 프로젝트의 승인 줄은 사람의 확인이 아니다.** 설치 절차가 남긴 것이고 `project.json`의 `sample: true`가 표시다(부록 A). 화면에는 이름의 "샘플 ·"로만 구별된다.
 - **앱의 검증 모드**(`HAVEN_DESKTOP_E2E_OUT`)가 묶인 앱에 남아 있다. 서명 빌드 전에 걷는다(m0-findings §8).
 - **앱 갱신**: 자동 업데이트는 없다. 새 앱을 열면 플러그인 해시가 달라 준비 스크립트를 다시 돌리는 길은 단위 테스트로만 봤다(실제 두 버전으로는 안 봄).
@@ -213,12 +217,18 @@ A(모델 연결 명령, 샘플 프로젝트와 그 승인 줄의 예외, 배포 
 
 ## 8. 운영자가 직접 해 볼 순서
 
-서명이 없으므로 **이 기기에서 만든 앱**으로 해 본다(내려받은 DMG가 아니면 Gatekeeper 격리 표시가 붙지 않는다). 실제 계정의 `~/.haven`에 약 3GB가 깔린다.
+서명이 없으므로 **이 기기에서 만든 앱**으로 해 본다(내려받은 DMG가 아니면 Gatekeeper 격리 표시가 붙지 않는다).
+
+**새 macOS 사용자 계정에서 해 보기를 권한다.** 지금 쓰는 계정에 이미 Hermes가 있다면, 거기서 "준비하기"를 누르면 Hermes가 하나 더(`~/.haven/runtime`, 약 3GB) 깔리고,
+Hermes 설치기가 `~/.zshrc`·`~/.zprofile`에 PATH 줄을 더하며 계정에 하나뿐인 게이트웨이 기록을 두 Hermes가 나눠 쓴다(PRD §2.2의 알려진 한계). 아래 5번의 제거는 그 둘을 되돌리지 않는다.
+새 계정에서 하면 그 걱정이 없고 §6의 "실제 새 macOS 계정" 항목도 함께 닫힌다(DMG는 공유 폴더로 옮긴다).
 
 1. **설치**: `cd desktop && npm ci && npm run dmg` → `desktop/dist/Haven-0.1.0-arm64.dmg`를 열어 Haven을 응용 프로그램으로 옮기고 실행한다.
    "준비하기"를 누르면 몇 분 동안 Hermes를 깐다(이미 Hermes를 쓰고 있으면 "기존 Hermes에 연결"이 함께 보인다. 그 길은 먼저 `hermes plugins install`과 `hermes haven setup`이 필요하다).
 2. **키 입력**: "AI 모델 연결"에 OpenAI 호환 주소(예: `https://openrouter.ai/api/v1`), 모델 이름, 키를 넣는다. 시험 호출이 통하면 저장하고 다시 시작한다. "나중에"로 넘기면 메뉴 Haven → "AI 모델 연결…"에서 다시 한다.
+   시험 호출이 거부되면 화면에 공급자의 답이 함께 나온다. 키가 맞는데도 막히면 확인 없이 쓰는 길이 있다(터미널):
+   `HAVEN_ALLOW_REAL_HOME=1 HAVEN_MODEL_NO_CHECK=1 HAVEN_MODEL_BASE_URL=… HAVEN_MODEL_NAME=… HAVEN_MODEL_API_KEY=… bash /Applications/Haven.app/Contents/Resources/haven/scripts/hermes-model.sh` 뒤에, 같은 자리의 `hermes-stop.sh`(앞에 `HAVEN_ALLOW_REAL_HOME=1`)로 게이트웨이를 내리고 앱을 다시 연다.
 3. **샘플 프로젝트**: 첫 화면의 `샘플 · 담소 티 봄 정기배송`. 내 차례의 미디어 플랜 카드를 "열기"로 보고(가정치 경고, 수 → 계산기) 승인하거나 수정 요청한다. 완료·안 읽음의 리서치와 콘텐츠 기획을 열어 본다.
 4. **한 줄기 돌려 보기**: "새 프로젝트" → "브리프 시작"(목표·기간·예산·제약 한 줄) → 승인 → "추적 표 만들기" → "전략 만들기" → "미디어 플랜 만들기" → "콘텐츠 기획".
    "리서치 시작"은 먼저 에이전트·연동 탭에서 브라우저를 연결하고 리서처에게 권한을 줘야 한다. 실제 모델의 답은 §6의 표대로 본다.
-5. **제거**: `HAVEN_ALLOW_REAL_HOME=1 bash /Applications/Haven.app/Contents/Resources/haven/scripts/haven-uninstall.sh` 뒤에 앱과 `~/.haven`을 지운다.
+5. **제거**: `HAVEN_ALLOW_REAL_HOME=1 bash /Applications/Haven.app/Contents/Resources/haven/scripts/haven-uninstall.sh` 뒤에 앱과 `~/.haven`을 지운다. 넣은 키는 `~/.haven`을 지워야 없어진다.
