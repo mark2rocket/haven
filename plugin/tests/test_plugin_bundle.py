@@ -103,7 +103,7 @@ def test_the_copy_is_made_and_a_copy_haven_made_is_replaced(bundle, tmp_path):
     assert sorted(path.name for path in haven.iterdir()) == ["plugin"], "복사하던 임시 폴더가 남지 않는다"
 
 
-@pytest.mark.parametrize("unclear", ["no_mark", "mark_is_a_link", "mark_links_to_a_real_mark", "mark_is_a_dangling_link", "mark_has_other_content", "mark_has_more_after_a_hash",
+@pytest.mark.parametrize("unclear", ["no_mark", "mark_is_a_link", "mark_links_to_a_real_mark", "mark_is_a_dangling_link", "mark_has_other_content", "mark_has_more_after_a_hash", "mark_has_a_newline_before_a_hash",
                                      "place_is_a_link", "place_is_a_dangling_link", "place_is_a_file"])
 def test_what_haven_did_not_copy_there_is_never_removed(bundle, tmp_path, unclear):
     """그 자리에 있는 것이 Haven 이 복사해 둔 플러그인인지 알 수 없으면 아무것도 건드리지 않고 멈춘다.
@@ -134,6 +134,8 @@ def test_what_haven_did_not_copy_there_is_never_removed(bundle, tmp_path, unclea
             (place / ".haven-plugin-build").write_text("내가 쓴 파일\n", encoding="utf-8")
         elif unclear == "mark_has_more_after_a_hash":  # 해시 한 줄 뒤에 줄바꿈 없이 이어진 글: 한 줄짜리 해시로 읽히면 안 된다
             (place / ".haven-plugin-build").write_bytes(b"0" * 64 + b"\nnot ours")
+        elif unclear == "mark_has_a_newline_before_a_hash":  # 65바이트·줄바꿈 하나지만 해시가 첫 줄이 아니다
+            (place / ".haven-plugin-build").write_bytes(b"\n" + b"0" * 64)
     (haven / "plugin.new").mkdir()
     (haven / "plugin.new" / "keep.txt").write_text("내 것 2", encoding="utf-8")
     before = _tree(tmp_path)
