@@ -23,6 +23,7 @@ dashboard_pid=""
 cleanup() {
     if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+    "$E2E_SCRIPTS/remove-temp.sh" "$desktop/dist"
 }
 trap cleanup EXIT
 
@@ -92,10 +93,13 @@ kill "$dashboard_pid" 2>/dev/null || true
 wait "$dashboard_pid" 2>/dev/null || true
 dashboard_pid=""
 
-say "Haven 앱: 이 계정의 Hermes를 찾아 '기존 Hermes에 연결'로 붙는다(설치·기동하지 않는다)"
+say "Haven 앱(서명 없는 묶음): 이 계정의 Hermes를 찾아 '기존 Hermes에 연결'을 보이고, 그것을 누르면 붙는다(설치·기동하지 않는다)"
 [ -x "$desktop/node_modules/.bin/electron" ] || (cd "$desktop" && npm ci --no-fund --no-audit)
-HAVEN_DESKTOP_E2E_CHOICE=attach launch attach "$desktop/node_modules/.bin/electron" "$desktop"
-expect attach attached false
+(cd "$desktop" && CFFIXED_USER_HOME="$HOME" CSC_IDENTITY_AUTO_DISCOVERY=false npm run pack --silent)
+app="$(ls -d "$desktop"/dist/mac*/Haven.app | head -1)"
+[ -d "$app" ] || fail "앱 묶음이 없다"
+HAVEN_DESKTOP_E2E_CHOICE=attach launch attach "$app/Contents/MacOS/Haven"
+expect attach attached true
 python3 - "$out/attach/result.json" "$HERMES_HOME" <<'PY' || fail "연결 결과가 기대와 다르다"
 import json, sys
 result = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -103,8 +107,8 @@ assert result["choice"] == "attach" and result["setup_phases"] == ["choose", "wo
 assert result["hermes_home"] == sys.argv[2], result["hermes_home"]
 assert result["page"]["project"] == "샘플 · 담소 티 봄 정기배송", result["page"]
 PY
-launch again "$desktop/node_modules/.bin/electron" "$desktop"
-expect again attached false
+launch again "$app/Contents/MacOS/Haven"
+expect again attached true
 grep -q '"choice": "attach"' "$out/again/result.json" || fail "연결 방식을 기억하지 않았다"
 [ ! -e "$HAVEN_HOME/runtime" ] || fail "앱이 Haven 전용 런타임을 만들었다"
 mkdir -p "$captures"

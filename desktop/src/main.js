@@ -8,8 +8,8 @@
 // 실행 옵션(환경 변수)
 //   HAVEN_ATTACH_HERMES_HOME  사용자의 Hermes 홈(Path B). 주면 묻지 않고 연결만 한다(설치·기동하지 않는다). 기억하지 않는다.
 //   HAVEN_DESKTOP_E2E_OUT     검증용. 창을 보이지 않게 띄우고 이 폴더에 result.json 과 page.png(준비 화면은 setup.png)를 쓴 뒤 끝낸다.
-//                             사람 대신 고르는 값: HAVEN_DESKTOP_E2E_CHOICE(managed|attach), HAVEN_DESKTOP_E2E_MODEL_URL·_MODEL_NAME
-//                             (키는 HAVEN_MODEL_API_KEY), HAVEN_DESKTOP_E2E_AUTOSTART(on|off).
+//                             사람 대신 준비 화면의 버튼·입력 칸을 누르는 값: HAVEN_DESKTOP_E2E_CHOICE(managed|attach),
+//                             HAVEN_DESKTOP_E2E_MODEL_URL·_MODEL_NAME(키는 HAVEN_MODEL_API_KEY), HAVEN_DESKTOP_E2E_AUTOSTART(on|off).
 //                             HAVEN_DESKTOP_E2E_VISITS: 첫 화면 뒤에 더 가 볼 화면들(JSON). [{"name", "steps": [{"select"|"click": 글}], "expect": 글}]
 //                             단계마다 그 글이 든 프로젝트 선택지나 버튼을 누르고, expect 가 보이면 <name>.png 를 남긴다.
 
@@ -217,8 +217,6 @@ function installMenu(choice) {
 async function main() {
   if (e2eOut && app.dock) app.dock.hide()
   await app.whenReady()
-  const wanted = process.env.HAVEN_DESKTOP_E2E_AUTOSTART
-  if (e2eOut && wanted) setAutostart(wanted === 'on')
   const ui = openSetup()
   await ui.open()
   const runtime = managedRuntime(ui)

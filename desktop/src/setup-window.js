@@ -1,5 +1,6 @@
 'use strict'
-// 준비 화면(setup.html) 창 하나와 그 상태. 화면이 누른 것은 act 로 온다. 검증 실행(e2eOut)에서는 사람 대신 환경 변수의 값으로 답한다.
+// 준비 화면(setup.html) 창 하나와 그 상태. 화면이 누른 것은 act 로 온다. 검증 실행(e2eOut)에서는 사람 대신 환경 변수의 값대로
+// 화면의 버튼과 입력 칸을 실제로 누른다: 눌린 것은 사람이 누른 것과 같은 길(화면 → 다리 → onAct)로 온다.
 // setup-flow.js 가 부르는 ui 를 만든다.
 
 const fs = require('node:fs')
@@ -45,6 +46,22 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
   ipcMain.on('haven-setup:act', onAct)
   ipcMain.on('haven-setup:ready', onReady)
 
+  // 검증 실행: 화면의 컨트롤을 차례로 다룬다. [id] 는 누르기, [id, 값] 은 입력, [id, true|false] 는 체크 상자를 그 상태로.
+  const operate = (steps) =>
+    window.webContents.executeJavaScript(`(async () => {
+      for (const [id, value] of ${JSON.stringify(steps)}) {
+        const until = Date.now() + 5000
+        let el
+        while (!(el = document.getElementById(id)) || !el.getClientRects().length || el.disabled) {
+          if (Date.now() > until) throw new Error('준비 화면에 보이지 않는다: ' + id)
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        if (value === null || value === undefined) el.click()
+        else if (typeof value === 'boolean') { if (el.checked !== value) el.click() }
+        else { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })) }
+      }
+    })()`)
+
   async function capture() {
     if (!e2eOut || captured || !window) return
     captured = true
@@ -72,6 +89,14 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       window.webContents.on('will-navigate', (event) => event.preventDefault())
       await window.loadFile(path.join(__dirname, 'setup.html'))
+      const wanted = e2eOut && canAutostart && process.env.HAVEN_DESKTOP_E2E_AUTOSTART
+      if (wanted) {
+        await operate([['autostart', wanted === 'on']])
+        for (let waited = 0; autostart.enabled(home) !== (wanted === 'on'); waited += 50) {
+          if (waited > 3000) throw new Error('로그인 자동 시작이 화면에서 바뀌지 않았다')
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+      }
     },
     close() {
       ipcMain.removeListener('haven-setup:act', onAct)
@@ -91,9 +116,10 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
     },
     async choose(existingHermes) {
       show({ phase: 'choose', line: '', existingHermes })
-      if (e2eOut) return process.env.HAVEN_DESKTOP_E2E_CHOICE === 'attach' ? 'attach' : 'managed'
       for (;;) {
-        const act = await asked()
+        const waiting = asked()
+        if (e2eOut) await operate([[process.env.HAVEN_DESKTOP_E2E_CHOICE === 'attach' ? 'start-attach' : 'start-managed']])
+        const act = await waiting
         if (act.kind === 'choose') return act.mode === 'attach' ? 'attach' : 'managed'
       }
     },
@@ -107,13 +133,16 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
     },
     async model(error) {
       show({ phase: 'model', line: '', modelError: error })
-      if (e2eOut) {
-        if (error) throw new Error(error)
-        const baseUrl = process.env.HAVEN_DESKTOP_E2E_MODEL_URL
-        return baseUrl ? { baseUrl, model: process.env.HAVEN_DESKTOP_E2E_MODEL_NAME || '', key: process.env.HAVEN_MODEL_API_KEY || '' } : null
-      }
+      if (e2eOut && error) throw new Error(error) // 검증 실행은 다시 넣지 않고 원인을 결과에 남긴다
       for (;;) {
-        const act = await asked()
+        const waiting = asked()
+        if (e2eOut) {
+          const baseUrl = process.env.HAVEN_DESKTOP_E2E_MODEL_URL
+          const form = [['model-url', baseUrl], ['model-name', process.env.HAVEN_DESKTOP_E2E_MODEL_NAME || ''],
+            ['model-key', process.env.HAVEN_MODEL_API_KEY || ''], ['model-save']]
+          await operate(baseUrl ? form : [['model-later']])
+        }
+        const act = await waiting
         if (act.kind === 'model-later') return null
         if (act.kind === 'model') {
           state.busy = true
