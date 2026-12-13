@@ -46,11 +46,13 @@ results=()
 failed=0
 for test in e2e-install e2e-setup e2e-kanban e2e-agents; do
     printf 'compat: %s … ' "$test"
-    if bash "$scripts/$test.sh" >"$logs/$test.log" 2>&1 && tail -1 "$logs/$test.log" | grep -q "^$test: 통과"; then
+    # 통과 줄 뒤에 정리(끝낸 보조 프로세스 알림)가 몇 줄 더 찍힐 수 있다.
+    if bash "$scripts/$test.sh" >"$logs/$test.log" 2>&1 && tail -5 "$logs/$test.log" | grep -a -q "^$test: 통과"; then
         results+=("$test: 통과")
         echo "통과"
     else
-        results+=("$test: 실패 ($(grep -a -E '^FAIL:|Error|error:|unbound variable' "$logs/$test.log" | tail -1 | LC_ALL=C cut -c1-160))")
+        reason="$(grep -a -E '^FAIL:|Error|error:|unbound variable' "$logs/$test.log" | tail -1 | LC_ALL=C cut -c1-160 || true)"
+        results+=("$test: 실패 (${reason:-사유 줄 없음. 로그를 본다})")
         failed=1
         echo "실패 (로그: $logs/$test.log)"
     fi
