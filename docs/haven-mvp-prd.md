@@ -75,7 +75,7 @@ v2.0의 포크 조건 두 가지는 해소됐다. 메모리 내 운영자 자격
 **Path A — 신규 마케터 (기본)**
 - `Haven.dmg`(서명·공증 완료)를 설치한다.
 - 첫 실행 시 앱이 **고정 버전(v1.0.2)의 Hermes 공식 설치기**를 `HERMES_HOME=~/.haven/runtime`으로 실행하고 Haven 플러그인·스킬·프로필을 설치한다. 그 **뒤에** `.managed` 표식으로 Hermes 자가 업데이트를 막는다. 표식은 Hermes의 설정 쓰기도 전부 막으므로 순서를 바꿀 수 없고, 프로필 경로의 업데이트까지 막으려면 루트와 프로필 폴더마다 써야 한다(M0 확인됨).
-- 온보딩 화면에서 LLM 키를 넣고 샘플 프로젝트로 시작한다. 터미널 입력은 없다. `.managed`가 있으면 Hermes의 설정 화면·명령이 키와 모델 저장을 거부하므로(M0 확인됨) Path A에서는 Haven이 Hermes의 보관 자리(`~/.haven/runtime`의 `.env`와 설정 파일)에 직접 쓴다.
+- 온보딩 화면에서 LLM 키를 넣고 샘플 프로젝트로 시작한다. 터미널 입력은 없다. `.managed`가 있으면 Hermes의 설정 화면·명령이 키와 모델 저장을 거부하므로(M0 확인됨) Path A에서는 Haven이 Hermes의 보관 자리(`~/.haven/runtime`의 설정 파일. 형식과 한계는 부록 A)에 직접 쓴다.
 - 알려진 한계: 네트워크 필요, 첫 실행 약 8분·3.2GB. 홈 이동을 따르지 않는 경로가 있다(M0 확인됨): 셸 설정 파일(`~/.zshrc`, `~/.zprofile`)의 PATH 줄, `~/.local/share/uv`, 계정에 하나뿐인 게이트웨이 기록(`~/.local/state/hermes/gateway-locks/`). `~/.local/bin` 런처는 설치 때 끄므로 생기지 않는다. 기존 Hermes와 게이트웨이를 같이 띄울 수는 있으나 그 기록은 먼저 뜬 쪽만 가리킨다([m0-findings.md](m0-findings.md) §5.2).
 
 **Path B — 기존 Hermes 사용자**
