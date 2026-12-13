@@ -5,7 +5,7 @@
 # 을 돌리고, 끝난 뒤 그 HOME의 Hermes 설정 파일이 설치 전과 바이트까지 같은지 본다.
 #
 #   HOME=$(scripts/new-home.sh) scripts/e2e-path-b.sh      # Hermes 설치부터(수 분)
-#   HOME=/private/tmp/hv-xxxx   scripts/e2e-path-b.sh      # ~/.hermes 가 있는 HOME을 다시 씀
+#   HOME=/private/tmp/hv-xxxx   scripts/e2e-path-b.sh      # ~/.hermes 가 있는 HOME을 다시 씀(통과하면 Haven 흔적을 치워 둔다)
 #
 # - Hermes는 사용자의 기본 자리(~/.hermes)에 공식 설치 스크립트로 깐다(HAVEN_USER_HERMES=1). Haven 전용 런타임(~/.haven/runtime)은 생기면 안 된다.
 # - 설치하는 플러그인은 scripts/build-plugin.sh 가 만든 배포 묶음이다(앱에 드는 것과 같다). Hermes의 설치는 Git 저장소를 받으므로
@@ -137,5 +137,7 @@ echo "실제 계정 검사 대상($(echo "$real_before" | wc -l | tr -d ' ')개 
 [ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
 cleanup
 trap - EXIT
+# 같은 HOME에서 다시 돌 수 있게 이 검증이 만든 것을 치운다(Hermes 설치와 결과 폴더 $out 은 남긴다).
+"$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME" "$source_repo"
 echo
 echo "e2e-path-b: 통과"
