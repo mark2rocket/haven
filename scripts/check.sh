@@ -35,6 +35,11 @@ echo "== UI 단위·흐름 검사, 타입 검사, 배포 번들"
 echo "== 셸 스크립트 문법"
 for script in "$root"/scripts/*.sh; do
     bash -n "$script"
+    # 직접 실행하는 스크립트(첫 줄이 #!)는 실행 권한이 있어야 한다. 다른 스크립트가 불러 쓰는 것(source)에는 #! 가 없다.
+    if [ "$(head -c 2 "$script")" = '#!' ] && [ ! -x "$script" ]; then
+        echo "실행 권한이 없다: $script" >&2
+        exit 1
+    fi
 done
 echo "== 임시 경로 지우기는 임시 경로만 받는다"
 # 있어서는 안 되는 경로만 넣는다: 검사가 틀려도 지워질 것이 없다.
