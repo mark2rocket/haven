@@ -23,6 +23,7 @@
 ├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
 ├── app/                             # Haven 앱(셸) 자체 데이터: 웹 캐시·로그·크래시 덤프, 연결 방식 선택(shell.json). 지워도 다시 생긴다
 ├── plugin/                          # Path A: 앱에 든 플러그인(배포 묶음)을 복사해 둔 자리. 런타임이 여기를 잇는다
+├── seed/                            # 설치가 샘플 프로젝트를 만드는 자리(workspaces/·db/ 와 같은 모양). 설치 절차만 쓰고 비운다
 └── workspaces/<project_slug>/
     ├── project.json                 # 메타 + 프로젝트 설정 덮어쓰기
     ├── contracts/                   # 프로젝트 계약 (E절)
@@ -42,7 +43,9 @@
 - 폴더 이름이 되는 ID(`project_slug`, `artifact_id`, `evidence_id`, `run_id`)는 영문 소문자·숫자로 시작하고 소문자·숫자·`_`·`-`만 쓰며 64자 이내다.
 - Path B에서도 Haven 데이터는 `~/.haven`에 둔다. Hermes 홈에는 플러그인·프로필·설정만 쓴다.
 - Path A에서 LLM 키와 모델은 Haven이 `runtime/`의 설정 파일에 직접 쓴다. `.managed` 표식이 Hermes의 설정 화면·명령을 막기 때문이다(PRD §2.2). 쓰는 명령은 `hermes haven model --base-url <주소> --model <이름>`이고 키는 환경 변수 `HAVEN_MODEL_API_KEY`로 받는다(앱의 "AI 모델 연결"이 부른다). 받는 연결은 OpenAI 호환 끝점 하나다: 루트와 Haven 프로필의 `config.yaml`에 `model.provider=custom`, `model.base_url`, `model.default`, `model.api_key`를 쓴다. 쓰기 전에 가장 짧은 채팅 요청(모델과 메시지 하나뿐. 길이 제한 같은 선택 인자는 공급자마다 이름이 달라 보내지 않는다)으로 한 번 확인하고(`--no-check`로 끌 수 있다) 확인하지 못하면 공급자의 답을 덧붙여 알리고 아무것도 쓰지 않는다. 루트의 `.managed`가 Haven의 것이 아니면(사용자의 Hermes, Path B) 거부한다. 한계: Hermes의 다른 로그인 방식(OAuth 등)은 Path A에서 쓸 수 없고, 기준 모델 등급 안내("품질 미보증")는 없다(PRD §0.2-5 결정 대기).
-- **샘플 프로젝트**(슬러그 `sample`): `hermes haven setup`이 처음 한 번 만든다(`--no-sample`로 끈다. 이미 있으면 건드리지 않는다). 자료는 `samples/project/sample.json`(지어낸 브랜드)과 `samples/imports/`의 더미 CSV이고, 배포 묶음에서는 플러그인 폴더 안 `samples/`에 둔다. 손으로 쓴 파일이 아니라 실제 실행기가 그 자료를 judge 단계의 답 자리에 넣어 돌린 결과다: 브리프·추적 표·전략(승인), 리서치·콘텐츠 기획(완료·안 읽음), 미디어 플랜(승인 대기). `project.json`의 `sample: true`가 표시다. **샘플 안의 승인 줄은 사람이 아니라 설치 절차가 `actor=user`로 남긴 것이다**(뒤의 플레이북이 승인된 상위를 요구한다. "사람만 하는 결정" 검사의 유일한 예외이고 이 프로젝트 밖에서는 쓰지 않는다). 샘플의 승인은 사람의 확인을 뜻하지 않는다. 리서치 증거는 함께 배포한 글이라 `via`가 없고, 실행의 주체는 `system`이다.
+- **샘플 프로젝트**(슬러그 `sample`): `hermes haven setup`이 처음 한 번 만든다(`--no-sample`로 끈다. `workspaces/sample`이 이미 있으면, 넣어 둔 샘플이든 사람이 만든 같은 이름의 프로젝트든 건드리지 않는다). 자료는 `samples/project/sample.json`(지어낸 브랜드)과 `samples/imports/`의 더미 CSV이고, 배포 묶음에서는 플러그인 폴더 안 `samples/`에 둔다. 손으로 쓴 파일이 아니라 실제 실행기가 그 자료를 judge 단계의 답 자리에 넣어 돌린 결과다: 브리프·추적 표·전략(승인), 리서치·콘텐츠 기획(완료·안 읽음), 미디어 플랜(승인 대기). `project.json`의 `sample: true`가 표시다.
+  - **샘플의 줄은 전부 `actor=system`, `origin=sample`이다**(J절). 승인 줄도 그렇다: 뒤의 플레이북이 승인된 상위를 요구해서 설치 절차가 승인한다. "결정은 사람만 한다"(C.3)의 유일한 예외이고, 만드는 동안에만 열린다. 다 만들면 `sample.seeded` 줄을 남기고, 그 뒤로는 샘플 프로젝트에서도 사람만 결정한다. 샘플의 승인은 사람의 확인을 뜻하지 않는다: 카드의 `decided_by`와 버전의 `approved_by`가 `system`이고(F절) 화면은 "샘플(설치가 넣음)"으로 보인다. 갓 만든 샘플의 로그에 사람의 줄(`actor=user`)은 없고, 사람 확인 등급(L3)의 증거도 없다. 리서치 증거는 함께 배포한 글이라 `via`가 없다.
+  - **만드는 자리는 `~/.haven/seed/`다.** 그 안에서 한 벌을 다 만든 뒤 이름 바꾸기 한 번으로 `workspaces/sample`로 옮긴다. 도중에 끊기면(강제 종료 포함) `workspaces/`에는 아무것도 생기지 않고, 다음 `setup`이 `seed/`를 비우고 처음부터 다시 만든다(`seed/` 폴더의 잠금으로 한 번에 하나만 만든다). `seed/`는 설치 절차만 쓰는 자리라 사람의 프로젝트가 지워질 일이 없다. 샘플 자료가 검사를 통과하지 못하면 `setup`은 그 사유를 알리고 끝나며(설치는 된 것이다) 샘플은 없는 채로 남는다.
 - 설치 기록(`state.json`)은 계정에 하나다. 한 계정에 Path A와 Path B를 함께 설치하는 것은 MVP에서 지원하지 않는다. 기록이 다른 Hermes 홈의 것이면 `setup`·`uninstall`은 아무것도 바꾸지 않고 거부한다.
 - **배포 묶음**: `scripts/build-plugin.sh <폴더>`가 플러그인 폴더에 `profiles/`·`skills/`·`samples/`를 넣어 혼자 설 수 있는 폴더를 만든다(테스트·캐시 제외. 내용 해시를 `.haven-plugin-build`에 적는다). Haven 앱(Path A)과 `hermes plugins install`(Path B)이 같은 묶음을 쓴다. Path A에서는 `scripts/haven-bootstrap.sh`가 앱 안의 묶음을 `~/.haven/plugin/`으로 복사해 그 복사본을 런타임에 잇는다(앱 묶음 안을 이으면 Python 캐시가 묶음을 바꾸고, 앱을 옮기면 연결이 끊긴다). 앱은 열 때 앱에 든 묶음의 해시가 복사본과 다르면 게이트웨이를 내리고 준비 스크립트를 다시 돌린다(앱 갱신 뒤 첫 실행).
 - **앱 셸의 선택**(`app/shell.json`): `{"mode": "managed"}`(Haven 전용 Hermes) 또는 `{"mode": "attach", "hermesHome": "<절대 경로>"}`(사용자의 Hermes). 처음 실행 때 정한다: 이 계정에 `~/.hermes/config.yaml`이 있으면 "기존 Hermes에 연결"을 함께 보이고, 없으면 전용 설치만 보인다. `modelLater: true`는 모델 연결을 나중으로 미룬 표시다. 환경 변수 `HAVEN_ATTACH_HERMES_HOME`으로 준 연결은 그 실행에만 쓰고 기억하지 않는다.
@@ -52,11 +55,11 @@
 
 ## B. 데이터 모델 (SQLite 인덱스)
 
-- **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`
+- **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`, `sample(seeding|seeded)`(설치가 만든 샘플 프로젝트만 값이 있고 그 밖은 null. 만들기 시작한 줄에서 seeding, 다 만든 줄에서 seeded가 된다: A절·J절)
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
   - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
-- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `read_at(nullable)`, `created_at`
+- **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `approved_by`(승인한 줄의 actor. 승인된 적 없으면 null), `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
   - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`, 가져온 CSV의 `source.csv`·`table.json`, 계산 기록의 `calc.json`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다. 가져온 CSV(`local_file`, M3)의 내용은 `source.csv`(올린 바이트 그대로)와 `table.json`(`{ kind, columns[], rows[{ line, <표준 열>… }], rounded_cells[] }`: I절의 표준 열로 바꾼 줄, `line`은 원본 파일의 줄 번호)이고, `meta.json`은 웹 증거의 `final_url`·`links`·`fallback`·`error` 대신 `import { kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, rows, rounded, warnings[], summary }`를 가진다(수는 정수뿐이다). `source_uri`는 `import:<종류>`이고 `title`은 올린 파일의 이름이다(기록일 뿐 경로로 쓰지 않는다). 계산 기록(`calc`, M3)의 내용은 `calc.json`(C.5의 `lift.analyze`)이고 `source_uri`는 `calc:<계산기 ID>`, `meta.json`은 `calc { calculator_id, calculator_version, channel, input_evidence_id, input_content_hash }`를 가진다.
@@ -65,9 +68,9 @@
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`. 인덱스 표를 따로 두지 않는다(M3): 미디어 플랜 버전의 `data.json`에서 읽는다(`channels[].assumptions.<key>` = `{ value, source, evidence_id, date_from, date_to }`, `key`는 `cpm | ctr | cvr | aov | incrementality`). `imported`의 `evidence_id`는 가져온 성과 파일이고 `date_from`·`date_to`는 그 파일에서 쓴 기간이다. `measured`의 `evidence_id`는 증분 분석의 계산 기록(`calc` 증거)이다
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
-- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
+- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive|sample)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
 - **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`, `input_hash`, `output_path`, `attempt`, `error`
-- **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `created_at`, `resolved_at`
+- **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `decided_by`(결정한 줄의 actor: 사람은 user, 샘플을 만든 설치 절차는 system. 결정 전이거나 코어가 닫은 카드는 null), `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
 - **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`, `created_at`(그 연결이 처음 생긴 때). 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
@@ -160,6 +163,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 - 표에 없는 전이는 일어나지 않는다. **사건 키 Enum (전부)**: `approve | request_changes | new_card | basis_changed | approve_as_is`. 로그의 `approval.resolved` 줄에 `event`로 남는다.
 - **결정은 사람만 한다**: 승인, 수정 요청, 그대로 승인(`approve`, `request_changes`, `approve_as_is`)은 `actor`가 `user`인 줄로만 일어난다. 에이전트·시스템이 낸 줄은 코어가 거부한다(에이전트 도구가 승인 함수에 닿아도 승인되지 않는다). 카드 생성, 대체, 근거 변경은 실행기와 코어가 일으킨다.
+  - **예외는 하나다**: 설치가 샘플 프로젝트를 만드는 동안(Project의 `sample`이 `seeding`) 낸 `actor=system`, `origin=sample` 줄(A절). 그 프로젝트가 `seeded`가 된 뒤와 다른 모든 프로젝트에서는 그 조합도 거부한다. `origin=sample` 줄 자체가 샘플 프로젝트 밖에서는 남지 않는다(J절). 누가 결정했는지는 카드의 `decided_by`와 버전의 `approved_by`에 남는다: `user`만 사람의 확인이다.
 - 수정 요청: 코멘트를 넣어 judge 단계부터 자동으로 다시 돌린다(칸반 카드는 `running`으로 돌아간다). 반려한 버전에는 카드를 다시 만들지 않는다. 새 버전이 나오면 새 카드다.
 - 근거 변경: 카드는 `approval` 태그로 남아 아래 두 선택을 기다린다.
 - **대기 카드**: 사람을 기다리는 카드는 `pending` 또는 `drifted`다. 같은 산출물의 대기 카드는 많아야 1장이다. 새 카드가 생기면 이전 대기 카드는 `superseded`가 되고, 그 카드의 버전은 `checked`로 돌아갔다가(`pending` 카드의 버전은 `in_review → checked`, `drifted` 카드의 버전은 이미 `checked`) 새 유효 버전이 생길 때 `superseded`가 된다(C.2). 카드 없는 `in_review` 버전은 없다.
@@ -363,8 +367,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 본문과 응답은 JSON이다. 실패는 언제나 `{ "error": 사유, … }`이고 상태 코드는 `400`(형식이 틀린 요청: 깨진 JSON, 객체가 아닌 본문, 빠진 항목, 형식이 틀린 ID·버전 번호·설정 값), `404`(없는 대상), `409`(지금 상태에서 할 수 없는 일), `422`(계약 위반: `violations[]` 또는 `problems[]`가 함께 온다), `500`(Haven 쪽의 오류. 틀린 요청으로 바꾸지 않는다)이다.
 - 쓰기 응답의 `events[]`는 그 쓰기가 로그에 남긴 줄들이다(J절). 같은 줄이 이벤트 스트림으로도 나간다.
 - 이 경로의 쓰기는 전부 `actor=user`로 기록된다. 승인·수정 요청은 이 경로로만 된다(C.3).
-- **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, read_at, created_at, archived, origin_kind }`.
-- **카드**(`Card`): `{ id, artifact_id, version, batch_id, status, deps_hash_map, origin, comment, created_at, resolved_at }`.
+- **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, approved_by, read_at, created_at, archived, origin_kind }`. `approved_by`는 그 버전을 승인한 줄의 `actor`다(사람은 `user`, 샘플을 만든 설치 절차는 `system`. 승인된 적 없으면 null). 화면은 `system`을 "샘플(설치가 넣음)"으로 보인다.
+- **카드**(`Card`): `{ id, artifact_id, version, batch_id, status, deps_hash_map, origin, comment, decided_by, created_at, resolved_at }`.
 - **실행 응답**(`RunReply`): `{ run_id, project, playbook, status, step, reason, kanban_task_id }`. `reason`은 C.4의 멈춘 사유다.
 - **실행**(`Run`): `{ id, project_id, playbook_id, playbook_version, args, origin, agent, status, current_step, reason, kanban_task_id, started_at, updated_at, ended_at, active_at }`. `GET /runs/{id}`는 여기에 `steps[]`(`{ step_key, type, status, agent, input_hash, output_path, attempt, error }`, 플레이북 순서)를 더한다.
 
@@ -379,11 +383,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기), `settings.research_browser`는 K절의 브라우저 선택 | `Project` |
 | `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id, created_at }] }` |
 | `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }`. `agent`는 로스터의 에이전트 ID 또는 프로필 이름, `artifact_id`·`version`은 그 프로젝트에 있는 버전이어야 한다(`version`이 없으면 유효 버전) | `{ session_id, project_id, events[] }` |
-| `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, read_at, created_at }] }] }` |
+| `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, approved_by, read_at, created_at }] }] }` |
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
 | `POST /artifacts/{id}/versions/{n}/read` | — | `{ artifact_id, version, read_at, events[] }` |
 | `POST /artifacts/{id}/archive` | `{ archived? }` (기본 true) | `{ artifact_id, archived, events[] }` |
-| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
+| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`. `sample`은 받지 않는다: 400) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
 | `GET /projects/{id}/runs` | — | `{ runs[Run] }` (최근 것부터) |
 | `GET /runs/{id}` | — | `Run` + `steps[]` |
 | `POST /runs/{id}/resume` | `{ args? }` | `RunReply` |
@@ -412,7 +416,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `WS /events` | — | 이벤트 봉투의 흐름 |
 
 이벤트 봉투: `{ "type", "project_id", "ts", "payload" }`.
-`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `import.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
+`type`: `run.updated`, `step.updated`, `artifact.version_created`, `artifact.status_changed`, `artifact.stale`, `approval.created`, `approval.resolved`, `inbox.changed`, `task.stalled`, `access.changed`, `project.created`, `project.updated`, `sample.seeded`, `artifact.read`, `artifact.archived`, `task.linked`, `thread.linked`, `contract.changed`, `check.failed`, `citation.broken`, `tool.denied`, `export.completed`, `import.completed`, `evidence.saved`, `evidence.level_changed`, `connector.connected`, `connector.disconnected`.
 로그의 줄은 그 `action`이 `type`이고 `payload`가 그 줄 그대로다(J절). 코어 쓰기 함수가 돌려주는 `events`와 같은 것이다. 실행은 다른 프로세스(작업자)에서도 돌기 때문에 이벤트 스트림은 각 프로젝트의 `state_log.jsonl`을 따라 읽어 보낸다. `inbox.changed`는 인박스에 영향을 주는 줄(`approval.*`, `run.updated`, `task.stalled`) 뒤에 따라 나가는 파생 이벤트이고 `payload`는 `{}`다. 연동 상태의 변화는 `connector.connected`·`connector.disconnected` 줄로 나간다(M2. 따로 두려던 `connector.status_changed`는 없앴다).
 
 **M2 경로와 페이로드** (M2가 더한 것. M1 표와 같은 규칙이고 테스트가 같은 방식으로 라우터와 대조한다)
@@ -614,19 +618,20 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `seq`: 그 프로젝트 로그 안에서 1부터 빠짐없이 이어지는 줄 번호.
 - `txn`, `txn_len`: 한 동작이 낳은 줄 묶음의 첫 `seq`와 줄 수. 묶음은 한 번에 붙고, 전부 있거나 전부 없는 것으로 읽는다(G절).
 - `ts`: UTC ISO 8601(밀리초). 한 묶음의 줄은 같은 값이다. 인덱스의 `created_at`·`read_at`·`resolved_at`은 이 값이다.
-- `agent`: `actor`가 `agent`일 때의 프로필 이름, 아니면 `null`. `origin`: `user | routine | proactive`.
+- `agent`: `actor`가 `agent`일 때의 프로필 이름, 아니면 `null`. `origin`: `user | routine | proactive | sample`. `sample`은 설치가 샘플 프로젝트를 만드는 줄과 그 실행에서 이어진 줄에만 쓴다: 샘플 프로젝트(Project의 `sample`이 null이 아닌 프로젝트) 밖의 `origin=sample` 줄은 거부한다. 화면·CLI·에이전트 도구는 이 값을 넣지 못한다.
 - `target`: `{ "kind", "id", "version"(있으면) }`. `hashes`: 그 줄이 확정한 해시. `detail`: action별 내용.
 - `result` Enum (전부): `ok | refused | failed`. 상태를 바꾸는 줄은 `ok`다.
 - 쓰는 순서: 프로젝트 잠금 → 파일 쓰기 → 줄 묶음을 붙이고 디스크에 내림(여기가 확정 지점) → 인덱스 DB 반영. 상태를 담는 표는 줄을 순서대로 적용해서만 바뀌므로 지우고 재생하면 같은 내용이 된다. 그 적용은 줄에 적힌 것만 쓴다(시계, 새 ID, 그때의 파일·계약을 읽지 않는다).
 - 연쇄 효과(대체됨, 근거 낡음, 카드 `drifted`)는 쓰는 쪽이 계산해 같은 묶음의 줄로 남긴다.
-- 인덱스에 반영되는 줄은 반영 전에 검사한다: 상태·원인·사건 값이 Enum에 있는지, 전이가 C.2·C.3·C.4의 표에 있는지, 출발 상태가 지금 상태와 같은지, 사람만 하는 결정이 `actor=user`인지. 맞지 않는 줄은 쓰기에서는 거부되어 아무것도 남지 않고, 재생에서는 깨진 로그로 재생을 멈춘다.
+- 인덱스에 반영되는 줄은 반영 전에 검사한다: 상태·원인·사건 값이 Enum에 있는지, 전이가 C.2·C.3·C.4의 표에 있는지, 출발 상태가 지금 상태와 같은지, 사람만 하는 결정이 `actor=user`인지(예외는 C.3의 하나뿐), `origin=sample`이 샘플 프로젝트 안인지. 맞지 않는 줄은 쓰기에서는 거부되어 아무것도 남지 않고, 재생에서는 깨진 로그로 재생을 멈춘다.
 - 전역 계약의 변경은 각 프로젝트의 로그에 `contract.changed` 줄로 남긴다(전역 로그는 없다).
 
-**`action` Enum (전부)**: `project.created | project.updated | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | evidence.saved | evidence.level_changed | approval.created | approval.resolved | run.updated | step.updated | task.linked | task.stalled | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
+**`action` Enum (전부)**: `project.created | project.updated | sample.seeded | artifact.version_created | artifact.status_changed | artifact.read | artifact.stale | artifact.archived | evidence.saved | evidence.level_changed | approval.created | approval.resolved | run.updated | step.updated | task.linked | task.stalled | thread.linked | contract.changed | check.failed | citation.broken | tool.denied | connector.connected | connector.disconnected | access.changed | import.completed | export.completed`
 
 | action | target | hashes | detail | 인덱스 |
 |---|---|---|---|---|
-| `project.created`, `project.updated` | `project` | — | `name`, `status`, `market`, `currency`, `timezone` | Project |
+| `project.created`, `project.updated` | `project` | — | `name`, `status`, `market`, `currency`, `timezone`. 샘플 프로젝트의 `project.created`에만 `sample: true`(설치 절차의 줄이어야 한다) | Project |
+| `sample.seeded` | `project` | — | — | Project.`sample`(`seeding → seeded`). 만드는 중인 샘플 프로젝트에 설치 절차가 한 번 낸다 |
 | `artifact.version_created` | `artifact` + `version` | `content_hash`, `deps_hash_map` | `type`, `title`, `origin_kind`, `vocab_refs[]`, `number_scales` | Artifact, ArtifactVersion(`draft`) |
 | `artifact.status_changed` | `artifact` + `version` | — | `from`, `to`, `cause`(C.2의 원인 키) | ArtifactVersion.`status`, Artifact.`effective_version` |
 | `artifact.read` | `artifact` + `version` | — | — | ArtifactVersion.`read_at` |

@@ -1,11 +1,39 @@
 """샘플 프로젝트(PRD §2.2, flow.md §1): 설치할 때 실제 실행기로 만든 한 벌. 설치 직후의 홈이 flow.md §1 의 끝 상태다."""
 from __future__ import annotations
 
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import delete_index, dump_index, read_log
+
 from haven_marketing import sample
+from haven_marketing.approvals import cards
 from haven_marketing.evidence import claims, store as evidence
-from haven_marketing.runner import inbox
-from haven_marketing.state import projects, versions
-from haven_marketing.state.workspace import Workspace
+from haven_marketing.runner import controls, engine, inbox
+from haven_marketing.state import index, layout, projects, versions
+from haven_marketing.state.workspace import Ctx, StateError, Workspace
+
+USER = Ctx(actor="user")
+INSTALLER = Ctx(actor="system", origin="sample")  # 설치가 샘플을 만들 때 쓰는 조합
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def _end_state(slug: str = "sample") -> tuple[int, int, int]:
+    """(내 차례, 완료·안 읽음, 저장된 산출물 버전 수). 다 만든 샘플은 (1, 2, 7) 이다."""
+    return len(inbox.items(slug)), len(inbox.unread(slug)), len(list(layout.workspace_dir(slug).rglob("data.json")))
+
+
+def _pending_card(slug: str) -> str:
+    (item,) = inbox.items(slug)
+    return item["ref"]["id"]
 
 
 def test_the_sample_project_is_a_full_set_made_by_the_real_playbooks(home, hermes):
@@ -39,3 +67,163 @@ def test_the_sample_is_made_once_and_left_alone_after_that(home, hermes):
 
     assert sample.create() is None
     assert versions.list_versions(Workspace("sample")) == before
+
+
+def test_every_line_of_the_sample_is_the_installers_and_none_is_a_persons(home, hermes):
+    """부록 A·C.3: 샘플의 승인은 사람이 한 것이 아니다. 로그와 카드와 버전이 그것을 가린다."""
+    slug = sample.create()
+    lines = read_log(slug)
+
+    assert {(line["actor"], line["origin"]) for line in lines} == {("system", "sample")}
+    assert lines[0]["action"] == "project.created" and lines[0]["detail"]["sample"] is True
+    assert [line["action"] for line in lines].count("sample.seeded") == 1 and lines[-1]["action"] == "sample.seeded"
+    with Workspace(slug).read() as db:
+        decided = {tuple(row) for row in db.execute("SELECT status, origin, decided_by FROM approval")}
+        levels = {row[0] for row in db.execute("SELECT level FROM evidence")}
+        state = db.execute("SELECT sample FROM project WHERE id=?", (slug,)).fetchone()[0]
+    assert decided == {("approved", "sample", "system"), ("pending", "sample", None)} and state == "seeded"
+    assert {item["approved_by"] for item in versions.list_versions(Workspace(slug)) if item["status"] == "approved"} == {"system"}
+    assert "L3" not in levels, "사람 확인 등급은 사람만 올린다: 샘플에는 없다"
+    assert not any(layout.seed_dir().iterdir()), "만드는 자리는 비워 둔다"
+    # 로그만으로 같은 인덱스가 다시 만들어진다(누가 승인했는지도).
+    live = dump_index()
+    delete_index()
+    index.reindex()
+    assert dump_index() == live
+
+
+def test_once_the_sample_is_made_only_a_person_decides_in_it(home, hermes):
+    """설치 절차의 승인 예외는 만드는 동안뿐이다. 다 만든 샘플에서는 그 조합으로도 승인되지 않는다."""
+    slug = sample.create()
+    workspace, card = Workspace(slug), _pending_card(slug)
+    before = _files(layout.workspace_dir(slug))
+
+    for refused in (lambda: cards.approve(workspace, INSTALLER, card),
+                    lambda: cards.request_changes(workspace, INSTALLER, card, "다시"),
+                    lambda: cards.approve(workspace, Ctx(actor="system"), card),
+                    lambda: cards.approve(workspace, Ctx(actor="agent", agent="haven-cmo", origin="sample"), card)):
+        with pytest.raises(StateError, match="사람만"):
+            refused()
+    assert _files(layout.workspace_dir(slug)) == before and cards.get(workspace, card)["status"] == "pending"
+
+    assert cards.approve(workspace, USER, card)["status"] == "approved"
+    controls.after_decision(slug, card)
+    assert cards.get(workspace, card)["decided_by"] == "user"
+    (plan,) = [item for item in versions.list_versions(workspace) if item["type"] == "media_plan"]
+    assert (plan["status"], plan["approved_by"]) == ("approved", "user")
+
+
+def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
+    """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
+    fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
+    projects.create("mine", "내 프로젝트", USER)
+    reply = engine.start("brief.create", "mine", {"request": fixed["brief"]["request"]}, engine.USER)
+    reply = engine.submit("mine", reply["run_id"], fixed["brief"]["draft"], engine.USER)
+    (card,) = reply["reason"]["approval_ids"]
+    before = _files(layout.workspace_dir("mine"))
+
+    with pytest.raises(StateError, match="샘플 프로젝트 밖"):
+        cards.approve(Workspace("mine"), INSTALLER, card)
+    with pytest.raises(StateError, match="샘플 프로젝트 밖"):
+        with Workspace("mine").write(INSTALLER) as tx:
+            tx.emit("check.failed", {"kind": "project", "id": "mine"})
+    with pytest.raises(StateError, match="샘플 프로젝트 밖"):
+        engine.start("brief.create", "mine", {"request": "x"}, engine.Caller(actor="system"), origin="sample")
+    assert _files(layout.workspace_dir("mine")) == before and cards.get(Workspace("mine"), card)["status"] == "pending"
+    # 샘플 표시가 붙은 프로젝트는 설치 절차의 줄로만 만들어진다: 사람의 줄로도, 표시 없는 설치 줄로도 안 된다.
+    for ctx, flag in ((USER, True), (Ctx(actor="agent", agent="haven-cmo", origin="sample"), True), (INSTALLER, False)):
+        with pytest.raises(StateError, match="설치 절차"):
+            projects.create("fake", "가짜 샘플", ctx, sample=flag)
+        assert not layout.project_file("fake").exists()
+
+
+def test_rest_cannot_make_a_sample_project_or_use_the_installers_origin(api, home):
+    made = api.post("/projects", {"slug": "mine", "name": "내 프로젝트", "sample": True})
+    assert "sample" not in made and "sample" not in projects.load("mine")
+    assert read_log("mine")[0]["origin"] == "user" and "sample" not in read_log("mine")[0]["detail"]
+    refused = api.post("/runs", {"project": "mine", "playbook": "brief.create", "args": {"request": "x"}, "origin": "sample"}, status=400)
+    assert "설치 절차" in refused["error"] and len(read_log("mine")) == 1
+
+
+@pytest.mark.parametrize("stop_at", ["brief.create", "tracking.build", "research.run", "strategy.build", "mix.plan", "content.plan", "landing"])
+def test_a_sample_cut_off_while_being_made_never_shows_and_the_next_setup_makes_it_whole(home, hermes, monkeypatch, stop_at):
+    """끊긴 설치: 덜 만든 샘플은 workspaces/ 에 생기지 않고, 다음 설치가 처음부터 다시 만든다."""
+    answer, land = sample._answer, sample._land
+
+    def cut(project, playbook, *args, **kwargs):
+        if playbook == stop_at:
+            raise KeyboardInterrupt
+        return answer(project, playbook, *args, **kwargs)
+
+    def cut_landing(project):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", cut)
+        if stop_at == "landing":
+            patched.setattr(sample, "_land", cut_landing)
+        with pytest.raises(KeyboardInterrupt):
+            sample.create()
+    assert not layout.workspace_dir("sample").exists() and projects.list_all() == []
+    assert (layout.seed_dir() / "workspaces" / "sample" / "project.json").is_file(), "끊긴 흔적은 설치 전용 자리에만 있다"
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+    assert versions.verify(Workspace("sample")) == [] and not any(layout.seed_dir().iterdir())
+
+
+def test_a_sample_whose_material_fails_a_check_is_not_left_half_made(home, hermes, monkeypatch):
+    """잡히는 실패(자료가 검사를 통과하지 못함)에서도 덜 만든 샘플이 남지 않는다. 다음 설치가 다시 만든다."""
+    answer = sample._answer
+
+    def failing(project, playbook, *args, **kwargs):
+        if playbook == "strategy.build":
+            raise StateError("샘플 자료가 검사를 통과하지 못했다")
+        return answer(project, playbook, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", failing)
+        with pytest.raises(StateError):
+            sample.create()
+    assert not layout.workspace_dir("sample").exists() and projects.list_all() == []
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+
+
+def test_a_setup_process_killed_right_after_project_json_leaves_nothing_in_workspaces(home, hermes):
+    """실제 프로세스를 project.json 을 쓴 직후(로그 줄을 남기기 전)에 강제 종료한다. 다음 설치는 온전한 샘플을 만든다."""
+    child = (
+        "import os, signal\n"
+        "from haven_marketing import sample\n"
+        "from haven_marketing.state import projects\n"
+        "write = projects._write_file\n"
+        "def write_then_die(meta):\n"
+        "    write(meta)\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        "projects._write_file = write_then_die\n"
+        "sample.create()\n"
+    )
+    plugin = Path(sample.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", child], env={**os.environ, "HOME": str(home), "PYTHONPATH": str(plugin)},
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == -signal.SIGKILL, done.stderr
+    staged = layout.seed_dir() / "workspaces" / "sample"
+    assert json.loads((staged / "project.json").read_text(encoding="utf-8"))["sample"] is True
+    assert not (staged / "state_log.jsonl").exists(), "로그 줄을 남기기 전에 죽었다"
+    assert not layout.workspace_dir("sample").exists()
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+    assert versions.verify(Workspace("sample")) == []
+
+
+def test_a_persons_project_named_sample_and_a_sample_they_changed_are_left_byte_for_byte(home, hermes):
+    projects.create("sample", "내가 만든 프로젝트", USER)
+    mine = _files(layout.workspace_dir("sample"))
+    assert sample.create() is None and _files(layout.workspace_dir("sample")) == mine
+    assert not layout.seed_dir().exists(), "만들 일이 없으면 만드는 자리도 건드리지 않는다"
+
+
+def test_a_sample_a_person_has_worked_in_is_left_byte_for_byte(home, hermes):
+    slug = sample.create()
+    card = _pending_card(slug)
+    cards.request_changes(Workspace(slug), USER, card, "예산을 다시 나눠 주세요")
+    changed = _files(layout.workspace_dir(slug))
+    assert sample.create() is None and _files(layout.workspace_dir(slug)) == changed

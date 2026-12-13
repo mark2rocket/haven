@@ -235,6 +235,7 @@ it('추적 표 과거 버전·근거 낡음과 그 버전의 CSV 다운로드', 
     type: 'utm_table',
     title: '추적 표',
     status: 'approved',
+    approved_by: 'user',
     effective: true,
     stale: true,
     stale_reason: ['upstream:brief-1#/goal', 'contract:naming_rules#/codes/channel/naver'],
@@ -275,6 +276,7 @@ it('추적 표 과거 버전·근거 낡음과 그 버전의 CSV 다운로드', 
   expect(container.textContent).toContain(
     '⚠ 근거 낡음 · 상위 산출물 · 목표 / 네이밍 규칙 · 허용 코드 · 채널 · naver'
   )
+  expect(container.textContent).not.toContain('샘플(설치가 넣음)') // 사람이 승인한 버전
   await click('CSV 내보내기')
   expect(request).toHaveBeenCalledWith('/projects/fall/exports', 'POST', {
     artifact_id: 'ut1',
@@ -284,6 +286,22 @@ it('추적 표 과거 버전·근거 낡음과 그 버전의 CSV 다운로드', 
   expect(request).toHaveBeenCalledWith('/projects/fall/exports/utm_table-ut1-v1.csv', 'GET', undefined, true)
   expect(save).toHaveBeenCalledOnce()
   save.mockRestore()
+})
+
+it('설치가 샘플에 넣은 승인은 사람의 승인과 다르게 보인다', async () => {
+  const seeded = { ...version, status: 'approved', approved_by: 'system', effective: true }
+  const mine = { ...seeded, version: 2, approved_by: 'user', effective: false }
+  db['/projects/fall/artifacts'] = { artifacts: [{ ...seeded, versions: [seeded, mine], effective_version: 1 }] }
+  db['/artifacts/' + version.artifact_id + '/versions/2'] = mine
+  db['/artifacts/' + version.artifact_id + '/versions/1'] = seeded
+  await draw(<App host={host} />)
+  await click('산출물')
+  await act(async () => container.querySelector<HTMLButtonElement>('.hv-section button.hv-between')!.click())
+  const select = container.querySelector<HTMLSelectElement>('[aria-label="산출물 상세"] select')!
+  const options = Array.from(select.options, (o) => o.textContent)
+  expect(options[0]).toContain('v1 · 승인 · 샘플(설치가 넣음)')
+  expect(options[1]).toContain('v2 · 승인')
+  expect(options[1]).not.toContain('샘플')
 })
 
 it('이벤트가 오면 즉시 다시 읽고 연결이 끊기면 5초마다 조회한다', async () => {

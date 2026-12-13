@@ -181,6 +181,28 @@ def test_setup_puts_the_sample_project_in_once_and_can_be_told_not_to(profiles, 
     assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
 
 
+def test_setup_that_cannot_make_the_sample_finishes_without_a_half_made_one_and_tries_again_next_time(profiles, use, capsys, monkeypatch):
+    """샘플을 만들다 실패해도 설치는 끝난다. 덜 만든 샘플은 화면에 나오는 자리에 없고, 다음 setup 이 다시 만든다."""
+    from haven_marketing import sample
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import StateError
+
+    use(profiles)
+    answer = sample._answer
+
+    def failing(project, playbook, *args, **kwargs):
+        if playbook == "research.run":
+            raise StateError("자료가 검사를 통과하지 못했다")
+        return answer(project, playbook, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", failing)
+        assert _run("setup") == 0 and "! 샘플 프로젝트를 만들지 못했다: 자료가 검사를 통과하지 못했다" in capsys.readouterr().out
+    assert projects.list_all() == [] and not layout.workspace_dir("sample").exists()
+    assert _run("setup") == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+
+
 def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
     if key is None:
         monkeypatch.delenv("HAVEN_MODEL_API_KEY", raising=False)

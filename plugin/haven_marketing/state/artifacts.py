@@ -47,6 +47,7 @@ def as_dict(artifact: sqlite3.Row, row: sqlite3.Row) -> dict:
         "version": row["version"], "status": row["status"], "effective": artifact["effective_version"] == row["version"],
         "stale": bool(row["stale"]), "stale_reason": json.loads(row["stale_reason"]),
         "content_hash": row["content_hash"], "deps_hash_map": json.loads(row["deps_hash_map"]),
-        "vocab_refs": json.loads(row["vocab_refs"]), "run_id": row["run_id"], "read_at": row["read_at"],
+        "vocab_refs": json.loads(row["vocab_refs"]), "run_id": row["run_id"], "approved_by": row["approved_by"],
+        "read_at": row["read_at"],
         "created_at": row["created_at"], "archived": bool(artifact["archived"]), "origin_kind": artifact["origin_kind"],
     }

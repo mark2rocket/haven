@@ -120,6 +120,21 @@ mine = [(item["tag"], item.get("type")) for item in body["items"]]
 unread = sorted(item["type"] for item in body["unread"])
 assert mine == [("approval", "media_plan")] and unread == ["content_plan", "research"], (mine, unread)
 print("내 차례:", mine, "· 완료·안 읽음:", unread)' || fail "샘플의 홈이 flow.md §1 의 끝 상태가 아니다"
+# 샘플의 승인은 사람이 한 것이 아니다: 로그에 사람의 줄이 없고, 승인된 버전마다 승인한 주체가 설치 절차(system)다.
+python3 - "$HAVEN_HOME/workspaces/sample/state_log.jsonl" <<'PY' || fail "샘플의 로그에 사람의 줄이 있거나 설치 절차의 표시가 없다"
+import json, sys
+lines = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+marks = {(line["actor"], line["origin"]) for line in lines}
+approvals = [line for line in lines if line["action"] == "approval.resolved"]
+assert marks == {("system", "sample")} and approvals and lines[-1]["action"] == "sample.seeded", (marks, lines[-1]["action"])
+print(f"sample log: {len(lines)} lines, all actor=system origin=sample, approvals by the installer: {len(approvals)}")
+PY
+api GET "/projects/sample/artifacts" | python3 -c '
+import json, sys
+approved = [version["approved_by"] for item in json.load(sys.stdin)["body"]["artifacts"] for version in item["versions"] if version["status"] == "approved"]
+assert approved and set(approved) == {"system"}, approved
+print("승인된 버전", len(approved), "개의 approved_by:", sorted(set(approved)))' || fail "샘플의 승인이 설치 절차의 것으로 표시되지 않았다"
+[ ! -e "$HAVEN_HOME/seed/workspaces" ] || fail "샘플을 만든 자리(~/.haven/seed)가 비어 있지 않다"
 
 say "로그인 자동 시작: 격리 HOME의 파일로만 (launchctl 로 등록하지 않는다)"
 agent="$HOME/Library/LaunchAgents/com.haven.desktop.login.plist"
@@ -128,10 +143,24 @@ grep -q "<string>$app</string>" "$agent" || fail "자동 시작 파일이 이 �
 [ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
 
 say "다시 실행: 묻지 않고 연결만 한다. 자동 시작을 끄면 파일이 없어진다"
-HAVEN_DESKTOP_E2E_AUTOSTART=off launch second "$app/Contents/MacOS/Haven"
+HAVEN_DESKTOP_E2E_VISITS='[{"name": "sample-approvals", "steps": [{"click": "산출물"}], "expect": "승인 · 샘플(설치가 넣음)"}]' \
+    HAVEN_DESKTOP_E2E_AUTOSTART=off launch second "$app/Contents/MacOS/Haven"
 expect second attached true
+python3 - "$out/second/result.json" <<'PY' || fail "산출물 목록이 샘플의 승인을 설치가 넣은 것으로 보이지 않는다"
+import json, sys
+(visit,) = json.load(open(sys.argv[1], encoding="utf-8"))["visits"]
+assert visit["ok"], (visit.get("missing"), visit["text"][:300])
+PY
+cp "$out/second/sample-approvals.png" "$captures/path-a-sample-approvals.png"
 grep -q '"setup_phases": \[\s*"working"\s*\]' <(tr -d '\n' <"$out/second/result.json") || fail "다시 실행인데 무언가를 물었다"
 [ ! -e "$agent" ] || fail "자동 시작을 껐는데 파일이 남았다"
+
+say "모델 키가 남은 자리: 설정 파일 다섯 곳뿐 (로그·대화 기록·앱의 결과 파일·캡처 옆 기록에는 없다)"
+# Hermes를 설치한 폴더(코드와 가상 환경)는 뺀다: 키가 들어갈 자리가 아니고 수 GB다.
+found="$(find "$HOME" -path "$HERMES_INSTALL_DIR" -prune -o -type f -print0 | xargs -0 grep -l -a -F -- "$model_key" 2>/dev/null | LC_ALL=C sort || true)"
+expected="$( (echo "$HERMES_HOME/config.yaml"; ls "$HERMES_HOME"/profiles/haven-*/config.yaml) | LC_ALL=C sort)"
+[ "$found" = "$expected" ] || { echo "$found"; fail "모델 키가 설정 파일 밖에 남았다(위 목록)"; }
+echo "키가 든 파일 $(echo "$found" | wc -l | tr -d ' ')개: 루트와 Haven 프로필의 config.yaml 뿐"
 
 say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
 HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"
@@ -149,10 +178,3 @@ cleanup
 trap - EXIT
 echo
 echo "e2e-path-a: 통과 (앱 묶기 ${build_seconds}초, 설치부터 샘플 화면까지는 위의 줄)"
-say "모델 키가 남은 자리: 설정 파일 다섯 곳뿐 (로그·대화 기록·앱의 결과 파일·캡처 옆 기록에는 없다)"
-# Hermes를 설치한 폴더(코드와 가상 환경)는 뺀다: 키가 들어갈 자리가 아니고 수 GB다.
-found="$(find "$HOME" -path "$HERMES_INSTALL_DIR" -prune -o -type f -print0 | xargs -0 grep -l -a -F -- "$model_key" 2>/dev/null | LC_ALL=C sort || true)"
-expected="$( (echo "$HERMES_HOME/config.yaml"; ls "$HERMES_HOME"/profiles/haven-*/config.yaml) | LC_ALL=C sort)"
-[ "$found" = "$expected" ] || { echo "$found"; fail "모델 키가 설정 파일 밖에 남았다(위 목록)"; }
-echo "키가 든 파일 $(echo "$found" | wc -l | tr -d ' ')개: 루트와 Haven 프로필의 config.yaml 뿐"
-

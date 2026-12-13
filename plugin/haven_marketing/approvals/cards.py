@@ -27,13 +27,15 @@ def as_dict(card: sqlite3.Row) -> dict:
     return {
         "id": card["id"], "artifact_id": card["artifact_id"], "version": card["version"], "batch_id": card["batch_id"],
         "status": card["status"], "deps_hash_map": json.loads(card["deps_hash_map"]), "origin": card["origin"],
-        "comment": card["comment"], "created_at": card["created_at"], "resolved_at": card["resolved_at"],
+        "comment": card["comment"], "decided_by": card["decided_by"], "created_at": card["created_at"],
+        "resolved_at": card["resolved_at"],
     }
 
 
 def _require_human(ctx: Ctx) -> None:
-    """승인·수정 요청·그대로 승인은 사람만 한다(부록 C.3). 에이전트 도구가 이 함수에 닿아도 승인되지 않는다."""
-    if ctx.actor != "user":
+    """승인·수정 요청·그대로 승인은 사람만 한다(부록 C.3). 에이전트 도구가 이 함수에 닿아도 승인되지 않는다.
+    설치가 샘플을 만드는 줄(actor=system, origin=sample)은 여기를 지나지만, 만드는 중인 샘플 프로젝트가 아니면 리듀서가 거부한다."""
+    if ctx.actor != "user" and (ctx.actor, ctx.origin) != ("system", "sample"):
         raise StateError(f"승인과 수정 요청은 사람만 한다 (actor={ctx.actor})")
 
 
