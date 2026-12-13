@@ -149,3 +149,10 @@ cleanup
 trap - EXIT
 echo
 echo "e2e-path-a: 통과 (앱 묶기 ${build_seconds}초, 설치부터 샘플 화면까지는 위의 줄)"
+say "모델 키가 남은 자리: 설정 파일 다섯 곳뿐 (로그·대화 기록·앱의 결과 파일·캡처 옆 기록에는 없다)"
+# Hermes를 설치한 폴더(코드와 가상 환경)는 뺀다: 키가 들어갈 자리가 아니고 수 GB다.
+found="$(find "$HOME" -path "$HERMES_INSTALL_DIR" -prune -o -type f -print0 | xargs -0 grep -l -a -F -- "$model_key" 2>/dev/null | LC_ALL=C sort || true)"
+expected="$( (echo "$HERMES_HOME/config.yaml"; ls "$HERMES_HOME"/profiles/haven-*/config.yaml) | LC_ALL=C sort)"
+[ "$found" = "$expected" ] || { echo "$found"; fail "모델 키가 설정 파일 밖에 남았다(위 목록)"; }
+echo "키가 든 파일 $(echo "$found" | wc -l | tr -d ' ')개: 루트와 Haven 프로필의 config.yaml 뿐"
+
