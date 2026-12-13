@@ -3,6 +3,7 @@
 #   (a) 전용 Hermes를 격리 경로에 설치·기동하고
 #   (b) 떠 있는 게이트웨이에 연결(제어 소켓 + 1회용 티켓)해 플러그인 API를 부르고
 #   (c) 플러그인 UI 페이지를 띄우는지 본다. 끝으로 서명 없는 앱 묶음을 만들어 같은 것을 확인한다.
+# Hermes가 없는 새 HOME에서 묶인 앱으로 처음부터 하는 검증(DMG, 샘플 프로젝트, 모델 연결, 자동 시작)은 scripts/e2e-path-a.sh 다.
 #
 #   HOME=$(scripts/new-home.sh) scripts/e2e-desktop.sh    # 설치부터 앱이 한다(수 분)
 #   HOME=/private/tmp/hv-xxxx   scripts/e2e-desktop.sh    # 설치된 HOME을 다시 씀
@@ -54,75 +55,20 @@ cleanup() {
     if [ -n "$bundle" ]; then
         for path in "$root_link" "$HERMES_HOME"/profiles/haven-*/plugins/haven-marketing; do
             if [ -L "$path" ]; then
-                [ "$(readlink "$path")" = "$bundle/Contents/Resources/haven/plugin" ] || continue
+                [ "$(readlink "$path")" = "$HAVEN_HOME/plugin" ] || continue
             elif [ "$path" != "$root_link" ] || [ -e "$path" ]; then
                 continue
             fi
             ln -sfn "$(previous_plugin "$path")" "$path"
         done
+        # 묶인 앱이 복사해 둔 플러그인. 연결을 되돌렸으니 지운다.
+        [ ! -e "$HAVEN_HOME/plugin" ] || "$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME/plugin"
     fi
     "$E2E_SCRIPTS/remove-temp.sh" "$desktop/dist"
 }
 trap cleanup EXIT
 
-# 이 검증이 실제 계정에 남길 수 있는 경로들의 상태(있음/없음, 수정 시각, 크기). 내용은 읽지 않는다.
-# 개발 실행의 번들 ID는 com.github.Electron, 묶인 앱은 com.haven.desktop 이다.
-real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
-
-mkdir -p "$out"
-make_real_account_guard "$out"
-real_account_state() {
-    local id path
-    for id in com.haven.desktop com.github.Electron; do
-        for path in "Preferences/$id.plist" "Saved Application State/$id.savedState" "Caches/$id" "HTTPStorages/$id"; do
-            printf '%s: %s\n' "$path" "$(stat -f '%m %z' "$real_home/Library/$path" 2>/dev/null || echo 없음)"
-        done
-    done
-    for path in "Application Support/Haven" "Application Support/haven-desktop" "Logs/Haven"; do
-        printf '%s: %s\n' "$path" "$(stat -f '%m %z' "$real_home/Library/$path" 2>/dev/null || echo 없음)"
-    done
-}
-check_real_account() {
-    local now
-    now="$(real_account_state)"
-    if [ "$now" != "$real_before" ]; then
-        diff <(echo "$real_before") <(echo "$now") || true
-        fail "$1: 실제 계정의 ~/Library 아래가 바뀌었다. (com.github.Electron 쪽은 운영자가 쓰는 다른 Electron 개발 앱이 같은 때 바꿨을 수도 있다. 그 앱을 끄고 다시 돌려 가린다.)"
-    fi
-}
-
-# launch <이름> <실행 파일> [인자...]: 앱을 검증 모드로 한 번 돌린다. 호출 앞에 VAR=값 을 붙이면 앱 환경으로 넘어간다.
-# CFFIXED_USER_HOME: macOS 프레임워크에 홈을 알려 주는 변수다. 환경설정에는 듣지 않았고(위),
-# 다른 계정별 파일에 듣는지는 확인하지 않았다. 실제 계정을 지키는 것은 바깥 샌드박스다.
-launch() {
-    local name="$1"
-    shift
-    "$E2E_SCRIPTS/remove-temp.sh" "$out/${name:?}"
-    env CFFIXED_USER_HOME="$HOME" HAVEN_DESKTOP_E2E_OUT="$out/$name" \
-        /usr/bin/sandbox-exec -f "$guard" "$@" --no-sandbox || true
-    [ -f "$out/$name/result.json" ] || fail "$name: 앱이 결과를 남기지 않았다"
-    cat "$out/$name/result.json"
-    echo
-    check_real_account "$name"
-}
-
-# expect <이름> <연결 방식> <묶인 앱인가>
-expect() {
-    python3 - "$out/$1/result.json" "$2" "$3" "$HAVEN_HOME" <<'PY' || fail "$1: 결과가 기대와 다르다"
-import json, sys
-result = json.load(open(sys.argv[1], encoding="utf-8"))
-mode, packaged, haven_home = sys.argv[2], sys.argv[3] == "true", sys.argv[4]
-assert "error" not in result, result
-assert result["mode"] == mode, (result["mode"], mode)
-assert result["packaged"] is packaged
-assert result["page"]["title"] == "Haven" and result["page"]["state"] == "ok", result["page"]
-assert result["page"]["status"].startswith("연결됨 · Haven 0.1.0 · Hermes 1.0.2"), result["page"]
-assert result["api_origin"].startswith("http://127.0.0.1:")
-assert result["url"] == result["api_origin"] + "/dashboard-plugins/haven-marketing/dist/haven.html"
-assert result["user_data"] == haven_home + "/app", result["user_data"]
-PY
-    [ "$(wc -c <"$out/$1/page.png")" -gt 2000 ] || fail "$1: 화면 캡처가 비었다"
-}
+. "$E2E_SCRIPTS/e2e-desktop-lib.sh"
 
 say "셸 의존성"
 [ -x "$desktop/node_modules/.bin/electron" ] || (cd "$desktop" && npm ci --no-fund --no-audit)
@@ -167,18 +113,41 @@ bundle="$(ls -d "$desktop"/dist/mac*/Haven.app | head -1)"
 ls "$bundle/Contents/Resources/haven"
 codesign -dv "$bundle" 2>&1 | grep -E "Signature|TeamIdentifier|Identifier=" || true
 
-say "묶인 앱 실행 → 묶음 안의 스크립트와 플러그인으로 Haven 설정부터 다시 하고 페이지를 띄운다"
+say "묶인 앱 실행 → 묶음 안의 스크립트로 플러그인을 ~/.haven/plugin 에 복사해 Haven 설정부터 다시 하고 페이지를 띄운다"
 "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
 find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
 hermes haven uninstall >/dev/null
 rm -f "${HERMES_HOME:?}/plugins/haven-marketing"
-launch packaged "$bundle/Contents/MacOS/Haven"
+# 설정을 다시 하면 샘플 프로젝트가 있다(없으면 setup 이 만든다). 그 산출물로 M3·M4 화면을 앱 안에서 연다.
+sample="샘플 · 담소 티 봄 정기배송"
+visits='[
+ {"name": "m3-strategy", "steps": [{"select": "'"$sample"'"}, {"click": "산출물"}, {"click": "전략 · 봄 정기배송 신규 가입을 늘린다"}], "expect": "받아 본 그 차를, 내 주기대로"},
+ {"name": "m3-media-plan", "steps": [{"click": "닫기"}, {"click": "미디어 플랜 · 2027-03-01~2027-04-30"}], "expect": "예상 결과"},
+ {"name": "m4-content-plan", "steps": [{"click": "닫기"}, {"click": "콘텐츠 기획v1"}], "expect": "구성안"},
+ {"name": "m4-asset-hub", "steps": [{"click": "닫기"}, {"click": "소재 허브"}], "expect": "소재 허브 · "}
+]'
+HAVEN_DESKTOP_E2E_VISITS="$visits" launch packaged "$bundle/Contents/MacOS/Haven"
 expect packaged installed true
+python3 - "$out/packaged/result.json" <<'PY' || fail "묶인 앱 안에서 M3·M4 화면이 열리지 않았다"
+import json, sys
+visits = json.load(open(sys.argv[1], encoding="utf-8"))["visits"]
+assert [visit["name"] for visit in visits] == ["m3-strategy", "m3-media-plan", "m4-content-plan", "m4-asset-hub"], visits
+for visit in visits:
+    assert visit["ok"], (visit["name"], visit.get("missing"), visit["text"][:300])
+    print(f"앱 안의 화면 {visit['name']}: 열림")
+PY
+mkdir -p "$HAVEN_REPO_ROOT/docs/captures/m5"
+for shot in m3-strategy m3-media-plan m4-content-plan m4-asset-hub; do
+    [ "$(wc -c <"$out/packaged/$shot.png")" -gt 2000 ] || fail "$shot: 화면 캡처가 비었다"
+    cp "$out/packaged/$shot.png" "$HAVEN_REPO_ROOT/docs/captures/m5/desktop-$shot.png"
+done
 link="$(readlink "$HERMES_HOME/plugins/haven-marketing")"
 echo "플러그인 연결: $link"
-[ "$link" = "$bundle/Contents/Resources/haven/plugin" ] || fail "플러그인이 앱 묶음 안을 가리키지 않는다"
+[ "$link" = "$HAVEN_HOME/plugin" ] || fail "플러그인이 복사해 둔 자리(~/.haven/plugin)를 가리키지 않는다"
+cmp "$link/.haven-plugin-build" "$bundle/Contents/Resources/haven/plugin/.haven-plugin-build" || fail "복사한 플러그인이 앱에 든 것과 다르다"
 hermes haven doctor
-echo "앱 묶음 안에 생긴 __pycache__ 폴더: $(find "$bundle/Contents/Resources/haven" -name __pycache__ | wc -l | tr -d ' ')개"
+[ -z "$(find "$bundle/Contents/Resources/haven" -name __pycache__)" ] || fail "앱 묶음 안에 __pycache__ 가 생겼다(서명이 깨진다)"
+echo "앱 묶음 안에 생긴 __pycache__ 폴더: 0개"
 
 say "앱 자체 데이터는 격리 HOME의 ~/.haven/app 에 생겼고, 실제 계정의 검사 대상 경로는 그대로다"
 ls "$HAVEN_HOME/app" | head -5
