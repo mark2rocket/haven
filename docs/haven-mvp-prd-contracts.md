@@ -272,7 +272,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
   - 문자열은 JSON 최소 이스케이프(`"`, `\`, 제어 문자)만 하고 그 밖의 문자는 UTF-8 그대로 둔다. NFC로 맞춘 뒤 같아지는 키가 둘이면 거부한다. UTF-8로 쓸 수 없는 글자(짝 없는 서로게이트)가 든 값도 거부한다.
   - **자릿수 선언은 버전에 남긴다.** 버전을 저장할 때 그 유형 스키마의 자릿수 선언과 거기에 닿는 구조만 추린 사본(`number_scales`, 선언이 없으면 `{}`)을 `artifact.version_created` 줄에 적는다. 그 버전의 `content_hash`와 그 버전에서 뽑는 필드 해시는 지금 스키마가 아니라 이 사본으로 다시 계산한다. 나중에 스키마의 자릿수가 바뀌어도 과거 버전의 해시는 변하지 않는다.
 - `content_hash`: 버전 `data.json`의 정규화 JSON 해시. 첨부 파일은 바이트 해시를 `data.json`의 `attachments`에 적는다. 그 목록은 함께 저장하는 파일과 같아야 한다(파일 없이 해시만 적으면 거부).
-- `deps_hash_map`: `{ "<artifact_id>#<json_pointer>": "<hash>" }`. 참조한 상위 산출물 필드의 해시다. 플레이북 단계가 읽는 필드를 선언한다. 값은 버전을 저장하는 순간 상위 산출물 **유효 버전**의 그 필드(JSON 포인터, RFC 6901)의 정규화 JSON 해시이고, 그 필드가 없으면 `null`이다.
+- `deps_hash_map`은 상위 산출물의 참조 필드별 정규화 JSON 해시를 `{ "<artifact_id>#<json_pointer>": "<hash>" }`로 기록한다. 포인터는 RFC 6901을 따르고 없는 필드는 `null`이다. 읽을 때 확보한 해시를 보존하며, 따로 전달하지 않은 필드는 저장할 때의 유효 버전에서 읽는다.
+- 버전 번호를 매기는 쓰기 잠금 안에서 읽은 해시와 현재 유효 버전의 해시를 비교한다. 다르면 비게이트는 저장을 거부하고 상위를 다시 읽도록 한다. 초안 저장 뒤에도 바뀔 수 있으므로 비게이트는 `checked`로 바꾸는 쓰기 안에서 한 번 더 대조하고 다르면 초안으로 남긴다. 게이트는 어긋난 필드를 `upstream:` 사유로 기록해 저장 즉시 `stale`로 표시한다. 카드 생성 때도 다르면 C.3에 따라 `drifted`가 된다.
 - 계산 증거: `{ calculator_id, calculator_version, input_file_hashes[], params }`의 정규화 JSON 해시.
 
 ## E. 계약과 고정 목록

@@ -75,6 +75,7 @@ def test_tracking_uses_original_brief_hash_if_approval_races_save(acme, monkeypa
     brief = approved_brief(acme)
     _, basis = versions.read_fields(acme, brief, 1, ["/goal", "/period"])
     save = versions.save_draft
+    drafts = []
 
     def late(workspace, ctx, **kwargs):
         if kwargs["artifact_type"] == "naming_table":
@@ -82,10 +83,46 @@ def test_tracking_uses_original_brief_hash_if_approval_races_save(acme, monkeypa
             save(acme, USER, artifact_type="brief", artifact_id=brief, data=data)
             versions.mark_checked(acme, USER, brief, 2)
             cards.approve(acme, USER, cards.create(acme, USER, brief, 2)["id"])
-        return save(workspace, ctx, **kwargs)
+        saved = save(workspace, ctx, **kwargs)
+        if kwargs["artifact_type"] == "naming_table":
+            drafts.append(versions.get(workspace, saved["artifact_id"], saved["version"]))
+        return saved
 
     monkeypatch.setattr(versions, "save_draft", late)
     item = dict(level="campaign", tokens=dict(brand="acme", channel="meta", objective="conv", date="261215"))
     result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    assert drafts[0]["stale_reason"] == [f"upstream:{brief}#/goal"]
     card = cards.get(acme, result["reason"]["approval_ids"][0])
     assert card["status"] == "drifted" and card["deps_hash_map"] == basis
+
+
+@pytest.mark.parametrize("boundary", ["save_draft", "mark_checked"])
+def test_brief_cannot_become_effective_after_selected_copy_changes(acme, api, monkeypatch, boundary):
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    copy_id = produce(acme, "copy.write")
+    run = engine.start("creative.brief", "acme", {}, PRODUCER)
+    engine.submit("acme", run["run_id"], FIXTURES["creative.brief/direction"], PRODUCER)
+    original = getattr(versions, boundary)
+
+    def revise_before_lock(workspace, ctx, *args, **kwargs):
+        if ctx.run_id == run["run_id"]:
+            edit = engine.start("copy.write", "acme", {"artifact_id": copy_id}, PRODUCER)
+            first, second = FIXTURES["copy.write/write"]["variants"]
+            variant = dict(first, hook={"text": "새로운 첫걸음", "evidence_ids": []})
+            changed = dict(variants=[variant, second], selected=0)
+            assert engine.submit("acme", edit["run_id"], changed, PRODUCER)["status"] == "succeeded"
+        return original(workspace, ctx, *args, **kwargs)
+
+    monkeypatch.setattr(versions, boundary, revise_before_lock)
+    result = engine.submit("acme", run["run_id"], FIXTURES["creative.brief/templates"], PRODUCER)
+    assert versions.get(acme, copy_id)["version"] == 2
+    assert versions.read_data(acme, copy_id)["variants"][0]["hook"]["text"] == "새로운 첫걸음"
+    api.put("/contracts/brand_kit", {"content": {}}, project="acme")
+    with pytest.raises(engine.RunError, match="creative_brief"):
+        engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
+    assert result["status"] == "running" and copy_id in result["feedback"]["message"]
+    briefs = [v for v in versions.list_versions(acme) if v["type"] == "creative_brief"]
+    assert [v["status"] for v in briefs] == ([] if boundary == "save_draft" else ["draft"])
+    assert not any(v["effective"] for v in briefs)
+    assert not cards.open_cards(acme)

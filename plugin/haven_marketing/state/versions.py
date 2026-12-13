@@ -52,6 +52,11 @@ def _check_attachments(data: dict, attachments: dict[str, bytes]) -> None:
         raise StateError("data.json 의 attachments 는 함께 저장하는 첨부 파일의 바이트 해시와 같아야 한다 (부록 D)")
 
 
+def _require_current(changed: list[str]) -> None:
+    if changed:
+        raise StateError(f"작성 중 상위 근거가 바뀌었다 ({', '.join(changed)}). 상위를 다시 읽고 처음부터 실행한다")
+
+
 def save_draft(
     workspace: Workspace,
     ctx: Ctx,
@@ -72,8 +77,8 @@ def save_draft(
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
 
     data 에는 schema_version, playbook_version 이 있어야 하고 contract_versions 는 여기서 채운다.
-    deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이고, 지금 유효 버전의 해시가 기록된다.
-    basis 를 주면 그 키들은 읽은 때의 해시(`read_fields`)로 기록한다: 읽은 뒤에 상위가 바뀌었으면 카드가 drifted 가 된다.
+    deps 는 이 버전이 읽은 상위 산출물 필드(`<artifact_id>#<json_pointer>`)이다. basis 가 없는 키는 현재 유효 버전에서 읽는다.
+    basis 는 읽은 때의 해시다. 유효 근거와 다르면 비게이트는 저장을 거부하고 게이트는 근거 낡음을 표시한다.
     expected_version 을 주면 새 버전의 번호가 그것일 때만 저장한다(그 사이 다른 버전이 생겼으면 StateError, 아무것도 남기지 않는다).
     fixed 는 그 산출물의 앞 버전과 값이 같아야 하는 최상위 필드다(다르면 StateError). 번호를 매기는 잠금 안에서 견준다.
     스키마·계약 위반이면 ContractViolation(위반 필드와 허용 목록)으로 거부하고 아무것도 남기지 않는다.
@@ -129,11 +134,14 @@ def save_draft(
                 raise StateError(f"deps 는 다른 산출물의 `<artifact_id>#<json_pointer>` 여야 한다: {key!r}")
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
-        deps_hash_map = machine.current_basis(tx, list(dict.fromkeys(deps)))
-        if basis is not None:
-            if set(basis) - set(deps_hash_map):
-                raise StateError(f"basis 에 deps 에 없는 키가 있다: {sorted(set(basis) - set(deps_hash_map))}")
-            deps_hash_map = {**deps_hash_map, **basis}
+        current = machine.current_basis(tx, dict.fromkeys(deps))
+        basis = basis or {}
+        if extra := basis.keys() - current.keys():
+            raise StateError(f"basis 에 deps 에 없는 키가 있다: {sorted(extra)}")
+        changed = sorted(key for key, value in basis.items() if current[key] != value)
+        if not enums.is_gate_type(artifact_type):
+            _require_current(changed)
+        deps_hash_map = {**current, **basis}
 
         _write_version_folder(tx, artifact_type, artifact_id, version, data, view_md, attachments)
         tx.emit(
@@ -142,6 +150,8 @@ def save_draft(
             detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs,
                     "number_scales": number_scales},
         )
+        if changed:
+            machine.set_stale(tx, artifact_id, version, [f"upstream:{key}" for key in changed])
         # 새 버전을 만들면 이전 버전의 근거 낡음이 꺼진다. 유효 버전의 것은 그 버전이 대체될 때까지 남는다(부록 C.2).
         stale = tx.db.execute(
             "SELECT version FROM artifact_version WHERE project_id=? AND artifact_id=? AND version<? AND stale=1"
@@ -162,8 +172,11 @@ def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int)
             data = artifacts.read_data(tx.project, artifact["type"], row)
             artifact_types.check(artifact["type"], data, store.load(tx.project),
                                  evidence=lambda eid: evidence_store.for_check(tx.db, tx.project, eid))
+        becomes_effective = not enums.is_gate_type(artifact["type"])
+        if becomes_effective:
+            _require_current(machine.changed_basis(tx, json.loads(row["deps_hash_map"])))
         machine.move_version(tx, artifact_id, version, "checks_passed")
-        if not enums.is_gate_type(artifact["type"]):
+        if becomes_effective:
             machine.effective_changed(tx, artifact_id)
     return {"artifact_id": artifact_id, "version": version, "status": "checked", "events": tx.lines}
 
