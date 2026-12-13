@@ -235,7 +235,7 @@ Post-MVP
 | L0 / L1 / L2 / L3 | 출처 없음 / 저장만 됨 / 원문 대조 / 사람 확인 |
 | `imported / user_input / benchmark / measured / llm_guess` | 가져옴 / 직접 입력 / 벤치마크 / 측정값 / 추정 |
 | `read / write` | 읽기 / 쓰기 |
-| `origin: routine / proactive` | 루틴 / 제안 |
+| `origin: routine / proactive / sample` | 루틴 / 제안 / 샘플(설치가 넣음) |
 
 문구 규칙: 존댓말 평서문. 버튼은 동사("승인", "다시 연결"). 오류는 원인 한 문장 + 다음 행동 하나.
 

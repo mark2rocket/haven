@@ -484,7 +484,7 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id", "created_at"}
     listed = artifacts["artifacts"][0]
     assert set(listed) == {"artifact_id", "type", "title", "archived", "origin_kind", "effective_version", "versions"}
-    assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "read_at", "created_at"}
+    assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at"}
     checked = 0
     for key, actual in seen.items():
         documented = rows[key].strip()

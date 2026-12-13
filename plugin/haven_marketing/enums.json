@@ -15,7 +15,7 @@
     "run_status": ["queued", "running", "waiting_human", "interrupted", "succeeded", "failed", "cancelled"],
     "step_type": ["code", "call", "judge", "gate"],
     "step_status": ["pending", "running", "succeeded", "failed", "skipped"],
-    "origin": ["user", "routine", "proactive"],
+    "origin": ["user", "routine", "proactive", "sample"],
     "actor": ["agent", "user", "system"],
     "claim_kind": ["fact", "inference", "open"],
     "evidence_source_type": ["web_url", "local_file", "calc", "user_input"],
@@ -36,12 +36,12 @@
     "event_type": [
       "run.updated", "step.updated", "artifact.version_created", "artifact.status_changed", "artifact.stale",
       "approval.created", "approval.resolved", "inbox.changed", "task.stalled",
-      "access.changed", "project.created", "project.updated", "artifact.read", "artifact.archived", "task.linked",
+      "access.changed", "project.created", "project.updated", "sample.seeded", "artifact.read", "artifact.archived", "task.linked",
       "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed",
       "import.completed", "evidence.saved", "evidence.level_changed", "connector.connected", "connector.disconnected"
     ],
     "log_action": [
-      "project.created", "project.updated",
+      "project.created", "project.updated", "sample.seeded",
       "artifact.version_created", "artifact.status_changed", "artifact.read", "artifact.stale", "artifact.archived",
       "evidence.saved", "evidence.level_changed",
       "approval.created", "approval.resolved",
@@ -92,6 +92,7 @@
     "read": "읽기",
     "write": "쓰기",
     "routine": "루틴",
-    "proactive": "제안"
+    "proactive": "제안",
+    "sample": "샘플(설치가 넣음)"
   }
 }

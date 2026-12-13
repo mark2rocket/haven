@@ -4,6 +4,10 @@
 #
 # 개발·테스트에서는 scripts/new-home.sh 가 만든 짧은 임시 HOME(hv-xxxxxx)만 받는다.
 # 그 밖의 HOME(실제 사용자 HOME 포함)은 Haven 앱이 HAVEN_ALLOW_REAL_HOME=1 을 줄 때만 받는다.
+#
+# 시험용 변수(이름이 HERMES_ 로 시작하면 아래에서 지워지므로 HAVEN_ 으로 시작한다)
+#   HAVEN_USER_HERMES=1        Path B 검증: Hermes 홈을 사용자의 기본 자리($HOME/.hermes)로 잡는다.
+#   HAVEN_TEST_PIN_COMMIT 등   호환성 점검(scripts/compat-hermes.sh latest): 고정 커밋 대신 다른 커밋을 시험한다.
 
 _hv_fail() { printf 'haven: %s\n' "$1" >&2; return 1; }
 
@@ -36,8 +40,16 @@ done
 _hv_scripts="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$_hv_scripts/hermes-pin.env"
 
+HERMES_PIN_VERSION="${HAVEN_TEST_PIN_VERSION:-$HERMES_PIN_VERSION}"
+HERMES_PIN_COMMIT="${HAVEN_TEST_PIN_COMMIT:-$HERMES_PIN_COMMIT}"
+HERMES_PIN_BRANCH="${HAVEN_TEST_PIN_BRANCH:-$HERMES_PIN_BRANCH}"
+
 export HAVEN_HOME="$HOME/.haven"
-export HERMES_HOME="$HAVEN_HOME/runtime"
+if [ "${HAVEN_USER_HERMES:-}" = 1 ]; then
+    export HERMES_HOME="$HOME/.hermes"
+else
+    export HERMES_HOME="$HAVEN_HOME/runtime"
+fi
 HERMES_INSTALL_DIR="$HERMES_HOME/hermes-agent"
 HERMES_BIN="$HERMES_INSTALL_DIR/.hermes/bin/hermes"
 HAVEN_REPO_ROOT="$(cd "$_hv_scripts/.." && pwd)"

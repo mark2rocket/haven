@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -32,7 +32,8 @@ CREATE TABLE project (
     market TEXT,
     currency TEXT,
     timezone TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    sample TEXT
 );
 CREATE TABLE artifact (
     project_id TEXT NOT NULL,
@@ -57,6 +58,7 @@ CREATE TABLE artifact_version (
     vocab_refs TEXT NOT NULL,
     number_scales TEXT NOT NULL DEFAULT '{}',
     run_id TEXT,
+    approved_by TEXT,
     read_at TEXT,
     created_at TEXT NOT NULL,
     PRIMARY KEY (project_id, artifact_id, version)
@@ -71,6 +73,7 @@ CREATE TABLE approval (
     deps_hash_map TEXT NOT NULL,
     origin TEXT NOT NULL,
     comment TEXT,
+    decided_by TEXT,
     created_at TEXT NOT NULL,
     resolved_at TEXT,
     PRIMARY KEY (project_id, id)
@@ -188,20 +191,48 @@ def connect() -> sqlite3.Connection:
     return connection
 
 
+def _sample_state(connection: sqlite3.Connection, project_id: str) -> str | None:
+    row = connection.execute("SELECT sample FROM project WHERE id=?", (project_id,)).fetchone()
+    return row["sample"] if row else None
+
+
+def _human_only(connection: sqlite3.Connection, project_id: str, line: dict, what: str) -> None:
+    """사람만 하는 결정(부록 C.3). 예외는 하나다: 설치가 샘플 프로젝트를 만드는 동안(`seeding`) 낸 `actor=system, origin=sample` 줄.
+    다 만든 뒤(`seeded`)와 다른 프로젝트에서는 그 조합도 거부한다."""
+    if line["actor"] == "user":
+        return
+    if line["actor"] == "system" and line["origin"] == "sample" and _sample_state(connection, project_id) == "seeding":
+        return
+    raise RejectedLine(f"{what} 는 사람만 한다 (actor={line['actor']})")
+
+
 # ---- 리듀서: (connection, project_id, line) ----
 
 
 def _project(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
     _enum("project_status", detail["status"])
+    # 샘플 표시는 만들 때만, 설치 절차의 줄로만 붙는다. 뒤의 줄(project.updated)은 그 표시를 바꾸지 못한다.
+    seeding = line["action"] == "project.created" and detail.get("sample") is True
+    if "sample" in detail and not seeding:
+        raise RejectedLine("sample 표시는 project.created 줄에만 true 로 온다")
+    if seeding != (line["action"] == "project.created" and line["origin"] == "sample") or (seeding and line["actor"] != "system"):
+        raise RejectedLine("샘플 프로젝트는 설치 절차(actor=system, origin=sample)만 만든다")
     connection.execute(
-        "INSERT INTO project (id, slug, name, status, market, currency, timezone, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO project (id, slug, name, status, market, currency, timezone, created_at, sample)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(id) DO UPDATE SET name=excluded.name, status=excluded.status, market=excluded.market,"
         " currency=excluded.currency, timezone=excluded.timezone",
         (project_id, project_id, detail["name"], detail["status"], detail["market"], detail["currency"],
-         detail["timezone"], line["ts"]),
+         detail["timezone"], line["ts"], "seeding" if seeding else None),
     )
+
+
+def _sample_seeded(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    """샘플을 다 만들었다. 이 줄 뒤로는 설치 절차의 결정 예외(_human_only)가 닫힌다."""
+    if line["actor"] != "system" or _sample_state(connection, project_id) != "seeding":
+        raise RejectedLine("sample.seeded 는 만드는 중인 샘플 프로젝트에 설치 절차가 한 번만 낸다")
+    connection.execute("UPDATE project SET sample='seeded' WHERE id=?", (project_id,))
 
 
 def _version_created(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
@@ -242,12 +273,17 @@ def _status_changed(connection: sqlite3.Connection, project_id: str, line: dict)
             f"{target['id']} v{target['version']} 은 {current['status']} 상태라 {detail.get('to')} 로 바꿀 수 없다"
             f" ({cause}: {' · '.join(sorted(sources))} → {to})"
         )
-    if cause in transitions.HUMAN_CAUSES and line["actor"] != "user":
-        raise RejectedLine(f"{cause} 는 사람만 일으킨다 (actor={line['actor']})")
+    if cause in transitions.HUMAN_CAUSES:
+        _human_only(connection, project_id, line, cause)
     connection.execute(
         "UPDATE artifact_version SET status=? WHERE project_id=? AND artifact_id=? AND version=?",
         (to, project_id, target["id"], target["version"]),
     )
+    if to == "approved":  # 승인한 주체: 사람은 user, 샘플을 만든 설치 절차는 system
+        connection.execute(
+            "UPDATE artifact_version SET approved_by=? WHERE project_id=? AND artifact_id=? AND version=?",
+            (line["actor"], project_id, target["id"], target["version"]),
+        )
     # 유효 버전(부록 C.2): 게이트 유형은 가장 최근 approved, 그 밖은 가장 최근 checked.
     row = connection.execute("SELECT type FROM artifact WHERE project_id=? AND id=?", (project_id, target["id"])).fetchone()
     effective_status = "approved" if enums.is_gate_type(row["type"]) else "checked"
@@ -352,8 +388,9 @@ def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: di
         raise RejectedLine(
             f"승인 카드 {line['target']['id']} 는 {card['status']} 상태라 {detail.get('status')} 로 바꿀 수 없다 ({event})"
         )
-    if event in transitions.HUMAN_EVENTS and line["actor"] != "user":
-        raise RejectedLine(f"{event} 는 사람만 한다 (actor={line['actor']})")
+    if event in transitions.HUMAN_EVENTS:
+        _human_only(connection, project_id, line, event)
+        connection.execute("UPDATE approval SET decided_by=? WHERE project_id=? AND id=?", (line["actor"], *key))
     # drifted 는 아직 열려 있는 카드다. 닫힌 시각은 그 밖의 결정에만 적는다.
     resolved_at = None if detail["status"] == "drifted" else line["ts"]
     connection.execute(
@@ -460,6 +497,7 @@ def _task_stalled(connection: sqlite3.Connection, project_id: str, line: dict) -
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "project.created": _project,
     "project.updated": _project,
+    "sample.seeded": _sample_seeded,
     "artifact.version_created": _version_created,
     "artifact.status_changed": _status_changed,
     "artifact.read": _read,
@@ -478,6 +516,9 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
 
 
 def apply(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+    # origin=sample 은 설치가 만든 샘플 프로젝트 안에서만 쓴다(부록 J). 리듀서가 없는 줄도 여기서 걸린다.
+    if line["origin"] == "sample" and line["action"] != "project.created" and _sample_state(connection, project_id) is None:
+        raise RejectedLine("origin=sample 은 샘플 프로젝트 밖에서 쓸 수 없다")
     reducer = REDUCERS.get(line["action"])
     if reducer is not None:
         reducer(connection, project_id, line)

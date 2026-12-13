@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """고정 응답을 주는 가짜 LLM 공급자(OpenAI 호환 chat completions). 실키 없이 실행 결합과 회귀 세트를 돌린다.
 
-  python3 scripts/fake-llm.py --port-file <파일> --log <요청 기록 .jsonl> [--idle-flag <파일>] [--skip-flag <파일>] [--hang-flag <파일>]
+  python3 scripts/fake-llm.py --port-file <파일> --log <요청 기록 .jsonl> [--idle-flag <파일>] [--skip-flag <파일>] [--hang-flag <파일>] [--key <키>]
 
 받은 요청 본문을 전부 기록한다. 기록의 `tools` 목록이 "작업자에게 어떤 도구가 보였는가"의 근거다.
+--key 를 주면 실제 공급자처럼 그 키(Authorization: Bearer <키>)가 없는 요청을 401 로 거부하고, 기록에 `key_ok` 를 남긴다(키 자체는 적지 않는다).
 
 응답 규칙(대화의 마지막 메시지로 정한다)
 - 사용자 메시지 `HAVEN_START <플레이북> <프로젝트> <인자 JSON>`: haven_start 를 부른다.
@@ -215,6 +216,7 @@ def stream_chunks(full: dict) -> list[dict]:
 
 class Handler(BaseHTTPRequestHandler):
     log_path: str = ""
+    key: str = ""
 
     def log_message(self, *_args) -> None:  # 표준 오류에 접근 로그를 찍지 않는다
         return
@@ -238,9 +240,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.rstrip("/").endswith("/chat/completions"):
             self._send_json(404, {"error": {"message": f"지원하지 않는 경로: {self.path}"}})
             return
-        decision = decide(body)
+        key_ok = not self.key or self.headers.get("Authorization") == f"Bearer {self.key}"
+        decision = decide(body) if key_ok else {"refused": "key"}
         with open(self.log_path, "a", encoding="utf-8") as log:
-            log.write(json.dumps({"path": self.path, "request": body, "decision": decision}, ensure_ascii=False) + "\n")
+            entry = {"path": self.path, "request": body, "decision": decision, **({"key_ok": key_ok} if self.key else {})}
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if not key_ok:
+            self._send_json(401, {"error": {"message": "invalid api key"}})
+            return
         if decision.get("tool", ("",))[0] in ("haven_submit", "haven_research_open"):
             waited = 0.0
             while _flag("hang") and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
@@ -270,9 +277,11 @@ def main() -> None:
     parser.add_argument("--idle-flag", default="")
     parser.add_argument("--skip-flag", default="")
     parser.add_argument("--hang-flag", default="")
+    parser.add_argument("--key", default="")
     options = parser.parse_args()
     FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag)
     Handler.log_path = options.log
+    Handler.key = options.key
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     with open(options.port_file, "w", encoding="utf-8") as port_file:
         port_file.write(str(server.server_address[1]))

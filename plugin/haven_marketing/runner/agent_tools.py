@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Callable
 
 from .. import agents, hermes_host, playbooks
@@ -16,12 +17,13 @@ from ..browser import research
 from ..contracts import artifact_types, store
 from ..evidence import store as evidence
 from ..roster import Roster, load_roster
-from ..state import log, versions
+from ..state import versions
 from ..state.log import LogCorrupt
 from ..state.workspace import Ctx, StateError, Workspace
 from . import engine, threads
 
 TOOLSET = "haven"
+LINK_WAIT = (0.2, 0.5, 1.0)  # 카드에 실행이 아직 이어지지 않았을 때 다시 보기 전에 쉬는 초(engine.start 의 카드 생성과 연결 사이)
 
 _START_SCHEMA = {
     "name": "haven_start",
@@ -143,8 +145,13 @@ def register(ctx, roster: Roster) -> None:
         if not is_haven_worker():
             raise engine.RunError("Haven 에이전트의 칸반 작업자 세션에서만 쓸 수 있다.")
         found = engine.find_by_task(hermes_host.kanban_worker_task())
+        for pause in LINK_WAIT:  # 카드를 만든 직후 작업자가 먼저 뜬 경우: 실행과 잇는 줄이 곧 붙는다
+            if found is not None:
+                break
+            time.sleep(pause)
+            found = engine.find_by_task(hermes_host.kanban_worker_task())
         if found is None:
-            raise engine.RunError("이 카드에 연결된 Haven 실행이 없다.")
+            raise engine.RunError("이 카드에 연결된 Haven 실행이 없다. 방금 만든 카드면 잠시 뒤 haven_next 를 다시 부른다.")
         project, run = found
         if hermes_host.active_profile() != roster.by_id(run["agent"]).profile:
             raise engine.RunError("이 실행의 담당 에이전트가 아니다.")

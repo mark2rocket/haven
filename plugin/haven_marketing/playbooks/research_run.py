@@ -1,4 +1,4 @@
-"""`research.run` (부록 C.5): 리서처가 조사 질문을 정하고, 출처를 읽어 증거로 남기고, 사실마다 인용구를 붙인다.
+"""`research.run` (부록 C.5): 브리프를 읽어 두고, 리서처가 조사 질문을 정하고, 출처를 읽어 증거로 남기고, 사실마다 인용구를 붙인다.
 코드가 인용구를 스냅샷과 대조해 통과한 것만 "확인된 사실"로 저장한다. 통과하지 못한 것은 "미확인"으로 내려간다(PRD §7.1).
 
 게이트가 없다. 검사를 통과한 버전이 곧 유효 버전이고 "완료·안 읽음"에 나타난다.
@@ -26,19 +26,30 @@ def _entry() -> dict:
     return next(entry for entry in catalog() if entry["id"] == "research.run")
 
 
+# ---- load: 따를 브리프 ----
+
+BRIEF_FIELDS = ("/goal",)  # 리서치가 근거로 기록하는 브리프 필드(부록 C.5)
+
+
+def _load(context: StepContext) -> dict:
+    """브리프를 읽고 그때의 해시를 남긴다. 저장할 때 이 해시가 근거다: 조사하는 동안 목표가 바뀌면 저장하지 않는다(부록 D)."""
+    brief = approved_brief(context)
+    data, basis = versions.read_fields(context.workspace, brief["id"], brief["effective_version"], BRIEF_FIELDS)
+    return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "basis": basis,
+            "brief": {"title": brief["title"], "goal": data.get("goal"), "period": data.get("period"),
+                      "constraints": data.get("constraints")}}
+
+
 # ---- scope: 조사 질문과 먼저 읽을 출처 ----
 
 
 def _scope_inputs(context: StepContext) -> dict:
-    brief = approved_brief(context)
-    data = versions.read_data(context.workspace, brief["id"], brief["effective_version"])
     meta = projects.load(context.project)
     current = None
     if context.args.get("artifact_id"):
         current = {"questions": versions.read_data(context.workspace, context.args["artifact_id"]).get("questions")}
     return {"request": context.args["request"], "urls": context.args.get("urls", []),
-            "project": {key: meta[key] for key in ("name", "market")},
-            "brief": {"title": brief["title"], "goal": data.get("goal"), "period": data.get("period"), "constraints": data.get("constraints")},
+            "project": {key: meta[key] for key in ("name", "market")}, "brief": context.outputs["load"]["brief"],
             "current": current}
 
 
@@ -178,21 +189,22 @@ def _view(data: dict) -> str:
 
 def _save(context: StepContext) -> dict:
     scope, draft, verified = context.outputs["scope"], context.outputs["extract"], context.outputs["verify"]
-    brief = approved_brief(context)
-    data = {"schema_version": SCHEMA_VERSION, "playbook_version": f"research.run@{_entry()['version']}", "brief_id": brief["id"],
+    loaded = context.outputs["load"]
+    data = {"schema_version": SCHEMA_VERSION, "playbook_version": f"research.run@{_entry()['version']}", "brief_id": loaded["brief_id"],
             "questions": scope["questions"], "summary": draft.get("summary"), "facts": verified["facts"],
             "inferences": verified["inferences"], "open_questions": verified["open_questions"]}
     # 수정 요청·재시도로 다시 도는 저장은 이 실행이 앞서 만든 산출물의 새 버전이다.
     artifact_id = context.args.get("artifact_id") or (context.previous or {}).get("artifact_id")
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type="research",
                                 title=context.args.get("title") or scope["questions"][0][:80], artifact_id=artifact_id, data=data,
-                                deps=[f"{brief['id']}#/goal"], view_md=_view(data))
+                                deps=list(loaded["basis"]), basis=loaded["basis"], view_md=_view(data))
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
     return {"artifact_id": saved["artifact_id"], "version": saved["version"], "facts": len(data["facts"]),
             "inferences": len(data["inferences"]), "open_questions": len(data["open_questions"]), "demoted": verified["demoted"]}
 
 
 STEPS = {
+    "load": {"run": _load, "reads": approved_brief},
     "scope": {"inputs": _scope_inputs, "schema": _scope_schema, "check": _scope_check},
     "fetch": {"run": _fetch},
     "extract": {"inputs": _extract_inputs, "schema": _extract_schema, "check": _extract_check},

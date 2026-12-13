@@ -48,7 +48,7 @@ class Ctx:
     """누가, 어떤 경로로 일으킨 변화인가. 모든 로그 줄에 실린다(부록 J)."""
 
     actor: str = "system"  # agent | user | system
-    origin: str = "user"  # user | routine | proactive
+    origin: str = "user"  # user | routine | proactive | sample(설치가 샘플 프로젝트를 만들 때만)
     agent: str | None = None  # actor 가 agent 일 때의 프로필 이름
     run_id: str | None = None
 

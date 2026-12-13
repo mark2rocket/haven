@@ -155,7 +155,7 @@ def list_artifacts(project_id: str):
         if item["effective"]:
             artifact["effective_version"] = item["version"]
         artifact["versions"].append({key: item[key] for key in (
-            "version", "status", "effective", "stale", "stale_reason", "run_id", "read_at", "created_at")})
+            "version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at")})
     return {"artifacts": list(found.values())}
 
 
@@ -197,8 +197,11 @@ def start_run(body: dict = Body(...)):
     body = rest.as_object(body)
     playbook = playbooks.find(body["playbook"])
     assignee = load_roster().by_id(playbook.agent).profile if playbook else None
+    origin = enums.require("origin", body.get("origin", "user"))
+    if origin == "sample":
+        raise ValueError("origin=sample 은 설치 절차만 쓴다")
     return engine.start(body["playbook"], body["project"], body.get("args") or {}, engine.USER,
-                        origin=enums.require("origin", body.get("origin", "user")), board=rest.board(), assignee=assignee)
+                        origin=origin, board=rest.board(), assignee=assignee)
 
 
 @router.get("/projects/{project_id}/runs")

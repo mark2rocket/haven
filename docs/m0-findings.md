@@ -209,17 +209,17 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 
 만든 것: `desktop/electron-builder.yml`로 서명 없는 `Haven.app`(259MB). `codesign -dv` → `Signature=adhoc`, `TeamIdentifier=not set`. 이 묶음이 묶음 안의 스크립트와 플러그인으로 Haven 설정을 하고 페이지를 띄웠다.
 
-| 자리 | 지금 | M5에서 넣을 것 |
+| 자리 | 지금 | 서명할 때 넣을 것 |
 |---|---|---|
 | `appId` | `com.haven.desktop`(임시) | 인증서의 팀에 맞는 번들 ID |
 | `mac.identity` | `null`(서명 안 함) | 줄을 지우고 `CSC_LINK`·`CSC_KEY_PASSWORD`(Developer ID Application 인증서)를 환경으로 준다 |
 | `mac.hardenedRuntime`, `entitlements` | 주석 | 켠다. 권한 파일은 JIT 허용 정도만 |
 | `mac.notarize` | 주석 | 켜고 `APPLE_API_KEY`·`APPLE_API_KEY_ID`·`APPLE_API_ISSUER`를 준다 |
-| `mac.target` | `dir` | `dmg` |
+| `mac.target` | `dir`(`npm run pack`), DMG는 `npm run dmg`(M5에서 넣음, 서명 없음) | 그대로 |
 
-절차: 인증서 발급 → 위 값을 CI 비밀로 등록 → `npm run pack`을 dmg 대상으로 → `spctl -a -vv Haven.app`과 `xcrun stapler validate`로 확인 → Hermes가 없는 macOS 계정에서 Gatekeeper 경고 없이 열리는지 본다.
+절차: 인증서 발급 → 위 값을 CI 비밀로 등록 → `npm run dmg` → `spctl -a -vv Haven.app`과 `xcrun stapler validate`로 확인 → Hermes가 없는 macOS 계정에서 Gatekeeper 경고 없이 열리는지 본다.
 
-서명 전에 고칠 것 두 가지(확인됨):
+서명 전에 고칠 것 두 가지(확인됨. **둘 다 M5에서 고쳤다**: 준비 스크립트가 앱 안의 플러그인을 `~/.haven/plugin`으로 복사해 그 복사본을 잇고, 앱은 열 때 앱에 든 플러그인이 복사본과 다르면 준비 스크립트를 다시 돌린다. `scripts/e2e-path-a.sh`가 묶음 안에 `__pycache__`가 생기지 않는 것을 본다):
 - **플러그인이 앱 묶음 안을 가리킨다.** Python이 묶음 안에 `__pycache__` 폴더 8개를 썼다. 서명된 묶음의 내용이 바뀌면 서명 검증이 깨진다. 첫 실행 때 플러그인을 묶음 밖(`~/.haven` 아래)으로 복사해 거기를 연결한다.
 - **앱을 옮기면 연결이 끊긴다.** `hermes haven setup`(= `update`)을 다시 돌리면 루트와 프로필의 연결을 새 자리로 잇지만, 지금 앱은 열 때 그것을 돌리지 않는다(설치 기록과 잠금 표식이 있으면 기동만 한다).
 
@@ -246,9 +246,9 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 
 **M0 범위에서 하지 않은 것**: 부록 E의 계약 JSON 스키마, 부록 잠금, `docs/references.md`(플랜 M0 문서 트랙, 이 노드의 7개 항목 밖), 서명·공증, Gatekeeper 확인, "Hermes가 있는 계정"에서의 실제 설치(운영자 환경을 건드리지 않음). **M0에서는 부록이 잠기지 않았다.** 플랜 §4 M0에 같은 내용을 적었다.
 
-**M1에서 닫힌 것 (`m1-core`)**: 문서 트랙 세 가지(부록 E 스키마, 부록 잠금, `docs/references.md`). 위 결정 1·5·7은 지휘자가 정했고 부록 A에 적었다: ① Path A의 키·모델은 Haven이 런타임 폴더의 설정 파일에 직접 쓴다. ⑤ 한 계정에 Path A와 B를 함께 설치하는 것은 MVP에서 지원하지 않는다(설치 기록은 계정에 하나). ⑦ `~/Library/Preferences/com.haven.desktop.plist`를 Haven이 쓰는 자리와 제거 절차에 넣는다(제거 구현은 M5).
+**M1에서 닫힌 것 (`m1-core`)**: 문서 트랙 세 가지(부록 E 스키마, 부록 잠금, `docs/references.md`). 위 결정 1·5·7은 지휘자가 정했고 부록 A에 적었다: ① Path A의 키·모델은 Haven이 런타임 폴더의 설정 파일에 직접 쓴다. ⑤ 한 계정에 Path A와 B를 함께 설치하는 것은 MVP에서 지원하지 않는다(설치 기록은 계정에 하나). ⑦ `~/Library/Preferences/com.haven.desktop.plist`를 Haven이 쓰는 자리와 제거 절차에 넣는다(제거는 M5에서 `scripts/haven-uninstall.sh`로 구현).
 
 **이 PoC에 남긴 임시 장치 (출시 전에 걷을 것)**
-- 앱의 검증 모드(`HAVEN_DESKTOP_E2E_OUT`): 창을 띄우지 않고 결과 파일과 화면 그림을 남긴다. 묶인 앱에서도 켜진다(`e2e-desktop.sh`가 묶인 앱을 그렇게 검증한다). 서명 빌드에서는 빼거나 개발 빌드로 한정한다(M5).
+- 앱의 검증 모드(`HAVEN_DESKTOP_E2E_OUT`): 창을 띄우지 않고 결과 파일과 화면 그림을 남긴다. 묶인 앱에서도 켜진다(`e2e-desktop.sh`가 묶인 앱을 그렇게 검증한다). 서명 빌드에서는 빼거나 개발 빌드로 한정한다(M5에서는 남겼다: 서명 없는 묶음의 인수 검증 `scripts/e2e-path-a.sh`가 이 모드로 돈다. 서명 작업 때 걷는다).
 - `hermes haven poc-approve`, 플레이북 `poc.*`, 도구 결과의 관찰 기록(`probe`): m1-runner가 실제 실행기로 바꿨다(M1에서 걷음).
 

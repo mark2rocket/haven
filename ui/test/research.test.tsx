@@ -103,6 +103,17 @@ it('산출물 10개 중 과거 버전에서 한 번에 위임 대화, 두 번에
   expect(el.querySelector('img,script')).toBeNull()
   expect(el.textContent?.split(unsafe).length).toBeGreaterThanOrEqual(4)
 })
+it('수치 사실 앞에 딸려 온 원문의 제목 줄은 문장과 떼어 흐리게 보인다(글은 바꾸지 않는다)', async () => {
+  const { el } = await open({
+    '/artifacts/a9/versions/1': {
+      ...detail,
+      data: { ...detail.data, facts: [{ id: 'f1', text: '연간 보고 2025\n' + quote, quote, evidence_ids: ['ev1'] }] }
+    }
+  })
+  const cell = el.querySelector('table[aria-label="사실과 인용구"] td')!
+  expect(cell.querySelector('.hv-meta')?.textContent).toBe('연간 보고 2025')
+  expect(cell.querySelector('.hv-fact')?.textContent).toBe('1. ' + quote)
+})
 it.each([
   'javascript:alert(1)',
   'file:///tmp/a',
@@ -143,6 +154,11 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
   await click('에이전트·연동')
   await click('스킬')
   expect(el.querySelectorAll('summary')).toHaveLength(11)
+  // 기본 스킬은 모두 플레이북이 있다: 준비 중인 것이 없다.
+  expect([...el.querySelectorAll('summary')].filter((x) => x.textContent!.includes('준비 중'))).toHaveLength(0)
+  expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
+    '콘텐츠 기획 · 홈에서 시작'
+  )
   await click('CMO에게 시키기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 
 from .. import enums, media_plan
+from ..calc import numbers
 from ..state import layout, log, versions
 from ..state.workspace import Workspace
 from . import store
@@ -61,6 +63,11 @@ def checks(project: str, run_id: str | None) -> dict | None:
     return {"passed": passed, "failed": failures, "items": items}
 
 
+def ratio(part: int, whole: int) -> dict:
+    """비율 한 칸. 계산기와 같은 수 규칙(부록 L): 분수로 나누고 `share` 자릿수로 반올림한다. 분모가 0 이면 null 이다."""
+    return {"count": part, "total": whole, "rate": numbers.rounded(Fraction(part, whole), "share") if whole else None}
+
+
 def trust(project: str, *, now: datetime | None = None) -> dict:
     """신뢰 지표(부록 L): 계약 통과율(최근 30일), 증거 비율(유효 버전). 분모가 0 이면 비율은 null 이다."""
     since = ((now or datetime.now(timezone.utc)) - timedelta(days=WINDOW_DAYS)).isoformat(timespec="milliseconds")
@@ -74,9 +81,6 @@ def trust(project: str, *, now: datetime | None = None) -> dict:
     levels = store.levels_of(project, {evidence_id for fact in facts for evidence_id in fact["evidence_ids"]})
     verified = sum(1 for fact in facts if fact["evidence_ids"] and all(
         _ORDER.index(levels.get(evidence_id, "L0")) >= _VERIFIED for evidence_id in fact["evidence_ids"]))
-
-    def ratio(part: int, whole: int) -> dict:
-        return {"count": part, "total": whole, "rate": round(part / whole, 4) if whole else None}
 
     return {"window_days": WINDOW_DAYS, "contract_pass_rate": ratio(first_try, len(judged)),
             "evidence_ratio": ratio(verified, len(facts)), "unmeasured": media_plan.unmeasured(project)}

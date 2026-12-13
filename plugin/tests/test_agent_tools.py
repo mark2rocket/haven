@@ -52,7 +52,7 @@ def test_calls_from_the_wrong_role_are_refused_even_if_the_tool_is_reached(tools
     hermes.profile = "default"
     assert tools("haven_read", {"project": "acme"}) == {"error": "Haven 에이전트만 쓸 수 있다."}
     hermes.profile, hermes.worker_task = "haven-producer", "t_9999"
-    assert tools("haven_submit", {"result": {}}) == {"error": "이 카드에 연결된 Haven 실행이 없다."}
+    assert tools("haven_submit", {"result": {}}) == {"error": "이 카드에 연결된 Haven 실행이 없다. 방금 만든 카드면 잠시 뒤 haven_next 를 다시 부른다."}
     assert engine.list_runs("acme") == []
 
 
@@ -131,3 +131,26 @@ def test_a_malformed_argument_comes_back_as_an_error_not_an_exception(tools, her
     """사소 8: 프로젝트가 없거나 ID 형식이 틀린 호출도 예외가 Hermes로 나가지 않고 `{ "error" }` 로 돌아온다."""
     hermes.profile = "haven-planner"
     assert tools("haven_read", args)["error"]
+
+
+def test_a_worker_that_starts_before_its_card_is_linked_waits_for_the_link(tools, hermes, acme, monkeypatch):
+    """m1-runner 검토 사소 10: 카드를 만든 직후, 실행과 잇는 줄이 붙기 전에 작업자가 뜰 수 있다. 그 작업자의 haven_next 는
+    곧 붙을 연결을 잠깐 기다린다(거부하고 끝내지 않는다)."""
+    from haven_marketing.runner import agent_tools, engine
+
+    hermes.profile = "haven-cmo"
+    started = tools("haven_start", {"playbook": "brief.create", "project": "acme", "args": {"request": "가을 캠페인"}})
+    tools.as_worker("haven-cmo", started["kanban_task_id"])
+    find, calls = engine.find_by_task, []
+
+    def not_linked_yet(task_id):
+        calls.append(task_id)
+        return None if len(calls) < 3 else find(task_id)
+
+    monkeypatch.setattr(engine, "find_by_task", not_linked_yet)
+
+    assert tools("haven_next")["step"] == "draft" and len(calls) == 3
+
+    calls.clear()
+    monkeypatch.setattr(engine, "find_by_task", lambda task_id: calls.append(task_id))
+    assert "잠시 뒤 haven_next 를 다시 부른다" in tools("haven_next")["error"] and len(calls) == 4

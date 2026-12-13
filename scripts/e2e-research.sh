@@ -182,8 +182,8 @@ api GET "/runs/$research_run" | python3 -c '
 import json, sys
 run = json.load(sys.stdin)["body"]
 steps = [(step["step_key"], step["type"], step["status"]) for step in run["steps"]]
-assert steps == [("scope", "judge", "succeeded"), ("fetch", "call", "succeeded"), ("extract", "judge", "succeeded"),
-                 ("verify", "code", "succeeded"), ("save", "code", "succeeded")], steps
+assert steps == [("load", "code", "succeeded"), ("scope", "judge", "succeeded"), ("fetch", "call", "succeeded"),
+                 ("extract", "judge", "succeeded"), ("verify", "code", "succeeded"), ("save", "code", "succeeded")], steps
 print("단계:", " → ".join("%s(%s)" % (key, kind) for key, kind, _ in steps))'
 
 say "저장된 리서치: 사실은 전부 L2 이상, 지어낸 사실과 거기 기댄 추론은 미확인 (AC 5)"

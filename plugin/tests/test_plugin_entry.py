@@ -15,12 +15,14 @@ class RecordingContext:
         self.hooks: list[str] = []
         self.tools: list[str] = []
         self.sections: list[str] = []
+        self.callbacks: dict = {}
 
     def register_cli_command(self, **kwargs) -> None:
         self.cli.append(kwargs)
 
     def register_hook(self, name, callback, **_) -> None:
         self.hooks.append(name)
+        self.callbacks[name] = callback
 
     def register_tool(self, **kwargs) -> None:
         self.tools.append(kwargs["name"])
@@ -64,3 +66,20 @@ def test_the_manifest_lists_what_the_plugin_registers(hermes):
     _register(ctx)
     assert manifest()["provides_tools"] == ctx.tools
     assert manifest()["provides_hooks"] == ctx.hooks
+
+
+def test_a_card_haven_made_cannot_be_closed_by_its_worker_even_before_the_run_is_linked(hermes, home, monkeypatch):
+    """m1-runner 검토 사소 10: 카드를 만든 직후(실행과 잇는 줄이 붙기 전)에 뜬 작업자도 종료 도구로 그 카드를 닫지 못한다.
+    Haven이 만들지 않은 카드의 작업자는 평소대로 쓴다."""
+    cards = {"t_haven": {"status": "running", "assignee": "haven-cmo", "block_kind": None, "by_haven": True},
+             "t_user": {"status": "running", "assignee": "haven-cmo", "block_kind": None, "by_haven": False}}
+    monkeypatch.setattr(hermes_host.KanbanBoard, "card_status", lambda self, task_id: cards.get(task_id))
+    ctx = RecordingContext()
+    _register(ctx)
+    guard = ctx.callbacks["pre_tool_call"]
+    hermes.profile = "haven-cmo"
+
+    hermes.worker_task = "t_haven"
+    assert guard(tool_name="kanban_complete", session_id="s1", args={})["action"] == "block"
+    hermes.worker_task = "t_user"
+    assert guard(tool_name="kanban_complete", session_id="s1", args={}) is None

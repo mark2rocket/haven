@@ -17,5 +17,5 @@ for target in "$@"; do
     esac
 done
 for target in "$@"; do
-    rm -rf "$target"
+    rm -rf "${target:?}"
 done

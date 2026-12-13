@@ -357,7 +357,8 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     engine.start("brief.create", "acme", {"request": "y"}, engine.Caller(actor="agent", agent="haven-cmo"))  # step.updated
 
     lines = [json.loads(line) for line in layout.state_log_file("acme").read_text(encoding="utf-8").splitlines()]
-    assert {line["action"] for line in lines} == set(enums.values("log_action"))
+    # sample.seeded 는 설치가 만든 샘플 프로젝트에만 남는다: 그 줄의 재생은 test_sample_project.py 가 본다.
+    assert {line["action"] for line in lines} == set(enums.values("log_action")) - {"sample.seeded"}
     assert {line["detail"]["cause"] for line in lines if line["action"] == "artifact.status_changed"} == set(enums.values("version_cause"))
     assert {line["detail"]["event"] for line in lines if line["action"] == "approval.resolved"} == set(enums.values("approval_event"))
 

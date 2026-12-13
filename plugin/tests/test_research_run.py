@@ -78,7 +78,7 @@ def test_research_runs_to_the_end_without_a_gate_and_shows_up_as_done_and_unread
     assert (done["status"], done["step"], done["reason"]) == ("succeeded", None, None)
     run = engine.get("acme", done["run_id"])
     assert [(step["step_key"], step["type"], step["status"]) for step in run["steps"]] == [
-        ("scope", "judge", "succeeded"), ("fetch", "call", "succeeded"), ("extract", "judge", "succeeded"),
+        ("load", "code", "succeeded"), ("scope", "judge", "succeeded"), ("fetch", "call", "succeeded"), ("extract", "judge", "succeeded"),
         ("verify", "code", "succeeded"), ("save", "code", "succeeded")]
     research = saved_research(acme)
     # 완료·안 읽음: 비게이트 유형의 checked 버전이고 아직 읽지 않았다(화면이 이 조건으로 뽑는다).
@@ -86,7 +86,7 @@ def test_research_runs_to_the_end_without_a_gate_and_shows_up_as_done_and_unread
     assert inbox.items("acme") == [], "승인 카드도 입력 요청도 없다"
     data = versions.read_data(acme, research["artifact_id"])
     assert [fact["id"] for fact in data["facts"]] == ["f1", "f2"] and data["questions"] == ["Acme 의 시장 점유율은?", "누가 사는가?"]
-    assert data["playbook_version"] == "research.run@1.0.0" and data["brief_id"]
+    assert data["playbook_version"] == "research.run@1.1.0" and data["brief_id"]
     cited = {evidence_id for fact in data["facts"] for evidence_id in fact["evidence_ids"]}
     assert set(evidence.levels_of("acme", cited).values()) == {"L2"}
     view = (layout.version_dir("acme", "research", research["artifact_id"], 1) / "view.md").read_text(encoding="utf-8")
@@ -117,8 +117,8 @@ def test_ten_invented_facts_go_through_the_run_and_none_is_saved_as_a_fact(web, 
     assert demoted["i1"] == {"from": "inference", "reasons": ["근거 사실 x0 가 미확인으로 내려갔다"]}
     assert evidence.get("acme", report)["level"] == "L2"  # 통과한 사실 하나가 그 증거를 올렸다
     # 다시 쓰게 하지 않았다: extract 는 한 번에 끝났고 재시도 예산을 쓰지 않았다.
-    assert engine.get("acme", done["run_id"])["steps"][2]["attempt"] == 1
-    assert engine.get("acme", done["run_id"])["steps"][4]["status"] == "succeeded"
+    steps = {step["step_key"]: step for step in engine.get("acme", done["run_id"])["steps"]}
+    assert steps["extract"]["attempt"] == 1 and steps["save"]["status"] == "succeeded"
 
 
 def test_a_number_that_is_not_in_the_quote_and_a_source_that_failed_are_demoted_too(web, acme):
@@ -214,7 +214,7 @@ def test_when_no_browser_can_be_used_the_run_waits_for_the_person_and_fetch_can_
     done = engine.submit("acme", opened["run_id"], {"facts": [], "inferences": [], "open_questions": [
         {"id": "o1", "text": "출처를 읽지 못해 확인한 것이 없다"}]}, RESEARCHER)
     assert done["status"] == "succeeded"
-    assert engine.get("acme", opened["run_id"])["steps"][1]["status"] == "skipped"
+    assert engine.get("acme", opened["run_id"])["steps"][2]["status"] == "skipped"
 
 
 def test_research_needs_an_approved_brief(acme):
@@ -375,3 +375,47 @@ def test_numeric_sentence_needs_boundaries_in_every_cited_source(acme, fake_cdp,
     (item,) = data["open_questions"]
     (reason,) = item["demoted"]["reasons"]
     assert ids(extract)[BUYERS] in reason and "원문 문장" in reason
+
+
+def _new_goal(workspace, brief_id: str) -> None:
+    """같은 브리프의 목표를 바꾼 새 버전을 승인한다."""
+    from conftest import brief_data
+    from haven_marketing.approvals import cards
+
+    agent = Ctx(actor="agent", agent="haven-cmo")
+    saved = versions.save_draft(workspace, agent, artifact_type="brief", artifact_id=brief_id,
+                                data=brief_data(goal={"statement": "재구매를 늘린다", "kpi": "재구매율"}))
+    versions.mark_checked(workspace, agent, saved["artifact_id"], saved["version"])
+    cards.approve(workspace, USER, cards.create(workspace, agent, saved["artifact_id"], saved["version"])["id"])
+
+
+def test_a_goal_that_changed_after_the_questions_were_set_is_not_saved_as_the_basis(web, acme):
+    """부록 D: 근거 해시는 조사 질문을 정할 때 읽은 브리프의 것이다. 그 뒤 목표가 바뀌면 옛 목표로 한 조사를 새 목표의 것처럼 저장하지 않는다."""
+    opened = start()
+    assert opened["input"]["brief"]["goal"]["statement"] == "가을 신제품 구매 전환을 늘린다"
+    extract = engine.submit("acme", opened["run_id"], {"questions": ["Acme 의 시장 점유율은?"], "urls": [REPORT]}, RESEARCHER)
+    _new_goal(acme, next(item["artifact_id"] for item in versions.list_versions(acme) if item["type"] == "brief"))
+
+    stuck = engine.submit("acme", extract["run_id"], {
+        "facts": [{**SHARE, "evidence_ids": [ids(extract)[REPORT]]}], "inferences": [], "open_questions": []}, RESEARCHER)
+
+    assert [item for item in versions.list_versions(acme) if item["type"] == "research"] == [], "옛 목표로 한 조사는 저장되지 않는다"
+    assert "상위 근거가 바뀌었다" in json_text(stuck)
+
+
+def test_the_basis_is_the_hash_read_with_the_questions(web, acme):
+    """목표가 그대로면 읽은 때의 해시가 근거로 남는다(저장 때 다시 읽은 값이 아니다)."""
+    opened = start()
+    extract = engine.submit("acme", opened["run_id"], {"questions": ["Acme 의 시장 점유율은?"], "urls": [REPORT]}, RESEARCHER)
+    done = engine.submit("acme", extract["run_id"], {
+        "facts": [{**SHARE, "evidence_ids": [ids(extract)[REPORT]]}], "inferences": [], "open_questions": []}, RESEARCHER)
+    assert done["status"] == "succeeded", done
+    research = saved_research(acme)
+    loaded = engine.read_output("acme", done["run_id"], "load")["output"]
+    assert research["deps_hash_map"] == loaded["basis"] and list(loaded["basis"]) == [f"{loaded['brief_id']}#/goal"]
+
+
+def json_text(value: object) -> str:
+    import json
+
+    return json.dumps(value, ensure_ascii=False)

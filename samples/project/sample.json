@@ -1,0 +1,82 @@
+{
+  "$comment": "샘플 프로젝트의 고정 입력(PRD §2.2, flow.md §1). 브랜드 '담소 티'와 그 수치·출처·문장은 전부 지어낸 것이다. 설치할 때 실제 실행기가 이 값을 에이전트의 답 자리에 넣어 브리프 → 추적 표 → 리서치 → 전략 → 미디어 플랜 → 콘텐츠 기획을 만든다(haven_marketing/sample.py). 검사는 진짜 플레이북의 것이라, 여기 값이 계약에서 벗어나면 샘플이 만들어지지 않는다.",
+  "project": {"slug": "sample", "name": "샘플 · 담소 티 봄 정기배송"},
+  "brief": {
+    "request": "담소 티의 봄 정기배송 신규 가입 캠페인. 2027-03-01부터 2027-04-30까지, 예산 2천만 원. 효능을 말하는 문구 금지.",
+    "draft": {
+      "goal": {"statement": "봄 정기배송 신규 가입을 늘린다", "kpi": "정기배송 신규 가입"},
+      "period": {"start": "2027-03-01", "end": "2027-04-30"},
+      "budget": {"amount": 20000000, "currency": "KRW"},
+      "market": "KR",
+      "constraints": ["효능을 말하는 문구 금지"]
+    }
+  },
+  "tracking": {
+    "items": [
+      {"level": "campaign", "tokens": {"brand": "damso", "channel": "meta", "objective": "conv", "date": "270301"},
+       "landing_url": "https://damso.example/spring", "utm_source": "meta", "utm_medium": "paid_social"},
+      {"level": "campaign", "tokens": {"brand": "damso", "channel": "google", "objective": "conv", "date": "270301"},
+       "landing_url": "https://damso.example/spring", "utm_source": "google", "utm_medium": "cpc"}
+    ]
+  },
+  "research": {
+    "request": "담소 티 정기배송의 구매층과 차 정기배송 시장을 조사해 줘",
+    "pages": [
+      {"key": "market", "url": "https://damso.example/sample/tea-subscription-market", "title": "(샘플 자료) 차 정기배송 시장 메모",
+       "text": "지어낸 샘플 자료다.\n국내 차 정기배송 이용자의 62%는 30대 직장인이다.\n이용자의 절반 이상이 첫 달에 두 가지 이상의 차를 함께 받는다.\n"},
+      {"key": "buyers", "url": "https://damso.example/sample/buyer-survey", "title": "(샘플 자료) 담소 티 구매자 설문",
+       "text": "지어낸 샘플 자료다.\n담소 티 구매자의 48%는 선물용으로 첫 주문을 했다.\n정기배송을 해지한 사람들은 배송 주기를 바꾸기 어렵다는 점을 가장 많이 꼽았다.\n"}
+    ],
+    "scope": {"questions": ["누가 차 정기배송을 쓰는가?", "담소 티의 첫 구매 동기는 무엇인가?"], "urls": []},
+    "extract": {
+      "summary": "차 정기배송은 30대 직장인이 많이 쓰고, 담소 티의 첫 주문은 선물용이 많다",
+      "facts": [
+        {"id": "f1", "text": "국내 차 정기배송 이용자의 62%는 30대 직장인이다.", "quote": "국내 차 정기배송 이용자의 62%는 30대 직장인이다.", "page": "market"},
+        {"id": "f2", "text": "담소 티 구매자의 48%는 선물용으로 첫 주문을 했다.", "quote": "담소 티 구매자의 48%는 선물용으로 첫 주문을 했다.", "page": "buyers"},
+        {"id": "f3", "text": "정기배송을 해지한 사람들은 배송 주기를 바꾸기 어렵다는 점을 가장 많이 꼽았다.", "quote": "정기배송을 해지한 사람들은 배송 주기를 바꾸기 어렵다는 점을 가장 많이 꼽았다.", "page": "buyers"}
+      ],
+      "inferences": [{"id": "i1", "text": "선물로 시작한 구매자를 정기배송으로 잇는 메시지가 맞다", "fact_ids": ["f2"]}],
+      "open_questions": [{"id": "o1", "text": "경쟁 브랜드의 정기배송 가격은 자료에 없다"}]
+    }
+  },
+  "strategy": {
+    "draft": {
+      "positioning": {"target": "차를 선물로 처음 접한 30대 직장인", "category": "차 정기배송", "benefit": "주기를 내 마음대로 바꾸는 정기배송", "reason_to_believe": "구매자 설문의 해지 사유"},
+      "kpis": [{"id": "k1", "name": "정기배송 신규 가입", "baseline": null, "target": null}],
+      "segments": [{"id": "s1", "name": "선물로 시작한 직장인", "description": "선물로 담소 티를 처음 받은 30대 직장인",
+                    "targeting": [{"key": "age", "value": "30-39"}, {"key": "interest", "value": "차"}]}],
+      "messages": [
+        {"id": "m1", "segment_id": "s1", "message": "받아 본 그 차를, 내 주기대로", "proof": "구매자 설문", "channel": "meta", "placement": "feed", "bid_strategy": "lowest_cost", "cta": "sign_up"},
+        {"id": "m2", "segment_id": "s1", "message": "차 정기배송을 찾는 사람에게 주기 변경을 먼저 보여 준다", "proof": "해지 사유 조사", "channel": "google", "placement": "search", "bid_strategy": "target_cpa", "cta": "learn_more"}
+      ],
+      "hypotheses": [{"id": "h1", "if": "선물로 시작한 직장인에게 주기 변경을 내세우면", "then": "정기배송 신규 가입이 늘어난다", "measured_by": "정기배송 신규 가입 수", "kpi_id": "k1"}],
+      "not_doing": [{"item": "효능 소구", "reason": "브리프의 제약"}]
+    }
+  },
+  "import": {"file": "imports/meta.csv", "kind": "performance", "preset": "meta", "currency": "KRW"},
+  "mix": {
+    "assume": {
+      "summary": "도달이 넓은 피드에 더 두고 검색은 찾는 사람을 받는 데 쓴다",
+      "channels": [
+        {"channel": "meta", "share": 0.6, "cpm": 8000, "ctr": 0.0125, "cvr": 0.02, "aov": 50000, "incrementality": 0.5, "reason": "선물로 시작한 직장인에게 닿는 범위가 가장 넓다"},
+        {"channel": "google", "share": 0.4, "cpm": 12000, "ctr": 0.03, "cvr": 0.04, "aov": 40000, "incrementality": 0.25, "reason": "차 정기배송을 직접 찾는 사람을 받는다"}
+      ]
+    }
+  },
+  "content": {
+    "request": "주기 변경을 내세운 피드 광고",
+    "angles": {"candidates": [
+      {"angle_type": "problem", "idea": "쌓여 가는 차 상자"},
+      {"angle_type": "benefit", "idea": "내 주기대로 받는 차"},
+      {"angle_type": "story", "idea": "선물로 시작한 한 잔"},
+      {"angle_type": "how_to", "idea": "주기를 바꾸는 방법"},
+      {"angle_type": "comparison", "idea": "매달 고정과 내 마음대로"}]},
+    "score": {"scores": [
+      {"fit": 4, "feasibility": 4, "reason": "해지 사유와 바로 닿는다"},
+      {"fit": 5, "feasibility": 5, "reason": "전략의 메시지와 같다"},
+      {"fit": 4, "feasibility": 3, "reason": "장면을 찍어야 한다"},
+      {"fit": 3, "feasibility": 4, "reason": "설명이 길어진다"},
+      {"fit": 3, "feasibility": 3, "reason": "비교 대상이 필요하다"}]},
+    "outline": {"purpose": "정기배송 신규 가입", "target": "선물로 시작한 직장인", "message_id": "m1", "hypothesis_id": "h1", "format": "ad_copy", "stages": ["공감", "제안"], "metric": "정기배송 신규 가입"}
+  }
+}

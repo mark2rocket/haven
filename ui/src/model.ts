@@ -18,6 +18,7 @@ export interface Version {
   stale: boolean
   stale_reason: string[]
   status: Enums['version_status']
+  approved_by: Enums['actor'] | null
   read_at: string | null
   created_at: string
 }

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 # 폴더 이름이 되는 ID(프로젝트 slug, 산출물·증거·실행 ID)의 모양. 경로를 벗어나는 값을 막는다.
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -54,7 +56,7 @@ def global_contracts_dir() -> Path:
 
 def db_file() -> Path:
     """인덱스 DB. 파일과 state_log 에서 다시 만들 수 있다."""
-    return haven_home() / "db" / "haven.sqlite"
+    return (_seeding or haven_home()) / "db" / "haven.sqlite"
 
 
 def app_dir() -> Path:
@@ -62,8 +64,40 @@ def app_dir() -> Path:
     return haven_home() / "app"
 
 
+def plugin_copy_dir() -> Path:
+    """Path A: 앱에 든 플러그인(배포 묶음)을 복사해 둔 자리. scripts/haven-bootstrap.sh 가 쓰고 런타임이 여기를 잇는다."""
+    return haven_home() / "plugin"
+
+
 def workspaces_dir() -> Path:
-    return haven_home() / "workspaces"
+    return (_seeding or haven_home()) / "workspaces"
+
+
+# 샘플 프로젝트를 만드는 동안만 켜진다(sample.py). 그동안 워크스페이스와 인덱스는 seed_dir() 아래를 가리킨다.
+_seeding: Path | None = None
+
+
+def seed_dir() -> Path:
+    """설치가 샘플 프로젝트를 만드는 자리(부록 A). 설치 절차만 쓰고, 다 만든 것만 workspaces/ 로 옮긴다."""
+    return haven_home() / "seed"
+
+
+def sample_mark() -> Path:
+    """샘플 프로젝트를 넣었다(또는 넣지 않기로 했다)는 표식(부록 A). 있으면 설치는 샘플을 다시 만들지 않는다."""
+    return haven_home() / "sample.json"
+
+
+@contextmanager
+def seeding() -> Iterator[Path]:
+    """이 안에서 만드는 프로젝트와 인덱스는 seed_dir() 아래에 생긴다. 설정(config/)은 그대로 읽는다."""
+    global _seeding
+    if _seeding is not None:
+        raise RuntimeError("샘플을 만드는 중에 다시 시작할 수 없다")
+    _seeding = seed_dir()
+    try:
+        yield _seeding
+    finally:
+        _seeding = None
 
 
 def workspace_dir(project_slug: str) -> Path:

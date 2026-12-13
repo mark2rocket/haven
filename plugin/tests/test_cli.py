@@ -6,7 +6,7 @@ import argparse
 import pytest
 
 from haven_marketing import cli, hermes_host
-from haven_marketing.cli import install_record, provision
+from haven_marketing.cli import install_record, model, provision
 from haven_marketing.cli.provision import SetupOptions
 from haven_marketing.roster import load_roster
 from conftest import FakeProfiles
@@ -168,3 +168,146 @@ def test_run_refusals_are_exit_1_with_one_line(profiles, use, acme, board, capsy
     assert "인자가 맞지 않는다" in capsys.readouterr().err
     assert _run("run", playbook="tracking.build", project="acme", run_args="{nope", args_file=None, origin="routine") == 1
     assert capsys.readouterr().err.startswith("✗ ")
+
+
+def test_setup_puts_the_sample_project_in_once_and_can_be_told_not_to(profiles, use, capsys):
+    """PRD §2.2: 설치하면 샘플 프로젝트가 들어 있다. 다시 setup 해도 하나뿐이고, --no-sample 이면 만들지 않는다."""
+    from haven_marketing.state import projects
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0 and projects.list_all() == []
+    assert _run("setup") == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert _run("setup") == 0 and "샘플 프로젝트" not in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+
+
+def test_setup_that_cannot_make_the_sample_finishes_without_a_half_made_one_and_tries_again_next_time(profiles, use, capsys, monkeypatch):
+    """샘플을 만들다 실패해도 설치는 끝난다. 덜 만든 샘플은 화면에 나오는 자리에 없고, 다음 setup 이 다시 만든다."""
+    from haven_marketing import sample
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import StateError
+
+    use(profiles)
+    answer = sample._answer
+
+    def failing(project, playbook, *args, **kwargs):
+        if playbook == "research.run":
+            raise StateError("자료가 검사를 통과하지 못했다")
+        return answer(project, playbook, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", failing)
+        assert _run("setup") == 0 and "! 샘플 프로젝트를 만들지 못했다: 자료가 검사를 통과하지 못했다" in capsys.readouterr().out
+    assert projects.list_all() == [] and not layout.workspace_dir("sample").exists()
+    assert _run("setup") == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+
+
+def test_the_sample_command_puts_it_in_reports_a_failure_as_exit_1_and_can_record_a_skip(profiles, use, capsys, monkeypatch):
+    """`hermes haven sample`: Haven 앱이 샘플만 넣을 때 부른다(부록 A). 실패는 한 줄 사유와 종료 코드 1, --skip 은 더 시도하지 않게 적는다."""
+    from haven_marketing import sample
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import StateError
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0
+    capsys.readouterr()
+
+    def failing(*args, **kwargs):
+        raise StateError("샘플 자료가 검사를 통과하지 못했다")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", failing)
+        with pytest.raises(SystemExit) as stopped:
+            cli.dispatch(argparse.Namespace(haven_command="sample", skip=False))
+    assert stopped.value.code == 1 and "✗ 샘플 자료가 검사를 통과하지 못했다" in capsys.readouterr().err
+    assert projects.list_all() == [] and not layout.sample_mark().exists()
+
+    assert _run("sample", skip=False) == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+    assert _run("sample", skip=False) == 0 and "넣을 것이 없다" in capsys.readouterr().out
+
+    layout.sample_mark().unlink()
+    assert _run("sample", skip=True) == 0 and '"skipped"' in layout.sample_mark().read_text(encoding="utf-8")
+
+
+def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
+    if key is None:
+        monkeypatch.delenv("HAVEN_MODEL_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("HAVEN_MODEL_API_KEY", key)
+    return _run("model", **{"base_url": "http://127.0.0.1:9/v1", "model": "some-model", "no_check": True, "status": False, **extra})
+
+
+def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profiles, use, capsys, monkeypatch):
+    """PRD §2.2: Path A에서는 Haven이 런타임의 설정 파일에 모델과 키를 직접 쓴다. 사용자의 Hermes(Path B)에는 쓰지 않는다."""
+    from haven_marketing import read_yaml
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0
+    root = profiles.root() / "config.yaml"
+    before = root.read_bytes()
+    assert _model(monkeypatch) == 1 and "Haven 전용 설치가 아니다" in capsys.readouterr().err
+    assert root.read_bytes() == before
+
+    (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
+    assert _model(monkeypatch, key=None) == 1 and root.read_bytes() == before, "키가 없으면 쓰지 않는다"
+    assert _model(monkeypatch, base_url="ftp://example.com") == 1 and root.read_bytes() == before
+    assert _model(monkeypatch) == 0
+    out = capsys.readouterr().out
+    assert "설정 파일 5개" in out and "sk-test" not in out, "키는 출력에 나오지 않는다"
+    for config in (root, *(profiles.profile_dir(name) / "config.yaml" for name in load_roster().profile_names())):
+        assert read_yaml(config)["model"] == {"default": "some-model", "provider": "custom", "base_url": "http://127.0.0.1:9/v1",
+                                              "api_key": "sk-test"}
+    assert _run("model", base_url=None, model=None, no_check=True, status=True) == 0
+    assert capsys.readouterr().out.strip() == '{"managed": true, "base_url": "http://127.0.0.1:9/v1", "model": "some-model", "has_key": true}'
+
+
+def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, capsys, monkeypatch):
+    """flow.md §1: 키는 시험 호출로 확인한다. 확인하지 못한 연결은 쓰지 않는다."""
+    import http.server
+    import json
+    import threading
+
+    sent: list[dict] = []
+    refusal = [b'{"error": "bad key"}']
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            sent.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            ok = self.headers.get("Authorization") == "Bearer sk-good"
+            body = b'{"choices": []}' if ok else refusal[0]
+            self.send_response(200 if ok else 401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        use(profiles)
+        assert _run("setup", no_sample=True) == 0
+        (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
+        root = profiles.root() / "config.yaml"
+        before = root.read_bytes()
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        assert _model(monkeypatch, key="sk-bad", base_url=url, no_check=False) == 1
+        refused = capsys.readouterr().err
+        assert "HTTP 401" in refused and "공급자의 답: {\"error\": \"bad key\"}" in refused and "sk-bad" not in refused
+        assert root.read_bytes() == before
+        # 키를 되돌려 보내는 공급자: 오류 글의 길이 한도나 읽기 한도에 키가 걸려 잘려도 앞부분이 남지 않는다.
+        echoed = "sk-bad-" + "0123456789abcdef" * 4
+        for body in ("x" * 180 + echoed, " " * (model.REPLY_BYTES - 10) + echoed + " tail", "again " + echoed + " twice " + echoed):
+            refusal[0] = body.encode("utf-8")
+            assert _model(monkeypatch, key=echoed, base_url=url, no_check=False) == 1, body[:40]
+            refused = capsys.readouterr().err
+            assert "HTTP 401" in refused and "sk-b" not in refused and "0123" not in refused, refused
+        assert root.read_bytes() == before
+        assert _model(monkeypatch, key="sk-good", base_url=url, no_check=False) == 0 and root.read_bytes() != before
+        # 공급자마다 이름이 다른 선택 인자(길이 제한 등)는 보내지 않는다: 멀쩡한 키가 거부되지 않게.
+        assert all(set(body) == {"model", "messages"} for body in sent)
+    finally:
+        server.shutdown()

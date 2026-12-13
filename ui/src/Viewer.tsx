@@ -7,7 +7,10 @@ import { Research } from './Research'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
 import { display, staleReason, names, versionPath } from './model'
-import type { Artifact, Detail, Dict } from './model'
+import type { Artifact, Detail, Dict, Labels, Version } from './model'
+
+// 승인한 것이 사람이 아니라 샘플을 넣은 설치 절차면 그렇게 적는다(부록 C.3).
+const approver = (v: Pick<Version, 'approved_by'>, labels: Labels) => (v.approved_by === 'system' ? ' · ' + labels.sample : '')
 
 export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: string, n: number) => void }) {
   const { labels } = useContext(Service)
@@ -56,6 +59,7 @@ export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: stri
           <strong>{x.title}</strong>
           <span>
             v{v.version} · {labels[v.status]}
+            {approver(v, labels)}
             {v.effective ? ' · 유효 버전' : ''}
             {v.stale ? ' · ' + labels.stale : ''}
           </span>
@@ -218,6 +222,7 @@ export function Viewer({
                 {item?.versions.map((v) => (
                   <option key={v.version} value={v.version}>
                     v{v.version} · {labels[v.status]}
+                    {approver(v, labels)}
                     {v.effective ? ' · 유효 버전' : ''}
                     {v.stale ? ' · ' + labels.stale : ''}
                   </option>
@@ -226,6 +231,7 @@ export function Viewer({
             </label>
             <span>
               {labels[detail.status]}
+              {approver(detail, labels)}
               {detail.effective ? ' · 유효 버전' : ''}
             </span>
             {detail.stale && (

@@ -80,7 +80,7 @@ class FakeBoard:
 
     def card_status(self, task_id: str) -> dict | None:
         card = self.cards.get(task_id)
-        return None if card is None else {"status": card["status"], "block_kind": card["block_kind"],
+        return None if card is None else {"status": card["status"], "block_kind": card["block_kind"], "by_haven": card["key"].startswith("run_"),
                                           "assignee": card.get("assignee"),
                                           "heartbeat_at": card.get("heartbeat_at"), "claimed_at": card.get("claimed_at")}
 

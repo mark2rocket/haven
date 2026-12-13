@@ -7,7 +7,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 
 const { AttachError } = require('../src/gateway-attach')
-const { connect, havenPaths } = require('../src/runtime')
+const { connect, havenPaths, restart, samplePending } = require('../src/runtime')
 
 const IDENTITY = { state: 'ready', api_origin: 'http://127.0.0.1:5000' }
 
@@ -56,7 +56,84 @@ test('경로는 모두 HOME 의 .haven 아래다', () => {
     installRecord: '/h/.haven/state.json',
     lockMarker: '/h/.haven/runtime/.managed',
     appData: '/h/.haven/app',
+    plugin: '/h/.haven/plugin',
+    sampleProject: '/h/.haven/workspaces/sample',
+    sampleMark: '/h/.haven/sample.json',
   })
+})
+
+// 배포 묶음의 표시(scripts/build-plugin.sh 가 쓰는 내용 해시).
+function markBuild(dir, digest) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '.haven-plugin-build'), `${digest}\n`)
+}
+
+test('앱에 든 플러그인이 복사해 둔 것과 다르면, 떠 있어도 내리고 다시 맞춘 뒤 띄운다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'new')
+  markBuild(havenPaths(home).plugin, 'old')
+  const host = fakeHost(home, { running: true })
+  const connection = await connect({ ...host.options, bundledPlugin })
+  assert.equal(connection.mode, 'updated')
+  assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+})
+
+test('샘플이 없어도 준비는 끝난 것이다: 게이트웨이를 내리거나 준비 스크립트를 다시 돌리지 않는다', async (t) => {
+  // 사람이 샘플을 지웠거나 아직 넣지 못했다. 샘플은 준비 뒤에 따로 넣는다(setup-flow.js): 샘플 때문에 런타임을 다시 맞추지 않는다.
+  const up = tempHome(t)
+  markPrepared(up)
+  fs.writeFileSync(havenPaths(up).sampleMark, '{"state": "seeded"}\n')
+  const running = fakeHost(up, { running: true })
+  assert.equal((await connect(running.options)).mode, 'attached')
+  assert.deepEqual(running.scripts, [])
+
+  const down = tempHome(t)
+  markPrepared(down)
+  const stopped = fakeHost(down)
+  assert.equal((await connect(stopped.options)).mode, 'started')
+  assert.deepEqual(stopped.scripts, [['hermes-start.sh', '--no-wait']])
+})
+
+test('샘플을 넣어 볼 때: 넣었다는(또는 건너뛴) 표식도 없고 그 이름의 프로젝트도 없을 때뿐이다', (t) => {
+  const home = tempHome(t)
+  const paths = havenPaths(home)
+  fs.mkdirSync(paths.havenHome, { recursive: true })
+  assert.equal(samplePending(paths), true)
+  fs.mkdirSync(paths.sampleProject, { recursive: true })
+  assert.equal(samplePending(paths), false, '샘플이든 사람의 프로젝트든 그 이름이 있으면 넣지 않는다')
+  fs.rmSync(paths.sampleProject, { recursive: true })
+  fs.writeFileSync(paths.sampleMark, '{"state": "seeded"}\n')
+  assert.equal(samplePending(paths), false, '표식이 있는데 프로젝트가 없으면 사람이 지운 것이다')
+})
+
+test('앱에 든 플러그인이 복사해 둔 것과 같으면 떠 있는 게이트웨이를 건드리지 않는다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'same')
+  markBuild(havenPaths(home).plugin, 'same')
+  const host = fakeHost(home, { running: true })
+  assert.equal((await connect({ ...host.options, bundledPlugin })).mode, 'attached')
+  assert.deepEqual(host.scripts, [])
+})
+
+test('사용자의 Hermes 에 붙을 때는 앱의 플러그인이 달라도 아무것도 내리거나 바꾸지 않는다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'new')
+  const host = fakeHost(home, { running: true })
+  assert.equal((await connect({ ...host.options, bundledPlugin, attachTo: '/users/hermes' })).mode, 'attached')
+  assert.deepEqual(host.scripts, [])
+})
+
+test('다시 시작은 내리고 띄운 뒤 새 연결 정보를 돌려준다', async (t) => {
+  const home = tempHome(t)
+  const host = fakeHost(home)
+  assert.deepEqual(await restart(host.options), IDENTITY)
+  assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['hermes-start.sh', '--no-wait']])
 })
 
 test('게이트웨이가 떠 있으면 연결만 한다', async (t) => {
