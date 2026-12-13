@@ -115,6 +115,31 @@ def test_once_the_sample_is_made_only_a_person_decides_in_it(home, hermes):
 
 def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
     """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
+def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board):
+    """샘플의 실행은 칸반 카드 없이 만들어졌다. 사람이 수정 요청을 하면 판단 단계로 돌아가므로 그때 작업자를 부를 카드를 건다."""
+    slug = sample.create()
+    fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
+    card = _pending_card(slug)
+    cards.request_changes(Workspace(slug), USER, card, "예산을 다시 나눠 주세요")
+
+    back = controls.after_decision(slug, card, board)
+
+    assert (back["status"], back["step"]) == ("running", "assume")
+    task_id = back["kanban_task_id"]
+    assert task_id and board.cards[task_id]["status"] == "ready", "작업자가 집어 갈 카드가 없다"
+    assert board.cards[task_id]["assignee"] == "haven-planner", "담당은 그 에이전트의 프로필이다"
+    board.claim(task_id)
+    planner = engine.Caller(actor="agent", agent="haven-planner", worker_task=task_id)
+    asked = engine.next_step(slug, back["run_id"], planner, board)
+    assert asked["step"] == "assume" and "예산을 다시 나눠 주세요" in json.dumps(asked, ensure_ascii=False)
+    revised = fixed["mix"]["assume"]
+    revised["channels"][0]["share"], revised["channels"][1]["share"] = 0.5, 0.5
+    again = engine.submit(slug, back["run_id"], revised, planner, board)
+    assert (again["status"], again["reason"]["kind"]) == ("waiting_human", "approval"), again["reason"]
+    (plan,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "in_review"]
+    assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]
+
+
     fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
     projects.create("mine", "내 프로젝트", USER)
     reply = engine.start("brief.create", "mine", {"request": fixed["brief"]["request"]}, engine.USER)

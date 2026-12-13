@@ -7,6 +7,7 @@ from __future__ import annotations
 import jsonschema
 
 from .. import playbooks
+from ..roster import load_roster
 from ..state.workspace import Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
@@ -48,17 +49,27 @@ def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, rec
     reclaim: 정체된 실행이다. 응답 없는 작업자를 끝내고 카드를 다시 `ready` 로 돌린다."""
     run = get(project, run_id)
     task_id = run["kanban_task_id"]
-    if board is None or task_id is None:
+    if board is None:
         return drive(project, run_id, caller, None)
-    if (reclaim and board.reclaim_card(task_id, "Haven: 정체된 실행을 사용자가 다시 시켰다")) or board.release_card(task_id):
-        return run_reply(run)
-    status = (board.card_status(task_id) or {}).get("status")
-    if status in ("todo", "ready", "running"):
-        return run_reply(run)
-    # 카드가 닫혔거나 없어졌다: 같은 실행에 새 카드를 건다.
+    if task_id is None:
+        # 카드 없이 도는 실행은 여기서 돈다. 에이전트의 판단 단계에 닿았으면(설치가 카드 없이 만든 샘플의 실행을
+        # 사람이 수정 요청으로 되돌린 경우) 여기서는 더 못 간다: 작업자를 부를 카드를 건다.
+        reply = drive(project, run_id, caller, None)
+        if (reply["status"], reply.get("type")) != ("running", "judge"):
+            return reply
+        run = get(project, run_id)
+    else:
+        if (reclaim and board.reclaim_card(task_id, "Haven: 정체된 실행을 사용자가 다시 시켰다")) or board.release_card(task_id):
+            return run_reply(run)
+        status = (board.card_status(task_id) or {}).get("status")
+        if status in ("todo", "ready", "running"):
+            return run_reply(run)
+    # 카드가 닫혔거나 없어졌다(또는 처음부터 없었다): 같은 실행에 새 카드를 건다.
     playbook = playbooks.find(run["playbook_id"])
+    # 칸반의 담당은 프로필 이름이다(에이전트 ID 가 아니다): 그 프로필의 작업자가 카드를 집는다.
     new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
-                                 assignee=playbook.agent, idempotency_key=f"{run_id}-{new_id('card')}")
+                                 assignee=load_roster().by_id(playbook.agent).profile,
+                                 idempotency_key=f"{run_id}-{new_id('card')}")
     with Workspace(project).write(caller.ctx(run)) as tx:
         link_task(tx, new_task, run_id, run["current_step"])
     return run_reply(get(project, run_id))
