@@ -21,7 +21,8 @@
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
 ├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
-├── app/                             # Haven 앱(셸) 자체 데이터: 웹 캐시·로그·크래시 덤프. 지워도 다시 생긴다
+├── app/                             # Haven 앱(셸) 자체 데이터: 웹 캐시·로그·크래시 덤프, 연결 방식 선택(shell.json). 지워도 다시 생긴다
+├── plugin/                          # Path A: 앱에 든 플러그인(배포 묶음)을 복사해 둔 자리. 런타임이 여기를 잇는다
 └── workspaces/<project_slug>/
     ├── project.json                 # 메타 + 프로젝트 설정 덮어쓰기
     ├── contracts/                   # 프로젝트 계약 (E절)

@@ -8,7 +8,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
-    "pack": "electron-builder --mac dir --config electron-builder.yml"
+    "plugin": "bash ../scripts/build-plugin.sh dist/haven-plugin",
+    "pack": "npm run plugin --silent && electron-builder --mac dir --config electron-builder.yml",
+    "dmg": "npm run plugin --silent && electron-builder --mac dmg --config electron-builder.yml"
   },
   "devDependencies": {
     "electron": "45.7.0",

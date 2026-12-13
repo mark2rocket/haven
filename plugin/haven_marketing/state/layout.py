@@ -62,6 +62,11 @@ def app_dir() -> Path:
     return haven_home() / "app"
 
 
+def plugin_copy_dir() -> Path:
+    """Path A: 앱에 든 플러그인(배포 묶음)을 복사해 둔 자리. scripts/haven-bootstrap.sh 가 쓰고 런타임이 여기를 잇는다."""
+    return haven_home() / "plugin"
+
+
 def workspaces_dir() -> Path:
     return haven_home() / "workspaces"
 

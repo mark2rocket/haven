@@ -7,7 +7,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 
 const { AttachError } = require('../src/gateway-attach')
-const { connect, havenPaths } = require('../src/runtime')
+const { connect, havenPaths, restart } = require('../src/runtime')
 
 const IDENTITY = { state: 'ready', api_origin: 'http://127.0.0.1:5000' }
 
@@ -56,7 +56,54 @@ test('경로는 모두 HOME 의 .haven 아래다', () => {
     installRecord: '/h/.haven/state.json',
     lockMarker: '/h/.haven/runtime/.managed',
     appData: '/h/.haven/app',
+    plugin: '/h/.haven/plugin',
   })
+})
+
+// 배포 묶음의 표시(scripts/build-plugin.sh 가 쓰는 내용 해시).
+function markBuild(dir, digest) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '.haven-plugin-build'), `${digest}\n`)
+}
+
+test('앱에 든 플러그인이 복사해 둔 것과 다르면, 떠 있어도 내리고 다시 맞춘 뒤 띄운다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'new')
+  markBuild(havenPaths(home).plugin, 'old')
+  const host = fakeHost(home, { running: true })
+  const connection = await connect({ ...host.options, bundledPlugin })
+  assert.equal(connection.mode, 'updated')
+  assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+})
+
+test('앱에 든 플러그인이 복사해 둔 것과 같으면 떠 있는 게이트웨이를 건드리지 않는다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'same')
+  markBuild(havenPaths(home).plugin, 'same')
+  const host = fakeHost(home, { running: true })
+  assert.equal((await connect({ ...host.options, bundledPlugin })).mode, 'attached')
+  assert.deepEqual(host.scripts, [])
+})
+
+test('사용자의 Hermes 에 붙을 때는 앱의 플러그인이 달라도 아무것도 내리거나 바꾸지 않는다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home)
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'new')
+  const host = fakeHost(home, { running: true })
+  assert.equal((await connect({ ...host.options, bundledPlugin, attachTo: '/users/hermes' })).mode, 'attached')
+  assert.deepEqual(host.scripts, [])
+})
+
+test('다시 시작은 내리고 띄운 뒤 새 연결 정보를 돌려준다', async (t) => {
+  const home = tempHome(t)
+  const host = fakeHost(home)
+  assert.deepEqual(await restart(host.options), IDENTITY)
+  assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['hermes-start.sh', '--no-wait']])
 })
 
 test('게이트웨이가 떠 있으면 연결만 한다', async (t) => {
