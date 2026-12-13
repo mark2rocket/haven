@@ -18,6 +18,7 @@ from .install_record import ConfigWrites, apply_writes
 from .provision import Profiles
 
 KEY_ENV = "HAVEN_MODEL_API_KEY"
+REPLY_BYTES = 4096  # 공급자의 거부 답에서 읽는 양
 MARKER = "haven"  # scripts/hermes-lock.sh 가 `.managed` 에 쓰는 내용
 
 
@@ -33,6 +34,18 @@ def _check_url(base_url: str) -> str:
     return base_url.rstrip("/")
 
 
+def _reply(raw: bytes, api_key: str) -> str:
+    """공급자의 거부 답을 오류 글에 실을 한 줄로. 키를 되돌려 보내는 공급자가 있다: 자르기 전에 키를 가리고,
+    읽기 한도에서 끊긴 답의 끝에 걸린 키의 앞부분도 가린다(끝이 키의 첫 글자와 같기만 해도 가린다)."""
+    text = raw.decode("utf-8", "replace").replace(api_key, "(키)")
+    if len(raw) >= REPLY_BYTES:
+        for length in range(len(api_key) - 1, 0, -1):
+            if text.endswith(api_key[:length]):
+                text = text[:-length] + "(키)"
+                break
+    return " ".join(text.split())[:200]
+
+
 def probe(base_url: str, model: str, api_key: str, *, timeout: float = 30.0) -> None:
     """시험 호출 한 번(가장 짧은 채팅 요청). 실패하면 까닭을 한 줄로 알린다. 키는 메시지에 싣지 않는다.
     길이 제한 같은 선택 인자는 보내지 않는다: 공급자마다 받는 이름이 달라 멀쩡한 키가 거부된다."""
@@ -43,7 +56,7 @@ def probe(base_url: str, model: str, api_key: str, *, timeout: float = 30.0) -> 
         with urllib.request.urlopen(request, timeout=timeout) as response:
             json.load(response)
     except urllib.error.HTTPError as refused:
-        said = " ".join(refused.read(600).decode("utf-8", "replace").split())[:200].replace(api_key, "(키)")
+        said = _reply(refused.read(REPLY_BYTES), api_key)
         raise StateError(f"모델 연결을 확인하지 못했다: HTTP {refused.code}. 주소·모델 이름·키를 확인한다"
                          + (f" (공급자의 답: {said})" if said else "")) from None
     except (urllib.error.URLError, TimeoutError, ValueError) as failed:

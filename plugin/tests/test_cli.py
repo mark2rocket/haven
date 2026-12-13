@@ -6,7 +6,7 @@ import argparse
 import pytest
 
 from haven_marketing import cli, hermes_host
-from haven_marketing.cli import install_record, provision
+from haven_marketing.cli import install_record, model, provision
 from haven_marketing.cli.provision import SetupOptions
 from haven_marketing.roster import load_roster
 from conftest import FakeProfiles
@@ -220,12 +220,13 @@ def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, ca
     import threading
 
     sent: list[dict] = []
+    refusal = [b'{"error": "bad key"}']
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             sent.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             ok = self.headers.get("Authorization") == "Bearer sk-good"
-            body = b'{"choices": []}' if ok else b'{"error": "bad key"}'
+            body = b'{"choices": []}' if ok else refusal[0]
             self.send_response(200 if ok else 401)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -246,6 +247,14 @@ def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, ca
         assert _model(monkeypatch, key="sk-bad", base_url=url, no_check=False) == 1
         refused = capsys.readouterr().err
         assert "HTTP 401" in refused and "공급자의 답: {\"error\": \"bad key\"}" in refused and "sk-bad" not in refused
+        assert root.read_bytes() == before
+        # 키를 되돌려 보내는 공급자: 오류 글의 길이 한도나 읽기 한도에 키가 걸려 잘려도 앞부분이 남지 않는다.
+        echoed = "sk-bad-" + "0123456789abcdef" * 4
+        for body in ("x" * 180 + echoed, " " * (model.REPLY_BYTES - 10) + echoed + " tail", "again " + echoed + " twice " + echoed):
+            refusal[0] = body.encode("utf-8")
+            assert _model(monkeypatch, key=echoed, base_url=url, no_check=False) == 1, body[:40]
+            refused = capsys.readouterr().err
+            assert "HTTP 401" in refused and "sk-b" not in refused and "0123" not in refused, refused
         assert root.read_bytes() == before
         assert _model(monkeypatch, key="sk-good", base_url=url, no_check=False) == 0 and root.read_bytes() != before
         # 공급자마다 이름이 다른 선택 인자(길이 제한 등)는 보내지 않는다: 멀쩡한 키가 거부되지 않게.
