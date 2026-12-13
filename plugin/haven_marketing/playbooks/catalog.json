@@ -32,7 +32,7 @@
     },
     {
       "id": "research.run",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "title": "리서치",
       "agent": "researcher",
       "produces": ["research"],
@@ -50,6 +50,7 @@
         }
       },
       "steps": [
+        {"key": "load", "type": "code", "title": "브리프 확인"},
         {"key": "scope", "type": "judge", "title": "조사 질문 확정", "prompt": "research.run.scope.md"},
         {"key": "fetch", "type": "call", "title": "출처 읽기", "skippable": true},
         {"key": "extract", "type": "judge", "title": "사실·추론 정리", "prompt": "research.run.extract.md"},
