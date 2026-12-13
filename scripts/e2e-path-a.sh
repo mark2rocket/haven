@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Path A 인수 검증(AC1, 서명 제외): Hermes가 없는 새 격리 HOME에서, 서명 없는 Haven 앱이
+# Hermes를 설치·기동하고 모델을 연결한 뒤 샘플 프로젝트 화면까지 가는지 본다. 걸린 시간을 적는다.
+#
+#   HOME=$(scripts/new-home.sh) scripts/e2e-path-a.sh
+#
+# 하는 일
+#   1. 앱을 묶는다(electron-builder: .app 과 DMG). DMG는 마운트하지 않고 hdiutil 로 검사만 한다.
+#   2. .app 을 격리 HOME의 Applications 로 복사해 거기서 띄운다(이 기기의 /Applications 는 쓰지 않는다).
+#   3. 앱이 준비 화면을 거쳐 Hermes(고정 커밋)를 깔고, 플러그인을 ~/.haven/plugin 으로 복사해 잇고,
+#      가짜 모델 공급자(scripts/fake-llm.py)로 "AI 모델 연결"을 하고, 샘플 프로젝트가 열린 Haven 화면을 띄운다.
+#   4. 로그인 자동 시작을 켜고 끈다: 격리 HOME의 Library/LaunchAgents 파일만 본다(launchctl 로 등록하지 않는다).
+#   5. scripts/haven-uninstall.sh 로 되돌린다.
+#
+# 새 macOS 사용자 계정 대신 새 격리 HOME을 쓴다. 다른 점: 키체인·Gatekeeper·TCC 권한 창·로그인 항목의 실제 동작은 보지 못한다.
+# 실제 계정을 지키는 바깥 샌드박스의 까닭과 한계(--no-sandbox)는 scripts/e2e-desktop.sh 머리말에 있다.
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+[ ! -e "$HAVEN_HOME" ] && [ ! -e "$HOME/.hermes" ] || fail "Hermes도 Haven도 없는 새 HOME에서만 돈다: HOME=\$(scripts/new-home.sh)"
+desktop="$HAVEN_REPO_ROOT/desktop"
+out="$HOME/e2e-path-a"
+captures="$HAVEN_REPO_ROOT/docs/captures/m5"
+fake_pid=""
+cleanup() {
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+    if [ -n "$fake_pid" ]; then kill "$fake_pid" 2>/dev/null || true; wait "$fake_pid" 2>/dev/null || true; fi
+    "$E2E_SCRIPTS/remove-temp.sh" "$desktop/dist"
+}
+trap cleanup EXIT
+. "$E2E_SCRIPTS/e2e-desktop-lib.sh"
+real_before="$(real_account_state)"
+launchd_before="$(launchctl list | grep -i -E "hermes|haven" || true)"
+
+say "앱 묶기 (electron-builder: 서명 없는 .app 과 DMG)"
+[ -x "$desktop/node_modules/.bin/electron" ] || (cd "$desktop" && npm ci --no-fund --no-audit)
+build_started=$(date +%s)
+(cd "$desktop" && CFFIXED_USER_HOME="$HOME" CSC_IDENTITY_AUTO_DISCOVERY=false npm run dmg --silent)
+build_seconds=$(( $(date +%s) - build_started ))
+built="$(ls -d "$desktop"/dist/mac*/Haven.app | head -1)"
+dmg="$(ls "$desktop"/dist/*.dmg | head -1)"
+[ -d "$built" ] && [ -f "$dmg" ] || fail "앱 묶음이나 DMG가 없다"
+
+say "DMG 검사 (마운트하지 않는다)"
+hdiutil verify "$dmg" 2>&1 | tail -1
+hdiutil imageinfo "$dmg" | grep -E "^Format( Description)?:|^[[:space:]]+(Total Bytes|Compressed Ratio):" || true
+echo "DMG: $(basename "$dmg") $(du -h "$dmg" | cut -f1), sha256 $(shasum -a 256 "$dmg" | cut -c1-16)…"
+codesign -dv "$built" 2>&1 | grep -E "Signature|TeamIdentifier|Identifier=" || true
+resources="$built/Contents/Resources/haven"
+ls "$resources" "$resources/scripts"
+[ "$(ls "$resources/plugin/skills" | wc -l | tr -d ' ')" = 11 ] || fail "묶음의 기본 스킬이 11개가 아니다"
+[ -f "$resources/plugin/samples/project/sample.json" ] && [ -d "$resources/plugin/profiles" ] || fail "묶음에 샘플 자료나 프로필이 없다"
+[ ! -e "$resources/plugin/tests" ] || fail "묶음에 테스트가 들어갔다"
+
+say "앱을 격리 HOME의 Applications 로 복사 (DMG에서 끌어다 놓는 것의 대역)"
+mkdir -p "$HOME/Applications"
+cp -R "$built" "$HOME/Applications/Haven.app"
+app="$HOME/Applications/Haven.app"
+
+model_key="haven-e2e-$(date +%s)"   # 진짜 키가 아니다. 가짜 공급자는 이 값이 없는 요청을 401 로 거부한다
+python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$out/model.port" --log "$out/model.log" --key "$model_key" &
+fake_pid=$!
+wait_for 10 "가짜 모델 공급자" test -s "$out/model.port"
+model_url="http://127.0.0.1:$(cat "$out/model.port")/v1"
+
+say "처음 실행: 준비 화면 → Hermes 설치·기동 → 모델 연결 → 샘플 프로젝트 화면"
+HAVEN_DESKTOP_E2E_MODEL_URL="$model_url" HAVEN_DESKTOP_E2E_MODEL_NAME=haven-fake HAVEN_MODEL_API_KEY="$model_key" \
+    HAVEN_DESKTOP_E2E_AUTOSTART=on launch first "$app/Contents/MacOS/Haven"
+expect first installed true
+python3 - "$out/first/result.json" "$HOME" <<'PY' || fail "처음 실행의 결과가 기대와 다르다"
+import json, sys
+result, home = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2]
+assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "working", "model", "working"], result["setup_phases"]
+assert result["hermes_home"] == home + "/.haven/runtime"
+page = result["page"]
+assert page["project"] == "샘플 · 담소 티 봄 정기배송", page["project"]
+assert "미디어 플랜" in page["text"] and "승인" in page["text"], page["text"][:400]
+assert result["autostart"] == {"file": home + "/Library/LaunchAgents/com.haven.desktop.login.plist", "enabled": True}
+print(f"앱 시작부터 샘플 프로젝트 화면까지: {result['elapsed_ms'] / 1000:.0f}초")
+PY
+[ "$(wc -c <"$out/first/setup.png")" -gt 2000 ] || fail "준비 화면 캡처가 비었다"
+mkdir -p "$captures"
+cp "$out/first/page.png" "$captures/path-a-sample.png"
+cp "$out/first/setup.png" "$captures/path-a-setup.png"
+
+say "설치 결과: 고정 커밋, 잠금, 복사한 플러그인, 스킬 11개, 모델 연결, 샘플의 내 차례·완료"
+hermes --version | head -1
+[ "$(git -C "$HERMES_INSTALL_DIR" rev-parse HEAD)" = "$HERMES_PIN_COMMIT" ] || fail "앱이 깐 Hermes가 고정 커밋이 아니다"
+[ "$(cat "$HERMES_HOME/.managed")" = haven ] || fail "런타임이 잠기지 않았다"
+[ "$(readlink "$HERMES_HOME/plugins/haven-marketing")" = "$HAVEN_HOME/plugin" ] || fail "플러그인이 ~/.haven/plugin 을 가리키지 않는다"
+[ -z "$(find "$app/Contents/Resources/haven" -name __pycache__)" ] || fail "앱 묶음 안에 __pycache__ 가 생겼다"
+skills="$(hermes -p haven-cmo skills list 2>&1 | grep -c 'haven-' || true)"
+[ "$skills" = 11 ] || fail "CMO 프로필에 보이는 Haven 스킬이 11개가 아니다: $skills"
+echo "CMO 프로필의 Haven 스킬: ${skills}줄"
+hermes haven model --status
+hermes haven model --status | grep -q "\"base_url\": \"$model_url\", \"model\": \"haven-fake\", \"has_key\": true" || fail "모델 연결이 적히지 않았다"
+for config in "$HERMES_HOME/config.yaml" "$HERMES_HOME"/profiles/haven-*/config.yaml; do
+    [ "$(stat -f %Lp "$config")" = 600 ] || fail "키가 든 설정 파일을 남이 읽을 수 있다: $config ($(stat -f %Lp "$config"))"
+done
+echo "키가 든 설정 파일 5개: 권한 600"
+require_gateway
+
+say "연결한 모델로 한 턴: Hermes가 저장한 키를 실어 보낸다(가짜 공급자는 키가 틀리면 401)"
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo 'HAVEN_SAY 연결을 확인했습니다.' | python3 -c '
+import json, sys
+turn = json.load(sys.stdin)
+assert "연결을 확인했습니다." in turn["text"], turn
+print("CMO의 답:", turn["text"].strip()[:60])' || fail "연결한 모델로 한 턴이 돌지 않았다"
+python3 - "$out/model.log" <<'PY' || fail "Hermes가 저장한 키로 모델을 부르지 않았다"
+import json, sys
+entries = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+turns = [entry for entry in entries if "HAVEN_SAY" in json.dumps(entry["request"].get("messages", []), ensure_ascii=False)]
+assert turns and all(entry["key_ok"] for entry in entries), [(entry["key_ok"], entry["decision"]) for entry in entries][:5]
+print(f"가짜 공급자가 받은 요청 {len(entries)}건(시험 호출 1건 + 에이전트 턴 {len(turns)}건): 전부 저장한 키를 실어 보냈다")
+PY
+[ "$(api GET /projects | pick projects.0.slug)" = sample ] || fail "샘플 프로젝트가 없다"
+api GET "/inbox?project=sample" | python3 -c '
+import json, sys
+body = json.load(sys.stdin)["body"]
+mine = [(item["tag"], item.get("type")) for item in body["items"]]
+unread = sorted(item["type"] for item in body["unread"])
+assert mine == [("approval", "media_plan")] and unread == ["content_plan", "research"], (mine, unread)
+print("내 차례:", mine, "· 완료·안 읽음:", unread)' || fail "샘플의 홈이 flow.md §1 의 끝 상태가 아니다"
+
+say "로그인 자동 시작: 격리 HOME의 파일로만 (launchctl 로 등록하지 않는다)"
+agent="$HOME/Library/LaunchAgents/com.haven.desktop.login.plist"
+plutil -lint "$agent"
+grep -q "<string>$app</string>" "$agent" || fail "자동 시작 파일이 이 앱을 가리키지 않는다"
+[ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
+
+say "다시 실행: 묻지 않고 연결만 한다. 자동 시작을 끄면 파일이 없어진다"
+HAVEN_DESKTOP_E2E_AUTOSTART=off launch second "$app/Contents/MacOS/Haven"
+expect second attached true
+grep -q '"setup_phases": \[\s*"working"\s*\]' <(tr -d '\n' <"$out/second/result.json") || fail "다시 실행인데 무언가를 물었다"
+[ ! -e "$agent" ] || fail "자동 시작을 껐는데 파일이 남았다"
+
+say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
+HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"
+[ -f "$agent" ] || fail "자동 시작 파일이 없다"
+HAVEN_ALLOW_REAL_HOME=1 bash "$app/Contents/Resources/haven/scripts/haven-uninstall.sh"
+[ ! -e "$agent" ] && [ ! -e "$HAVEN_HOME/state.json" ] || fail "제거 뒤에 자동 시작 파일이나 설치 기록이 남았다"
+[ -z "$(ls -d "$HERMES_HOME"/profiles/haven-* 2>/dev/null)" ] || fail "제거 뒤에 Haven 프로필이 남았다"
+[ -f "$HAVEN_HOME/workspaces/sample/project.json" ] || fail "제거가 워크스페이스를 지웠다"
+[ ! -S "$HERMES_HOME/gateway.sock" ] || fail "제거 뒤에 게이트웨이가 떠 있다"
+
+check_real_account "끝"
+echo "실제 계정 검사 대상($(echo "$real_before" | wc -l | tr -d ' ')개 경로): 실행 전후 같음"
+[ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
+cleanup
+trap - EXIT
+echo
+echo "e2e-path-a: 통과 (앱 묶기 ${build_seconds}초, 설치부터 샘플 화면까지는 위의 줄)"

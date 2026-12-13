@@ -9,6 +9,9 @@
 #   3. `config` 단계 뒤에 cli.expose_on_path=false 를 넣어 ~/.local/bin 런처를 만들지 않게 한다.
 #   4. 설치된 커밋이 고정 값과 같은지 확인한다.
 #
+# HAVEN_USER_HERMES=1 이면 사용자의 Hermes(Path B) 대역을 만든다: $HOME/.hermes 에 깔고 3번을 하지 않는다
+# (사용자의 Hermes에는 Haven이 손댄 설정이 없어야 한다). 로그인 서비스는 이때도 등록하지 않는다.
+#
 # `.managed` 표식은 여기서 쓰지 않는다. 표식이 있으면 Hermes의 설정 쓰기가 전부 막히므로
 # Haven 설정(hermes haven setup)을 끝낸 뒤 scripts/hermes-lock.sh 가 쓴다.
 set -euo pipefail
@@ -23,8 +26,11 @@ if [ -x "$HERMES_BIN" ] && grep -q "\"pinnedCommit\": \"$HERMES_PIN_COMMIT\"" "$
     exit 0
 fi
 
-mkdir -p "$HAVEN_HOME" "$HERMES_HOME"
-installer="$HAVEN_HOME/hermes-install-$HERMES_PIN_COMMIT.sh"
+mkdir -p "$HERMES_HOME"
+installer_dir="$HAVEN_HOME"
+[ "${HAVEN_USER_HERMES:-}" != 1 ] || installer_dir="$HOME"   # 사용자의 Hermes만 있는 HOME에는 ~/.haven 을 만들지 않는다
+mkdir -p "$installer_dir"
+installer="$installer_dir/hermes-install-$HERMES_PIN_COMMIT.sh"
 raw_base="${HERMES_PIN_REPO%.git}"
 raw_base="https://raw.githubusercontent.com/${raw_base#https://github.com/}"
 curl -fsSL -o "$installer" "$raw_base/$HERMES_PIN_COMMIT/scripts/install.sh"
@@ -43,7 +49,9 @@ for stage in prerequisites repository venv python-deps config; do
 done
 
 config="$HERMES_HOME/config.yaml"
-if ! grep -q '^cli:' "$config"; then
+if [ "${HAVEN_USER_HERMES:-}" = 1 ]; then
+    :
+elif ! grep -q '^cli:' "$config"; then
     printf '\n# Haven: 런처를 ~/.local/bin 에 내놓지 않는다(기존 Hermes와 겹치지 않게).\ncli:\n  expose_on_path: false\n' >> "$config"
 elif ! grep -A3 '^cli:' "$config" | grep -q '^  expose_on_path: false'; then
     # 지난번 실행이 넣은 값이 그대로면(끊긴 설치를 다시 돌리는 경우) 그냥 지나간다.

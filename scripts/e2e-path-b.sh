@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Path B 인수 검증(AC1, 서명 제외): Hermes만 있는 격리 HOME에서 사용자가 하는 순서 그대로
+#   hermes plugins install → hermes haven setup → Hermes 화면에서 승인 카드 1건 → Haven 앱은 연결만(Attach)
+#   → hermes haven uninstall → hermes plugins remove
+# 을 돌리고, 끝난 뒤 그 HOME의 Hermes 설정 파일이 설치 전과 바이트까지 같은지 본다.
+#
+#   HOME=$(scripts/new-home.sh) scripts/e2e-path-b.sh      # Hermes 설치부터(수 분)
+#   HOME=/private/tmp/hv-xxxx   scripts/e2e-path-b.sh      # ~/.hermes 가 있는 HOME을 다시 씀
+#
+# - Hermes는 사용자의 기본 자리(~/.hermes)에 공식 설치 스크립트로 깐다(HAVEN_USER_HERMES=1). Haven 전용 런타임(~/.haven/runtime)은 생기면 안 된다.
+# - 설치하는 플러그인은 scripts/build-plugin.sh 가 만든 배포 묶음이다(앱에 드는 것과 같다). Hermes의 설치는 Git 저장소를 받으므로
+#   그 묶음을 격리 HOME 안의 저장소로 만들어 file:// 로 준다. 공개 저장소에서 받는 것과 다른 점은 주소뿐이다.
+# - Hermes 화면은 `hermes dashboard` 를 실제 Chromium(Playwright)으로 연다. 바깥 샌드박스의 까닭은 scripts/e2e-desktop.sh 머리말에 있다.
+# - 새 macOS 사용자 계정 대신 격리 HOME을 쓴다. 사용자가 오래 써 온 Hermes(대화 기록, 다른 플러그인, 손댄 설정)와의 충돌은 보지 못한다.
+set -euo pipefail
+export HAVEN_USER_HERMES=1
+. "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+desktop="$HAVEN_REPO_ROOT/desktop"
+out="$HOME/e2e-path-b"
+captures="$HAVEN_REPO_ROOT/docs/captures/m5"
+source_repo="$HOME/haven-plugin"
+dashboard_pid=""
+cleanup() {
+    if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+say "사용자의 Hermes (없으면 공식 설치 스크립트로 ~/.hermes 에 깐다)"
+"$E2E_SCRIPTS/hermes-install.sh"
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+hermes --version | head -1
+[ -f "$HERMES_HOME/config.yaml" ] || fail "사용자의 Hermes 설정 파일이 없다"
+[ ! -e "$HAVEN_HOME" ] && [ ! -e "$HERMES_HOME/plugins/haven-marketing" ] || fail "이미 Haven이 있는 HOME이다. 새 HOME에서 돈다"
+# 쓰던 Hermes의 대역: 게이트웨이를 한 번 띄웠다 내린다. Hermes는 첫 기동 때 자기 기본값(gateway.multiplex_profiles)을
+# 설정 파일에 적는다. 한 번도 띄운 적 없는 설치로 재면 그 줄이 Haven 설치 뒤의 차이로 잡힌다(실제로 그랬다).
+"$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+. "$E2E_SCRIPTS/e2e-desktop-lib.sh"
+real_before="$(real_account_state)"
+launchd_before="$(launchctl list | grep -i -E "hermes|haven" || true)"
+
+# 설정 파일: 사용자가 손대거나 Hermes가 설정으로 읽는 것. 로그·캐시·대화·실행 중 상태 파일은 설정이 아니다.
+# cron/ticker_* 는 뺀다: 게이트웨이가 돌 때마다 Hermes가 고쳐 쓰는 시각 파일이다(예약 작업 정의는 그대로 비교한다).
+settings() {
+    local item
+    (cd "$HERMES_HOME" && for item in config.yaml .env SOUL.md auth.json profiles plugins skills cron hooks memories; do
+        if [ -e "$item" ]; then find "$item" -type f -not -name '*.pyc' -not -path '*/__pycache__/*' -not -path 'cron/ticker_*'; fi
+    done | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256)
+}
+say "설치 전 설정 파일을 적어 둔다"
+mkdir -p "$out/before"
+cp "$HERMES_HOME/config.yaml" "$HERMES_HOME/.env" "$out/before/"
+settings >"$out/settings-before.txt"
+echo "설정 파일 $(wc -l <"$out/settings-before.txt" | tr -d ' ')개"
+
+say "hermes plugins install (배포 묶음을 Git 저장소로) → hermes haven setup"
+"$E2E_SCRIPTS/build-plugin.sh" "$source_repo"
+git -C "$source_repo" init -q
+git -C "$source_repo" add -A
+git -C "$source_repo" -c user.name=haven -c user.email=haven@example.invalid commit -q -m "haven-marketing"
+hermes plugins install "file://$source_repo" --enable --yes-deps 2>&1 | tail -4
+[ -d "$HERMES_HOME/plugins/haven-marketing/skills" ] || fail "설치된 플러그인에 스킬 팩이 없다"
+hermes haven setup
+hermes haven doctor
+[ ! -e "$HAVEN_HOME/runtime" ] || fail "Path B인데 Haven 전용 런타임이 생겼다"
+skills="$(hermes -p haven-cmo skills list 2>&1 | grep -c 'haven-' || true)"
+[ "$skills" = 11 ] || fail "CMO 프로필에 보이는 Haven 스킬이 11개가 아니다: $skills"
+echo "CMO 프로필의 Haven 스킬: ${skills}줄"
+if HAVEN_MODEL_API_KEY=not-a-real-key hermes haven model --base-url http://127.0.0.1:9/v1 --model m --no-check 2>"$out/model-refused.txt"; then
+    fail "사용자의 Hermes에 Haven이 모델 설정을 썼다"
+fi
+cat "$out/model-refused.txt"
+
+say "사용자의 Hermes 게이트웨이와 대시보드"
+"$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+require_gateway
+port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+"$HERMES_BIN" dashboard --no-open --skip-build --host 127.0.0.1 --port "$port" >"$out/dashboard.log" 2>&1 &
+dashboard_pid=$!
+wait_for 60 "Hermes 대시보드" curl --fail --silent "http://127.0.0.1:$port/"
+
+say "Hermes 화면에서 승인 카드 1건 (샘플 프로젝트의 미디어 플랜)"
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
+(
+    cd "$HAVEN_REPO_ROOT/ui"
+    [ -x node_modules/.bin/playwright ] || npm ci --no-fund --no-audit
+    node_modules/.bin/playwright install chromium --only-shell >/dev/null
+    TMPDIR="$out" CFFIXED_USER_HOME="$HOME" /usr/bin/sandbox-exec -f "$guard" node test/path-b-approve.mjs "$port" "$out/captures" "$HERMES_BIN"
+)
+kill "$dashboard_pid" 2>/dev/null || true
+wait "$dashboard_pid" 2>/dev/null || true
+dashboard_pid=""
+
+say "Haven 앱: 이 계정의 Hermes를 찾아 '기존 Hermes에 연결'로 붙는다(설치·기동하지 않는다)"
+[ -x "$desktop/node_modules/.bin/electron" ] || (cd "$desktop" && npm ci --no-fund --no-audit)
+HAVEN_DESKTOP_E2E_CHOICE=attach launch attach "$desktop/node_modules/.bin/electron" "$desktop"
+expect attach attached false
+python3 - "$out/attach/result.json" "$HERMES_HOME" <<'PY' || fail "연결 결과가 기대와 다르다"
+import json, sys
+result = json.load(open(sys.argv[1], encoding="utf-8"))
+assert result["choice"] == "attach" and result["setup_phases"] == ["choose", "working"], result
+assert result["hermes_home"] == sys.argv[2], result["hermes_home"]
+assert result["page"]["project"] == "샘플 · 담소 티 봄 정기배송", result["page"]
+PY
+launch again "$desktop/node_modules/.bin/electron" "$desktop"
+expect again attached false
+grep -q '"choice": "attach"' "$out/again/result.json" || fail "연결 방식을 기억하지 않았다"
+[ ! -e "$HAVEN_HOME/runtime" ] || fail "앱이 Haven 전용 런타임을 만들었다"
+mkdir -p "$captures"
+cp "$out/attach/page.png" "$captures/path-b-attach.png"
+cp "$out/captures/path-b-hermes-before.png" "$out/captures/path-b-hermes-approved.png" "$captures/"
+
+say "제거: hermes haven uninstall → hermes plugins remove"
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+hermes haven uninstall
+settings >"$out/settings-after-uninstall.txt"
+if cmp -s "$out/before/config.yaml" "$HERMES_HOME/config.yaml"; then
+    echo "hermes haven uninstall 뒤: config.yaml 이 설치 전과 같다"
+else
+    echo "hermes haven uninstall 뒤: config.yaml 이 아직 다르다(플러그인 켬 표시가 남아 있다):"
+    diff "$out/before/config.yaml" "$HERMES_HOME/config.yaml" || true
+fi
+hermes plugins remove haven-marketing 2>&1 | tail -2
+settings >"$out/settings-after.txt"
+
+say "파일 비교: Hermes 설정 파일이 설치 전과 같은가"
+cmp "$out/before/config.yaml" "$HERMES_HOME/config.yaml" || fail "config.yaml 이 설치 전과 다르다"
+cmp "$out/before/.env" "$HERMES_HOME/.env" || fail ".env 가 설치 전과 다르다"
+diff "$out/settings-before.txt" "$out/settings-after.txt" || fail "설정 파일 목록이나 내용이 설치 전과 다르다"
+echo "cmp: 설정 파일 $(wc -l <"$out/settings-after.txt" | tr -d ' ')개가 설치 전과 같다 (config.yaml $(shasum -a 256 "$HERMES_HOME/config.yaml" | cut -c1-16)…)"
+[ ! -e "$HERMES_HOME/plugins/haven-marketing" ] && [ -z "$(ls -d "$HERMES_HOME"/profiles/haven-* 2>/dev/null)" ] || fail "플러그인이나 프로필이 남았다"
+echo "남는 것(Haven 데이터, 사용자가 지운다): $(ls "$HAVEN_HOME" | tr '\n' ' ')"
+
+check_real_account "끝"
+echo "실제 계정 검사 대상($(echo "$real_before" | wc -l | tr -d ' ')개 경로): 실행 전후 같음"
+[ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
+cleanup
+trap - EXIT
+echo
+echo "e2e-path-b: 통과"
