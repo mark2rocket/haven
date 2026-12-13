@@ -10,9 +10,11 @@ from . import find, upstream
 
 
 def _load(context):
+    contract_versions = context.contracts.versions()
     if "source_ids" in context.args:
-        return {"items": [{"source_id": digest, "template_id": None} for digest in context.args["source_ids"]]}
-    if not context.contracts.versions()["brand_kit"]["project"]:
+        return {"contract_versions": contract_versions,
+                "items": [{"source_id": digest, "template_id": None} for digest in context.args["source_ids"]]}
+    if not contract_versions["brand_kit"]["project"]:
         raise StepFailed("프로젝트 브랜드 키트를 먼저 저장한다")
     item = upstream.pick(context, "creative_brief", "creative_brief_id", approved=False)
     if item["stale"]:
@@ -26,7 +28,7 @@ def _load(context):
     basis = {v["artifact_id"] + "#": v["content_hash"] for v in parents}
     data = versions.read_data(context.workspace, brief["copy_id"], copy["version"])
     return {"creative_brief_id": item["artifact_id"], "brief": brief, "copy": data, "basis": basis,
-            "versions": {v["artifact_id"]: v["version"] for v in parents},
+            "contract_versions": contract_versions, "versions": {v["artifact_id"]: v["version"] for v in parents},
             "items": [{"source_id": context.args["source_id"], "template_id": t} for t in brief["template_ids"]]}
 
 
@@ -58,7 +60,10 @@ def _save(context):
     saved = []
     with context.workspace.write(context.ctx) as tx:
         context = context.in_tx(tx)
-        if loaded != _sources(context):
+        current = _sources(context)
+        if current["contract_versions"] != loaded.get("contract_versions"):
+            raise StepFailed("소재 선택 후 계약이 바뀌었다. 처음부터 다시 실행한다")
+        if loaded != current:
             raise StepFailed("소재 브리프가 바뀌었다")
         if brief:
             # 글꼴·배치 검사에 앞서 작성 후 바뀐 금지어와 증거부터 확인한다.
@@ -87,6 +92,9 @@ def _save(context):
                                          artifact_id=old["artifact_id"] if old else None, _tx=tx)
             machine.move_version(tx, result["artifact_id"], result["version"], "checks_passed")
             saved.append({"artifact_id": result["artifact_id"], "version": result["version"]})
+        # 전역 계약은 프로젝트 잠금과 별도로 바뀔 수 있다. 합성 중 달라졌으면 묶음 전체를 되돌린다.
+        if context.contracts.versions() != loaded["contract_versions"]:
+            raise StepFailed("소재 합성 중 계약이 바뀌었다. 처음부터 다시 실행한다")
     return {"items": saved}
 
 

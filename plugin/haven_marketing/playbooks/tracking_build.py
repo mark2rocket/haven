@@ -55,11 +55,11 @@ def _load(context: StepContext) -> dict:
             "period": data.get("period"), "goal": data.get("goal"), "basis": basis}
 
 
-def _linked(context):
+def _linked(context, contracts=None):
     """M1의 독립 추적 표와, 승인된 소재를 연결하는 표를 구분한다."""
     assets = [v for v in versions.list_versions(context.workspace) if v["type"] == "asset"]
     active = {v["artifact_id"]: v for v in assets if v["effective"] and not v["archived"] and not v["stale"]}
-    naming = context.contracts.get("naming_rules")
+    naming = (contracts or context.contracts).get("naming_rules")
     items, deps, sources = [], {}, {}
     for item in context.args["items"]:
         tokens = dict(item["tokens"])
@@ -89,12 +89,14 @@ def _linked(context):
 def _compose(context: StepContext) -> dict:
     """줄마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM 을 만든다.
     utm_campaign 은 캠페인 단계 줄의 이름, utm_content 는 소재 단계 줄의 이름이 기본값이다."""
-    linked = _linked(context)
+    contracts = context.contracts
+    contract_versions = contracts.versions()
+    linked = _linked(context, contracts)
     items = linked["items"]
     composed = calc.run("naming.compose", {"items": [
         {"level": item["level"], "tokens": item["tokens"], **({"creative_code": item["creative_code"]} if item.get("creative_code") else {})}
         for item in items
-    ]}, context.contracts)
+    ]}, contracts)
     if composed["violations"]:
         raise StepFailed("이름을 조합할 수 없는 줄이 있다", composed["violations"])
     utm_items = []
@@ -110,9 +112,9 @@ def _compose(context: StepContext) -> dict:
         if not utm_item["utm_source"] or not utm_item["utm_medium"]:
             raise StepFailed(f"랜딩 주소가 있는 줄에는 utm_source 와 utm_medium 이 있어야 한다: {row['name']}")
         utm_items.append({key: value for key, value in utm_item.items() if value is not None})
-    built = calc.run("utm.build", {"items": utm_items}, context.contracts)
-    return {"assets": linked["assets"], "sources": linked["sources"], "naming_rows": composed["rows"],
-            "utm_rows": built["rows"], "utm_violations": built["violations"]}
+    built = calc.run("utm.build", {"items": utm_items}, contracts)
+    return {"contract_versions": contract_versions, "assets": linked["assets"], "sources": linked["sources"],
+            "naming_rows": composed["rows"], "utm_rows": built["rows"], "utm_violations": built["violations"]}
 
 
 def _lint(context: StepContext) -> dict:
@@ -141,6 +143,7 @@ def _existing(workspace: Workspace, artifact_type: str, brief_id: str) -> dict |
 
 def _save(context: StepContext) -> dict:
     loaded, composed = context.outputs["load"], context.outputs["compose"]
+    used = composed.get("contract_versions")
     common = {"schema_version": SCHEMA_VERSION, "playbook_version": f"tracking.build@{_playbook_version()}",
               "brief_id": loaded["brief_id"]}
     tables = {"naming_table": ("네이밍 표", composed["naming_rows"]), "utm_table": ("UTM 표", composed["utm_rows"])}
@@ -155,6 +158,8 @@ def _save(context: StepContext) -> dict:
 
         def recheck(tx):
             locked = context.in_tx(tx)
+            if locked.contracts.versions() != used:
+                raise StepFailed("조합에 사용한 계약이 바뀌었다. 처음부터 다시 실행한다")
             brief = _load(locked)
             if brief["brief_id"] != loaded["brief_id"] or (brief["basis"] == loaded["basis"] and brief != loaded):
                 raise StepFailed("승인된 브리프가 바뀌었다")
@@ -165,7 +170,7 @@ def _save(context: StepContext) -> dict:
             if _existing(locked.workspace, artifact_type, loaded["brief_id"]) != existing:
                 raise StepFailed(f"{label}가 바뀌었다. 다시 읽고 실행한다")
 
-        if existing and existing["rows"] == rows and existing["contract_versions"] == context.contracts.versions() \
+        if existing and existing["rows"] == rows and existing["contract_versions"] == used \
                 and existing["deps_hash_map"] == basis and not existing["stale"] and existing["status"] in ("in_review", "approved"):
             # 내용도 근거도 그대로다: 같은 버전을 다시 만들지 않는다(승인된 표는 승인된 채로 남는다).
             with context.workspace.write(context.ctx) as tx:

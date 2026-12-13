@@ -1,6 +1,6 @@
 """M3 공용 저장·승인 경계에 프로듀서 실행을 연결한 회귀 검사."""
 import pytest
-from conftest import approved_brief, brief_data
+from conftest import approved_brief, before_save_write, brief_data
 from planning import approved_strategy
 from test_assets import import_batch, upload
 from test_content import FIXTURES, PRODUCER, produce
@@ -8,7 +8,7 @@ from test_content import FIXTURES, PRODUCER, produce
 from haven_marketing.approvals import cards
 from haven_marketing.runner import controls, engine
 from haven_marketing.state import images, versions
-from haven_marketing.state.workspace import Ctx, Workspace
+from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
 
@@ -154,20 +154,77 @@ def test_composition_rechecks_implicit_brief_in_write(acme, api, monkeypatch):
     produce(acme, "copy.write")
     produce(acme, "creative.brief")
     api.put("/contracts/brand_kit", {"content": {}}, project="acme")
-    write = Workspace.write
-
-    def add_brief_before_batch(workspace, ctx, **options):
-        for run in engine.list_runs("acme", active_only=True):
-            if run["id"] == ctx.run_id and run["current_step"] == "save":
-                steps = engine.get("acme", ctx.run_id)["steps"]
-                if any(s["step_key"] == "save" and s["status"] == "running" for s in steps):
-                    monkeypatch.setattr(Workspace, "write", write)
-                    produce(acme, "creative.brief")
-        return write(workspace, ctx, **options)
-
-    monkeypatch.setattr(Workspace, "write", add_brief_before_batch)
+    before_save_write(monkeypatch, lambda: produce(acme, "creative.brief"))
     reply = engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
     items = versions.list_versions(acme)
     assert len([v for v in items if v["type"] == "creative_brief" and v["effective"]]) == 2
     assert reply["reason"]["kind"] == "check_failed"
     assert not any(v["type"] == "asset" for v in items)
+
+
+@pytest.mark.parametrize("book", ["content.plan", "copy.write", "creative.brief"])
+def test_contract_change_while_writing_requires_fresh_inputs(acme, api, book):
+    approved_strategy(acme)
+    if book != "content.plan":
+        produce(acme, "content.plan")
+    if book == "creative.brief":
+        produce(acme, "copy.write")
+    run = engine.start(book, "acme", {}, PRODUCER)
+    api.put("/contracts/brand_kit", {"content": {}}, project="acme")
+    while run["status"] == "running" and not run.get("feedback"):
+        run = engine.submit("acme", run["run_id"], FIXTURES[book + "/" + run["step"]], PRODUCER)
+    assert not any(v["run_id"] == run["run_id"] for v in versions.list_versions(acme))
+    assert "계약" in (run.get("feedback") or run["reason"])["message"]
+    saved = versions.read_data(acme, produce(acme, book))
+    assert saved["contract_versions"]["brand_kit"]["project"] == 1
+
+
+@pytest.mark.parametrize("book", ["asset.compose", "asset.import"])
+def test_contract_change_before_image_batch_requires_fresh_inputs(acme, api, monkeypatch, book):
+    if book == "asset.compose":
+        approved_strategy(acme)
+        produce(acme, "content.plan")
+        produce(acme, "copy.write")
+        produce(acme, "creative.brief")
+        api.put("/contracts/brand_kit", {"content": {}}, project="acme")
+    args = {"source_id": upload(api)} if book == "asset.compose" else {"source_ids": [upload(api)]}
+    before_save_write(monkeypatch, lambda: api.put("/contracts/naming_rules", {"content": {"separator": "-"}}, project="acme"))
+    result = engine.start(book, "acme", args, PRODUCER)
+    assert result["reason"]["kind"] == "check_failed" and "계약" in result["reason"]["message"]
+    assert not any(v["type"] == "asset" for v in versions.list_versions(acme))
+    fresh = engine.start(book, "acme", args, PRODUCER)
+    for key in fresh["reason"]["artifact_ids"]:
+        assert versions.read_data(acme, key, 1)["contract_versions"]["naming_rules"]["project"] == 1
+
+
+def test_global_contract_change_during_asset_batch_rolls_back_every_item(acme, api, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from haven_marketing.contracts import changes, store
+
+    # 전역 파일이 먼저 바뀌고 그 뒤 프로젝트 잠금을 기다리는 순간을 만든다.
+    written = Event()
+    write = changes._write
+    save = versions.save_draft
+    naming = store.default("naming_rules")
+    updates = []
+
+    def notify(*args, **kwargs):
+        write(*args, **kwargs)
+        written.set()
+
+    def change_after_first_item(*args, **kwargs):
+        saved = save(*args, **kwargs)
+        if not updates:
+            updates.append(pool.submit(changes.put, "naming_rules", {**naming, "separator": "-"}, USER))
+            assert written.wait(10)
+        return saved
+
+    monkeypatch.setattr(changes, "_write", notify)
+    monkeypatch.setattr(versions, "save_draft", change_after_first_item)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = import_batch(api)
+    assert updates[0].result()["version"] == naming["version"] + 1
+    assert result["reason"]["kind"] == "check_failed" and "계약" in result["reason"]["message"]
+    assert not versions.list_versions(acme) and not cards.open_cards(acme)

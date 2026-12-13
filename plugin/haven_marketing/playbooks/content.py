@@ -10,7 +10,7 @@ from . import FIXED, find, upstream
 
 
 def _load(context, *parents):
-    result = {"basis": {}, "versions": {}}
+    result = {"basis": {}, "versions": {}, "contract_versions": context.contracts.versions()}
     if target := context.args.get("artifact_id"):
         latest = versions.list_versions(context.workspace, target)[-1]
         if latest["archived"]:
@@ -35,7 +35,7 @@ def _inputs(context):
 
 def _metadata(context, name):
     return {"schema_version": 1, "playbook_version": name + "@" + find(name).version,
-            "contract_versions": context.contracts.versions()}
+            "contract_versions": context.outputs["load"].get("contract_versions", {})}
 
 
 def _save(context, kind, data, load, view):
@@ -43,6 +43,8 @@ def _save(context, kind, data, load, view):
 
     def recheck(tx):
         current = load(context.in_tx(tx))
+        if current["contract_versions"] != loaded.get("contract_versions"):
+            raise StepFailed("작성에 사용한 계약이 바뀌었다. 처음부터 다시 실행한다")
         # 수정 대상의 다음 번호는 초안을 저장하면 바뀐다. 번호 경합은 save_draft 가 검사한다.
         current.pop("expected_version", None)
         if current != {k: v for k, v in loaded.items() if k != "expected_version"}:
