@@ -94,7 +94,9 @@ function createWindow(connection) {
     requirePage(event)
     const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body })
     if (response.status < 200 || response.status >= 300) {
-      throw new Error(response.json?.error || `Haven API 응답 ${response.status}`)
+      // IPC에서 예외의 추가 필드는 사라져 상태와 검증 내용을 데이터로 전달한다.
+      const { error, violations, problems } = response.json || {}
+      return { havenFailure: { status: response.status, error, violations, problems } }
     }
     return file ? Buffer.from(response.body, 'utf8') : response.json
   })

@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef } from 'react'
 import type { Evidence, Source } from './Research'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Enums } from './enums'
-import { connectorStates } from './model'
+import { connectorStates, names } from './model'
 import { excerpt } from './quote'
 
 const browsers = { aside: 'Aside 브라우저', ego: 'ego 브라우저', builtin: '내장 브라우저' }
@@ -25,13 +25,26 @@ function fallbackReason(reason: string) {
 
 interface Snapshot extends Evidence {
   captured_at: string
-  via: Enums['evidence_via']
+  source_type: Enums['evidence_source_type']
+  via: Enums['evidence_via'] | null
   sensitive: boolean
   intact: boolean
   text: string | null
-  meta: { final_url?: string; fallback?: string; error?: string }
+  meta: {
+    final_url?: string; fallback?: string; error?: string
+    import?: {file_name: string; rows: number; currency: string}
+    calc?: {calculator_id: string; calculator_version:string; channel:string; input_evidence_id:string}
+  }
   cited_by: { quote: string }[]
 }
+function InputFile({id}: {id:string}) {
+  const source = useResource<Snapshot>('/evidence/' + encodeURIComponent(id))
+  if (!source.data) return <Wait resource={source} />
+  const file = source.data.meta.import
+  return !source.data.intact || !file ? <p role="alert">입력 파일을 확인할 수 없습니다.</p> :
+    <p>입력 파일 · {file.file_name} · {file.rows}줄 · {file.currency}</p>
+}
+
 function external(value: string) {
   try {
     const url = new URL(value)
@@ -79,7 +92,7 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
     ref.current?.focus()
   }, [source])
   const path = '/evidence/' + encodeURIComponent(source.id)
-  const result = useResource<Snapshot>(path),
+  const result = useResource<Snapshot>(source.calculation ? null : path),
     e = result.data
   const link = e && external(e.meta.final_url || e.source_uri)
   return (
@@ -98,14 +111,32 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
           </h2>
           <button onClick={close}>증거 닫기</button>
         </div>
-        {!e ? (
+        {source.calculation || (!e ? (
           <Wait resource={result} />
         ) : (
           <>
+            {e.source_type === 'local_file' || e.source_type === 'calc' ? (
+              <>
+                <p className="hv-meta">{new Date(e.captured_at).toLocaleString('ko-KR')}</p>
+                {!e.intact ? <p role="alert">⚠ 저장한 뒤 파일이 바뀌어 확인할 수 없습니다.</p> :
+                  <>
+                    <strong>{labels[e.level]}</strong>
+                    {e.meta.import && <>
+                      <h3>가져온 파일 · {e.meta.import.file_name}</h3>
+                      <p>{e.meta.import.rows}줄 · {e.meta.import.currency}</p>
+                    </>}
+                    {e.meta.calc && <>
+                      <h3>계산 기록 · {names[e.meta.calc.calculator_id]} v{e.meta.calc.calculator_version}</h3>
+                      <p>채널 · {e.meta.calc.channel}</p>
+                      <InputFile id={e.meta.calc.input_evidence_id} />
+                    </>}
+                  </>}
+              </>
+            ) : <>
             <h3>{e.title || '제목 없음'}</h3>
             <span>{e.source_uri}</span>
             <p className="hv-meta">
-              {browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
+              {e.via && browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
             </p>
             {e.meta.fallback && <p>대체 브라우저 사용 · {fallbackReason(e.meta.fallback)}</p>}
             {e.sensitive && <strong>민감 자료 · 로그인 세션 사용</strong>}
@@ -142,8 +173,9 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
               )}
             </div>
             {a.feedback}
+            </>}
           </>
-        )}
+        ))}
       </div>
     </aside>
   )

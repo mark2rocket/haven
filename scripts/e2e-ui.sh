@@ -27,6 +27,7 @@ node_modules/.bin/playwright install chromium --only-shell
 
 e2e_prepare
 prepared=1
+[ "$HERMES_HOME/plugins/haven-marketing" -ef "$HAVEN_REPO_ROOT/plugin" ] || fail "다른 작업 트리의 플러그인입니다"
 hermes haven setup --dispatch-interval 3 >/dev/null
 mkdir -p "$scratch/scripts" "$scratch/evals"
 cp "$E2E_SCRIPTS/fake-llm.py" "$scratch/scripts/"
@@ -39,7 +40,7 @@ uv run --quiet --no-project --with "$(grep '^websockets' "$HAVEN_REPO_ROOT/plugi
     --origin http://research.haven-evals.example --log "$scratch/cdp.log" &
 cdp_pid=$!
 wait_for 120 "고정 페이지 공급자" test -s "$scratch/cdp.port"
-for profile in haven-cmo haven-producer haven-researcher; do
+for profile in haven-cmo haven-producer haven-researcher haven-planner; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$scratch/model.port")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null

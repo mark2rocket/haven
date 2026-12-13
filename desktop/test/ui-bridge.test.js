@@ -101,3 +101,12 @@ test('기존 세션은 다시 만들지 않고 그 세션의 완료만 기다리
   await assert.rejects(result, /응답 실패/)
   assert.equal(calls.at(-1), '종료')
 })
+
+test('표 미리보기의 두 계산기만 점이 있는 POST 경로로 허용한다', () => {
+  for (const path of ['/calc/mix.allocate', '/calc/mix.forecast']) {
+    assert.equal(apiPath(path, 'POST'), '/api/plugins/haven-marketing' + path)
+    assert.throws(() => apiPath(path, 'GET'))
+  }
+  for (const path of ['/calc/mix.other', '/calc/mix.allocate/..', '/calc/other.name'])
+    assert.throws(() => apiPath(path, 'POST'))
+})

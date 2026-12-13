@@ -2,10 +2,12 @@ import { useContext, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import { display, fieldLabel, names, versionPath } from './model'
-import type { Approval, Detail, Input, Project, Value } from './model'
+import type { Approval, Detail, Input, Project, Value, Violation, Dict } from './model'
+import { Warnings } from './Validation'
 import { InputCard } from './InputCard'
 
 interface CardDetail {
+  warnings?: Violation[]
   status: Approval['status']
   changes: {
     key: string
@@ -26,6 +28,15 @@ type Open = (id: string, n: number) => void
 function summary(detail: Detail) {
   if (detail.type === 'brief')
     return [display(detail.data.goal), display(detail.data.period), display(detail.data.budget)]
+  if (detail.type === 'strategy')
+    return [(detail.data.positioning as Dict).benefit as string,
+      (detail.data.messages as Dict[]).length + '개 메시지 · 가설 ' + (detail.data.hypotheses as Dict[]).length + '건',
+      '전략 본문의 수치는 계산기로 검증하지 않았습니다.']
+  if (detail.type === 'media_plan') {
+    const total = (detail.data.forecast as Dict).total as Dict
+    return ['총예산 ' + detail.data.total_budget + ' ' + detail.data.currency,
+      '예상 전환 ' + total.conversions + ' · 통합 CPA ' + (total.cpa ?? '—')]
+  }
   const rows = detail.data.rows
   return Array.isArray(rows)
     ? [
@@ -102,6 +113,7 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
           ) : (
             <Wait resource={current} />
           )}
+          <Warnings items={card.data.warnings} compact />
           {drifted && (
             <div className="hv-sheet">
               <h3>바뀐 근거</h3>

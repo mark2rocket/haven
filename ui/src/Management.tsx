@@ -172,12 +172,13 @@ export function Management({ project, ask }: { project: Project; ask: (prompt: s
         <section className="hv-section">
           <h2>기본 스킬</h2>
           {skills.map(([title, description]) => {
+            const fromHome = ['포지셔닝','메시지 매트릭스','미디어믹스','홀드아웃 설계','증분 결과 해석'].includes(title)
             const supported = ['경쟁사 조사', '오디언스 조사', '네이밍·UTM'].includes(title)
             return (
               <details key={title}>
                 <summary>
                   {title}
-                  {!supported && ' · 준비 중'}
+                  {fromHome ? ' · 홈에서 시작' : !supported && ' · 준비 중'}
                 </summary>
                 <div className="hv-between">
                   <p>{description}</p>

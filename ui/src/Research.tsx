@@ -17,7 +17,7 @@ type Report = {
   inferences: { text: string; id: string; fact_ids: string[] }[]
   open_questions: Claim[]
 }
-export type Source = { id: string; quote?: string }
+export type Source = { id: string; quote?: string; calculation?: React.ReactNode }
 export type Evidence = { id: string; level: Enums['evidence_level']; title: string; source_uri: string }
 export const Sources = createContext<{
   list: Evidence[]

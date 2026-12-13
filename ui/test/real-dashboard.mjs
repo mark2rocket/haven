@@ -1,3 +1,4 @@
+import { exerciseM3 } from './real-planning.mjs'
 import { exerciseM2 } from './real-workspace.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
@@ -254,6 +255,7 @@ sys.stdout.buffer.write(url.group())
   assert.equal((await api('/projects/' + slug)).settings.response_format.conclusion_first, false)
   await capture('settings')
   await exerciseM2({ root, page, slug, api, scratch, button, waitFor })
+  await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
   await button('다크 모드').click()
   await capture('dark')
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
@@ -262,7 +264,7 @@ sys.stdout.buffer.write(url.group())
   process.kill(pid, 'SIGTERM')
   await root.getByText('게이트웨이 중단', { exact: true }).waitFor({ timeout: 30000 })
   assert.doesNotMatch(await root.locator('.hv-toolbar').innerText(), /연결됨/)
-  await cp(scratch + '/m2', new URL('../../docs/captures/m2/', import.meta.url), { recursive: true })
+  await cp(scratch + '/m3', new URL('../../docs/captures/m3/', import.meta.url), { recursive: true })
   console.log(receivedEvents ? '대시보드 이벤트 수신 ' + receivedEvents + '건' : '대시보드 주기적 재조회')
   console.log(
     '실제 대시보드 · 브리프 수정·승인 · 루틴 표 두 장 근거 변경·승인 · CSV 바이트 · 계약 추론·적용 · 설정 저장 확인'

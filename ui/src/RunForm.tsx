@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { PlanningForm } from './PlanningForm'
 import { names } from './model'
 import type { Artifact, Contract, Dict, Run } from './model'
 import { Service, useAction, useResource, Wait } from './state'
@@ -11,12 +12,18 @@ interface Props {
   done: () => void
 }
 export function RunForm(props: Props) {
+  return ['mix.plan','lift.design','lift.analyze'].includes(props.playbook)
+    ? <PlanningForm {...props} /> : <BriefForm {...props} />
+}
+
+function BriefForm(props: Props) {
   const { host } = useContext(Service),
     a = useAction(),
     [rows, setRows] = useState(() => {
       const initial = props.run?.args.items as Dict[] | undefined
       return initial?.map((row, i) => ({ id: i, row })) || [{ id: 0, row: { level: 'campaign' } as Dict }]
     })
+  const strategy = props.playbook === 'strategy.build'
   const research = props.playbook === 'research.run'
   const tracking = props.playbook === 'tracking.build'
   const rules = useResource<Contract>(
@@ -62,13 +69,14 @@ export function RunForm(props: Props) {
             }
           : {
               ...props.run?.args,
+              ...(strategy && data.get('brief_id') ? {brief_id:data.get('brief_id')} : {}),
               ...(research
                 ? {
                     urls: String(data.get('urls')).split(/\s+/).filter(Boolean),
                     ...(data.get('brief_id') ? { brief_id: data.get('brief_id') } : {})
                   }
                 : {}),
-              request: String(data.get('request')).trim(),
+              ...(strategy && !String(data.get('request')).trim() ? {} : {request: String(data.get('request')).trim()}),
               ...(data.get('title') ? { title: String(data.get('title')).trim() } : {})
             }
         void a.act(async () => {
@@ -82,7 +90,7 @@ export function RunForm(props: Props) {
       }}
     >
       <h3>{props.run ? '입력 수정' : names[props.playbook]}</h3>
-      {(tracking || research) && !!props.briefs?.length && (
+      {(tracking || research || strategy) && !!props.briefs?.length && (
         <label>
           기준 브리프
           <select name="brief_id" required>
@@ -171,12 +179,12 @@ export function RunForm(props: Props) {
       ) : (
         <>
           <label>
-            {research ? '리서치 제목' : '브리프 제목'}
+            {strategy ? '전략 제목' : research ? '리서치 제목' : '브리프 제목'}
             <input name="title" defaultValue={String(props.run?.args.title ?? '')} />
           </label>
           <label>
-            {research ? '조사 질문' : '목표·기간·예산·제약'}
-            <textarea name="request" required defaultValue={String(props.run?.args.request ?? '')} />
+            {strategy ? '전략 방향 (선택)' : research ? '조사 질문' : '목표·기간·예산·제약'}
+            <textarea name="request" required={!strategy} defaultValue={String(props.run?.args.request ?? '')} />
           </label>
           {research && (
             <label>

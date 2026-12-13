@@ -1,3 +1,5 @@
+import { Trust } from './Lift'
+import { Imports } from './Imports'
 import { Board } from './Board'
 import { Management } from './Management'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -59,6 +61,8 @@ export function Workspace({
     if (palette.current?.open) palette.current.close()
   }
   const open = (id: string, n: number) => {
+    const type = list.find(x => x.artifact_id === id)?.type
+    if (type && ['strategy', 'media_plan', 'incrementality'].includes(type)) setTab('산출물')
     opener.current = document.activeElement as HTMLElement
     show(undefined)
     setDetail({ id, n })
@@ -137,9 +141,15 @@ export function Workspace({
                     <div className="hv-between">
                       <h2>내 차례 {count ?? ''}</h2>
                       <div className="hv-actions">
+                        {list.some(x => !x.archived && x.type === 'strategy' && x.effective_version) &&
+                          <button onClick={() => setForm('mix.plan')}>{names['mix.plan']}</button>}
+                        {list.some(x => !x.archived && x.type === 'media_plan' && x.effective_version) &&
+                          <button onClick={() => setForm('lift.design')}>{names['lift.design']}</button>}
+                        <button onClick={() => setForm('lift.analyze')}>{names['lift.analyze']}</button>
                         <button onClick={() => setForm('brief.create')}>브리프 시작</button>
                         {list.some((x) => !x.archived && x.type === 'brief' && x.effective_version) && (
                           <>
+                            <button onClick={() => setForm('strategy.build')}>{names['strategy.build']}</button>
                             <button onClick={() => setForm('research.run')}>리서치 시작</button>
                             <button onClick={() => setForm('tracking.build')}>추적 표 만들기</button>
                           </>
@@ -196,6 +206,7 @@ export function Workspace({
                   </section>
                   <section className="hv-section">
                     <h2>프로젝트 진행</h2>
+                    {list.some(x => x.type === 'media_plan') && <Trust project={project.id} />}
                     {!runs.data ? (
                       <Wait resource={runs} />
                     ) : runs.data.runs.length ? (
@@ -211,11 +222,13 @@ export function Workspace({
                   </section>
                 </>
               )}
+              {tab === '산출물' && !detail && <Imports key={project.currency} project={project} />}
               {tab === '산출물' &&
                 !detail &&
                 (artifacts.data ? <ArtifactList list={list} open={open} /> : <Wait resource={artifacts} />)}
               {tab === '산출물' && detail && (
                 <Viewer
+                  open={open}
                   wide
                   key={detail.id}
                   id={detail.id}
@@ -274,6 +287,7 @@ export function Workspace({
           {detail && tab !== '산출물' && (
             <div hidden={!!source} className="hv-detail-host">
               <Viewer
+                open={open}
                 key={detail.id}
                 id={detail.id}
                 n={detail.n}

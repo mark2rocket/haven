@@ -1,0 +1,11 @@
+group,users,conversions,revenue,spend
+test,200,12,120000,6000
+control,200,10,100000,
+test,200,12,120000,6000
+control,200,10,100000,
+test,200,12,120000,6000
+control,200,10,100000,
+test,200,12,120000,6000
+control,200,10,100000,
+test,200,12,120000,6000
+control,200,10,100000,
