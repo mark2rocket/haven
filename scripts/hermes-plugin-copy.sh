@@ -12,9 +12,12 @@ set -euo pipefail
 marker=".haven-plugin-build"
 
 ours() {
-    [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/$marker" ] && [ ! -L "$1/$marker" ] \
-        && [ "$(wc -c <"$1/$marker" | tr -d ' ')" = 65 ] && [ "$(wc -l <"$1/$marker" | tr -d ' ')" = 1 ] \
-        && grep -q -x -E '[0-9a-f]{64}' "$1/$marker"
+    local first=""
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/$marker" ] && [ ! -L "$1/$marker" ] || return 1
+    # 파일 전체가 16진수 64자리와 줄바꿈 하나다: 65바이트이고 첫 줄이 그 64자리다(앞이나 뒤에 다른 바이트가 있으면 아니다).
+    [ "$(wc -c <"$1/$marker" | tr -d ' ')" = 65 ] || return 1
+    IFS= read -r first <"$1/$marker" || return 1
+    [[ "$first" =~ ^[0-9a-f]{64}$ ]]
 }
 
 if [ "${1:-}" = --ours ]; then
