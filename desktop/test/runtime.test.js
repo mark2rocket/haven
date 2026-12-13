@@ -17,12 +17,13 @@ function tempHome(t) {
   return dir
 }
 
-// 준비 스크립트가 끝까지 갔을 때 남는 것: 설치 기록과 잠금 표식.
-function markPrepared(home, { record = true, lock = true } = {}) {
+// 준비 스크립트가 끝까지 갔을 때 남는 것: 설치 기록, 잠금 표식, 샘플 프로젝트.
+function markPrepared(home, { record = true, lock = true, sample = true } = {}) {
   const paths = havenPaths(home)
   fs.mkdirSync(path.dirname(paths.lockMarker), { recursive: true })
   if (record) fs.writeFileSync(paths.installRecord, '{}')
   if (lock) fs.writeFileSync(paths.lockMarker, 'haven\n')
+  if (sample) fs.mkdirSync(paths.sampleProject, { recursive: true })
 }
 
 // 스크립트가 돌면 게이트웨이가 뜬 것으로 치는 가짜 환경.
@@ -57,6 +58,7 @@ test('경로는 모두 HOME 의 .haven 아래다', () => {
     lockMarker: '/h/.haven/runtime/.managed',
     appData: '/h/.haven/app',
     plugin: '/h/.haven/plugin',
+    sampleProject: '/h/.haven/workspaces/sample',
   })
 })
 
@@ -76,6 +78,39 @@ test('앱에 든 플러그인이 복사해 둔 것과 다르면, 떠 있어도 �
   const connection = await connect({ ...host.options, bundledPlugin })
   assert.equal(connection.mode, 'updated')
   assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+})
+
+test('샘플이 없는 설치도 앱에 든 플러그인이 새것이면 떠 있는 게이트웨이를 내리고 다시 맞춘다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home, { sample: false })
+  const bundledPlugin = path.join(home, 'Haven.app', 'plugin')
+  markBuild(bundledPlugin, 'new')
+  markBuild(havenPaths(home).plugin, 'old')
+  const host = fakeHost(home, { running: true })
+  const connection = await connect({ ...host.options, bundledPlugin })
+  assert.equal(connection.mode, 'updated')
+  assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+})
+
+test('표식까지 쓴 설치에 샘플이 없으면 전용 게이트웨이가 떠 있든 꺼져 있든 내리고 준비 스크립트를 다시 돌린다', async (t) => {
+  // 샘플을 만들지 못한 채 끝난 설정이다. 기록과 표식이 다 있어도 준비가 끝난 것이 아니고, 떠 있는 게이트웨이에 연결만 하면 그 상태로 굳는다.
+  for (const running of [true, false]) {
+    const home = tempHome(t)
+    markPrepared(home, { sample: false })
+    const host = fakeHost(home, { running })
+    const connection = await connect(host.options)
+    assert.equal(connection.mode, 'installed')
+    assert.deepEqual(host.scripts, [['hermes-stop.sh'], ['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
+  }
+})
+
+test('사용자의 Hermes 에 붙을 때는 샘플이 없어도 내리거나 다시 맞추지 않는다', async (t) => {
+  const home = tempHome(t)
+  markPrepared(home, { sample: false })
+  const host = fakeHost(home, { running: true })
+  const connection = await connect({ ...host.options, attachTo: path.join(home, '.hermes') })
+  assert.equal(connection.mode, 'attached')
+  assert.deepEqual(host.scripts, [])
 })
 
 test('앱에 든 플러그인이 복사해 둔 것과 같으면 떠 있는 게이트웨이를 건드리지 않는다', async (t) => {

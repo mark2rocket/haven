@@ -173,6 +173,57 @@ done <<<"$found"
 [ "$configs" = 5 ] || fail "키가 든 설정 파일이 다섯 개가 아니다: $configs"
 echo "키가 든 파일: 루트와 Haven 프로필의 config.yaml ${configs}개, Hermes가 떠 둔 그 사본 ${copies}개. 전부 권한 600, 그 밖에는 없다"
 
+say "끊긴 설치: 샘플을 만들지 못했거나 만들다 끊긴 설치는 준비 끝으로 굳지 않고, 다음 실행이 온전한 샘플을 만든다"
+# 묶인 앱의 준비 스크립트를 앱이 하듯 직접 돌린다. 앞에서 만든 워크스페이스와 인덱스는 옆으로 옮겨 샘플이 없는 상태로 둔다.
+bootstrap="$app/Contents/Resources/haven/scripts/haven-bootstrap.sh"
+sample_whole() {
+    api GET "/inbox?project=sample" | python3 -c '
+import json, sys
+body = json.load(sys.stdin)["body"]
+assert (len(body["items"]), len(body["unread"])) == (1, 2), (body["items"], body["unread"])' || fail "$1: 샘플의 홈이 내 차례 1 · 완료·안 읽음 2 가 아니다"
+    [ "$(find "$HAVEN_HOME/workspaces/sample" -name data.json | wc -l | tr -d ' ')" = 7 ] || fail "$1: 샘플의 산출물 버전이 7개가 아니다"
+}
+"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+mkdir "$HOME/aside"
+mv "$HAVEN_HOME/workspaces" "$HAVEN_HOME/db" "$HOME/aside/"
+# (1) 잡히지 않는 오류: 샘플을 만드는 자리(~/.haven/seed)에 쓸 수 없으면 준비 스크립트가 실패하고 잠금 표식을 쓰지 않는다.
+chmod 555 "$HAVEN_HOME/seed"
+if bash "$bootstrap" >"$out/bootstrap-blocked.log" 2>&1; then fail "샘플을 만들 수 없는데 준비 스크립트가 성공으로 끝났다"; fi
+chmod 755 "$HAVEN_HOME/seed"
+[ ! -e "$HERMES_HOME/.managed" ] && [ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "실패한 준비가 잠금 표식이나 샘플을 남겼다"
+echo "(1) 샘플을 만들 수 없으면 준비 스크립트가 실패한다: 잠금 표식 없음"
+# (2) 강제 종료: 샘플의 project.json 이 생긴 순간 준비 스크립트의 프로세스 그룹을 통째로 죽인다.
+python3 - "$bootstrap" "$HAVEN_HOME/seed/workspaces/sample/project.json" <<'PY' || fail "준비 스크립트를 샘플을 만드는 도중에 끊지 못했다"
+import os, signal, subprocess, sys, time
+script, marker = sys.argv[1:]
+child = subprocess.Popen(["bash", script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+deadline = time.time() + 300
+while not os.path.exists(marker):
+    assert child.poll() is None, f"bootstrap ended before it started the sample: {child.returncode}"
+    assert time.time() < deadline, "the sample was not started in time"
+    time.sleep(0.002)
+os.killpg(child.pid, signal.SIGKILL)
+print("bootstrap process group killed:", child.wait())
+PY
+[ ! -e "$HERMES_HOME/.managed" ] || fail "끊긴 설치인데 잠금 표식이 있다"
+[ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "끊긴 설치가 덜 만든 샘플을 workspaces 에 남겼다"
+[ -f "$HAVEN_HOME/seed/workspaces/sample/project.json" ] || fail "끊긴 흔적이 설치 전용 자리에 없다"
+launch recovered "$app/Contents/MacOS/Haven"
+expect recovered installed true
+require_gateway
+sample_whole "끊긴 뒤 다시 실행"
+echo "(2) 끊긴 뒤 다시 실행: 준비 스크립트가 다시 돌고 샘플이 온전하다"
+# (3) 잠금 표식까지 썼는데 샘플만 없고 전용 게이트웨이는 떠 있는 설치(샘플을 만들지 못한 채 끝난 설정 뒤의 모양):
+#     앱은 떠 있는 게이트웨이에 연결만 하지 않고, 내리고 준비 스크립트를 다시 돌려 샘플을 만든다(연결 방식 installed).
+mv "$HAVEN_HOME/workspaces/sample" "$HOME/aside/sample-again"
+[ -f "$HERMES_HOME/.managed" ] || fail "잠금 표식이 없다"
+require_gateway
+launch resampled "$app/Contents/MacOS/Haven"
+expect resampled installed true
+require_gateway
+sample_whole "샘플만 없는 설치"
+echo "(3) 샘플만 없고 게이트웨이가 떠 있는 설치: 연결만 하지 않고 다시 만든다"
+
 say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
 HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"
 [ -f "$agent" ] || fail "자동 시작 파일이 없다"
