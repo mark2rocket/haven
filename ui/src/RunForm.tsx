@@ -12,7 +12,7 @@ interface Props {
   done: () => void
 }
 export function RunForm(props: Props) {
-  return ['mix.plan','lift.design','lift.analyze'].includes(props.playbook)
+  return ['mix.plan', 'lift.design', 'lift.analyze'].includes(props.playbook)
     ? <PlanningForm {...props} /> : <BriefForm {...props} />
 }
 
@@ -69,14 +69,14 @@ function BriefForm(props: Props) {
             }
           : {
               ...props.run?.args,
-              ...(strategy && data.get('brief_id') ? {brief_id:data.get('brief_id')} : {}),
+              ...(strategy && data.get('brief_id') ? { brief_id: data.get('brief_id') } : {}),
               ...(research
                 ? {
                     urls: String(data.get('urls')).split(/\s+/).filter(Boolean),
                     ...(data.get('brief_id') ? { brief_id: data.get('brief_id') } : {})
                   }
                 : {}),
-              ...(strategy && !String(data.get('request')).trim() ? {} : {request: String(data.get('request')).trim()}),
+              ...(strategy && !String(data.get('request')).trim() ? {} : { request: String(data.get('request')).trim() }),
               ...(data.get('title') ? { title: String(data.get('title')).trim() } : {})
             }
         void a.act(async () => {

@@ -39,7 +39,8 @@ export function Workspace({
   const connectors = useResource<{ connectors: Connector[] }>('/connectors')
   const evidence = useResource<{ evidence: Evidence[] }>('/projects/' + project.id + '/evidence')
   function showSource(s: Source) {
-    fromChip.current = document.activeElement as HTMLElement
+    const focused = document.activeElement as HTMLElement
+    if (!focused?.closest('.hv-panel')) fromChip.current = focused
     show(s)
   }
   function converse(start: Destination) {
@@ -129,8 +130,8 @@ export function Workspace({
                   {live ? '이벤트 수신 중' : '주기적 새로고침'}
                   {connectors.data &&
                     ' · 연동 오류 ' +
-                      connectors.data.connectors.filter((c) => c.status === 'error').length +
-                      '건'}
+                    connectors.data.connectors.filter((c) => c.status === 'error').length +
+                    '건'}
                   {processing !== undefined && ' · 실행 ' + processing + '건'}
                   {count !== undefined && ' · 내 차례 ' + count + '건'}
                 </span>

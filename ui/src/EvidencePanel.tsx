@@ -2,7 +2,8 @@ import { useContext, useEffect, useRef } from 'react'
 import type { Evidence, Source } from './Research'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Enums } from './enums'
-import { connectorStates, names } from './model'
+import { Warnings, useVocab } from './Validation'
+import { connectorStates, names, type Dict, type Violation } from './model'
 import { excerpt } from './quote'
 
 const browsers = { aside: 'Aside 브라우저', ego: 'ego 브라우저', builtin: '내장 브라우저' }
@@ -32,12 +33,45 @@ interface Snapshot extends Evidence {
   text: string | null
   meta: {
     final_url?: string; fallback?: string; error?: string
-    import?: {file_name: string; rows: number; currency: string}
-    calc?: {calculator_id: string; calculator_version:string; channel:string; input_evidence_id:string}
+    import?: { file_name: string; rows: number; currency: string }
   }
+  project_id: string
+  calc: {
+    calculator_id: string
+    calculator_version: string
+    channel: string
+    input_evidence_id: string
+    params: Record<string, number>
+    output: Dict
+  } | null
   cited_by: { quote: string }[]
 }
-function InputFile({id}: {id:string}) {
+function Calculation({ record, project }: { record: NonNullable<Snapshot['calc']>; project: string }) {
+  const vocabulary = useVocab(project)
+  const { calculator_id, calculator_version, channel, input_evidence_id, params, output } = record
+  const entries = Object.entries(params)
+  return <>
+    <h3>계산 기록 · {names[calculator_id]} v{calculator_version}</h3>
+    <p>채널 · {vocabulary.data?.effective.channels[channel]?.label || channel}</p>
+    <InputFile id={input_evidence_id} />
+    <h3>계산 입력</h3>
+    {entries.length ? entries.map(([key, v]) => <p key={key}>{names[key]} · {v}</p>) :
+      <p>기본 설정 사용</p>}
+    <h3>계산 결과</h3>
+    <Warnings items={output.warnings as unknown as Violation[]} compact />
+    {Object.entries(output).map(([key, v]) => {
+      if (key === 'warnings' || !names[key]) return null
+      const text = typeof v === 'boolean' ? (v ? '유의함' : '유의하지 않음') :
+        v == null ? '—' : typeof v === 'object' ?
+          Object.entries(v).map(([k, n]) => names[k] + ' ' + n).join(' · ') : String(v)
+      return <div key={key} className="hv-between">
+        <span>{names[key]}</span><span className="hv-number">{text}</span>
+      </div>
+    })}
+  </>
+}
+
+function InputFile({ id }: { id: string }) {
   const source = useResource<Snapshot>('/evidence/' + encodeURIComponent(id))
   if (!source.data) return <Wait resource={source} />
   const file = source.data.meta.import
@@ -125,54 +159,50 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
                       <h3>가져온 파일 · {e.meta.import.file_name}</h3>
                       <p>{e.meta.import.rows}줄 · {e.meta.import.currency}</p>
                     </>}
-                    {e.meta.calc && <>
-                      <h3>계산 기록 · {names[e.meta.calc.calculator_id]} v{e.meta.calc.calculator_version}</h3>
-                      <p>채널 · {e.meta.calc.channel}</p>
-                      <InputFile id={e.meta.calc.input_evidence_id} />
-                    </>}
+                    {e.calc && <Calculation record={e.calc} project={e.project_id} />}
                   </>}
               </>
             ) : <>
-            <h3>{e.title || '제목 없음'}</h3>
-            <span>{e.source_uri}</span>
-            <p className="hv-meta">
-              {e.via && browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
-            </p>
-            {e.meta.fallback && <p>대체 브라우저 사용 · {fallbackReason(e.meta.fallback)}</p>}
-            {e.sensitive && <strong>민감 자료 · 로그인 세션 사용</strong>}
-            {e.meta.error && <p role="alert">{e.meta.error}</p>}
-            {!e.intact ? (
-              <p role="alert">⚠ 저장한 뒤 파일이 바뀌어 확인할 수 없습니다.</p>
-            ) : (
-              <strong>
-                {e.level === 'L3' ? '✓ ' : e.level === 'L2' ? '● ' : '○ '}
-                {labels[e.level]}
-              </strong>
-            )}
-            <p className="hv-meta">외부 페이지에서 수집한 글입니다. 출처와 문맥을 확인하세요.</p>
-            {e.text ? (
-              <Excerpt text={e.text} quote={source.quote || e.cited_by[0]?.quote || ''} />
-            ) : (
-              <p>저장된 글이 없습니다.</p>
-            )}
-            <div className="hv-actions">
-              {e.level !== 'L3' && (
-                <button
-                  disabled={!e.intact || !e.text || a.busy}
-                  onClick={() =>
-                    void a.act(() => host.request(path + '/confirm', 'POST'), '사람 확인으로 기록했습니다.')
-                  }
-                >
-                  확인함
-                </button>
+              <h3>{e.title || '제목 없음'}</h3>
+              <span>{e.source_uri}</span>
+              <p className="hv-meta">
+                {e.via && browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
+              </p>
+              {e.meta.fallback && <p>대체 브라우저 사용 · {fallbackReason(e.meta.fallback)}</p>}
+              {e.sensitive && <strong>민감 자료 · 로그인 세션 사용</strong>}
+              {e.meta.error && <p role="alert">{e.meta.error}</p>}
+              {!e.intact ? (
+                <p role="alert">⚠ 저장한 뒤 파일이 바뀌어 확인할 수 없습니다.</p>
+              ) : (
+                <strong>
+                  {e.level === 'L3' ? '✓ ' : e.level === 'L2' ? '● ' : '○ '}
+                  {labels[e.level]}
+                </strong>
               )}
-              {link && (
-                <a href={link} target="_blank" rel="noopener noreferrer">
-                  원문 열기 ↗
-                </a>
+              <p className="hv-meta">외부 페이지에서 수집한 글입니다. 출처와 문맥을 확인하세요.</p>
+              {e.text ? (
+                <Excerpt text={e.text} quote={source.quote || e.cited_by[0]?.quote || ''} />
+              ) : (
+                <p>저장된 글이 없습니다.</p>
               )}
-            </div>
-            {a.feedback}
+              <div className="hv-actions">
+                {e.level !== 'L3' && (
+                  <button
+                    disabled={!e.intact || !e.text || a.busy}
+                    onClick={() =>
+                      void a.act(() => host.request(path + '/confirm', 'POST'), '사람 확인으로 기록했습니다.')
+                    }
+                  >
+                    확인함
+                  </button>
+                )}
+                {link && (
+                  <a href={link} target="_blank" rel="noopener noreferrer">
+                    원문 열기 ↗
+                  </a>
+                )}
+              </div>
+              {a.feedback}
             </>}
           </>
         ))}

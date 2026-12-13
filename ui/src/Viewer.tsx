@@ -139,7 +139,7 @@ export function Viewer({
   id: string
   n: number
   list: Artifact[]
-  open: (id:string,n:number) => void
+  open: (id: string, n: number) => void
   select: (n: number) => void
   close: () => void
 }) {

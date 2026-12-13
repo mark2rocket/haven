@@ -5,16 +5,16 @@ import { useVocab, Warnings } from './Validation'
 
 interface StrategyData {
   research_id: string | null
-  positioning: {target: string; category: string; benefit: string; reason_to_believe: string}
-  kpis: {id: string; name: string; baseline: string | null; target: string | null}[]
-  segments: {id: string; name: string; description: string; targeting: {key:string; value:string}[]}[]
-  messages: {id: string; segment_id:string; message:string; proof:string; channel:string; placement:string; bid_strategy:string; cta:string}[]
-  hypotheses: {id:string; if:string; then:string; measured_by:string; kpi_id:string}[]
-  not_doing: {item:string; reason:string}[]
+  positioning: { target: string; category: string; benefit: string; reason_to_believe: string }
+  kpis: { id: string; name: string; baseline: string | null; target: string | null }[]
+  segments: { id: string; name: string; description: string; targeting: { key: string; value: string }[] }[]
+  messages: { id: string; segment_id: string; message: string; proof: string; channel: string; placement: string; bid_strategy: string; cta: string }[]
+  hypotheses: { id: string; if: string; then: string; measured_by: string; kpi_id: string }[]
+  not_doing: { item: string; reason: string }[]
   warnings: Violation[]
 }
 
-export function Strategy({detail,list}: {detail:Detail; list:Artifact[]}) {
+export function Strategy({ detail, list }: { detail: Detail; list: Artifact[] }) {
   const vocab = useVocab(detail.project_id)
   if (!vocab.data) return <Wait resource={vocab} />
   const terms = vocab.data.effective
@@ -38,12 +38,12 @@ export function Strategy({detail,list}: {detail:Detail; list:Artifact[]}) {
     <h3>세그먼트</h3>
     {data.segments.map(s => <p key={s.id}>
       <strong>{s.name}</strong> · {s.description}
-      {s.targeting.map((t,i) => <span key={i}> · {terms.targeting_keys[t.key]?.label || '타기팅'} {t.value}</span>)}
+      {s.targeting.map((t, i) => <span key={i}> · {terms.targeting_keys[t.key]?.label || '타기팅'} {t.value}</span>)}
     </p>)}
     <h3>메시지 매트릭스</h3>
     <div className="hv-scroll" tabIndex={0}>
       <table aria-label="메시지 매트릭스">
-        <thead><tr>{['세그먼트','메시지','근거','채널 · 게재위치','입찰 방식','행동 유도'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
+        <thead><tr>{['세그먼트', '메시지', '근거', '채널 · 게재위치', '입찰 방식', '행동 유도'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
         <tbody>{data.messages.map(m => <tr key={m.id}>
           <th scope="row">{data.segments.find(s => s.id === m.segment_id)?.name}</th>
           <td>{m.message}</td><td>{m.proof}</td>
@@ -54,9 +54,16 @@ export function Strategy({detail,list}: {detail:Detail; list:Artifact[]}) {
       </table>
     </div>
     <h3>가설</h3>
-    {data.hypotheses.map(h => <p key={h.id}>{h.if} → {h.then}<br />
-      측정 · {h.measured_by} ({data.kpis.find(k => k.id === h.kpi_id)?.name})</p>)}
+    <div className="hv-scroll" tabIndex={0}>
+      <table aria-label="가설">
+        <thead><tr>{['조건', '기대 결과', '측정 방법', '핵심 지표'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
+        <tbody>{data.hypotheses.map(h => <tr key={h.id}>
+          <th scope="row">{h.if}</th><td>{h.then}</td><td>{h.measured_by}</td>
+          <td>{data.kpis.find(k => k.id === h.kpi_id)?.name}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
     <h3>포기 항목</h3>
-    {data.not_doing.map((x,i) => <p key={i}>{x.item} · {x.reason}</p>)}
+    {data.not_doing.map((x, i) => <p key={i}>{x.item} · {x.reason}</p>)}
   </section>
 }

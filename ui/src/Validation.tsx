@@ -2,19 +2,21 @@ import { names, type Violation } from './model'
 import { useResource } from './state'
 
 type Vocabulary = Record<string, { label: string }>
-export function useVocab(project: string) {
-  return useResource<{effective: {
-    channels: Vocabulary
-    placements: Record<string, Vocabulary>
-    targeting_keys: Vocabulary
-    bid_strategies: Vocabulary
-    cta: Vocabulary
-  }}>('/contracts/channel_vocab?project=' + project, false)
+export function useVocab(project: string | null) {
+  return useResource<{
+    effective: {
+      channels: Vocabulary
+      placements: Record<string, Vocabulary>
+      targeting_keys: Vocabulary
+      bid_strategies: Vocabulary
+      cta: Vocabulary
+    }
+  }>(project ? '/contracts/channel_vocab?project=' + project : null, false)
 }
 
 export type Failure = Error & {
   status?: number
-  violations?: (Violation & {line?: number; column?: string})[]
+  violations?: (Violation & { line?: number; column?: string })[]
   problems?: string[]
 }
 
@@ -22,7 +24,7 @@ export const metric = (key: string) => key === 'incrementality' ? '증분 계수
 
 // 계약 위반 문장에도 JSON 경로와 계산기 필드명이 포함된다.
 export function explain(text: string) {
-  return text.replace(/\/(?:channels|rows)\/(\d+)/g, (_, i) => (Number(i)+1)+'행')
+  return text.replace(/\/kpis\/(\d+)/g, (_, i) => '핵심 지표 ' + (Number(i) + 1)).replace(/\/(?:channels|rows)\/(\d+)/g, (_, i) => (Number(i) + 1) + '행')
     .replace(/\/([a-z_]+)/g, (_, key) => ' · ' + (metric(key) || '입력값'))
     .replace(/\b[a-z][a-z_.]*\b/g, key => Object.hasOwn(names, key) ? metric(key) : key)
     .replace(/^ · /, '')
@@ -31,7 +33,7 @@ export function explain(text: string) {
 }
 export function Issues({ error }: { error?: Failure }) {
   if (!error) return null
-  const {violations, problems, message} = error
+  const { violations, problems, message } = error
   const details = violations?.map(v => {
     const where = v.line ? v.line + '줄' : ''
     const label = v.column ? names[v.column] : v.field === '/' ? '' : explain(v.field)
@@ -47,9 +49,9 @@ export function Issues({ error }: { error?: Failure }) {
   </div>
 }
 
-export function Warnings({ items, compact }: {items?: Violation[]; compact?: boolean}) {
+export function Warnings({ items, compact }: { items?: Violation[]; compact?: boolean }) {
   if (!items?.length) return null
-  const list = items.map((item,i) => <p key={i}>
+  const list = items.map((item, i) => <p key={i}>
     {item.field && item.field !== '/' && explain(item.field) + ' · '}{explain(item.message)}
   </p>)
   const guesses = items.filter(x => x.kind === 'llm_guess').length

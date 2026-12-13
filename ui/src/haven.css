@@ -116,7 +116,7 @@
 .hv-app [role='alert'] {
   color: var(--hv-danger);
 }
-.hv-app .hv-primary {
+.hv-app .hv-primary:enabled {
   color: var(--hv-bg);
   background: var(--hv-accent);
   border-color: var(--hv-accent);
