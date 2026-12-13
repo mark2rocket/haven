@@ -1,12 +1,14 @@
 'use strict'
-// 첫 화면까지의 순서(flow.md §1·§2): 어느 Hermes에 붙을지 고른다 → 설치·기동·연결 → (전용 설치면) AI 모델 연결.
-// 화면(ui)과 실제 일(connectWith, modelStatus, saveModel, restart)은 밖에서 받는다. 여기는 순서와 실패 뒤의 갈래만 안다.
+// 첫 화면까지의 순서(flow.md §1·§2): 어느 Hermes에 붙을지 고른다 → 설치·기동·연결 → (전용 설치면) 샘플 넣기 → AI 모델 연결.
+// 화면(ui)과 실제 일(connectWith, samplePending, makeSample, skipSample, modelStatus, saveModel, restart)은 밖에서 받는다.
+// 여기는 순서와 실패 뒤의 갈래만 안다.
 //
 // ui 가 하는 일
 //   choose(existingHermes)  → 'managed' | 'attach'     처음 실행 때만 묻는다
 //   working(line), progress(line)                       진행 한 줄과 세부 로그
 //   failed(message)         → 'retry' | 'back'          원인 한 문장과 다시 시도
 //   model(error)            → { baseUrl, model, key } | null(나중에)
+//   sampleFailed(reason)    → 'later' | 'skip'           샘플을 넣지 못했다. 어느 쪽이든 앱은 연다
 
 const shell = require('./shell-config')
 
@@ -19,9 +21,24 @@ function explain(error) {
 }
 
 // 스크립트가 남긴 줄 가운데 사유(✗ 로 시작하는 마지막 줄). 없으면 일반 문장.
-function refusal(error) {
+function refusal(error, general = '모델 연결을 저장하지 못했습니다. 주소·모델 이름·키를 확인하세요.') {
   const lines = String(error.message || '').split('\n').filter((line) => line.startsWith('✗'))
-  return lines.length ? lines[lines.length - 1].replace(/^✗\s*/, '') : '모델 연결을 저장하지 못했습니다. 주소·모델 이름·키를 확인하세요.'
+  return lines.length ? lines[lines.length - 1].replace(/^✗\s*/, '') : general
+}
+
+// 샘플 프로젝트가 아직 없으면 한 번 넣어 본다(처음이거나 앞의 실행에서 넣지 못했다). 못 넣어도 앱은 연다: 까닭을 알리고,
+// 다음에 켤 때 한 번 더 해 본다. 사람이 "샘플 없이 계속"을 고르면 더 해 보지 않게 적는다. 게이트웨이는 건드리지 않는다.
+async function putSample({ ui, samplePending, makeSample, skipSample }) {
+  if (!samplePending()) return
+  ui.working('샘플 프로젝트를 넣는 중')
+  try {
+    await makeSample()
+  } catch (failed) {
+    ui.progress(String(failed.message || failed))
+    if ((await ui.sampleFailed(refusal(failed, '샘플 프로젝트를 만드는 중에 오류가 났습니다.'))) === 'skip') {
+      await skipSample().catch((error) => ui.progress(String(error.message || error)))
+    }
+  }
 }
 
 async function connectModel({ ui, saveModel, restart, modelLater }) {
@@ -43,7 +60,7 @@ async function connectModel({ ui, saveModel, restart, modelLater }) {
   }
 }
 
-async function prepare({ home, paths, forcedAttach, ui, connectWith, modelStatus, saveModel, restart }) {
+async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePending, makeSample, skipSample, modelStatus, saveModel, restart }) {
   let choice = forcedAttach ? { mode: 'attach', hermesHome: forcedAttach } : shell.read(paths)
   let connection
   for (;;) {
@@ -66,6 +83,8 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, modelStatus
     }
   }
   if (!forcedAttach) shell.write(paths, choice) // 환경 변수로 준 연결은 그 실행에만 쓴다
+  // 사용자의 Hermes(Path B)에는 넣지 않는다: 그쪽은 사용자가 돌리는 `hermes haven setup` 이 넣는다.
+  if (choice.mode === 'managed') await putSample({ ui, samplePending, makeSample, skipSample })
   if (choice.mode === 'managed' && !choice.modelLater && !(await modelStatus()).has_key) {
     const restarted = await connectModel({ ui, saveModel, restart, modelLater: () => shell.write(paths, { ...choice, modelLater: true }) })
     if (restarted) connection = { ...connection, identity: restarted }

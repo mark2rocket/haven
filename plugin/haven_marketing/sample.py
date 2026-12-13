@@ -11,6 +11,9 @@
 도중에 끊기면 `workspaces/sample` 은 생기지 않고, 다음 설치가 seed 자리에서 앞의 설치가 남긴 것을 치우고 처음부터 다시 만든다.
 치우는 것은 설치 절차가 만든 것뿐이다(표식 파일로 가린다). 누구 것인지 알 수 없는 것과 사람의 프로젝트는 지우지 않는다.
 끝 상태는 flow.md §1 과 같다: 내 차례 1장(미디어 플랜 승인 카드), 완료·안 읽음 2건(리서치, 콘텐츠 기획).
+
+다 만들어 옮긴 뒤에 "넣었다"는 표식(`~/.haven/sample.json`)을 쓴다. 표식이 있으면 다시 만들지 않는다: 그 뒤에 `workspaces/sample` 이
+없으면 사람이 지운 것이다. 끊기거나 실패한 설치에는 표식이 없어 다음에 다시 만든다. 사람이 샘플 없이 쓰기로 하면 건너뜀 표식을 쓴다.
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ from .approvals import cards
 from .evidence import store as evidence
 from .runner import controls, engine
 from .state import index, layout, lock, projects
+from .state.atomic import atomic_write
 from .state.workspace import Ctx, StateError, Workspace
 
 SYSTEM = engine.Caller(actor="system")
@@ -68,7 +72,7 @@ def _seed_place() -> Path:
     """seed 자리. 다른 곳을 가리키는 링크이거나 폴더가 아니면 Haven 이 만든 자리가 아니다: 따라가지 않고 멈춘다."""
     seed = layout.seed_dir()
     if seed.is_symlink() or (seed.exists() and not seed.is_dir()):
-        raise StateError(f"{seed} 는 Haven 이 만든 폴더가 아니라 건드리지 않는다. 옮기거나 지운 뒤 다시 설치한다")
+        raise StateError(f"{seed} 는 Haven 이 만든 폴더가 아니라 건드리지 않는다. 옮기거나 지우면 다음에 다시 만든다")
     return seed
 
 
@@ -79,7 +83,7 @@ def _clear_seed(seed: Path) -> None:
     present = [path for path in (seed / name for name in _SEED_OWN) if path.is_symlink() or path.exists()]
     if present and (not mark.is_file() or any(path.is_symlink() or not path.is_dir() for path in present)):
         names = ", ".join(str(path) for path in present)
-        raise StateError(f"{names} 는 설치가 만든 것인지 알 수 없어 건드리지 않는다. 옮기거나 지운 뒤 다시 설치한다")
+        raise StateError(f"{names} 는 설치가 만든 것인지 알 수 없어 건드리지 않는다. 옮기거나 지우면 다음에 다시 만든다")
     for path in present:
         shutil.rmtree(path)  # 안에 있는 링크는 링크만 지운다(가리키는 곳은 그대로)
     mark.unlink(missing_ok=True)
@@ -112,14 +116,27 @@ def _land(seed: Path, project: str) -> bool:
     return landed
 
 
+def _mark(state: str) -> None:
+    atomic_write(layout.sample_mark(), (json.dumps({"state": state}) + "\n").encode("utf-8"))
+
+
+def skip() -> None:
+    """사람이 샘플 없이 쓰기로 했다: 더 만들지 않게 적는다. 이미 넣었으면 그대로 둔다."""
+    if not layout.sample_mark().exists():
+        _mark("skipped")
+
+
 def create() -> str | None:
-    """샘플 프로젝트를 만들고 그 슬러그를 돌려준다. 그 이름의 프로젝트가 이미 있거나 샘플 자료가 없으면 아무것도 하지 않고 None."""
+    """샘플 프로젝트를 만들고 그 슬러그를 돌려준다. 이미 넣었거나 넣지 않기로 했으면(표식), 그 이름의 프로젝트가 이미 있으면,
+    샘플 자료가 없으면 아무것도 하지 않고 None."""
     root = samples_dir()
-    if root is None:
+    if root is None or layout.sample_mark().exists():
         return None
     fixed = json.loads((root / "project" / "sample.json").read_text(encoding="utf-8"))
     project = fixed["project"]["slug"]
     if layout.workspace_dir(project).exists():  # 넣어 둔 샘플이든 사람이 만든 같은 이름의 프로젝트든 건드리지 않는다
+        if layout.project_file(project).is_file() and projects.load(project).get("sample") is True:
+            _mark("seeded")  # 옮긴 직후 표식을 쓰기 전에 끊긴 설치다
         return None
     seed = _seed_place()
     with lock.locked(seed):  # 설치가 겹쳐도 만드는 것은 한 번에 하나다
@@ -130,6 +147,8 @@ def create() -> str | None:
         with layout.seeding():
             _build(root, fixed, project)
         landed = _land(seed, project)
+        if landed:
+            _mark("seeded")
         _clear_seed(seed)
     return project if landed else None
 

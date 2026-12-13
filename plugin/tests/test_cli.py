@@ -203,6 +203,34 @@ def test_setup_that_cannot_make_the_sample_finishes_without_a_half_made_one_and_
     assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
 
 
+def test_the_sample_command_puts_it_in_reports_a_failure_as_exit_1_and_can_record_a_skip(profiles, use, capsys, monkeypatch):
+    """`hermes haven sample`: Haven 앱이 샘플만 넣을 때 부른다(부록 A). 실패는 한 줄 사유와 종료 코드 1, --skip 은 더 시도하지 않게 적는다."""
+    from haven_marketing import sample
+    from haven_marketing.state import layout, projects
+    from haven_marketing.state.workspace import StateError
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0
+    capsys.readouterr()
+
+    def failing(*args, **kwargs):
+        raise StateError("샘플 자료가 검사를 통과하지 못했다")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sample, "_answer", failing)
+        with pytest.raises(SystemExit) as stopped:
+            cli.dispatch(argparse.Namespace(haven_command="sample", skip=False))
+    assert stopped.value.code == 1 and "✗ 샘플 자료가 검사를 통과하지 못했다" in capsys.readouterr().err
+    assert projects.list_all() == [] and not layout.sample_mark().exists()
+
+    assert _run("sample", skip=False) == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+    assert _run("sample", skip=False) == 0 and "넣을 것이 없다" in capsys.readouterr().out
+
+    layout.sample_mark().unlink()
+    assert _run("sample", skip=True) == 0 and '"skipped"' in layout.sample_mark().read_text(encoding="utf-8")
+
+
 def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
     if key is None:
         monkeypatch.delenv("HAVEN_MODEL_API_KEY", raising=False)

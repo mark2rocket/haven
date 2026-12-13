@@ -82,6 +82,11 @@ def seed_dir() -> Path:
     return haven_home() / "seed"
 
 
+def sample_mark() -> Path:
+    """샘플 프로젝트를 넣었다(또는 넣지 않기로 했다)는 표식(부록 A). 있으면 설치는 샘플을 다시 만들지 않는다."""
+    return haven_home() / "sample.json"
+
+
 @contextmanager
 def seeding() -> Iterator[Path]:
     """이 안에서 만드는 프로젝트와 인덱스는 seed_dir() 아래에 생긴다. 설정(config/)은 그대로 읽는다."""

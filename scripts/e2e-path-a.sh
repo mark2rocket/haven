@@ -10,7 +10,8 @@
 #   3. 앱이 준비 화면을 거쳐 Hermes(고정 커밋)를 깔고, 플러그인을 ~/.haven/plugin 으로 복사해 잇고,
 #      가짜 모델 공급자(scripts/fake-llm.py)로 "AI 모델 연결"을 하고, 샘플 프로젝트가 열린 Haven 화면을 띄운다.
 #   4. 로그인 자동 시작을 켜고 끈다: 격리 HOME의 Library/LaunchAgents 파일만 본다(launchctl 로 등록하지 않는다).
-#   5. scripts/haven-uninstall.sh 로 되돌린다.
+#   5. 샘플을 지운 뒤, 넣지 못할 때(계속·샘플 없이 계속), 넣다가 끊긴 뒤에 앱을 다시 띄워 본다. 게이트웨이는 내려가지 않아야 한다.
+#   6. scripts/haven-uninstall.sh 로 되돌린다.
 #
 # 새 macOS 사용자 계정 대신 새 격리 HOME을 쓴다. 다른 점: 키체인·Gatekeeper·TCC 권한 창·로그인 항목의 실제 동작은 보지 못한다.
 # 실제 계정을 지키는 바깥 샌드박스의 까닭과 한계(--no-sandbox)는 scripts/e2e-desktop.sh 머리말에 있다.
@@ -173,9 +174,13 @@ done <<<"$found"
 [ "$configs" = 5 ] || fail "키가 든 설정 파일이 다섯 개가 아니다: $configs"
 echo "키가 든 파일: 루트와 Haven 프로필의 config.yaml ${configs}개, Hermes가 떠 둔 그 사본 ${copies}개. 전부 권한 600, 그 밖에는 없다"
 
-say "끊긴 설치: 샘플을 만들지 못했거나 만들다 끊긴 설치는 준비 끝으로 굳지 않고, 다음 실행이 온전한 샘플을 만든다"
-# 묶인 앱의 준비 스크립트를 앱이 하듯 직접 돌린다. 앞에서 만든 워크스페이스와 인덱스는 옆으로 옮겨 샘플이 없는 상태로 둔다.
-bootstrap="$app/Contents/Resources/haven/scripts/haven-bootstrap.sh"
+say "샘플은 준비와 따로다: 지운 샘플은 다시 생기지 않고, 넣지 못해도 앱은 열리며, 끊긴 것은 다음 실행이 온전히 넣는다 (게이트웨이는 내리지 않는다)"
+# 앱은 샘플이 아직 없을 때(넣었다는 표식도, 그 이름의 프로젝트도 없을 때) 켤 때마다 한 번 묶인 hermes-sample.sh 를 돌린다(부록 A).
+sample_script="$app/Contents/Resources/haven/scripts/hermes-sample.sh"
+mark="$HAVEN_HOME/sample.json"
+gateway_pid() { sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HERMES_HOME/gateway.pid" | head -1; }
+phases() { python3 -c 'import json, sys; print(",".join(json.load(open(sys.argv[1], encoding="utf-8"))["setup_phases"]))' "$out/$1/result.json"; }
+same_gateway() { [ "$(gateway_pid)" = "$pid" ] || fail "$1: 게이트웨이가 내려갔다 다시 떴다"; }
 sample_whole() {
     api GET "/inbox?project=sample" | python3 -c '
 import json, sys
@@ -183,46 +188,70 @@ body = json.load(sys.stdin)["body"]
 assert (len(body["items"]), len(body["unread"])) == (1, 2), (body["items"], body["unread"])' || fail "$1: 샘플의 홈이 내 차례 1 · 완료·안 읽음 2 가 아니다"
     [ "$(find "$HAVEN_HOME/workspaces/sample" -name data.json | wc -l | tr -d ' ')" = 7 ] || fail "$1: 샘플의 산출물 버전이 7개가 아니다"
 }
-"$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
-mkdir "$HOME/aside"
-mv "$HAVEN_HOME/workspaces" "$HAVEN_HOME/db" "$HOME/aside/"
-# (1) 잡히지 않는 오류: 샘플을 만드는 자리(~/.haven/seed)에 쓸 수 없으면 준비 스크립트가 실패하고 잠금 표식을 쓰지 않는다.
-chmod 555 "$HAVEN_HOME/seed"
-if bash "$bootstrap" >"$out/bootstrap-blocked.log" 2>&1; then fail "샘플을 만들 수 없는데 준비 스크립트가 성공으로 끝났다"; fi
-chmod 755 "$HAVEN_HOME/seed"
-[ ! -e "$HERMES_HOME/.managed" ] && [ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "실패한 준비가 잠금 표식이나 샘플을 남겼다"
-echo "(1) 샘플을 만들 수 없으면 준비 스크립트가 실패한다: 잠금 표식 없음"
-# (2) 강제 종료: 샘플의 project.json 이 생긴 순간 준비 스크립트의 프로세스 그룹을 통째로 죽인다.
-python3 - "$bootstrap" "$HAVEN_HOME/seed/workspaces/sample/project.json" <<'PY' || fail "준비 스크립트를 샘플을 만드는 도중에 끊지 못했다"
+require_gateway
+grep -q '"seeded"' "$mark" || fail "샘플을 넣었다는 표식이 없다"
+pid="$(gateway_pid)"
+mkdir "$HOME/aside" "$HOME/elsewhere"
+echo "남의 것" >"$HOME/elsewhere/keep.txt"
+
+# (1) 사람이 샘플을 지웠다(표식은 남아 있다): 다시 만들지 않는다.
+mv "$HAVEN_HOME/workspaces/sample" "$HOME/aside/removed"
+launch removed "$app/Contents/MacOS/Haven"
+expect removed attached true
+[ ! -e "$HAVEN_HOME/workspaces/sample" ] && [ "$(phases removed)" = working ] || fail "지운 샘플을 다시 만들었거나 무언가를 물었다: $(phases removed)"
+same_gateway "지운 샘플"
+echo "(1) 지운 샘플은 다시 생기지 않는다"
+
+# (2) 아직 넣지 못한 설치인데 만들 수 없다(만드는 자리가 다른 폴더를 가리키는 링크다): 까닭을 알리고 샘플 없이 연다.
+rm -f "${mark:?}"
+rmdir "$HAVEN_HOME/seed"
+ln -s "$HOME/elsewhere" "$HAVEN_HOME/seed"
+launch blocked "$app/Contents/MacOS/Haven"
+expect blocked attached true
+[ "$(phases blocked)" = working,sample ] || fail "샘플을 넣지 못한 것을 화면에 알리지 않았다: $(phases blocked)"
+[ "$(wc -c <"$out/blocked/sample-failed.png")" -gt 2000 ] || fail "알림 화면의 캡처가 비었다"
+cp "$out/blocked/sample-failed.png" "$captures/path-a-sample-failed.png"
+[ ! -e "$HAVEN_HOME/workspaces/sample" ] && [ ! -e "$mark" ] || fail "넣지 못했는데 샘플이나 표식이 있다"
+[ "$(ls "$HOME/elsewhere")" = keep.txt ] || fail "링크가 가리키는 폴더를 건드렸다"
+same_gateway "샘플을 넣지 못한 실행"
+echo "(2) 샘플을 넣지 못해도 앱은 열린다: 화면에 알리고(계속), 표식은 쓰지 않는다"
+
+# (3) 다음 실행도 넣지 못한다. 이번에는 "샘플 없이 계속"을 누른다: 건너뜀 표식을 쓰고, 만들 수 있게 된 뒤에도 더 해 보지 않는다.
+HAVEN_DESKTOP_E2E_SAMPLE=skip launch skipped "$app/Contents/MacOS/Haven"
+expect skipped attached true
+[ "$(phases skipped)" = working,sample ] || fail "다음 실행에 한 번 더 해 보지 않았다: $(phases skipped)"
+grep -q '"skipped"' "$mark" || fail "건너뜀 표식이 없다"
+rm -f "${HAVEN_HOME:?}/seed"
+launch after-skip "$app/Contents/MacOS/Haven"
+expect after-skip attached true
+[ ! -e "$HAVEN_HOME/workspaces/sample" ] && [ "$(phases after-skip)" = working ] || fail "건너뛴 뒤에 샘플을 다시 넣어 봤다: $(phases after-skip)"
+same_gateway "건너뛴 뒤"
+echo "(3) 샘플 없이 계속: 건너뜀 표식 뒤로는 넣어 보지 않는다"
+
+# (4) 넣다가 끊겼다: 샘플의 project.json 이 생긴 순간 샘플 스크립트의 프로세스 그룹을 통째로 죽인다. 표식이 없으니 다음 실행이 온전히 넣는다.
+rm -f "${mark:?}"
+python3 - "$sample_script" "$HAVEN_HOME/seed/workspaces/sample/project.json" <<'PY' || fail "샘플을 만드는 도중에 끊지 못했다"
 import os, signal, subprocess, sys, time
-script, marker = sys.argv[1:]
+script, staged = sys.argv[1:]
 child = subprocess.Popen(["bash", script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-deadline = time.time() + 300
-while not os.path.exists(marker):
-    assert child.poll() is None, f"bootstrap ended before it started the sample: {child.returncode}"
+deadline = time.time() + 120
+while not os.path.exists(staged):
+    assert child.poll() is None, f"the sample script ended before it started the sample: {child.returncode}"
     assert time.time() < deadline, "the sample was not started in time"
     time.sleep(0.002)
 os.killpg(child.pid, signal.SIGKILL)
-print("bootstrap process group killed:", child.wait())
+print("sample script process group killed:", child.wait())
 PY
-[ ! -e "$HERMES_HOME/.managed" ] || fail "끊긴 설치인데 잠금 표식이 있다"
-[ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "끊긴 설치가 덜 만든 샘플을 workspaces 에 남겼다"
+[ ! -e "$mark" ] && [ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "끊긴 설치가 표식이나 덜 만든 샘플을 남겼다"
 [ -f "$HAVEN_HOME/seed/workspaces/sample/project.json" ] || fail "끊긴 흔적이 설치 전용 자리에 없다"
 launch recovered "$app/Contents/MacOS/Haven"
-expect recovered installed true
-require_gateway
+expect recovered attached true
+[ "$(phases recovered)" = working ] || fail "넣을 수 있었는데 무언가를 물었다: $(phases recovered)"
 sample_whole "끊긴 뒤 다시 실행"
-echo "(2) 끊긴 뒤 다시 실행: 준비 스크립트가 다시 돌고 샘플이 온전하다"
-# (3) 잠금 표식까지 썼는데 샘플만 없고 전용 게이트웨이는 떠 있는 설치(샘플을 만들지 못한 채 끝난 설정 뒤의 모양):
-#     앱은 떠 있는 게이트웨이에 연결만 하지 않고, 내리고 준비 스크립트를 다시 돌려 샘플을 만든다(연결 방식 installed).
-mv "$HAVEN_HOME/workspaces/sample" "$HOME/aside/sample-again"
-[ -f "$HERMES_HOME/.managed" ] || fail "잠금 표식이 없다"
-require_gateway
-launch resampled "$app/Contents/MacOS/Haven"
-expect resampled installed true
-require_gateway
-sample_whole "샘플만 없는 설치"
-echo "(3) 샘플만 없고 게이트웨이가 떠 있는 설치: 연결만 하지 않고 다시 만든다"
+grep -q '"seeded"' "$mark" || fail "다 넣었는데 표식이 없다"
+[ ! -e "$HAVEN_HOME/seed/workspaces" ] || fail "샘플을 만든 자리가 비어 있지 않다"
+same_gateway "끊긴 뒤 다시 실행"
+echo "(4) 끊긴 뒤 다시 실행: 표식이 없어 다시 넣고 샘플이 온전하다. 게이트웨이는 그대로다(pid $pid)"
 
 say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
 HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"

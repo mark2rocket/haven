@@ -29,13 +29,20 @@ function havenPaths(home) {
     havenHome,
     hermesHome: path.join(havenHome, 'runtime'),
     installRecord: path.join(havenHome, 'state.json'), // `hermes haven setup` 이 쓰기 시작할 때 생긴다
-    // 런타임 준비의 마지막 단계(scripts/hermes-lock.sh)가 쓴다.
+    // 런타임 준비의 마지막 단계(scripts/hermes-lock.sh)가 쓴다. 이 둘이 다 있어야 준비가 끝난 것이다.
     lockMarker: path.join(havenHome, 'runtime', '.managed'),
-    // 설정이 넣는 샘플 프로젝트(부록 A의 슬러그 sample). 다 만든 것만 이 자리에 생긴다. 이 셋이 다 있어야 준비가 끝난 것이다.
-    sampleProject: path.join(havenHome, 'workspaces', 'sample'),
     appData: path.join(havenHome, 'app'),
     plugin: path.join(havenHome, 'plugin'), // 앱 묶음의 플러그인을 복사해 둔 자리(scripts/haven-bootstrap.sh)
+    // 샘플 프로젝트(부록 A의 슬러그 sample)와, 그것을 넣었다(또는 넣지 않기로 했다)는 표식. 둘 다 `hermes haven sample` 이 쓴다.
+    sampleProject: path.join(havenHome, 'workspaces', 'sample'),
+    sampleMark: path.join(havenHome, 'sample.json'),
   }
+}
+
+// 샘플을 넣어 볼 때인가. 표식이 있으면 넣었거나(그 뒤에 없으면 사람이 지운 것이다) 넣지 않기로 한 것이고,
+// 그 이름의 프로젝트가 이미 있으면 넣을 자리가 없다. 준비가 끝났는지와는 따로 본다: 샘플이 없어도 앱은 연다.
+function samplePending(paths) {
+  return !fs.existsSync(paths.sampleMark) && !fs.existsSync(paths.sampleProject)
 }
 
 const BUILD_MARK = '.haven-plugin-build'
@@ -111,19 +118,13 @@ async function connect(options) {
   const paths = havenPaths(home)
   const hermesHome = attachTo || paths.hermesHome
 
-  const installed = fs.existsSync(paths.installRecord) && fs.existsSync(paths.lockMarker)
-  // 샘플을 만들지 못한 채 끝난 설정(자료가 검사를 통과하지 못한 경우)이 준비 끝으로 굳지 않게 샘플도 본다.
-  // 그때는 켤 때마다 준비 스크립트를 다시 돌린다(setup 은 샘플이 있으면 건드리지 않고, 없으면 다시 만든다).
-  const prepared = installed && fs.existsSync(paths.sampleProject)
-  const stale = !attachTo && installed && pluginStale(bundledPlugin, paths)
-  // 표식까지 쓴 전용 런타임에 샘플만 없다. 게이트웨이가 떠 있어도 연결만 하지 않는다(그러면 그 상태로 굳는다).
-  // 사용자의 Hermes(Path B)에는 하지 않는다: 그쪽의 설정은 사용자가 돌린다.
-  const unfinished = !attachTo && installed && !prepared
+  const prepared = fs.existsSync(paths.installRecord) && fs.existsSync(paths.lockMarker)
+  const stale = !attachTo && prepared && pluginStale(bundledPlugin, paths)
   const scriptEnv = { ...env, HOME: home }
   const script = (name) => path.join(scriptsDir, name)
-  if (stale || unfinished) {
-    // 떠 있는 게이트웨이는 옛 플러그인을 물고 있다(또는 준비가 덜 끝났다). 내리고 다시 맞춘다(끊긴 실행은 재개로 잇는다).
-    onProgress(stale ? 'Haven을 새 버전에 맞추는 중' : 'Haven 설치를 마무리하는 중')
+  if (stale) {
+    // 떠 있는 게이트웨이는 옛 플러그인을 물고 있다. 내리고 다시 맞춘다(끊긴 실행은 재개로 잇는다).
+    onProgress('Haven을 새 버전에 맞추는 중')
     await run(script('hermes-stop.sh'), [], { env: scriptEnv, onLine: onProgress })
   } else {
     try {
@@ -165,4 +166,4 @@ async function restart(options) {
   return waitForGateway(havenPaths(home).hermesHome, { identifyGateway, timeoutMs: gatewayWaitMs, sleep })
 }
 
-module.exports = { RuntimeError, connect, havenPaths, pluginStale, restart, runScript }
+module.exports = { RuntimeError, connect, havenPaths, pluginStale, restart, runScript, samplePending }

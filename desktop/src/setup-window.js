@@ -22,7 +22,7 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
     if (window && !window.isDestroyed()) window.webContents.send('haven-setup:state', state)
   }
   const show = (changes) => {
-    Object.assign(state, { error: '', modelError: '', busy: false }, changes)
+    Object.assign(state, { error: '', modelError: '', sampleError: '', busy: false }, changes)
     if (phases[phases.length - 1] !== state.phase) phases.push(state.phase)
     push()
   }
@@ -62,12 +62,15 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
       }
     })()`)
 
+  async function snap(name) {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    fs.mkdirSync(e2eOut, { recursive: true })
+    fs.writeFileSync(path.join(e2eOut, name), (await window.webContents.capturePage()).toPNG())
+  }
   async function capture() {
     if (!e2eOut || captured || !window) return
     captured = true
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    fs.mkdirSync(e2eOut, { recursive: true })
-    fs.writeFileSync(path.join(e2eOut, 'setup.png'), (await window.webContents.capturePage()).toPNG())
+    await snap('setup.png')
   }
 
   return {
@@ -129,6 +132,19 @@ function setupUi({ home, e2eOut, canAutostart, setAutostart, log }) {
       for (;;) {
         const act = await asked()
         if (act.kind === 'retry' || act.kind === 'back') return act.kind
+      }
+    },
+    async sampleFailed(reason) {
+      show({ phase: 'sample', line: '', sampleError: reason })
+      for (;;) {
+        const waiting = asked()
+        if (e2eOut) {
+          await snap('sample-failed.png')
+          await operate([[process.env.HAVEN_DESKTOP_E2E_SAMPLE === 'skip' ? 'sample-skip' : 'sample-later']])
+        }
+        const act = await waiting
+        if (act.kind === 'sample-later') return 'later'
+        if (act.kind === 'sample-skip') return 'skip'
       }
     },
     async model(error) {

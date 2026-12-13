@@ -9,7 +9,8 @@
 //   HAVEN_ATTACH_HERMES_HOME  사용자의 Hermes 홈(Path B). 주면 묻지 않고 연결만 한다(설치·기동하지 않는다). 기억하지 않는다.
 //   HAVEN_DESKTOP_E2E_OUT     검증용. 창을 보이지 않게 띄우고 이 폴더에 result.json 과 page.png(준비 화면은 setup.png)를 쓴 뒤 끝낸다.
 //                             사람 대신 준비 화면의 버튼·입력 칸을 누르는 값: HAVEN_DESKTOP_E2E_CHOICE(managed|attach),
-//                             HAVEN_DESKTOP_E2E_MODEL_URL·_MODEL_NAME(키는 HAVEN_MODEL_API_KEY), HAVEN_DESKTOP_E2E_AUTOSTART(on|off).
+//                             HAVEN_DESKTOP_E2E_MODEL_URL·_MODEL_NAME(키는 HAVEN_MODEL_API_KEY), HAVEN_DESKTOP_E2E_AUTOSTART(on|off),
+//                             HAVEN_DESKTOP_E2E_SAMPLE(skip: 샘플을 넣지 못했을 때 "샘플 없이 계속". 없으면 "계속").
 //                             HAVEN_DESKTOP_E2E_VISITS: 첫 화면 뒤에 더 가 볼 화면들(JSON). [{"name", "steps": [{"select"|"click": 글}], "expect": 글}]
 //                             단계마다 그 글이 든 프로젝트 선택지나 버튼을 누르고, expect 가 보이면 <name>.png 를 남긴다.
 
@@ -21,7 +22,7 @@ const { app, BrowserWindow, Menu, ipcMain, shell: desktop } = require('electron'
 const autostart = require('./autostart')
 const { recordE2e } = require('./e2e-record')
 const { apiRequest } = require('./gateway-attach')
-const { connect, havenPaths, restart, runScript } = require('./runtime')
+const { connect, havenPaths, restart, runScript, samplePending } = require('./runtime')
 const { connectModel, prepare } = require('./setup-flow')
 const { setupUi } = require('./setup-window')
 const shellConfig = require('./shell-config')
@@ -89,6 +90,9 @@ function managedRuntime(ui) {
     saveModel: ({ baseUrl, model, key }) =>
       runScript(script('hermes-model.sh'), [], options({ HAVEN_MODEL_BASE_URL: baseUrl, HAVEN_MODEL_NAME: model, HAVEN_MODEL_API_KEY: key })),
     restart: () => restart({ home, scriptsDir: scriptsDir(), env: scriptEnv(), onProgress: ui.progress }),
+    samplePending: () => samplePending(paths),
+    makeSample: () => runScript(script('hermes-sample.sh'), [], options()),
+    skipSample: () => runScript(script('hermes-sample.sh'), ['skip'], options()),
   }
 }
 

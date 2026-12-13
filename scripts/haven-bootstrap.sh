@@ -44,6 +44,7 @@ if [ -L "$link" ] || [ ! -e "$link" ]; then
 fi
 "$HERMES_BIN" plugins enable haven-marketing
 # Path A는 디스패처 주기를 줄인다(PRD §3.2). 기본 60초면 카드가 늦게 시작한다.
-"$HERMES_BIN" haven setup --dispatch-interval 5
+# 샘플 프로젝트는 여기서 넣지 않는다: 준비가 끝난 뒤 Haven 앱이 따로 넣는다(scripts/hermes-sample.sh). 샘플을 넣지 못해도 준비는 끝난다.
+"$HERMES_BIN" haven setup --dispatch-interval 5 --no-sample
 "$HERMES_BIN" haven doctor
 "$scripts/hermes-lock.sh"

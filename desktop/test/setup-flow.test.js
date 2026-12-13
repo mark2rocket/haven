@@ -1,5 +1,5 @@
 'use strict'
-// 첫 화면까지의 순서: 고르기 → 설치·연결(실패하면 다시 시도) → 모델 연결. 그리고 그 선택을 기억하는 파일.
+// 첫 화면까지의 순서: 고르기 → 설치·연결(실패하면 다시 시도) → 샘플 넣기(못 넣어도 연다) → 모델 연결. 그리고 그 선택을 기억하는 파일.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -33,14 +33,17 @@ function fakeUi(answers = {}) {
     choose: (existing) => next('choose', existing),
     failed: (message) => next('failed', message),
     model: (error) => next('model', error),
+    sampleFailed: (reason) => next('sampleFailed', reason),
     working: (line) => seen.push(['working', line]),
     progress: () => {},
   }
 }
 
-function host(t, { ui, connectWith, hasKey = false, forcedAttach } = {}) {
+// sample: 'put'(이미 넣었거나 넣지 않기로 함) | 'pending'(만들 수 있음) | 'broken'(만들지 못함)
+function host(t, { ui, connectWith, hasKey = false, forcedAttach, sample = 'put' } = {}) {
   const home = tempHome(t)
-  const calls = { connect: [], saved: [], restarts: 0 }
+  const calls = { connect: [], saved: [], restarts: 0, sampleTries: 0, sampleSkips: 0 }
+  let pending = sample !== 'put'
   const options = {
     home,
     paths: havenPaths(home),
@@ -58,6 +61,16 @@ function host(t, { ui, connectWith, hasKey = false, forcedAttach } = {}) {
     restart: async () => {
       calls.restarts += 1
       return { ...IDENTITY, api_origin: 'http://127.0.0.1:5001' }
+    },
+    samplePending: () => pending,
+    makeSample: async () => {
+      calls.sampleTries += 1
+      if (sample === 'broken') throw new Error('hermes-sample.sh 종료 코드 1\n✗ 샘플 자료가 검사를 통과하지 못했다')
+      pending = false
+    },
+    skipSample: async () => {
+      calls.sampleSkips += 1
+      pending = false
     },
   }
   return { home, calls, options }
@@ -91,6 +104,42 @@ test('확인하지 못한 모델 연결은 까닭을 보이고 다시 묻는다.
   const again = fakeUi() // 아무것도 묻지 않아야 한다
   await prepare({ ...options, ui: again })
   assert.deepEqual(again.seen, [['working', 'Haven을 준비하는 중']])
+})
+
+test('샘플이 아직 없으면 한 번 넣는다. 이미 넣었으면(지운 뒤에도) 다시 넣지 않는다', async (t) => {
+  const first = host(t, { ui: fakeUi({ choose: ['managed'] }), hasKey: true, sample: 'pending' })
+  await prepare(first.options)
+  assert.equal(first.calls.sampleTries, 1)
+  await prepare(first.options)
+  assert.equal(first.calls.sampleTries, 1, '넣은 뒤의 실행은 다시 하지 않는다')
+
+  const put = host(t, { ui: fakeUi({ choose: ['managed'] }), hasKey: true, sample: 'put' })
+  await prepare(put.options)
+  assert.equal(put.calls.sampleTries, 0)
+})
+
+test('샘플을 넣지 못하면 까닭을 알리고 앱은 연다. 다음 실행에 한 번 더 해 보고, "샘플 없이 계속"은 더 하지 않게 적는다', async (t) => {
+  const ui = fakeUi({ choose: ['managed'], sampleFailed: ['later', 'skip'] })
+  const { calls, options } = host(t, { ui, hasKey: true, sample: 'broken' })
+
+  const opened = await prepare(options)
+  assert.equal(opened.connection.identity.api_origin, IDENTITY.api_origin, '샘플 없이도 연결을 돌려준다')
+  assert.deepEqual(ui.seen.filter(([kind]) => kind === 'sampleFailed'), [['sampleFailed', '샘플 자료가 검사를 통과하지 못했다']])
+  assert.deepEqual([calls.sampleTries, calls.sampleSkips, calls.connect.length], [1, 0, 1], '한 실행에 한 번만 해 보고 준비 전체를 다시 돌리지 않는다')
+
+  await prepare(options)
+  assert.deepEqual([calls.sampleTries, calls.sampleSkips], [2, 1], '다음 실행에 한 번 더, 이번에는 건너뜀을 골랐다')
+
+  await prepare(options)
+  assert.deepEqual([calls.sampleTries, calls.sampleSkips], [2, 1], '건너뛴 뒤로는 해 보지 않는다')
+})
+
+test('사용자의 Hermes 에 붙을 때는 샘플을 넣지 않는다(그쪽은 hermes haven setup 이 한다)', async (t) => {
+  const { home, calls, options } = host(t, { ui: fakeUi({ choose: ['attach'] }), sample: 'pending' })
+  fs.mkdirSync(path.join(home, '.hermes'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.hermes', 'config.yaml'), '')
+  await prepare(options)
+  assert.equal(calls.sampleTries, 0)
 })
 
 test('모델이 이미 연결돼 있으면 묻지 않는다', async (t) => {
@@ -173,4 +222,5 @@ test('원인 문장: 모르는 오류는 첫 줄만, 스크립트의 거부는 �
   assert.equal(explain(new Error('첫 줄\n둘째 줄')), '첫 줄')
   assert.equal(refusal(new Error('x 종료 코드 1\n✗ 앞의 사유\n✗ 마지막 사유')), '마지막 사유')
   assert.equal(refusal(new Error('x 종료 코드 1')), '모델 연결을 저장하지 못했습니다. 주소·모델 이름·키를 확인하세요.')
+  assert.equal(refusal(new Error('x 종료 코드 1'), '다른 일의 일반 문장'), '다른 일의 일반 문장')
 })

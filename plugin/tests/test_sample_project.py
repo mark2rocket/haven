@@ -4,6 +4,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -115,7 +116,6 @@ def test_once_the_sample_is_made_only_a_person_decides_in_it(home, hermes):
     assert (plan["status"], plan["approved_by"]) == ("approved", "user")
 
 
-def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board):
 def test_evidence_is_marked_checked_by_a_person_only_by_a_person_and_the_sample_has_none(home, hermes):
     """'사람 확인'(L3)은 줄의 actor 로 가린다(출처 표시가 아니다): 설치 절차의 조합으로는 올리지 못하고, 샘플에는 하나도 없다."""
     slug = sample.create()
@@ -129,6 +129,7 @@ def test_evidence_is_marked_checked_by_a_person_only_by_a_person_and_the_sample_
     assert evidence.confirm(slug, USER, pages[0]["id"])["level"] == "L3"
 
 
+def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board):
     """샘플의 실행은 칸반 카드 없이 만들어졌다. 사람이 수정 요청을 하면 판단 단계로 돌아가므로 그때 작업자를 부를 카드를 건다."""
     slug = sample.create()
     fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
@@ -152,7 +153,6 @@ def test_evidence_is_marked_checked_by_a_person_only_by_a_person_and_the_sample_
     (plan,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "in_review"]
     assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]
 
-
     # 새 카드는 실행의 출처를 따라 origin=sample 이지만, 사람이 승인하면 그 승인은 사람의 것으로 남는다.
     revised_card = again["reason"]["approval_ids"][0]
     assert cards.get(Workspace(slug), revised_card)["origin"] == "sample"
@@ -161,6 +161,7 @@ def test_evidence_is_marked_checked_by_a_person_only_by_a_person_and_the_sample_
     assert cards.get(Workspace(slug), revised_card)["decided_by"] == "user"
     (approved,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "approved"]
     assert (approved["version"], approved["approved_by"]) == (2, "user")
+
 
 def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
     """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
@@ -261,6 +262,74 @@ def test_a_setup_process_killed_right_after_project_json_leaves_nothing_in_works
 
     assert sample.create() == "sample" and _end_state() == (1, 2, 7)
     assert versions.verify(Workspace("sample")) == []
+
+
+# ---- "샘플을 넣었다"는 표식: 다 만든 뒤에만 쓴다. 표식이 있으면 다시 넣지 않는다 ----
+
+
+def _mark() -> dict | None:
+    path = layout.sample_mark()
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+@pytest.mark.parametrize("failure", ["cut_off", "material", "move"])
+def test_the_mark_is_written_only_after_the_sample_is_whole(home, hermes, monkeypatch, failure):
+    """끊긴 설치, 자료가 검사를 못 넘은 설치, 옮기지 못한 설치에는 표식이 없다: 다음에 다시 만든다."""
+    place, rename = layout.workspace_dir("sample"), os.rename
+
+    def fail(*args, **kwargs):
+        raise KeyboardInterrupt if failure == "cut_off" else StateError("샘플 자료가 검사를 통과하지 못했다")
+
+    def cannot_move(source, target):
+        if Path(target) == place:
+            raise OSError(errno.EACCES, "Permission denied")
+        return rename(source, target)
+
+    with monkeypatch.context() as patched:
+        if failure == "move":
+            patched.setattr(os, "rename", cannot_move)
+        else:
+            patched.setattr(sample, "_answer", fail)
+        with pytest.raises((KeyboardInterrupt, StateError, OSError)):
+            sample.create()
+    assert _mark() is None and not place.exists()
+
+    assert sample.create() == "sample" and _mark() == {"state": "seeded"}
+
+
+def test_a_sample_the_person_removed_is_not_put_back(home, hermes):
+    """표식이 있는데 workspaces/sample 이 없으면 사람이 지운 것이다: 다시 만들지 않는다."""
+    assert sample.create() == "sample"
+    shutil.rmtree(layout.workspace_dir("sample"))
+
+    assert sample.create() is None
+
+    assert not layout.workspace_dir("sample").exists() and not layout.seed_dir().joinpath("workspaces").exists()
+    assert _mark() == {"state": "seeded"}
+
+
+def test_skipping_the_sample_stops_further_attempts_and_does_not_undo_one_already_put(home, hermes):
+    """'샘플 없이 계속': 건너뜀 표식을 쓰고 더 만들지 않는다. 이미 넣은 표식은 바꾸지 않는다."""
+    sample.skip()
+    assert _mark() == {"state": "skipped"}
+    assert sample.create() is None and not layout.workspace_dir("sample").exists()
+
+    layout.sample_mark().unlink()
+    assert sample.create() == "sample"
+    sample.skip()
+    assert _mark() == {"state": "seeded"} and _end_state() == (1, 2, 7)
+
+
+def test_a_sample_put_without_its_mark_gets_the_mark_and_a_persons_project_never_does(home, hermes):
+    """옮긴 직후 표식을 쓰기 전에 끊긴 설치: 다음 설치가 표식을 채운다. 사람이 만든 같은 이름의 프로젝트는 샘플이 아니다."""
+    assert sample.create() == "sample"
+    layout.sample_mark().unlink()
+    assert sample.create() is None and _mark() == {"state": "seeded"}
+
+    shutil.rmtree(layout.workspace_dir("sample"))
+    layout.sample_mark().unlink()
+    projects.create("sample", "내가 만든 프로젝트", USER)
+    assert sample.create() is None and _mark() is None
 
 
 # ---- 만드는 자리(seed)에서 치우는 것은 설치가 만든 것뿐이다 ----

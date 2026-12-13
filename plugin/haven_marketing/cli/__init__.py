@@ -1,4 +1,4 @@
-"""`hermes haven` 명령: setup · update · doctor · uninstall · model, 그리고 인자만으로 실행을 시작하는 run."""
+"""`hermes haven` 명령: setup · update · doctor · uninstall · model · sample, 그리고 인자만으로 실행을 시작하는 run."""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,8 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     model.add_argument("--model", help="모델 이름")
     model.add_argument("--no-check", action="store_true", help="시험 호출 없이 쓴다")
     model.add_argument("--status", action="store_true", help="지금 적힌 연결을 JSON 으로 보인다(키는 있는지만)")
+    sample = commands.add_parser("sample", help="샘플 프로젝트만 넣는다(아직 넣지 않았을 때). Haven 앱이 부른다")
+    sample.add_argument("--skip", action="store_true", help="만들지 않고, 앞으로도 넣지 않기로 적는다")
     add_setup_options(commands.add_parser("update", help="프로필과 설정을 현재 플러그인 버전에 맞춘다"))
     doctor = commands.add_parser("doctor", help="Hermes 버전, 플러그인, 프로필을 점검한다")
     doctor.add_argument("--json", action="store_true", help="결과를 JSON 으로 출력한다")
@@ -120,6 +122,17 @@ def _run(args: argparse.Namespace) -> int:
         written = model.connect(profiles, load_roster(), base_url=args.base_url or "", model=args.model or "",
                                 api_key=os.environ.get(model.KEY_ENV, ""), check=not args.no_check)
         print(f"모델 연결을 썼다: 설정 파일 {len(written)}개 ({args.model} @ {args.base_url})")
+        return 0
+
+    if command == "sample":
+        from .. import sample
+
+        if args.skip:
+            sample.skip()
+            print("샘플 프로젝트: 넣지 않기로 적었다")
+            return 0
+        made = sample.create()  # 만들지 못하면 사유 한 줄과 종료 코드 1(dispatch)
+        print(f"샘플 프로젝트: {made}" if made else "샘플 프로젝트: 넣을 것이 없다")
         return 0
 
     if command == "run":
