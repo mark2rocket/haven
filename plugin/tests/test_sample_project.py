@@ -116,6 +116,19 @@ def test_once_the_sample_is_made_only_a_person_decides_in_it(home, hermes):
 
 
 def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board):
+def test_evidence_is_marked_checked_by_a_person_only_by_a_person_and_the_sample_has_none(home, hermes):
+    """'사람 확인'(L3)은 줄의 actor 로 가린다(출처 표시가 아니다): 설치 절차의 조합으로는 올리지 못하고, 샘플에는 하나도 없다."""
+    slug = sample.create()
+    pages = [item for item in evidence.list_all(slug) if item["level"] == "L2"]
+    assert pages and "L3" not in {item["level"] for item in evidence.list_all(slug)}
+
+    with pytest.raises(StateError, match="사람만"):
+        evidence.confirm(slug, INSTALLER, pages[0]["id"])
+    assert evidence.get(slug, pages[0]["id"])["level"] == "L2"
+
+    assert evidence.confirm(slug, USER, pages[0]["id"])["level"] == "L3"
+
+
     """샘플의 실행은 칸반 카드 없이 만들어졌다. 사람이 수정 요청을 하면 판단 단계로 돌아가므로 그때 작업자를 부를 카드를 건다."""
     slug = sample.create()
     fixed = json.loads((sample.samples_dir() / "project" / "sample.json").read_text(encoding="utf-8"))
@@ -139,6 +152,15 @@ def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board
     (plan,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "in_review"]
     assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]
 
+
+    # 새 카드는 실행의 출처를 따라 origin=sample 이지만, 사람이 승인하면 그 승인은 사람의 것으로 남는다.
+    revised_card = again["reason"]["approval_ids"][0]
+    assert cards.get(Workspace(slug), revised_card)["origin"] == "sample"
+    cards.approve(Workspace(slug), USER, revised_card)
+    assert controls.after_decision(slug, revised_card, board)["status"] == "succeeded"
+    assert cards.get(Workspace(slug), revised_card)["decided_by"] == "user"
+    (approved,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "approved"]
+    assert (approved["version"], approved["approved_by"]) == (2, "user")
 
 def test_the_installers_mark_cannot_be_made_outside_the_sample(home, hermes):
     """origin=sample 과 그 승인 예외는 설치가 만든 샘플 프로젝트 밖에서는 한 줄도 남지 않는다."""
