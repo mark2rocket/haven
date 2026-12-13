@@ -116,9 +116,11 @@ def test_approvals_between_batch_and_run_record_do_not_strand_run(acme, api, mon
 
     monkeypatch.setattr(cards, "create_batch", approve_before_record)
     if recover:
-        engine.next_step("acme", run, PRODUCER)
+        result = engine.next_step("acme", run, PRODUCER)
     else:
-        run = import_batch(api, count=3)["run_id"]
+        result = import_batch(api, count=3)
+    assert result["status"] == "succeeded"
+    run = result["run_id"]
     assert not cards.open_cards(acme)
     assert [v["status"] for v in versions.list_versions(acme)] == ["approved"] * 3
     reconcile()
