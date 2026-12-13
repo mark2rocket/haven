@@ -10,6 +10,8 @@ import {
   type Project,
   type Run
 } from './model'
+import { contentBooks } from './ContentForm'
+import { explain, useVocab } from './Validation'
 import { RunForm } from './RunForm'
 
 export function InputCard({ item, project }: { item: Input; project: Project }) {
@@ -26,6 +28,11 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
     item.reason?.message ? '/agents' : null
   )
   const message = item.reason?.message && agentMessage(item.reason.message, roster.data?.agents)
+  const production = contentBooks.includes(item.playbook_id)
+  const vocab = useVocab(production && item.reason?.violations?.some(v => v.field.endsWith('/cta') && v.allowed?.length)
+    ? project.id : null)
+  const restart = item.actions.includes('resume') && (production || item.playbook_id === 'tracking.build') &&
+    /바뀌|다시 실행|다시 읽|달라졌|변경되/.test(message || '')
   const stage = books.data?.playbooks
     .find((b) => b.id === item.playbook_id)
     ?.steps.find((s) => s.key === item.step)?.title
@@ -46,16 +53,22 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
         {item.tag === 'stalled' ? (
           <>자동으로 한 번 재시도했지만 {item.stall?.threshold_seconds}초 동안 응답이 없습니다.</>
         ) : (
-          message || names[item.title] || item.title
+          production && message ? explain(message) : message || names[item.title] || item.title
         )}
       </p>
       <span className="hv-meta">
         {stage} {item.since && new Date(item.since).toLocaleString('ko-KR')}
       </span>
+      {vocab.error && <Wait resource={vocab} />}
       {item.reason?.violations?.map((v, i) => (
         <div key={i}>
           <p>
-            {fieldLabel(v.field)} · {display(v.value, v.field.split('/').at(-1))} · {violationMessage(v)}
+            {fieldLabel(v.field)} · {production ? <>
+              {explain(v.message)}
+              {!!v.allowed?.length && (v.field.endsWith('/cta') && !vocab.data ? null :
+                ' · 허용 범위 ' + v.allowed.map(k => v.field.endsWith('/cta')
+                  ? vocab.data?.effective.cta[k]?.label || '등록 해제' : names[k] || k).join(', '))}
+            </> : <>{display(v.value, v.field.split('/').at(-1))} · {violationMessage(v)}</>}
           </p>
           {v.kind === 'vocab' && v.contract && v.vocab && typeof v.value === 'string' && (
             <button
@@ -78,8 +91,13 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
       ))}
       <div className="hv-actions">
         {item.actions.includes('resume') && <button onClick={() => edit(true)}>답하기</button>}
+        {restart && <button className="hv-primary" disabled={a.busy} onClick={() => void a.act(async () => {
+          // 인자를 다시 보내야 멈춘 단계 대신 상위 선택부터 재검사한다.
+          const { args } = await host.request<Run>(path)
+          await host.request(path + '/resume', 'POST', { args })
+        })}>처음부터 다시 실행</button>}
         {item.actions
-          .filter((k) => actions[k])
+          .filter((k) => actions[k] && (!restart || k === 'cancel'))
           .map((k) => (
             <button
               disabled={a.busy}

@@ -5,7 +5,7 @@ export const Service = createContext<{ host: Host; labels: Labels; tick: number;
 export function useResource<T>(path: string | null, live = true) {
   const { host, tick } = useContext(Service)
   const [attempt, retry] = useState(0)
-  const [state, set] = useState<{ path: string; data?: T; error?: string }>()
+  const [state, set] = useState<{ path: string; data?: T; error?: string; failure?: Error & { status?: number; project_layer?: unknown } }>()
   const rev = live ? tick : 0
   useEffect(() => {
     if (!path) return
@@ -15,7 +15,7 @@ export function useResource<T>(path: string | null, live = true) {
         if (active) set({ path, data })
       },
       (e) => {
-        if (active) set({ path, error: e.message })
+        if (active) set({ path, error: e.message, failure: e })
       }
     )
     return () => {

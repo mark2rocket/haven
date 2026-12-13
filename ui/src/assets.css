@@ -1,0 +1,28 @@
+.hv-content:has(.hv-gallery) {
+  max-width: none;
+}
+.hv-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin-inline: auto;
+  object-fit: contain;
+}
+.hv-gallery,
+.hv-pair {
+  display: grid;
+  gap: var(--hv-md);
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.hv-gallery {
+  grid-template-columns: repeat(auto-fit, minmax(max(15%, min(210px, 100%)), 1fr));
+}
+.hv-gallery .hv-sheet {
+  padding: var(--hv-md);
+}
+.hv-pair > *,
+.hv-gallery > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

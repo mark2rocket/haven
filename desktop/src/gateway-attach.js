@@ -132,7 +132,7 @@ function httpRequest(origin, { method, requestPath, headers, body }) {
         const chunks = []
         response.on('data', (chunk) => chunks.push(chunk))
         response.on('end', () => {
-          resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString('utf8') })
+          resolve({ status: response.statusCode, body: Buffer.concat(chunks) })
         })
       },
     )
@@ -142,8 +142,8 @@ function httpRequest(origin, { method, requestPath, headers, body }) {
   })
 }
 
-// 플러그인 API 한 번 호출. 반환: { status, body(문자열), json(파싱되면) }.
-async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body } = {}) {
+// 플러그인 API 한 번 호출. 반환: { status, body(파일 성공 시 Buffer, 그 외 문자열), json(파싱되면) }.
+async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body, file = false } = {}) {
   const identity = await identify(hermesHome)
   const profile = requestPath.startsWith('/api/sessions/')
     ? new URL(requestPath, identity.api_origin).searchParams.get('profile')
@@ -155,6 +155,8 @@ async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body 
     headers: { [TICKET_HEADER]: ticket },
     body,
   })
+  if (file && response.status >= 200 && response.status < 300) return response
+  response.body = response.body.toString('utf8')
   let json
   try {
     json = JSON.parse(response.body)

@@ -92,13 +92,13 @@ function createWindow(connection) {
   })
   ipcMain.handle('haven:request', async (event, requestPath, method = 'GET', body, file) => {
     requirePage(event)
-    const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body })
+    const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body, file })
     if (response.status < 200 || response.status >= 300) {
       // IPC에서 예외의 추가 필드는 사라져 상태와 검증 내용을 데이터로 전달한다.
-      const { error, violations, problems } = response.json || {}
-      return { havenFailure: { status: response.status, error, violations, problems } }
+      const { error, violations, problems, project_layer } = response.json || {}
+      return { havenFailure: { status: response.status, error, violations, problems, project_layer } }
     }
-    return file ? Buffer.from(response.body, 'utf8') : response.json
+    return file ? response.body : response.json
   })
   let lastState = 'offline'
   function sendState(state) {

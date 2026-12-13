@@ -94,6 +94,22 @@ export interface Host {
   mode?: string
 }
 export const names: Labels = {
+  content_plan: '콘텐츠 기획', copy: '카피', creative_brief: '소재 브리프', asset: '소재', brand_kit: '브랜드 키트',
+  'content.plan': '콘텐츠 기획', 'copy.write': '카피 작성', 'creative.brief': '소재 브리프 만들기',
+  'asset.compose': '소재 합성', 'asset.import': '소재 가져오기',
+  problem: '문제', benefit: '혜택', proof: '증명', comparison: '비교', story: '이야기', offer: '제안',
+  how_to: '활용법', trend: '트렌드', ad_copy: '광고 문구', longform: '장문',
+  PAS: '문제 → 심화 → 해결', AIDA: '주의 → 관심 → 욕구 → 행동', BAB: '전 → 후 → 연결',
+  FAB: '특징 → 장점 → 혜택', '4U': '유용성·긴급성·차별성·구체성',
+  t_1x1_a: '1:1 · 위 사진', t_1x1_b: '1:1 · 아래 사진', t_4x5_a: '4:5 · 위 사진', t_4x5_b: '4:5 · 아래 사진',
+  hook: '후킹', body: '본문', heading: '제목', sections: '섹션', variants: '변형', evidence_ids: '근거',
+  accent: '강조선', width: '가로', height: '세로', bytes: '파일 크기', content_base64: '이미지', logo: '로고',
+  safe_zone: '안전 영역', tone_rules: '톤 규칙', banned_words: '금지어', reference_examples: '참고 예시',
+  qa: '품질 검사', template_ids: '템플릿', template_id: '템플릿', plan_id: '기획', copy_id: '카피',
+  creative_brief_id: '소재 브리프', strategy_id: '전략', brief_id: '브리프', hypothesis_id: '가설',
+  message_id: '메시지', angle_type: '앵글', candidates: '앵글 후보', selected: '선택', stages: '구성안',
+  frame: '구조', visual_direction: '시각 방향', source_requirements: '원본 조건', forbidden: '금지 요소',
+  attachments: '첨부 파일', 'image.png': '이미지', source_id: '원본', source_ids: '원본 목록', count: '변형 수',
   strategy: '전략',
   media_plan: '미디어 플랜',
   incrementality: '증분 분석',
@@ -154,6 +170,8 @@ export const names: Labels = {
   name: '이름',
   level: '단계',
   rows: '표 행',
+  utm_source: 'UTM 소스', utm_medium: 'UTM 매체', utm_campaign: 'UTM 캠페인',
+  utm_content: 'UTM 콘텐츠', utm_term: 'UTM 키워드',
   landing_url: '랜딩 URL',
   final_url: '최종 URL',
   label: '표시 이름',
@@ -205,6 +223,9 @@ export function fieldLabel(pointer: string): string {
     .split('/')
     .filter(Boolean)
     .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
+  if (parts[0] === 'variants' || parts[0] === 'sections') {
+    return parts.map(part => /^\d+$/.test(part) ? String(Number(part) + 1) : names[part] || '문구').join(' ')
+  }
   const row = ['rows', 'items'].includes(parts[0]) && /^\d+$/.test(parts[1] || '')
   const labels = (row ? parts.slice(2) : parts).map((part) => names[part] || part)
   if (row) labels.unshift(Number(parts[1]) + 1 + '행')

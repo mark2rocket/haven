@@ -24,7 +24,9 @@ export const metric = (key: string) => key === 'incrementality' ? '증분 계수
 
 // 계약 위반 문장에도 JSON 경로와 계산기 필드명이 포함된다.
 export function explain(text: string) {
-  return text.replace(/\/kpis\/(\d+)/g, (_, i) => '핵심 지표 ' + (Number(i) + 1)).replace(/\/(?:channels|rows)\/(\d+)/g, (_, i) => (Number(i) + 1) + '행')
+  return text.replace(/L([0-3])\b/g, (_, level) => ['출처 없음', '저장만 됨', '원문 대조', '사람 확인'][level])
+    .replace(/\/variants\/(\d+)/g, (_, i) => '변형 ' + (Number(i) + 1))
+    .replace(/\/kpis\/(\d+)/g, (_, i) => '핵심 지표 ' + (Number(i) + 1)).replace(/\/(?:channels|rows)\/(\d+)/g, (_, i) => (Number(i) + 1) + '행')
     .replace(/\/([a-z_]+)/g, (_, key) => ' · ' + (metric(key) || '입력값'))
     .replace(/\b[a-z][a-z_.]*\b/g, key => Object.hasOwn(names, key) ? metric(key) : key)
     .replace(/^ · /, '')

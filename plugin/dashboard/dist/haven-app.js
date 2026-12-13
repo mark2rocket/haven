@@ -4,8 +4,8 @@ window.Haven.mount(document.getElementById('haven'), {
   async request(...args) {
     const result = await shell.request(...args)
     if (result?.havenFailure) {
-      const { status, error, violations, problems } = result.havenFailure
-      throw Object.assign(new Error(error || 'Haven API 응답 ' + status), { status, violations, problems })
+      const { status, error, violations, problems, project_layer } = result.havenFailure
+      throw Object.assign(new Error(error || 'Haven API 응답 ' + status), { status, violations, problems, project_layer })
     }
     return result
   }

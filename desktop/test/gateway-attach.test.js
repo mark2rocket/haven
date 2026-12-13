@@ -161,3 +161,16 @@ test('대화 기록은 게이트웨이가 맡은 해당 프로필의 티켓을 �
     (error) => error.code === 'profile_not_served')
   assert.equal(api.seen.length, 1)
 })
+
+test('파일 요청은 PNG 바이트를 그대로 돌려주고 오류는 JSON으로 읽는다', async (t) => {
+  const home = tempHome(t)
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 255])
+  const api = await apiServer(t, (request, response) => {
+    if (request.url === '/image') return response.end(png)
+    response.statusCode = 409
+    response.end(JSON.stringify({ error: '소재가 바뀌었습니다.' }))
+  })
+  await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin))
+  assert.deepEqual((await apiRequest(home, { path: '/image', file: true })).body, png)
+  assert.equal((await apiRequest(home, { path: '/missing', file: true })).json.error, '소재가 바뀌었습니다.')
+})

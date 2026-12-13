@@ -1,3 +1,5 @@
+import { AssetDetail, type Asset } from './Assets'
+import { Content } from './Content'
 import { Lift } from './Lift'
 import { MediaPlan } from './MediaPlan'
 import { Strategy } from './Strategy'
@@ -71,7 +73,7 @@ export function Table({ detail }: { detail: Detail }) {
         new Set([
           'level',
           'name',
-          ...Array.from(new Set(rows.flatMap((r) => Object.keys(r.tokens as Dict)))).sort(),
+          ...Array.from(new Set(rows.flatMap((r) => Object.keys(r.tokens as Dict)))).filter(k => k !== 'creative_code').sort(),
           'creative_code'
         ])
       )
@@ -125,6 +127,9 @@ export function Table({ detail }: { detail: Detail }) {
   )
 }
 export function Viewer({
+  project,
+  home,
+  track,
   id,
   n,
   list,
@@ -134,6 +139,9 @@ export function Viewer({
   converse,
   wide = false
 }: {
+  project: string
+  home: () => void
+  track: (asset: Asset) => void
   converse: () => void
   wide?: boolean
   id: string
@@ -145,8 +153,10 @@ export function Viewer({
 }) {
   const { host, labels, refresh } = useContext(Service),
     a = useAction()
-  const path = versionPath(id, n),
-    result = useResource<Detail>(path),
+  const item = list.find((x) => x.artifact_id === id)
+  const scope = item?.type === 'asset' || !item ? '?project=' + project : ''
+  const path = versionPath(id, n)
+  const result = useResource<Detail>(path + scope),
     detail = result.data
   const heading = useRef<HTMLHeadingElement>(null),
     [readError, setReadError] = useState('')
@@ -157,14 +167,13 @@ export function Viewer({
   useEffect(() => {
     if (!unread) return
     let active = true
-    host.request(path + '/read', 'POST').then(refresh, (e) => {
+    host.request(path + '/read' + scope, 'POST').then(refresh, (e) => {
       if (active) setReadError(e.message)
     })
     return () => {
       active = false
     }
-  }, [host, path, unread, refresh])
-  const item = list.find((x) => x.artifact_id === id)
+  }, [host, path, scope, unread, refresh])
   async function download(format: string) {
     if (!detail) return
     const exports = '/projects/' + detail.project_id + '/exports'
@@ -225,7 +234,11 @@ export function Viewer({
               </p>
             )}
             <button onClick={converse}>이 버전을 만든 대화</button>
-            {detail.type === 'incrementality' ? (
+            {detail.type === 'asset' ? (
+              <AssetDetail key={n} detail={detail} list={list} open={open} track={track} />
+            ) : ['content_plan', 'copy', 'creative_brief'].includes(detail.type) ? (
+              <Content key={n} detail={detail} home={home} />
+            ) : detail.type === 'incrementality' ? (
               <Lift key={n} detail={detail} list={list} open={open} />
             ) : detail.type === 'media_plan' ? (
               <MediaPlan key={n} detail={detail} latest={item?.versions.at(-1)?.version} open={open} />
@@ -268,7 +281,7 @@ export function Viewer({
                 <button
                   onClick={() =>
                     void a.act(async () => {
-                      await host.request(path + '/read', 'POST')
+                      await host.request(path + '/read' + scope, 'POST')
                       setReadError('')
                     })
                   }
