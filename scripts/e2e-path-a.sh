@@ -155,12 +155,23 @@ cp "$out/second/sample-approvals.png" "$captures/path-a-sample-approvals.png"
 grep -q '"setup_phases": \[\s*"working"\s*\]' <(tr -d '\n' <"$out/second/result.json") || fail "다시 실행인데 무언가를 물었다"
 [ ! -e "$agent" ] || fail "자동 시작을 껐는데 파일이 남았다"
 
-say "모델 키가 남은 자리: 설정 파일 다섯 곳뿐 (로그·대화 기록·앱의 결과 파일·캡처 옆 기록에는 없다)"
+say "모델 키가 남은 자리: 설정 파일 다섯 곳과 Hermes가 그 파일을 떠 둔 사본뿐 (로그·대화 기록·앱의 결과 파일에는 없다)"
+# 받는 자리: 루트와 Haven 프로필의 config.yaml, 그리고 Hermes가 설정 파일을 읽을 때마다 스스로 떠 두는 사본
+# (<같은 폴더>/backups/config/config.yaml.*). 전부 권한 600 이어야 한다. 그 밖에서 키가 나오면 실패다.
 # Hermes를 설치한 폴더(코드와 가상 환경)는 뺀다: 키가 들어갈 자리가 아니고 수 GB다.
 found="$(find "$HOME" -path "$HERMES_INSTALL_DIR" -prune -o -type f -print0 | xargs -0 grep -l -a -F -- "$model_key" 2>/dev/null | LC_ALL=C sort || true)"
-expected="$( (echo "$HERMES_HOME/config.yaml"; ls "$HERMES_HOME"/profiles/haven-*/config.yaml) | LC_ALL=C sort)"
-[ "$found" = "$expected" ] || { echo "$found"; fail "모델 키가 설정 파일 밖에 남았다(위 목록)"; }
-echo "키가 든 파일 $(echo "$found" | wc -l | tr -d ' ')개: 루트와 Haven 프로필의 config.yaml 뿐"
+configs=0 copies=0
+while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    case "${file#"$HERMES_HOME"/}" in
+        config.yaml|profiles/haven-*/config.yaml) configs=$((configs + 1)) ;;
+        backups/config/config.yaml.*|profiles/haven-*/backups/config/config.yaml.*) copies=$((copies + 1)) ;;
+        *) echo "$found"; fail "모델 키가 설정 파일 밖에 남았다: $file" ;;
+    esac
+    [ "$(stat -f %Lp "$file")" = 600 ] || fail "키가 든 파일의 권한이 600 이 아니다: $file"
+done <<<"$found"
+[ "$configs" = 5 ] || fail "키가 든 설정 파일이 다섯 개가 아니다: $configs"
+echo "키가 든 파일: 루트와 Haven 프로필의 config.yaml ${configs}개, Hermes가 떠 둔 그 사본 ${copies}개. 전부 권한 600, 그 밖에는 없다"
 
 say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
 HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"
