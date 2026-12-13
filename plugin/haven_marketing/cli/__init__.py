@@ -1,4 +1,4 @@
-"""`hermes haven` 명령: setup · update · doctor · uninstall, 그리고 인자만으로 실행을 시작하는 run."""
+"""`hermes haven` 명령: setup · update · doctor · uninstall · model, 그리고 인자만으로 실행을 시작하는 run."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,14 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
             "--dispatch-interval", type=int, metavar="초", help="칸반 디스패처 주기. Haven 전용 설치(Path A)에서 줄인다"
         )
 
-    add_setup_options(commands.add_parser("setup", help="프로필 4개와 설정을 만든다"))
+    setup = commands.add_parser("setup", help="프로필 4개와 설정을 만들고 샘플 프로젝트를 넣는다")
+    add_setup_options(setup)
+    setup.add_argument("--no-sample", action="store_true", help="샘플 프로젝트를 만들지 않는다")
+    model = commands.add_parser("model", help="Haven 전용 Hermes(Path A)의 모델 연결을 쓴다. 키는 환경 변수 HAVEN_MODEL_API_KEY 로 준다")
+    model.add_argument("--base-url", help="OpenAI 호환 끝점 주소 (예: https://openrouter.ai/api/v1)")
+    model.add_argument("--model", help="모델 이름")
+    model.add_argument("--no-check", action="store_true", help="시험 호출 없이 쓴다")
+    model.add_argument("--status", action="store_true", help="지금 적힌 연결을 JSON 으로 보인다(키는 있는지만)")
     add_setup_options(commands.add_parser("update", help="프로필과 설정을 현재 플러그인 버전에 맞춘다"))
     doctor = commands.add_parser("doctor", help="Hermes 버전, 플러그인, 프로필을 점검한다")
     doctor.add_argument("--json", action="store_true", help="결과를 JSON 으로 출력한다")
@@ -64,7 +71,10 @@ def _fail(code: int, reason: Exception) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     from .. import compat, hermes_host, playbooks
+    from ..contracts.store import ContractError
     from ..roster import load_roster
+    from ..state.log import LogCorrupt
+    from ..state.workspace import StateError
     from . import doctor, provision
 
     profiles = hermes_host.ProfileHost()
@@ -99,6 +109,19 @@ def _run(args: argparse.Namespace) -> int:
             print(line)
         return 0
 
+    if command == "model":
+        import os
+
+        from . import model
+
+        if args.status:
+            print(json.dumps(model.status(profiles), ensure_ascii=False))
+            return 0
+        written = model.connect(profiles, load_roster(), base_url=args.base_url or "", model=args.model or "",
+                                api_key=os.environ.get(model.KEY_ENV, ""), check=not args.no_check)
+        print(f"모델 연결을 썼다: 설정 파일 {len(written)}개 ({args.model} @ {args.base_url})")
+        return 0
+
     if command == "run":
         from ..runner import engine
 
@@ -124,4 +147,14 @@ def _run(args: argparse.Namespace) -> int:
         return 1
     for line in report.lines:
         print(line)
+    if command == "setup" and not getattr(args, "no_sample", False):
+        from .. import sample
+
+        try:
+            made = sample.create()
+        except (StateError, ContractError, LogCorrupt, ValueError) as failed:  # 샘플이 없어도 설치는 끝난 것이다
+            print(f"! 샘플 프로젝트를 만들지 못했다: {failed}")
+        else:
+            if made:
+                print(f"샘플 프로젝트: {made}")
     return 0

@@ -28,9 +28,11 @@ def load(slug: str) -> dict:
 
 
 def create(
-    slug: str, name: str, ctx: Ctx, *, market: str = "KR", currency: str = "KRW", timezone: str = "Asia/Seoul"
+    slug: str, name: str, ctx: Ctx, *, market: str = "KR", currency: str = "KRW", timezone: str = "Asia/Seoul",
+    sample: bool = False,
 ) -> dict:
-    """프로젝트 폴더와 project.json 을 만든다. 통화·시장의 기본값은 KRW·한국(PRD §0.2-4)."""
+    """프로젝트 폴더와 project.json 을 만든다. 통화·시장의 기본값은 KRW·한국(PRD §0.2-4).
+    `sample` 은 설치할 때 만드는 샘플 프로젝트의 표시다(부록 A): 그 안의 승인은 사람의 확인이 아니다."""
     workspace = Workspace(slug)
     if not isinstance(name, str) or not name.strip():
         raise StateError("프로젝트 이름이 비었다")
@@ -40,6 +42,7 @@ def create(
         meta = {
             "id": slug, "slug": slug, "name": name.strip(), "status": "active", "market": market,
             "currency": currency, "timezone": timezone, "created_at": tx.ts, "settings": {},
+            **({"sample": True} if sample else {}),
         }
         _write_file(meta)
         tx.on_rollback(lambda: layout.project_file(slug).unlink(missing_ok=True))

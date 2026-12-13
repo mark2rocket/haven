@@ -168,3 +168,79 @@ def test_run_refusals_are_exit_1_with_one_line(profiles, use, acme, board, capsy
     assert "인자가 맞지 않는다" in capsys.readouterr().err
     assert _run("run", playbook="tracking.build", project="acme", run_args="{nope", args_file=None, origin="routine") == 1
     assert capsys.readouterr().err.startswith("✗ ")
+
+
+def test_setup_puts_the_sample_project_in_once_and_can_be_told_not_to(profiles, use, capsys):
+    """PRD §2.2: 설치하면 샘플 프로젝트가 들어 있다. 다시 setup 해도 하나뿐이고, --no-sample 이면 만들지 않는다."""
+    from haven_marketing.state import projects
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0 and projects.list_all() == []
+    assert _run("setup") == 0 and "샘플 프로젝트: sample" in capsys.readouterr().out
+    assert _run("setup") == 0 and "샘플 프로젝트" not in capsys.readouterr().out
+    assert [meta["slug"] for meta in projects.list_all()] == ["sample"]
+
+
+def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
+    if key is None:
+        monkeypatch.delenv("HAVEN_MODEL_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("HAVEN_MODEL_API_KEY", key)
+    return _run("model", **{"base_url": "http://127.0.0.1:9/v1", "model": "some-model", "no_check": True, "status": False, **extra})
+
+
+def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profiles, use, capsys, monkeypatch):
+    """PRD §2.2: Path A에서는 Haven이 런타임의 설정 파일에 모델과 키를 직접 쓴다. 사용자의 Hermes(Path B)에는 쓰지 않는다."""
+    from haven_marketing import read_yaml
+
+    use(profiles)
+    assert _run("setup", no_sample=True) == 0
+    root = profiles.root() / "config.yaml"
+    before = root.read_bytes()
+    assert _model(monkeypatch) == 1 and "Haven 전용 설치가 아니다" in capsys.readouterr().err
+    assert root.read_bytes() == before
+
+    (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
+    assert _model(monkeypatch, key=None) == 1 and root.read_bytes() == before, "키가 없으면 쓰지 않는다"
+    assert _model(monkeypatch, base_url="ftp://example.com") == 1 and root.read_bytes() == before
+    assert _model(monkeypatch) == 0
+    out = capsys.readouterr().out
+    assert "설정 파일 5개" in out and "sk-test" not in out, "키는 출력에 나오지 않는다"
+    for config in (root, *(profiles.profile_dir(name) / "config.yaml" for name in load_roster().profile_names())):
+        assert read_yaml(config)["model"] == {"default": "some-model", "provider": "custom", "base_url": "http://127.0.0.1:9/v1",
+                                              "api_key": "sk-test"}
+    assert _run("model", base_url=None, model=None, no_check=True, status=True) == 0
+    assert capsys.readouterr().out.strip() == '{"managed": true, "base_url": "http://127.0.0.1:9/v1", "model": "some-model", "has_key": true}'
+
+
+def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, capsys, monkeypatch):
+    """flow.md §1: 키는 시험 호출로 확인한다. 확인하지 못한 연결은 쓰지 않는다."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            ok = self.headers.get("Authorization") == "Bearer sk-good"
+            body = b'{"choices": []}' if ok else b'{"error": "bad key"}'
+            self.send_response(200 if ok else 401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        use(profiles)
+        assert _run("setup", no_sample=True) == 0
+        (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
+        root = profiles.root() / "config.yaml"
+        before = root.read_bytes()
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        assert _model(monkeypatch, key="sk-bad", base_url=url, no_check=False) == 1
+        assert "HTTP 401" in capsys.readouterr().err and root.read_bytes() == before
+        assert _model(monkeypatch, key="sk-good", base_url=url, no_check=False) == 0 and root.read_bytes() != before
+    finally:
+        server.shutdown()
