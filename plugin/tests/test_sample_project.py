@@ -403,6 +403,127 @@ def test_what_the_installer_cannot_tell_is_its_own_is_left_and_the_sample_is_not
     assert not layout.workspace_dir("sample").exists()
 
 
+def _tree(root: Path) -> dict[str, object]:
+    """폴더 아래의 모든 것: 링크는 가리키는 곳, 파일은 바이트, 폴더는 None. 링크를 따라가지 않는다."""
+    return {str(path.relative_to(root)): os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+            for path in sorted(root.rglob("*"))}
+
+
+@pytest.mark.parametrize("mark", ["link_to_a_file", "link_to_a_real_mark", "other_content", "folder"])
+@pytest.mark.parametrize("leftovers", [True, False])
+def test_a_mark_the_installer_did_not_write_proves_nothing(home, hermes, monkeypatch, tmp_path, mark, leftovers):
+    """표식 이름으로 놓인 링크(진짜 표식을 가리켜도), 내용이 다른 파일, 폴더는 설치의 표식이 아니다. 그 자리의 것을 지우지도,
+    그 표식을 지우거나 따라가 덮어쓰지도 않고 멈춘다. 두 폴더가 없어도 같다."""
+    note = tmp_path / "note.txt"
+    note.write_text("남의 메모", encoding="utf-8")
+    seed = layout.seed_dir()
+    seed.mkdir(parents=True)
+    if leftovers:
+        (seed / "workspaces" / "mine").mkdir(parents=True)
+        (seed / "workspaces" / "mine" / "keep.txt").write_text("내 것 1", encoding="utf-8")
+        (seed / "db").mkdir()
+        (seed / "db" / "keep.txt").write_text("내 것 2", encoding="utf-8")
+    (seed / "keep.txt").write_text("내 것 3", encoding="utf-8")
+    place = seed / sample._SEED_MARK
+    if mark == "link_to_a_file":
+        place.symlink_to(note)
+    elif mark == "link_to_a_real_mark":
+        note.write_bytes(sample._SEED_MARK_TEXT)
+        place.symlink_to(note)
+    elif mark == "other_content":
+        place.write_text("내가 쓴 파일", encoding="utf-8")
+    else:
+        place.mkdir()
+    before = _tree(seed), note.read_bytes()
+
+    with pytest.raises(StateError, match="건드리지 않는다"):
+        sample.create()
+
+    assert (_tree(seed), note.read_bytes()) == before
+    assert not layout.workspace_dir("sample").exists() and not layout.sample_mark().exists()
+
+
+@pytest.mark.parametrize("stranger", ["workspaces/mine/keep.txt", "workspaces/keep.txt", "db/keep.txt", "db/more/keep.txt",
+                                      "db/haven.sqlite-backup", "db/haven.sqlite.bak"])
+def test_with_its_own_mark_the_installer_still_leaves_what_it_does_not_make(home, hermes, monkeypatch, stranger):
+    """설치의 표식이 있어도 두 폴더 안에 설치가 만드는 것(샘플 프로젝트 폴더, 인덱스 DB 와 SQLite 의 보조 파일) 말고 다른 것이
+    있으면 멈춘다. DB 와 이름이 비슷한 파일(haven.sqlite-backup)도 남의 것이다. 하나라도 있으면 아무것도 지우지 않는다."""
+    seed = _cut_off_install(monkeypatch)
+    assert (seed / "workspaces" / "sample" / "project.json").is_file() and (seed / "db" / "haven.sqlite").is_file()
+    (seed / stranger).parent.mkdir(parents=True, exist_ok=True)
+    (seed / stranger).write_text("내 것", encoding="utf-8")
+    before = _tree(seed)
+
+    with pytest.raises(StateError, match="건드리지 않는다"):
+        sample.create()
+
+    assert _tree(seed) == before and not layout.workspace_dir("sample").exists()
+
+
+def test_the_seed_place_holds_nothing_of_the_installer_after_the_sample_is_put(home, hermes):
+    """다 넣은 뒤 seed 자리에는 설치가 만든 것이 남지 않는다(치우는 목록이 설치가 만드는 것을 다 안다)."""
+    assert sample.create() == "sample"
+    assert _tree(layout.seed_dir()) == {}
+
+
+@pytest.mark.parametrize("stop_at", ["workspaces", "db", sample._SEED_MARK])
+def test_tidying_cut_off_part_way_does_not_block_the_next_install(home, hermes, monkeypatch, stop_at):
+    """치우다가 끊겨도 표식은 맨 마지막까지 남는다: 남은 것이 설치의 것임을 다음 실행이 알아보고 다시 넣는다."""
+    seed = _cut_off_install(monkeypatch)
+    stopped = seed / stop_at
+    rmdir, unlink = Path.rmdir, Path.unlink
+
+    def cut(real):
+        def acting(path, *args, **kwargs):
+            if path == stopped:
+                raise OSError(5, "끊겼다")
+            return real(path, *args, **kwargs)
+        return acting
+
+    monkeypatch.setattr(Path, "rmdir", cut(rmdir))
+    monkeypatch.setattr(Path, "unlink", cut(unlink))
+    with pytest.raises(OSError, match="끊겼다"):
+        sample.create()
+    assert not layout.sample_mark().exists() and not layout.workspace_dir("sample").exists()
+    monkeypatch.setattr(Path, "rmdir", rmdir)
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+    assert _tree(seed) == {}
+
+
+def test_a_mark_is_written_whole_or_not_at_all(home, hermes, monkeypatch):
+    """표식은 다 쓴 파일을 그 이름으로 걸어 만든다: 쓰다가 끊겨도 빈 표식(누구 것인지 모를 파일)이 남지 않아 다음 실행이 막히지 않는다."""
+    link = os.link
+
+    def cut(source, target, **kwargs):
+        raise OSError(5, "끊겼다")
+
+    monkeypatch.setattr(os, "link", cut)
+    with pytest.raises(OSError, match="끊겼다"):
+        sample.create()
+    assert not (layout.seed_dir() / sample._SEED_MARK).exists()
+    monkeypatch.setattr(os, "link", link)
+
+    assert sample.create() == "sample" and _tree(layout.seed_dir()) == {}
+
+
+def test_strangers_that_appear_while_tidying_after_the_move_do_not_undo_the_sample(home, hermes, monkeypatch):
+    """옮긴 뒤의 뒷정리에서 누구 것인지 모르는 것이 보이면 그대로 두고 끝낸다: 샘플은 넣은 것이다."""
+    land = sample._land
+
+    def land_then_drop(seed, project):
+        landed = land(seed, project)
+        (seed / "db" / "keep.txt").write_text("내 것", encoding="utf-8")
+        return landed
+
+    monkeypatch.setattr(sample, "_land", land_then_drop)
+
+    assert sample.create() == "sample" and _end_state() == (1, 2, 7)
+    assert (layout.seed_dir() / "db" / "keep.txt").read_text(encoding="utf-8") == "내 것"
+    assert json.loads(layout.sample_mark().read_text(encoding="utf-8")) == {"state": "seeded"}
+
+
 # ---- 옮기기: 사람이 그새 차지한 이름과 그 인덱스는 그대로, 옮기지 못한 것은 숨기지 않는다 ----
 
 

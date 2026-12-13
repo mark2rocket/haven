@@ -11,6 +11,7 @@
 #      가짜 모델 공급자(scripts/fake-llm.py)로 "AI 모델 연결"을 하고, 샘플 프로젝트가 열린 Haven 화면을 띄운다.
 #   4. 로그인 자동 시작을 켜고 끈다: 격리 HOME의 Library/LaunchAgents 파일만 본다(launchctl 로 등록하지 않는다).
 #   5. 샘플을 지운 뒤, 넣지 못할 때(계속·샘플 없이 계속), 넣다가 끊긴 뒤에 앱을 다시 띄워 본다. 게이트웨이는 내려가지 않아야 한다.
+#      만드는 자리에 누구 것인지 모르는 것이 있으면 샘플 스크립트가 아무것도 지우지 않고 멈추는지도 본다.
 #   6. scripts/haven-uninstall.sh 로 되돌린다.
 #
 # 새 macOS 사용자 계정 대신 새 격리 HOME을 쓴다. 다른 점: 키체인·Gatekeeper·TCC 권한 창·로그인 항목의 실제 동작은 보지 못한다.
@@ -135,7 +136,7 @@ import json, sys
 approved = [version["approved_by"] for item in json.load(sys.stdin)["body"]["artifacts"] for version in item["versions"] if version["status"] == "approved"]
 assert approved and set(approved) == {"system"}, approved
 print("승인된 버전", len(approved), "개의 approved_by:", sorted(set(approved)))' || fail "샘플의 승인이 설치 절차의 것으로 표시되지 않았다"
-[ ! -e "$HAVEN_HOME/seed/workspaces" ] || fail "샘플을 만든 자리(~/.haven/seed)가 비어 있지 않다"
+[ -z "$(ls -A "$HAVEN_HOME/seed")" ] || fail "샘플을 만든 자리(~/.haven/seed)가 비어 있지 않다: $(ls -A "$HAVEN_HOME/seed")"
 
 say "로그인 자동 시작: 격리 HOME의 파일로만 (launchctl 로 등록하지 않는다)"
 agent="$HOME/Library/LaunchAgents/com.haven.desktop.login.plist"
@@ -228,8 +229,32 @@ expect after-skip attached true
 same_gateway "건너뛴 뒤"
 echo "(3) 샘플 없이 계속: 건너뜀 표식 뒤로는 넣어 보지 않는다"
 
-# (4) 넣다가 끊겼다: 샘플의 project.json 이 생긴 순간 샘플 스크립트의 프로세스 그룹을 통째로 죽인다. 표식이 없으니 다음 실행이 온전히 넣는다.
+# (4) 만드는 자리에 누구 것인지 알 수 없는 것이 있다(표식 이름으로 놓인 링크, 두 폴더 안의 남의 파일): 샘플 스크립트는 실패하고 아무것도 지우지 않는다.
 rm -f "${mark:?}"
+mkdir -p "$HAVEN_HOME/seed/workspaces/mine" "$HAVEN_HOME/seed/db"
+echo "내 것 1" >"$HAVEN_HOME/seed/workspaces/mine/keep.txt"
+echo "내 것 2" >"$HAVEN_HOME/seed/db/haven.sqlite-backup"
+echo "내 것 3" >"$HAVEN_HOME/seed/keep.txt"
+ln -s "$HOME/elsewhere/keep.txt" "$HAVEN_HOME/seed/.haven-seed"
+seed_listing() {
+    (cd "$HAVEN_HOME/seed" && find . | sort | while read -r entry; do
+        if [ -L "$entry" ]; then echo "$entry -> $(readlink "$entry")"
+        elif [ -f "$entry" ]; then echo "$entry $(shasum -a 256 <"$entry")"
+        else echo "$entry/"; fi
+    done)
+    shasum -a 256 <"$HOME/elsewhere/keep.txt"
+}
+seed_before="$(seed_listing)"
+[ -d "$HAVEN_HOME/seed" ] && [ ! -L "$HAVEN_HOME/seed" ] || fail "이 경우는 seed 가 실제 폴더일 때를 본다"
+if bash "$sample_script" >"$out/sample-unclear.log" 2>&1; then fail "누구 것인지 모르는 것이 있는데 샘플 스크립트가 성공으로 끝났다"; fi
+grep -q "seed/.haven-seed.*알 수 없어 건드리지 않는다" "$out/sample-unclear.log" || fail "멈춘 까닭을 알리지 않았다: $(tail -3 "$out/sample-unclear.log")"
+[ "$(seed_listing)" = "$seed_before" ] || fail "설치가 쓰지 않은 것이 바뀌었다: $(seed_listing)"
+[ ! -e "$mark" ] && [ ! -e "$HAVEN_HOME/workspaces/sample" ] || fail "멈췄는데 샘플이나 표식이 있다"
+rm -f "${HAVEN_HOME:?}/seed/.haven-seed" "${HAVEN_HOME:?}/seed/keep.txt" "${HAVEN_HOME:?}/seed/workspaces/mine/keep.txt" "${HAVEN_HOME:?}/seed/db/haven.sqlite-backup"
+rmdir "$HAVEN_HOME/seed/workspaces/mine" "$HAVEN_HOME/seed/workspaces" "$HAVEN_HOME/seed/db"
+echo "(4) 만드는 자리의 소유 불명: 실패로 끝나고 링크·남의 파일 넷이 그대로다"
+
+# (5) 넣다가 끊겼다: 샘플의 project.json 이 생긴 순간 샘플 스크립트의 프로세스 그룹을 통째로 죽인다. 표식이 없으니 다음 실행이 온전히 넣는다.
 python3 - "$sample_script" "$HAVEN_HOME/seed/workspaces/sample/project.json" <<'PY' || fail "샘플을 만드는 도중에 끊지 못했다"
 import os, signal, subprocess, sys, time
 script, staged = sys.argv[1:]
@@ -249,9 +274,9 @@ expect recovered attached true
 [ "$(phases recovered)" = working ] || fail "넣을 수 있었는데 무언가를 물었다: $(phases recovered)"
 sample_whole "끊긴 뒤 다시 실행"
 grep -q '"seeded"' "$mark" || fail "다 넣었는데 표식이 없다"
-[ ! -e "$HAVEN_HOME/seed/workspaces" ] || fail "샘플을 만든 자리가 비어 있지 않다"
+[ -z "$(ls -A "$HAVEN_HOME/seed")" ] || fail "샘플을 만든 자리가 비어 있지 않다: $(ls -A "$HAVEN_HOME/seed")"
 same_gateway "끊긴 뒤 다시 실행"
-echo "(4) 끊긴 뒤 다시 실행: 표식이 없어 다시 넣고 샘플이 온전하다. 게이트웨이는 그대로다(pid $pid)"
+echo "(5) 끊긴 뒤 다시 실행: 표식이 없어 다시 넣고 샘플이 온전하다. 게이트웨이는 그대로다(pid $pid)"
 
 say "제거: 게이트웨이를 내리고 Haven이 Hermes에 쓴 것을 되돌린다. 워크스페이스는 남는다"
 HAVEN_DESKTOP_E2E_AUTOSTART=on launch third "$app/Contents/MacOS/Haven"
