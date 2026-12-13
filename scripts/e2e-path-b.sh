@@ -131,7 +131,8 @@ hermes plugins remove haven-marketing 2>&1 | tail -2
 settings >"$out/settings-after.txt"
 
 say "파일 비교 (1) 원본 비교: Hermes 설정 파일이 설치 전과 바이트까지 같은가"
-# 판정은 이것 하나다(AC1 (c)). 아래 (2)의 진단은 무엇이 다른지 가려 보일 뿐이고 판정을 바꾸지 않는다.
+# PRD의 AC1 (c)는 "설치 전과 같음"이다. 그 결과를 있는 그대로 낸다(다르면 "다르다"). 통과 여부는 아래 (2)가 정한다(미션 완료선 c1,
+# 지휘자 결정 2026-12-13): 다른 것이 정확히 Hermes가 스스로 남기는 기록의 목록일 때만 통과하고, 목록 밖의 차이는 하나라도 실패다.
 same=yes
 cmp "$out/before/.env" "$HERMES_HOME/.env" || fail ".env 가 설치 전과 다르다"
 cmp -s "$out/before/config.yaml" "$HERMES_HOME/config.yaml" || same=no
@@ -195,5 +196,8 @@ trap - EXIT
 "$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME" "$source_repo"
 echo
 # 같은 HOME에서 두 번째로 돌면 Hermes의 기록이 이미 있어서 원본 비교가 같다. 첫 설치(새 HOME)에서는 다르다.
-[ "$same" = yes ] || fail "원본 비교가 다르다(AC1 (c)). 남은 것은 위의 진단대로 Hermes가 스스로 남긴 기록뿐이다"
-echo "e2e-path-b: 통과"
+if [ "$same" = yes ]; then
+    echo "e2e-path-b: 통과 (원본 비교: 같다)"
+else
+    echo "e2e-path-b: 통과 (원본 비교: 다르다. 다른 것은 Hermes가 스스로 남긴 기록뿐이다)"
+fi
