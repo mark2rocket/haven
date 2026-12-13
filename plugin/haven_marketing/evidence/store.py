@@ -162,7 +162,7 @@ def for_check(db: sqlite3.Connection, project: str, evidence_id: str) -> dict | 
 
 
 def get(project: str, evidence_id: str) -> dict:
-    """증거 하나: 인덱스의 상태(등급 포함), meta.json, 글."""
+    """증거 하나: 인덱스의 상태(등급 포함), meta.json, 글, 계산 기록(파일이 바뀐 증거의 기록은 주지 않는다)."""
     with Workspace(project).read() as db:
         row = row_in(db, project, layout.check_id(evidence_id, "증거 ID"))
     if row is None:
@@ -170,6 +170,7 @@ def get(project: str, evidence_id: str) -> dict:
     files, meta = _on_disk(project, evidence_id)
     verified = _verified(row["content_hash"], files, meta)
     return {**row, "meta": meta or {}, "text": files["text.txt"].decode("utf-8", errors="replace") if "text.txt" in files else None,
+            "calc": json.loads(files["calc.json"]) if verified is not None and "calc.json" in files else None,
             "intact": verified is not None, "verified_files": verified or [], "has_snapshot": "snapshot.html" in files,
             "has_screenshot": "screenshot.png" in files}
 
