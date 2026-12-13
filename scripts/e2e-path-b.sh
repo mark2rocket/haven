@@ -130,45 +130,58 @@ fi
 hermes plugins remove haven-marketing 2>&1 | tail -2
 settings >"$out/settings-after.txt"
 
-say "파일 비교: Hermes 설정 파일이 설치 전과 같은가"
-# 같아야 하는 것: 설치 전에 있던 설정 파일 전부. 달라도 되는 것은 Hermes가 스스로 남기는 기록뿐이고 하나씩 단언한다:
-#   - config.yaml 의 gateway.multiplex_profiles: true 한 줄(프로필이 둘 이상이 된 뒤의 첫 게이트웨이 기동에서 Hermes가 적는다)
-#   - profiles/.deleted/<지운 프로필 이름> (Hermes의 프로필 삭제 표식), 0바이트 cron/.*.lock (예약 작업의 잠금 파일)
-# 이미 그 기록이 있는 HOME(같은 HOME에서 두 번째 설치)에서는 전부 같다. Haven은 자기가 쓰지 않은 이 기록을 지우지 않는다.
+say "파일 비교 (1) 원본 비교: Hermes 설정 파일이 설치 전과 바이트까지 같은가"
+# 판정은 이것 하나다(AC1 (c)). 아래 (2)의 진단은 무엇이 다른지 가려 보일 뿐이고 판정을 바꾸지 않는다.
+same=yes
 cmp "$out/before/.env" "$HERMES_HOME/.env" || fail ".env 가 설치 전과 다르다"
+cmp -s "$out/before/config.yaml" "$HERMES_HOME/config.yaml" || same=no
+listing="$(diff "$out/settings-before.txt" "$out/settings-after.txt" | grep '^[<>]' || true)"
+[ -z "$listing" ] || same=no
+total="$(wc -l <"$out/settings-before.txt" | tr -d ' ')"
+if [ "$same" = yes ]; then
+    echo "원본 비교: 같다. 설정 파일 ${total}개가 전부 설치 전과 같다 (config.yaml $(shasum -a 256 "$HERMES_HOME/config.yaml" | cut -c1-16)…)"
+else
+    echo "원본 비교: 다르다"
+fi
+
+say "파일 비교 (2) 진단: 다른 것이 Hermes가 스스로 남기는 기록뿐인가"
+# Hermes가 스스로 남기는 기록(고정판에서 본 것 전부). 이 목록 밖의 차이는 하나라도 있으면 실패다:
+#   - config.yaml: gateway 아래 `multiplex_profiles: true` 한 줄의 추가(프로필이 둘 이상이 된 뒤의 첫 게이트웨이 기동에서
+#     Hermes가 적는다. hermes_cli/gateway_multiplex_mode.py). 있던 줄의 수정·삭제는 받지 않는다.
+#   - profiles/.deleted/<Haven이 만든 프로필 이름>: Hermes의 프로필 삭제 표식. 내용은 "deleted" 한 줄.
+#   - cron/.jobs.lock, cron/.tick.lock: 예약 작업의 0바이트 잠금 파일.
+own=""
 config_diff="$(diff "$out/before/config.yaml" "$HERMES_HOME/config.yaml" | grep '^[<>]' || true)"
-residue=""
-if [ -z "$config_diff" ]; then
-    echo "config.yaml: 설치 전과 바이트가 같다"
-elif [ "$config_diff" = ">   multiplex_profiles: true" ]; then
+if [ -n "$config_diff" ]; then
+    [ "$config_diff" = ">   multiplex_profiles: true" ] || { echo "$config_diff"; fail "config.yaml 에 Hermes의 한 줄 말고 다른 차이가 있다"; }
     at="$(grep -n '^  multiplex_profiles: true$' "$HERMES_HOME/config.yaml" | cut -d: -f1)"
     [ "$(head -n "$at" "$HERMES_HOME/config.yaml" | grep -E '^[A-Za-z_]+:' | tail -1)" = "gateway:" ] || fail "더해진 줄이 gateway 아래가 아니다"
-    echo "config.yaml: 한 줄만 다르다. Hermes가 스스로 적은 gateway.multiplex_profiles: true (${at}행)"
-    residue="config.yaml 의 gateway.multiplex_profiles: true 한 줄"
-else
-    diff "$out/before/config.yaml" "$HERMES_HOME/config.yaml" || true
-    fail "config.yaml 이 설치 전과 다르다(Hermes가 스스로 적는 한 줄 말고도)"
+    own="config.yaml ${at}행 gateway.multiplex_profiles: true"
 fi
-changed="$(LC_ALL=C comm -23 <(grep -v '  config.yaml$' "$out/settings-before.txt") "$out/settings-after.txt")"
-[ -z "$changed" ] || { echo "$changed"; fail "설치 전에 있던 설정 파일이 없어졌거나 내용이 달라졌다"; }
-added="$(LC_ALL=C comm -13 <(cut -c67- "$out/settings-before.txt" | LC_ALL=C sort) <(cut -c67- "$out/settings-after.txt" | LC_ALL=C sort))"
-while IFS= read -r item; do
-    [ -n "$item" ] || continue
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    item="${line:68}"
+    case "$line" in
+        "< "*|"> "*) [ "$item" != config.yaml ] || continue ;;
+    esac
+    case "$line" in
+        "< "*) fail "설치 전에 있던 설정 파일이 없어졌거나 내용이 달라졌다: $item" ;;
+    esac
     case "$item" in
         profiles/.deleted/haven-*)
-            echo " $haven_profiles " | grep -q " ${item#profiles/.deleted/} " || fail "Haven이 만들지 않은 프로필의 삭제 표식이다: $item" ;;
+            echo " $haven_profiles " | grep -q " ${item#profiles/.deleted/} " || fail "Haven이 만들지 않은 프로필의 삭제 표식이다: $item"
+            [ "$(cat "$HERMES_HOME/$item")" = deleted ] || fail "삭제 표식의 내용이 다르다: $item" ;;
         cron/.jobs.lock|cron/.tick.lock)
             [ ! -s "$HERMES_HOME/$item" ] || fail "잠금 파일에 내용이 있다: $item" ;;
         *) fail "설치 전에 없던 파일이 남았다: $item" ;;
     esac
-    residue="${residue:+$residue, }$item"
-done <<<"$added"
-kept="$(grep -c -v '  config.yaml$' "$out/settings-before.txt")"
-if [ -z "$residue" ]; then
-    echo "cmp: 설정 파일 $((kept + 1))개가 전부 설치 전과 같다 (config.yaml $(shasum -a 256 "$HERMES_HOME/config.yaml" | cut -c1-16)…)"
+    own="${own:+$own, }$item"
+done <<<"$listing"
+if [ -z "$own" ]; then
+    echo "진단: 다른 것이 없다"
 else
-    echo "cmp: 설치 전의 설정 파일 $((kept + 1))개 가운데 config.yaml 을 뺀 ${kept}개는 SHA-256 이 같다"
-    echo "설치 전과 다른 것(전부 Hermes가 스스로 남긴 기록. Haven은 지우지 않는다): $residue"
+    echo "진단: 다른 것은 전부 Hermes가 스스로 남긴 기록이다(Haven은 자기가 쓰지 않은 것을 지우지 않는다): $own"
+    echo "진단: 설치 전의 설정 파일 ${total}개 가운데 config.yaml 을 뺀 $((total - 1))개는 SHA-256 이 같다"
 fi
 [ ! -e "$HERMES_HOME/plugins/haven-marketing" ] && [ -z "$(ls -d "$HERMES_HOME"/profiles/haven-* 2>/dev/null)" ] || fail "플러그인이나 프로필이 남았다"
 echo "남는 것(Haven 데이터, 사용자가 지운다): $(ls "$HAVEN_HOME" | tr '\n' ' ')"
@@ -181,4 +194,6 @@ trap - EXIT
 # 같은 HOME에서 다시 돌 수 있게 이 검증이 만든 것을 치운다(Hermes 설치와 결과 폴더 $out 은 남긴다).
 "$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME" "$source_repo"
 echo
+# 같은 HOME에서 두 번째로 돌면 Hermes의 기록이 이미 있어서 원본 비교가 같다. 첫 설치(새 HOME)에서는 다르다.
+[ "$same" = yes ] || fail "원본 비교가 다르다(AC1 (c)). 남은 것은 위의 진단대로 Hermes가 스스로 남긴 기록뿐이다"
 echo "e2e-path-b: 통과"
