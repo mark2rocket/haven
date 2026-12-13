@@ -4,6 +4,7 @@ const API = '/api/plugins/haven-marketing'
 const PAGE = '/dashboard-plugins/haven-marketing/dist/haven.html'
 
 function apiPath(path, method) {
+  if (method === 'POST' && ['/calc/mix.allocate', '/calc/mix.forecast'].includes(path)) return API + path
   if (
     method === 'GET' &&
     typeof path === 'string' &&

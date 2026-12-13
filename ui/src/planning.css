@@ -1,0 +1,56 @@
+.hv-content:has(.hv-mix) {
+  max-width: none;
+}
+.hv-app .hv-mix :where(td, th) {
+  white-space: nowrap;
+  text-align: right;
+  padding: var(--hv-sm);
+}
+.hv-app .hv-mix th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.hv-app .hv-mix thead th:first-child {
+  z-index: 2;
+}
+.hv-app .hv-mix tbody th:first-child {
+  top: auto;
+}
+.hv-app .hv-mix input {
+  display: block;
+  width: 12ch;
+  min-width: 10ch;
+  padding: var(--hv-xs);
+  border: 0;
+  border-bottom: 1px solid var(--hv-accent);
+  border-radius: 0;
+  margin: 0 0 var(--hv-xs) auto;
+  background: var(--hv-side);
+}
+.hv-app .hv-mix input:disabled {
+  background: transparent;
+  border-color: var(--hv-line);
+}
+.hv-app .hv-mix label input {
+  width: 19ch;
+}
+.hv-app .hv-result {
+  padding: var(--hv-xs);
+  color: var(--hv-info);
+  border: 0;
+  font-family: var(--hv-mono);
+  white-space: nowrap;
+  animation: hv-value var(--hv-motion);
+}
+@keyframes hv-value {
+  from { background: var(--hv-raise); }
+  to { background: var(--hv-bg); }
+}
+.hv-app .hv-mix tfoot {
+  font-weight: 650;
+}
+.hv-app .hv-sheet {
+  grid-template-columns: minmax(0, 1fr);
+}

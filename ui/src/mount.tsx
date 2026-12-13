@@ -4,6 +4,7 @@ import { App } from './App'
 import type { Host } from './model'
 import './haven.css'
 import './workspace.css'
+import './planning.css'
 
 const api = '/api/plugins/haven-marketing'
 interface SDK {
@@ -20,7 +21,9 @@ function dashboard(sdk: SDK): Host {
     }
     if (!response.ok) {
       const failure = await response.json().catch(() => ({}))
-      throw new Error(failure.error || '요청을 처리하지 못했습니다 (' + response.status + ').')
+      throw Object.assign(new Error(failure.error || '요청을 처리하지 못했습니다 (' + response.status + ').'), {
+        status: response.status, violations: failure.violations, problems: failure.problems
+      })
     }
     return response
   }

@@ -1,3 +1,6 @@
+import { Lift } from './Lift'
+import { MediaPlan } from './MediaPlan'
+import { Strategy } from './Strategy'
 import { Research } from './Research'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
@@ -126,6 +129,7 @@ export function Viewer({
   n,
   list,
   select,
+  open,
   close,
   converse,
   wide = false
@@ -135,6 +139,7 @@ export function Viewer({
   id: string
   n: number
   list: Artifact[]
+  open: (id: string, n: number) => void
   select: (n: number) => void
   close: () => void
 }) {
@@ -220,7 +225,13 @@ export function Viewer({
               </p>
             )}
             <button onClick={converse}>이 버전을 만든 대화</button>
-            {detail.type === 'research' ? (
+            {detail.type === 'incrementality' ? (
+              <Lift key={n} detail={detail} list={list} open={open} />
+            ) : detail.type === 'media_plan' ? (
+              <MediaPlan key={n} detail={detail} latest={item?.versions.at(-1)?.version} open={open} />
+            ) : detail.type === 'strategy' ? (
+              <Strategy detail={detail} list={list} />
+            ) : detail.type === 'research' ? (
               <Research detail={detail} />
             ) : detail.type === 'brief' ? (
               <dl className="hv-sheet">

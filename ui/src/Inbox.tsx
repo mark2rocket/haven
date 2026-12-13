@@ -2,10 +2,13 @@ import { useContext, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import { display, fieldLabel, names, versionPath } from './model'
-import type { Approval, Detail, Input, Project, Value } from './model'
+import type { Approval, Detail, Input, Project, Value, Violation, Dict } from './model'
+import { rates, shares, type Plan } from './mix'
+import { metric, useVocab, Warnings } from './Validation'
 import { InputCard } from './InputCard'
 
 interface CardDetail {
+  warnings?: Violation[]
   status: Approval['status']
   changes: {
     key: string
@@ -26,6 +29,15 @@ type Open = (id: string, n: number) => void
 function summary(detail: Detail) {
   if (detail.type === 'brief')
     return [display(detail.data.goal), display(detail.data.period), display(detail.data.budget)]
+  if (detail.type === 'strategy')
+    return [(detail.data.positioning as Dict).benefit as string,
+      (detail.data.messages as Dict[]).length + '개 메시지 · 가설 ' + (detail.data.hypotheses as Dict[]).length + '건',
+      '전략 본문의 수치는 계산기로 검증하지 않았습니다.']
+  if (detail.type === 'media_plan') {
+    const total = (detail.data.forecast as Dict).total as Dict
+    return ['총예산 ' + detail.data.total_budget + ' ' + detail.data.currency,
+      '예상 전환 ' + total.conversions + ' · 통합 CPA ' + (total.cpa ?? '—')]
+  }
   const rows = detail.data.rows
   return Array.isArray(rows)
     ? [
@@ -38,6 +50,41 @@ function summary(detail: Detail) {
       ]
     : []
 }
+function comparison(detail: Detail, key: string, labels: Record<string, string>, channel: (id: string) => string) {
+  const data = detail.data
+  if (detail.type === 'media_plan') {
+    const plan = data as unknown as Plan
+    if (key === 'channels') return plan.channels.map(row => {
+      const inputs = shares.map(k => names[k] + ' ' + (row[k] ?? '—'))
+      const values = rates.map(k => {
+        const given = row.assumptions[k]
+        return metric(k) + ' ' + (given ? given.value + ' (' + labels[given.source] + ')' : '—')
+      })
+      return <span className="hv-stack" key={row.channel}>{channel(row.channel)} · {[...inputs, ...values].join(' · ')}</span>
+    })
+    if (key === 'forecast') return Object.entries(plan.forecast.total)
+      .map(([k, v]) => names[k] + ' ' + (v ?? '—')).join(' · ')
+    if (key === 'allocation') return plan.allocation.rows.map(r => channel(r.channel) + ' ' + r.budget).join(' · ')
+    if (key === 'rationale') return plan.rationale.summary
+  }
+  if (detail.type === 'strategy') {
+    const rows = data[key] as Dict[]
+    if (key === 'messages') return rows.map(r => r.message + ' · ' + r.proof).join(' / ')
+    if (key === 'segments') return rows.map(r => r.name + ' · ' + r.description).join(' / ')
+    if (key === 'hypotheses') return rows.map(r => r.if + ' → ' + r.then + ' · ' + r.measured_by).join(' / ')
+    if (key === 'kpis') return rows.map(r => r.name + ' · ' + (r.baseline ?? '—') + ' → ' + (r.target ?? '—')).join(' / ')
+    if (key === 'not_doing') return rows.map(r => r.item + ' · ' + r.reason).join(' / ')
+    if (key === 'positioning') return Object.values(data[key] as Dict).join(' · ')
+    if (key === 'warnings') return <Warnings items={rows as unknown as Violation[]} />
+  }
+  return display(data[key], key)
+}
+function basis(value: Value, key: string) {
+  if (key === 'incrementality_factor') return String(value ?? '—')
+  if (Array.isArray(value) && (key === 'facts' || key === 'messages'))
+    return (value as Dict[]).map(row => row.text || row.message).join(' · ') || '없음'
+  return display(value, key)
+}
 function Card({ item, project, open }: { item: Approval; project: Project; open: Open }) {
   const { host, labels } = useContext(Service),
     a = useAction(),
@@ -48,6 +95,9 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
   const current = useResource<Detail>(versionPath(item.artifact_id, item.version))
   const [compare, setCompare] = useState(false)
   const prior = useResource<Detail>(compare ? versionPath(item.artifact_id, item.version - 1) : null, false)
+  const comparePlan = compare && item.type === 'media_plan'
+  const vocab = useVocab(comparePlan ? project.id : null)
+  const channel = (id: string) => vocab.data?.effective.channels[id]?.label || '등록 해제'
   const drifted = card.data?.status === 'drifted' || item.status === 'drifted'
   const request = (action: string, body?: unknown) => a.act(() => host.request(path + '/' + action, 'POST', body))
   const submit = () => {
@@ -102,6 +152,7 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
           ) : (
             <Wait resource={current} />
           )}
+          <Warnings items={card.data.warnings} compact />
           {drifted && (
             <div className="hv-sheet">
               <h3>바뀐 근거</h3>
@@ -109,10 +160,10 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
                 <div key={c.key}>
                   <strong>{fieldLabel(c.pointer)}</strong>
                   <p>
-                    이전 v{c.before_version ?? '—'} · {display(c.before, c.pointer.split('/').at(-1))}
+                    이전 v{c.before_version ?? '—'} · {basis(c.before, c.pointer.split('/').at(-1)!)}
                   </p>
                   <p>
-                    현재 v{c.after_version ?? '—'} · {display(c.after, c.pointer.split('/').at(-1))}
+                    현재 v{c.after_version ?? '—'} · {basis(c.after, c.pointer.split('/').at(-1)!)}
                   </p>
                 </div>
               ))}
@@ -191,19 +242,19 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
             </form>
           )}
           {compare &&
-            (prior.data && current.data ? (
+            (comparePlan && !vocab.data ? <Wait resource={vocab} /> : prior.data && current.data ? (
               <div className="hv-sheet">
                 {Object.keys({ ...prior.data.data, ...current.data.data })
                   .filter(
                     (k) =>
-                      !['schema_version', 'playbook_version', 'contract_versions'].includes(k) &&
+                      !['schema_version', 'playbook_version', 'contract_versions', 'calculators'].includes(k) && !k.endsWith('_id') &&
                       JSON.stringify(prior.data!.data[k]) !== JSON.stringify(current.data!.data[k])
                   )
                   .map((k) => (
                     <div key={k}>
                       <strong>{names[k] || k}</strong>
-                      <p>이전 · {display(prior.data!.data[k], k)}</p>
-                      <p>현재 · {display(current.data!.data[k], k)}</p>
+                      <div>이전 · {comparison(prior.data!, k, labels, channel)}</div>
+                      <div>현재 · {comparison(current.data!, k, labels, channel)}</div>
                     </div>
                   ))}
                 <span>v{item.version - 1} 비교 완료</span>
