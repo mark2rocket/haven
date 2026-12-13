@@ -184,6 +184,12 @@ def test_approved_asset_code_survives_tracking_csv_and_html(acme, api, board):
                 assert [row["creative_code"] for row in csv.DictReader(io.StringIO(text))] == codes
             else:
                 assert all(f"<td>{code}</td>" in text for code in codes)
+    table_ids = tracking["reason"]["approval_ids"]
+    assert track()["reason"]["approval_ids"] == table_ids
+    for key in table_ids:
+        assert api.get(f"/approvals/{key}")["batch_id"] is None
+        api.post(f"/approvals/{key}/approve")
+    assert track()["status"] == "succeeded"
     args["items"][1]["creative_code"] = codes[0]
     assert track()["reason"]["kind"] == "check_failed"
 

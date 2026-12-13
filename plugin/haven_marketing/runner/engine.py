@@ -360,29 +360,17 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     wanted = [tuple(item) for item in step.cards(context)]
     if not wanted:  # 승인받을 것이 없는 게이트는 지나가는 것이 아니라 잘못된 것이다(전부 이미 승인된 게이트와 다르다)
         return _needs_input(project, run, step, caller, "error", f"{step.key} 게이트가 승인받을 버전을 하나도 내지 않았다", [], 1)
-    waiting: list[tuple[str, int, str | None]] = []  # (산출물, 버전, 이미 있는 대기 카드)
-    with workspace.read() as db:
-        for artifact_id, version in wanted:
-            key = (project, artifact_id, version)
-            status = db.execute(
-                "SELECT status FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?", key).fetchone()
-            if status is not None and status["status"] == "approved":
-                continue
-            card = db.execute(
-                "SELECT id FROM approval WHERE project_id=? AND artifact_id=? AND version=? AND status='pending'", key
-            ).fetchone()
-            waiting.append((artifact_id, version, card["id"] if card else None))
-    # 카드 만들기는 코어의 쓰기다. 여기서 끊겨도 다음에 같은 카드를 다시 찾아 쓴다.
+    # 중단 뒤에도 같은 쓰기 안에서 각 버전과 카드 상태를 확인하고 기존 대기 카드를 찾는다.
+    grouped = playbook.produces == ("asset",)
     try:
-        if playbook.produces == ("asset",) and waiting and all(card is None for _, _, card in waiting):
-            batch = cards.create_batch(workspace, caller.ctx(run), [(key, n) for key, n, _ in waiting], latest_only=True)
-            approval_ids = [item["id"] for item in batch["cards"]]
+        if grouped or len(wanted) > 1:
+            batch = cards.create_batch(workspace, caller.ctx(run), wanted, latest_only=True, grouped=grouped)
+            waiting = batch["cards"]
         else:
-            approval_ids = [card_id or cards.create(workspace, caller.ctx(run), artifact_id, version, latest_only=True)["id"]
-                            for artifact_id, version, card_id in waiting]
-    except StateError as newer:
-        # 저장 뒤 새 버전이 생겼을 때 오래된 카드로 최신 카드를 밀어내지 않는다.
-        return _needs_input(project, run, step, caller, "error", str(newer), [], 1)
+            card = cards.create(workspace, caller.ctx(run), *wanted[0], latest_only=True, reuse=True)
+            waiting = [] if card["status"] == "approved" else [card]
+    except StateError as error:
+        return _needs_input(project, run, step, caller, "error", str(error), [], 1)
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
@@ -391,7 +379,8 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
             _advance(tx, current, playbook, step.key)
             return
         mark_step(tx, current, step, "running", attempt=1, agent=caller.agent)
-        artifact_ids = [artifact_id for artifact_id, _, _ in waiting]
+        artifact_ids = [card["artifact_id"] for card in waiting]
+        approval_ids = [card["id"] for card in waiting]
         move_run(tx, current, "gate_reached", step=step.key, reason={
             "kind": "approval", "step": step.key, "approval_ids": approval_ids, "artifact_ids": artifact_ids,
             "message": "승인을 기다린다",
