@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Callable
 from contextlib import nullcontext
 
 from .. import enums
@@ -15,7 +16,7 @@ from ..contracts import artifact_types, store
 from ..evidence import store as evidence_store
 from . import artifacts, hashing, layout, machine
 from .atomic import sync_dir, write_durable
-from .workspace import Ctx, StateError, Workspace, guard_path, new_id
+from .workspace import Ctx, StateError, Tx, Workspace, guard_path, new_id
 
 _RESERVED_FILES = ("data.json", "view.md")
 
@@ -72,6 +73,7 @@ def save_draft(
     basis: dict[str, str | None] | None = None,
     expected_version: int | None = None,
     fixed: tuple[str, ...] = (),
+    recheck: Callable[[Tx], None] | None = None,
     _tx=None,  # 소재 묶음 전체를 한 잠금과 로그 쓰기로 확정한다
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
@@ -143,6 +145,8 @@ def save_draft(
             _require_current(changed)
         deps_hash_map = {**current, **basis}
 
+        if recheck:
+            recheck(tx)
         _write_version_folder(tx, artifact_type, artifact_id, version, data, view_md, attachments)
         tx.emit(
             "artifact.version_created", {"kind": "artifact", "id": artifact_id, "version": version},
@@ -164,7 +168,8 @@ def save_draft(
             "deps_hash_map": deps_hash_map, "events": tx.lines}
 
 
-def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int) -> dict:
+def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int, *,
+                 recheck: Callable[[Tx], None] | None = None) -> dict:
     """모든 코드 검사를 통과했다(draft → checked). 게이트가 없는 유형은 이 순간 유효 버전이 된다."""
     with workspace.write(ctx) as tx:
         artifact, row = artifacts.require(tx.db, tx.project, artifact_id, version)
@@ -175,6 +180,8 @@ def mark_checked(workspace: Workspace, ctx: Ctx, artifact_id: str, version: int)
         becomes_effective = not enums.is_gate_type(artifact["type"])
         if becomes_effective:
             _require_current(machine.changed_basis(tx, json.loads(row["deps_hash_map"])))
+        if recheck:
+            recheck(tx)
         machine.move_version(tx, artifact_id, version, "checks_passed")
         if becomes_effective:
             machine.effective_changed(tx, artifact_id)

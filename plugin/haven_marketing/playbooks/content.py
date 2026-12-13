@@ -10,14 +10,18 @@ from . import FIXED, find, upstream
 
 
 def _load(context, *parents):
-    result = {"basis": {}}
+    result = {"basis": {}, "versions": {}}
     if target := context.args.get("artifact_id"):
-        result["expected_version"] = versions.list_versions(context.workspace, target)[-1]["version"] + 1
+        latest = versions.list_versions(context.workspace, target)[-1]
+        if latest["archived"]:
+            raise StepFailed("보관한 산출물은 수정할 수 없다")
+        result["expected_version"] = latest["version"] + 1
     for kind, arg in parents:
         item = upstream.pick(context, kind, arg, approved=kind in ("strategy", "brief"))
         if item["stale"]:
             raise StepFailed(f"{kind}의 근거가 낡았다. 먼저 확인한다")
         result[arg] = item["artifact_id"]
+        result["versions"][arg] = item["version"]
         result[kind], basis = versions.read_fields(context.workspace, item["artifact_id"], item["version"], [""])
         result["basis"].update(basis)
     return result
@@ -36,16 +40,22 @@ def _metadata(context, name):
 
 def _save(context, kind, data, load, view):
     loaded = context.outputs["load"]
-    if load(context) != loaded:
-        raise StepFailed("작성 중 상위 산출물이 바뀌었다. 처음부터 다시 실행한다")
+
+    def recheck(tx):
+        current = load(context.in_tx(tx))
+        # 수정 대상의 다음 번호는 초안을 저장하면 바뀐다. 번호 경합은 save_draft 가 검사한다.
+        current.pop("expected_version", None)
+        if current != {k: v for k, v in loaded.items() if k != "expected_version"}:
+            raise StepFailed("작성 중 상위 산출물이 바뀌었다. 처음부터 다시 실행한다")
+
     basis = loaded["basis"]
     previous = context.previous or {}
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type=kind, data=data, deps=list(basis), basis=basis,
                                 expected_version=loaded.get("expected_version", previous.get("version", 0) + 1),
                                 title=find(data["playbook_version"].split("@")[0]).title,
                                 artifact_id=context.args.get("artifact_id") or previous.get("artifact_id"),
-                                view_md=view)
-    versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
+                                view_md=view, recheck=recheck)
+    versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"], recheck=recheck)
     return {"artifact_id": saved["artifact_id"], "version": saved["version"]}
 
 
@@ -53,8 +63,11 @@ def _strategy(context):
     loaded = _load(context, ("strategy", "strategy_id"))
     brief_id = loaded["strategy"]["brief_id"]
     item = versions.get(context.workspace, brief_id)
+    if item["archived"] or item["stale"] or item["status"] != "approved":
+        raise StepFailed("전략의 브리프를 다시 확인한다")
     brief, basis = versions.read_fields(context.workspace, brief_id, item["version"], [""])
     loaded["basis"].update(basis)
+    loaded["versions"]["brief_id"] = item["version"]
     return {**loaded, "brief_id": brief_id, "brief": brief}
 
 

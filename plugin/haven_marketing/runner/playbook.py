@@ -1,11 +1,11 @@
 """플레이북 정의의 모양(부록 C.4·C.5). 정의는 `playbooks/` 가 만들고 실행기(`engine.py`)가 돌린다."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from ..contracts import store
-from ..state.workspace import Ctx, Workspace
+from ..state.workspace import Ctx, Tx, Workspace
 
 
 class StepFailed(Exception):
@@ -33,9 +33,14 @@ class StepContext:
     feedback: dict | None = None  # judge: 지난 시도의 위반 내용이나 검토자의 코멘트
     previous: dict | None = None  # 이 단계가 이 실행에서 앞서 낸 출력(다시 도는 단계가 같은 산출물을 잇는 데 쓴다)
 
+    _reader: Tx | None = None
+
+    def in_tx(self, tx: Tx) -> StepContext:
+        return replace(self, _reader=tx)
+
     @property
-    def workspace(self) -> Workspace:
-        return Workspace(self.project)
+    def workspace(self) -> Workspace | Tx:
+        return self._reader or Workspace(self.project)
 
     @property
     def contracts(self) -> store.ContractSet:

@@ -69,6 +69,11 @@ class Tx:
         self._next_seq = last_seq + 1
         self._undo: list[Callable[[], None]] = []
 
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """쓰기 안에서 같은 읽기 검증을 실행할 때는 현재 트랜잭션의 연결을 쓴다."""
+        yield self.db
+
     def emit(
         self, action: str, target: dict, *, hashes: dict | None = None, detail: dict | None = None, result: str = "ok"
     ) -> dict:

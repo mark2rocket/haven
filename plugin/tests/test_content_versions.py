@@ -8,7 +8,7 @@ from test_content import FIXTURES, PRODUCER, produce
 from haven_marketing.approvals import cards
 from haven_marketing.runner import controls, engine
 from haven_marketing.state import images, versions
-from haven_marketing.state.workspace import Ctx
+from haven_marketing.state.workspace import Ctx, Workspace
 
 USER = Ctx(actor="user")
 
@@ -126,3 +126,48 @@ def test_brief_cannot_become_effective_after_selected_copy_changes(acme, api, mo
     assert [v["status"] for v in briefs] == ([] if boundary == "save_draft" else ["draft"])
     assert not any(v["effective"] for v in briefs)
     assert not cards.open_cards(acme)
+
+
+@pytest.mark.parametrize("boundary", ["save_draft", "mark_checked"])
+def test_implicit_plan_must_still_be_unambiguous(acme, monkeypatch, boundary):
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    run = engine.start("copy.write", "acme", {}, PRODUCER)
+    original = getattr(versions, boundary)
+
+    def add_plan_before_lock(*args, **kwargs):
+        monkeypatch.setattr(versions, boundary, original)
+        produce(acme, "content.plan")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(versions, boundary, add_plan_before_lock)
+    reply = engine.submit("acme", run["run_id"], FIXTURES["copy.write/write"], PRODUCER)
+    items = versions.list_versions(acme)
+    assert len([v for v in items if v["type"] == "content_plan" and v["effective"]]) == 2
+    assert reply["status"] != "succeeded"
+    assert not any(v["type"] == "copy" and v["effective"] for v in items)
+
+
+def test_composition_rechecks_implicit_brief_in_write(acme, api, monkeypatch):
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    produce(acme, "copy.write")
+    produce(acme, "creative.brief")
+    api.put("/contracts/brand_kit", {"content": {}}, project="acme")
+    write = Workspace.write
+
+    def add_brief_before_batch(workspace, ctx, **options):
+        for run in engine.list_runs("acme", active_only=True):
+            if run["id"] == ctx.run_id and run["current_step"] == "save":
+                steps = engine.get("acme", ctx.run_id)["steps"]
+                if any(s["step_key"] == "save" and s["status"] == "running" for s in steps):
+                    monkeypatch.setattr(Workspace, "write", write)
+                    produce(acme, "creative.brief")
+        return write(workspace, ctx, **options)
+
+    monkeypatch.setattr(Workspace, "write", add_brief_before_batch)
+    reply = engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
+    items = versions.list_versions(acme)
+    assert len([v for v in items if v["type"] == "creative_brief" and v["effective"]]) == 2
+    assert reply["reason"]["kind"] == "check_failed"
+    assert not any(v["type"] == "asset" for v in items)

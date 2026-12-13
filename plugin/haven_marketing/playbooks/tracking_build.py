@@ -47,8 +47,11 @@ def approved_brief(context: StepContext) -> dict:
 
 def _load(context: StepContext) -> dict:
     brief = approved_brief(context)
+    if versions.get(context.workspace, brief["id"], brief["effective_version"])["stale"]:
+        raise StepFailed("근거가 낡은 브리프다")
     data, basis = versions.read_fields(context.workspace, brief["id"], brief["effective_version"], BRIEF_FIELDS)
-    return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "title": brief["title"],
+    return {"brief_id": brief["id"], "brief_version": brief["effective_version"], "brief_hash": brief["content_hash"],
+            "title": brief["title"],
             "period": data.get("period"), "goal": data.get("goal"), "basis": basis}
 
 
@@ -57,7 +60,7 @@ def _linked(context):
     assets = [v for v in versions.list_versions(context.workspace) if v["type"] == "asset"]
     active = {v["artifact_id"]: v for v in assets if v["effective"] and not v["archived"] and not v["stale"]}
     naming = context.contracts.get("naming_rules")
-    items, deps = [], {}
+    items, deps, sources = [], {}, {}
     for item in context.args["items"]:
         tokens = dict(item["tokens"])
         keys = [k for k in naming["levels"].get(item["level"], []) if naming["tokens"][k]["kind"] == "creative_code"]
@@ -77,9 +80,10 @@ def _linked(context):
             data, _ = images.read_version(context.project, found)
             if data["brief_id"] and data["brief_id"] != context.outputs["load"]["brief_id"]:
                 raise StepFailed(f"다른 브리프의 소재다: {code}")
+            sources[code] = [found["version"], found["content_hash"]]
             deps[code + "#/attachments/image.png"] = hashing.field_hash(data, "/attachments/image.png")
         items.append({**item, "tokens": {**tokens, **dict.fromkeys(keys, code)}, "creative_code": code})
-    return {"items": items, "assets": deps}
+    return {"items": items, "assets": deps, "sources": sources}
 
 
 def _compose(context: StepContext) -> dict:
@@ -107,7 +111,8 @@ def _compose(context: StepContext) -> dict:
             raise StepFailed(f"랜딩 주소가 있는 줄에는 utm_source 와 utm_medium 이 있어야 한다: {row['name']}")
         utm_items.append({key: value for key, value in utm_item.items() if value is not None})
     built = calc.run("utm.build", {"items": utm_items}, context.contracts)
-    return {"assets": linked["assets"], "naming_rows": composed["rows"], "utm_rows": built["rows"], "utm_violations": built["violations"]}
+    return {"assets": linked["assets"], "sources": linked["sources"], "naming_rows": composed["rows"],
+            "utm_rows": built["rows"], "utm_violations": built["violations"]}
 
 
 def _lint(context: StepContext) -> dict:
@@ -138,8 +143,6 @@ def _save(context: StepContext) -> dict:
     loaded, composed = context.outputs["load"], context.outputs["compose"]
     common = {"schema_version": SCHEMA_VERSION, "playbook_version": f"tracking.build@{_playbook_version()}",
               "brief_id": loaded["brief_id"]}
-    if _linked(context)["assets"] != composed["assets"]:
-        raise StepFailed("추적 표를 만드는 동안 소재가 바뀌었다")
     tables = {"naming_table": ("네이밍 표", composed["naming_rows"]), "utm_table": ("UTM 표", composed["utm_rows"])}
     saved = {}
     for artifact_type, (label, rows) in tables.items():
@@ -149,15 +152,30 @@ def _save(context: StepContext) -> dict:
         codes = {row.get("creative_code") for row in rows}
         basis = {**loaded["basis"], **{key: value for key, value in composed["assets"].items() if key.split("#")[0] in codes}}
         existing = _existing(context.workspace, artifact_type, loaded["brief_id"])
+
+        def recheck(tx):
+            locked = context.in_tx(tx)
+            brief = _load(locked)
+            if brief["brief_id"] != loaded["brief_id"] or (brief["basis"] == loaded["basis"] and brief != loaded):
+                raise StepFailed("승인된 브리프가 바뀌었다")
+            # 참조 필드가 바뀌면 저장소가 읽을 때의 해시를 보존하고 카드를 drifted 로 만든다.
+            linked = _linked(locked)
+            if linked["assets"] != composed["assets"] or linked["sources"] != composed.get("sources"):
+                raise StepFailed("추적 표를 만드는 동안 소재가 바뀌었다")
+            if _existing(locked.workspace, artifact_type, loaded["brief_id"]) != existing:
+                raise StepFailed(f"{label}가 바뀌었다. 다시 읽고 실행한다")
+
         if existing and existing["rows"] == rows and existing["contract_versions"] == context.contracts.versions() \
                 and existing["deps_hash_map"] == basis and not existing["stale"] and existing["status"] in ("in_review", "approved"):
             # 내용도 근거도 그대로다: 같은 버전을 다시 만들지 않는다(승인된 표는 승인된 채로 남는다).
+            with context.workspace.write(context.ctx) as tx:
+                recheck(tx)
             saved[artifact_type] = {"artifact_id": existing["artifact_id"], "version": existing["version"]}
             continue
         result = versions.save_draft(
             context.workspace, context.ctx, artifact_type=artifact_type, title=f"{label} · {loaded['title']}",
             artifact_id=existing["artifact_id"] if existing else None, data={**common, "rows": rows},
-            deps=list(basis), basis=basis, expected_version=existing["version"] + 1 if existing else 1, fixed=("brief_id",),
+            deps=list(basis), basis=basis, expected_version=existing["version"] + 1 if existing else 1, fixed=("brief_id",), recheck=recheck,
         )
         versions.mark_checked(context.workspace, context.ctx, result["artifact_id"], result["version"])
         saved[artifact_type] = {"artifact_id": result["artifact_id"], "version": result["version"]}

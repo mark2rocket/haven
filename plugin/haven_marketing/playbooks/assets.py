@@ -20,9 +20,13 @@ def _load(context):
     brief = versions.read_data(context.workspace, item["artifact_id"], item["version"])
     copy = versions.get(context.workspace, brief["copy_id"])
     plan = versions.get(context.workspace, brief["plan_id"])
-    basis = {v["artifact_id"] + "#": v["content_hash"] for v in (item, copy, plan)}
+    if any(v["archived"] or v["stale"] for v in (copy, plan)):
+        raise StepFailed("소재의 카피와 기획을 다시 확인한다")
+    parents = (item, copy, plan)
+    basis = {v["artifact_id"] + "#": v["content_hash"] for v in parents}
     data = versions.read_data(context.workspace, brief["copy_id"], copy["version"])
     return {"creative_brief_id": item["artifact_id"], "brief": brief, "copy": data, "basis": basis,
+            "versions": {v["artifact_id"]: v["version"] for v in parents},
             "items": [{"source_id": context.args["source_id"], "template_id": t} for t in brief["template_ids"]]}
 
 
@@ -43,8 +47,6 @@ def _save_inputs(context):
 
 def _save(context):
     loaded = context.outputs["load"]
-    if loaded != _load(context):
-        raise StepFailed("소재 브리프가 바뀌었다")
     brief = loaded.get("brief", {})
     links = {k: brief.get(k) for k in ("plan_id", "brief_id", "copy_id", "hypothesis_id")}
     links["creative_brief_id"] = loaded.get("creative_brief_id")
@@ -55,6 +57,9 @@ def _save(context):
         raise StepFailed("수정할 때는 기존 묶음의 순서와 수량을 유지한다")
     saved = []
     with context.workspace.write(context.ctx) as tx:
+        context = context.in_tx(tx)
+        if loaded != _sources(context):
+            raise StepFailed("소재 브리프가 바뀌었다")
         if brief:
             # 글꼴·배치 검사에 앞서 작성 후 바뀐 금지어와 증거부터 확인한다.
             artifact_types.check("copy", loaded["copy"], context.contracts,
