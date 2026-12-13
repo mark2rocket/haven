@@ -1,3 +1,4 @@
+import { readBase64 } from './uploads'
 import { useContext, useState } from 'react'
 import { Service, useResource, Wait } from './state'
 import { names, type Labels, type Project, type Violation } from './model'
@@ -22,15 +23,6 @@ interface Preview {
   warnings: Violation[]
   preview: Record<string, string | number | null>[]
   evidence_id: string | null
-}
-
-function read(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result).split(',')[1])
-    reader.onerror = () => reject(Error('파일을 읽지 못했습니다. 파일을 다시 선택하세요.'))
-    reader.readAsDataURL(file)
-  })
 }
 
 export function Imports({ project }: { project: Project }) {
@@ -84,7 +76,7 @@ function ImportForm({ project }: { project: Project }) {
     try {
       if (file.size > limits.bytes) throw Error('파일 크기를 ' + limits.bytes + '바이트 이하로 줄여 주세요.')
       const data = await host.request<Preview>(path, 'POST', {
-        kind, currency, file_name: file.name, content_base64: await read(file),
+        kind, currency, file_name: file.name, content_base64: await readBase64(file),
         dry_run: !save, preset: preset || undefined, mapping,
         constants: channel ? { channel } : undefined, channel_map: aliases
       })

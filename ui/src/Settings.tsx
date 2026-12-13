@@ -1,5 +1,6 @@
 import type { Agent } from './Connectors'
 import { useContext, useState } from 'react'
+import { BrandKit } from './BrandKit'
 import { Contracts } from './Contracts'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Format, Project } from './model'
@@ -140,13 +141,13 @@ export function Settings({ project }: { project: Project }) {
   return (
     <>
       <nav className="hv-actions" aria-label="설정 항목">
-        {['계약', '답변 형식'].map((k) => (
+        {['계약', '브랜드 키트', '답변 형식'].map((k) => (
           <button key={k} aria-current={k === tab ? 'page' : undefined} onClick={() => set(k)}>
             {k}
           </button>
         ))}
       </nav>
-      {tab === '계약' ? <Contracts project={project.id} /> : <ResponseSettings project={project} />}
+      {tab === '브랜드 키트' ? <BrandKit project={project.id} /> : tab === '계약' ? <Contracts project={project.id} /> : <ResponseSettings project={project} />}
     </>
   )
 }

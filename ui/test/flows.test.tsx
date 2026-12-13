@@ -122,21 +122,6 @@ it('누르는 순간 근거가 바뀌면 이전·현재 값을 보이고 명시�
   await click('다시 만들기')
   expect(request).toHaveBeenCalledWith('/runs/run-1/retry-step', 'POST')
 })
-it('선택 승인에는 같은 묶음에서 고른 ID만 보낸다', async () => {
-  db['/approvals/ap2'] = { ...approval, id: 'ap2' }
-  await draw(
-    inbox([
-      { ...item, type: 'asset', batch_id: 'bundle' },
-      { ...item, type: 'asset', batch_id: 'bundle', ref: { id: 'ap2' }, title: '다른 소재' }
-    ])
-  )
-  expect(button('선택 승인').disabled).toBe(true)
-  await act(async () => container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1].click())
-  await click('선택 승인')
-  expect(request).toHaveBeenCalledWith('/approvals/batch/bundle/approve', 'POST', { approval_ids: ['ap2'] })
-  await click('묶음 전체 승인')
-  expect(request).toHaveBeenCalledWith('/approvals/batch/bundle/approve', 'POST', { approval_ids: ['ap1', 'ap2'] })
-})
 it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 어휘를 제시한다', async () => {
   db['/inbox?project=fall'] = {
     items: [

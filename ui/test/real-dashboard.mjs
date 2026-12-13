@@ -1,3 +1,4 @@
+import { exerciseM4 } from './real-content.mjs'
 import { exerciseM3 } from './real-planning.mjs'
 import { exerciseM2 } from './real-workspace.mjs'
 import assert from 'node:assert/strict'
@@ -177,12 +178,17 @@ sys.stdout.buffer.write(url.group())
   await root.getByLabel('목표 코드', { exact: true }).fill('conv')
   await root.getByLabel('날짜', { exact: true }).fill('261217')
   await root.getByLabel('랜딩 URL', { exact: true }).fill('https://haven.example/launch')
-  await root.getByLabel('utm_source', { exact: true }).fill('naver')
-  await root.getByLabel('utm_medium', { exact: true }).fill('cpc')
+  await root.getByLabel('UTM 소스', { exact: true }).fill('naver')
+  await root.getByLabel('UTM 매체', { exact: true }).fill('cpc')
   await button('실행 시작').click()
   await naming.getByText('직접 요청', { exact: true }).waitFor()
   assert.equal(await button('묶음 전체 승인').count(), 0)
-  await button('v1와 비교', naming).click()
+  // UTM 재생성에서 네이밍 표도 새로 저장될 수 있다. 직접 요청한 카드의 직전 버전과 대조한다.
+  const latest = (await list()).find(x => x.type === 'naming_table').versions.at(-1)
+  assert.equal(latest.status, 'in_review')
+  assert.ok(latest.version > 1)
+  await naming.getByRole('heading', { name: new RegExp('v' + latest.version + '$') }).waitFor()
+  await button('v' + (latest.version - 1) + '와 비교', naming).click()
   await naming.getByText('표 행', { exact: true }).waitFor()
   assert.match(await naming.innerText(), /단계 캠페인/)
   assert.doesNotMatch(await naming.innerText(), /\brows\b|단계 campaign/)
@@ -256,6 +262,7 @@ sys.stdout.buffer.write(url.group())
   await capture('settings')
   await exerciseM2({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
+  await exerciseM4({ root, page, slug, api, scratch, button, waitFor })
   await button('다크 모드').click()
   await capture('dark')
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
@@ -264,7 +271,7 @@ sys.stdout.buffer.write(url.group())
   process.kill(pid, 'SIGTERM')
   await root.getByText('게이트웨이 중단', { exact: true }).waitFor({ timeout: 30000 })
   assert.doesNotMatch(await root.locator('.hv-toolbar').innerText(), /연결됨/)
-  await cp(scratch + '/m3', new URL('../../docs/captures/m3/', import.meta.url), { recursive: true })
+  await cp(scratch + '/m4', new URL('../../docs/captures/m4/', import.meta.url), { recursive: true })
   console.log(receivedEvents ? '대시보드 이벤트 수신 ' + receivedEvents + '건' : '대시보드 주기적 재조회')
   console.log(
     '실제 대시보드 · 브리프 수정·승인 · 루틴 표 두 장 근거 변경·승인 · CSV 바이트 · 계약 추론·적용 · 설정 저장 확인'

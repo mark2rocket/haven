@@ -1,3 +1,4 @@
+import { AssetBatch } from './AssetBatch'
 import { useContext, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
@@ -7,11 +8,12 @@ import { rates, shares, type Plan } from './mix'
 import { metric, useVocab, Warnings } from './Validation'
 import { InputCard } from './InputCard'
 
-interface CardDetail {
+export interface CardDetail {
   warnings?: Violation[]
   status: Approval['status']
   changes: {
     key: string
+    artifact_id: string
     pointer: string
     before: Value
     after: Value
@@ -268,43 +270,6 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
     </article>
   )
 }
-function Batch({ items }: { items: Approval[] }) {
-  const { host } = useContext(Service),
-    a = useAction(),
-    [chosen, set] = useState<string[]>([])
-  const eligible = items.filter((i) => i.status === 'pending'),
-    ids = eligible.map((i) => i.ref.id)
-  const selected = ids.filter((id) => chosen.includes(id))
-  const approve = (ids: string[]) =>
-    a.act(() => host.request('/approvals/batch/' + items[0].batch_id + '/approve', 'POST', { approval_ids: ids }))
-  if (!ids.length) return null
-  return (
-    <fieldset>
-      <legend>묶음 승인</legend>
-      {eligible.map((i) => (
-        <label className="hv-check" key={i.ref.id}>
-          <input
-            type="checkbox"
-            checked={selected.includes(i.ref.id)}
-            onChange={(e) =>
-              set(e.target.checked ? [...selected, i.ref.id] : selected.filter((id) => id !== i.ref.id))
-            }
-          />
-          {i.title} · v{i.version}
-        </label>
-      ))}
-      <div className="hv-actions">
-        <button disabled={a.busy || !selected.length} onClick={() => void approve(selected)}>
-          선택 승인
-        </button>
-        <button disabled={a.busy} onClick={() => void approve(ids)}>
-          묶음 전체 승인
-        </button>
-      </div>
-      {a.feedback}
-    </fieldset>
-  )
-}
 export function Inbox({
   items,
   project,
@@ -323,7 +288,7 @@ export function Inbox({
     batch.push(item)
     batches.set(item.batch_id, batch)
   }
-  if (!items.length) return <p className="hv-empty">지금 결정할 일이 없습니다.</p>
+  const [conflict, warn] = useState('')
   return (
     <div
       ref={ref}
@@ -343,19 +308,14 @@ export function Inbox({
         cards[(i + (e.key.toLowerCase() === 'j' ? 1 : -1) + cards.length) % cards.length]?.focus()
       }}
     >
+      {conflict && <div role="alert">{conflict} <button onClick={() => warn('')}>안내 닫기</button></div>}
+      {!items.length && <p className="hv-empty">지금 결정할 일이 없습니다.</p>}
       {items.map((item) => {
         if (item.tag !== 'approval') return <InputCard key={item.ref.id} item={item} project={project} />
         const group = item.batch_id && batches.get(item.batch_id)
         if (!group) return <Card key={item.ref.id} item={item} project={project} open={open} />
         if (group[0] !== item) return null
-        return (
-          <section className="hv-sheet" key={item.batch_id} aria-label="승인 묶음">
-            {group.map((card) => (
-              <Card key={card.ref.id} item={card} project={project} open={open} />
-            ))}
-            <Batch items={group} />
-          </section>
-        )
+        return <AssetBatch onConflict={warn} key={item.batch_id} items={group} project={project} open={open} />
       })}
     </div>
   )

@@ -3,6 +3,15 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
+# 격리 Python의 -c 인자에 줄바꿈이 있어도 실행 경로로 같은 설치를 식별한다.
+if pgrep -fl hermes | awk -v runtime="$HERMES_HOME/" '
+    /^[0-9]+ / && (index($2, runtime) == 1 || ($2 ~ /(^|\/)(python[.0-9]*|hermes|node)$/ && /hermes/)) { busy = 1 }
+    END { exit !busy }
+'; then
+    fail "다른 Hermes 실행을 확인한다"
+fi
+link="$HERMES_HOME/plugins/haven-marketing"
+prior="$(readlink "$link" || true)"
 scratch="$(mktemp -d "$HOME/ui-XXXXXX")"
 fake_pid=""
 cdp_pid=""
@@ -16,6 +25,9 @@ cleanup() {
     if [ -n "$cdp_pid" ]; then kill "$cdp_pid" 2>/dev/null || true; wait "$cdp_pid" 2>/dev/null || true; fi
     if [ -n "$prepared" ]; then hermes haven uninstall >/dev/null; fi
     restore_config
+    if [ -n "$prior" ] && [ "$(readlink "$link")" = "$HAVEN_REPO_ROOT/plugin" ]; then
+        ln -sfn "$prior" "$link"
+    fi
     "$E2E_SCRIPTS/remove-temp.sh" "$scratch"
 }
 trap cleanup EXIT
@@ -63,4 +75,4 @@ TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" test/real-dashboard.m
 cleanup
 trap - EXIT
 if command -v launchctl >/dev/null && launchctl list | grep -i -E "hermes|haven"; then fail "launchctl에 남은 작업이 있습니다"; fi
-echo 'e2e-ui: 통과'
+echo 'e2e-ui: M1~M4 통과'

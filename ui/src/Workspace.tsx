@@ -1,3 +1,4 @@
+import { AssetHub, type Asset } from './Assets'
 import { Trust } from './Lift'
 import { Imports } from './Imports'
 import { Board } from './Board'
@@ -13,6 +14,7 @@ import { EvidencePanel } from './EvidencePanel'
 import type { Connector } from './Connectors'
 import { Inbox } from './Inbox'
 import { ArtifactList, Viewer } from './Viewer'
+import { contentBooks } from './ContentForm'
 import { RunForm } from './RunForm'
 import { Settings } from './Settings'
 
@@ -33,6 +35,15 @@ export function Workspace({
   const [tab, setTab] = useState('홈'),
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
+  const [hub, showHub] = useState(false)
+  const [review, showReview] = useState(false)
+  const [link, setLink] = useState<Asset>()
+  function start(book: string, asset?: Asset) {
+    go('홈')
+    setLink(asset)
+    setForm(book)
+  }
+  const track = (asset: Asset) => start('tracking.build', asset)
   const [chat, setChat] = useState<Destination>({})
   const [source, show] = useState<Source>()
   const fromChip = useRef<HTMLElement | null>(null)
@@ -55,6 +66,9 @@ export function Workspace({
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const go = (t: string) => {
     setTab(t)
+    showHub(false)
+    showReview(false)
+    setLink(undefined)
     setChat({})
     show(undefined)
     setDetail(null)
@@ -63,7 +77,7 @@ export function Workspace({
   }
   const open = (id: string, n: number) => {
     const type = list.find(x => x.artifact_id === id)?.type
-    if (type && ['strategy', 'media_plan', 'incrementality'].includes(type)) setTab('산출물')
+    if (type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
     opener.current = document.activeElement as HTMLElement
     show(undefined)
     setDetail({ id, n })
@@ -77,6 +91,7 @@ export function Workspace({
   const unread = list
     .filter((x) => !x.archived && nonGate.includes(x.type))
     .flatMap((x) => x.versions.filter((v) => v.status === 'checked' && !v.read_at).map((v) => ({ x, v })))
+  const batches = inbox.data?.items.filter(i => i.tag === 'approval' && i.type === 'asset')
   const count = inbox.data?.items.length
   const nav = tabs.map((t) => (
     <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
@@ -152,10 +167,13 @@ export function Workspace({
                           <>
                             <button onClick={() => setForm('strategy.build')}>{names['strategy.build']}</button>
                             <button onClick={() => setForm('research.run')}>리서치 시작</button>
-                            <button onClick={() => setForm('tracking.build')}>추적 표 만들기</button>
+                            <button onClick={() => start('tracking.build')}>추적 표 만들기</button>
                           </>
                         )}
                       </div>
+                    </div>
+                    <div className="hv-actions" aria-label="콘텐츠 제작">
+                      {contentBooks.map(book => <button key={book} onClick={() => setForm(book)}>{names[book]}</button>)}
                     </div>
                     {form && (
                       <RunForm
@@ -163,6 +181,7 @@ export function Workspace({
                         playbook={form}
                         project={project.id}
                         briefs={list}
+                        link={link}
                         done={() => setForm('')}
                       />
                     )}
@@ -223,12 +242,25 @@ export function Workspace({
                   </section>
                 </>
               )}
-              {tab === '산출물' && !detail && <Imports key={project.currency} project={project} />}
+              {tab === '산출물' && !detail && <>
+                <div className="hv-actions">
+                  <button aria-pressed={hub} onClick={() => { showHub(!hub); showReview(false) }}>
+                    {hub ? '산출물 목록' : '소재 허브'}
+                  </button>
+                  {hub && <button aria-pressed={review} onClick={() => showReview(!review)}>
+                    {review ? '소재 목록' : '승인 대기 ' + (batches?.length ?? '…') + '개'}
+                  </button>}
+                  {!hub && <Imports key={project.currency} project={project} />}
+                </div>
+                {hub && review && (batches ? <Inbox items={batches} project={project} open={open} /> : <Wait resource={inbox} />)}
+                {hub && !review && <AssetHub project={project.id} open={open} track={track} start={start} />}
+              </>}
               {tab === '산출물' &&
-                !detail &&
+                !detail && !hub &&
                 (artifacts.data ? <ArtifactList list={list} open={open} /> : <Wait resource={artifacts} />)}
               {tab === '산출물' && detail && (
                 <Viewer
+                  project={project.id} home={() => go('홈')} track={track}
                   open={open}
                   wide
                   key={detail.id}
@@ -288,6 +320,7 @@ export function Workspace({
           {detail && tab !== '산출물' && (
             <div hidden={!!source} className="hv-detail-host">
               <Viewer
+                project={project.id} home={() => go('홈')} track={track}
                 open={open}
                 key={detail.id}
                 id={detail.id}

@@ -1,4 +1,6 @@
 import { useContext, useState } from 'react'
+import { ContentForm, contentBooks } from './ContentForm'
+import { available, useAssets, type Asset } from './Assets'
 import { PlanningForm } from './PlanningForm'
 import { names } from './model'
 import type { Artifact, Contract, Dict, Run } from './model'
@@ -8,10 +10,12 @@ interface Props {
   project: string
   playbook: string
   briefs?: Artifact[]
+  link?: Asset
   run?: Run
   done: () => void
 }
 export function RunForm(props: Props) {
+  if (contentBooks.includes(props.playbook)) return <ContentForm {...props} />
   return ['mix.plan', 'lift.design', 'lift.analyze'].includes(props.playbook)
     ? <PlanningForm {...props} /> : <BriefForm {...props} />
 }
@@ -21,6 +25,7 @@ function BriefForm(props: Props) {
     a = useAction(),
     [rows, setRows] = useState(() => {
       const initial = props.run?.args.items as Dict[] | undefined
+      if (props.link) return [{ id: 0, row: { level: 'ad', creative_code: props.link.artifact_id } as Dict }]
       return initial?.map((row, i) => ({ id: i, row })) || [{ id: 0, row: { level: 'campaign' } as Dict }]
     })
   const strategy = props.playbook === 'strategy.build'
@@ -30,10 +35,31 @@ function BriefForm(props: Props) {
     tracking ? '/contracts/naming_rules?project=' + props.project : null,
     false
   )
+  const artifacts = useResource<{ artifacts: Artifact[] }>(tracking && !props.briefs ? '/projects/' + props.project + '/artifacts' : null)
+  const list = props.briefs || artifacts.data?.artifacts
+  const hasAssets = tracking && list?.some(x => x.type === 'asset')
+  const assets = useAssets(hasAssets ? props.project : undefined)
+  const briefs = list?.filter(x => !x.archived && x.type === 'brief' && x.effective_version)
+  const [choice, select] = useState(String(props.run?.args.brief_id || props.link?.data.brief_id || ''))
+  const brief = briefs?.find(x => x.artifact_id === choice)?.artifact_id || briefs?.[0]?.artifact_id
+  if (tracking && !list) return <Wait resource={artifacts} />
+  if (hasAssets && !assets.data) return <Wait resource={assets} />
+  const approved = assets.data?.assets.filter(v => available(v) && (!v.data.brief_id || v.data.brief_id === brief)) || []
+  const tokens = rules.data?.effective.tokens as Record<string, { kind: string }>
+  const isCode = (k: string) => tokens?.[k]?.kind === 'creative_code'
+  const keys = (level: string) => levels[level].filter(k => !hasAssets || !isCode(k))
   if (tracking && !rules.data) return <Wait resource={rules} />
   const levels = (rules.data?.effective.levels || {}) as Record<string, string[]>
+  const choices = (row: Dict) => Object.keys(levels).filter(level =>
+    !props.link || !row.creative_code || levels[level].some(isCode))
   const levelFor = (row: Dict) =>
-    Object.hasOwn(levels, String(row.level)) ? String(row.level) : Object.keys(levels)[0]
+    choices(row).includes(String(row.level)) ? String(row.level) : choices(row)[0]
+  if (tracking && props.link && (!brief || !choices(rows[0].row).length)) {
+    return <div className="hv-sheet">
+      <p role="alert">{!brief ? '승인된 브리프가 필요합니다.' : '네이밍 규칙에 소재 코드를 쓰는 단계가 없습니다.'}</p>
+      <button onClick={props.done}>닫기</button>
+    </div>
+  }
   return (
     <form
       className="hv-sheet"
@@ -49,7 +75,7 @@ function BriefForm(props: Props) {
                   item: Dict = {
                     level,
                     tokens: Object.fromEntries(
-                      levels[level].map((k) => [k, String(data.get(id + '-token-' + k)).trim()])
+                      keys(level).map((k) => [k, String(data.get(id + '-token-' + k)).trim()])
                     )
                   }
                 for (const k of [
@@ -90,12 +116,11 @@ function BriefForm(props: Props) {
       }}
     >
       <h3>{props.run ? '입력 수정' : names[props.playbook]}</h3>
-      {(tracking || research || strategy) && !!props.briefs?.length && (
+      {(tracking || research || strategy) && !!briefs?.length && (
         <label>
           기준 브리프
-          <select name="brief_id" required>
-            {props.briefs
-              .filter((b) => !b.archived && b.type === 'brief' && b.effective_version)
+          <select name="brief_id" required value={brief} onChange={e => select(e.target.value)}>
+            {briefs
               .map((b) => (
                 <option key={b.artifact_id} value={b.artifact_id}>
                   {b.title} · v{b.effective_version}
@@ -119,7 +144,7 @@ function BriefForm(props: Props) {
                     )
                   }
                 >
-                  {Object.keys(levels).map((l) => (
+                  {choices(row).map((l) => (
                     <option value={l} key={l}>
                       {names[l] || l}
                     </option>
@@ -127,7 +152,16 @@ function BriefForm(props: Props) {
                 </select>
               </label>
               <div className="hv-fields">
-                {(levels[levelFor(row)] || []).map((k) => (
+                {hasAssets && levels[levelFor(row)].some(isCode) && <label>소재 코드
+                  <select key={brief} name={id + '-creative_code'} required
+                    defaultValue={String(row.creative_code || (row.tokens as Dict)?.[levels[levelFor(row)].find(isCode)!] || '')}>
+                    <option value="">{approved.length ? '승인된 소재 선택' : '연결할 승인 소재가 없습니다'}</option>
+                    {approved.map(x => <option key={x.artifact_id} value={x.artifact_id}>
+                      {x.artifact_id} · v{x.version} · {x.origin_kind === 'imported' ? '가져옴' : '합성'}
+                    </option>)}
+                  </select>
+                </label>}
+                {keys(levelFor(row)).map((k) => (
                   <label key={k}>
                     {names[k] || k}
                     <input
@@ -148,7 +182,8 @@ function BriefForm(props: Props) {
                 />
               </label>
               <div className="hv-fields">
-                {['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'creative_code'].map(
+                {['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'creative_code'].filter(k => (!hasAssets || k !== 'creative_code') &&
+                  !(k === 'utm_content' && hasAssets && levels[levelFor(row)].some(isCode))).map(
                   (k) => (
                     <label key={k}>
                       {names[k] || k}
@@ -157,6 +192,9 @@ function BriefForm(props: Props) {
                   )
                 )}
               </div>
+              {hasAssets && levels[levelFor(row)].some(isCode) && (
+                <p className="hv-meta">UTM 콘텐츠는 소재 코드가 포함된 이름으로 자동 입력됩니다.</p>
+              )}
               {rows.length > 1 && (
                 <button type="button" onClick={() => setRows(rows.filter((r) => r.id !== id))}>
                   이 행 삭제
