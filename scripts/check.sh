@@ -65,5 +65,10 @@ echo "== 게이트웨이의 첫 기동 기록 외에 설정이 바뀌면 실패�
         printf '%b' "$invalid" > "$after"
         if gateway_config_change "$before" "$after" 2>/dev/null; then fail "설정 변경을 놓쳤다"; fi
     done
+    for key in '_other' '123' '"other"' '다른설정'; do
+        printf 'gateway:\n  port: 1\n%s:\n  foo: 2\n' "$key" > "$before"
+        { cat "$before"; printf '  multiplex_profiles: true\n'; } > "$after"
+        if gateway_config_change "$before" "$after" 2>/dev/null; then fail "$key 아래의 설정 변경을 놓쳤다"; fi
+    done
 )
 echo "check: 통과"

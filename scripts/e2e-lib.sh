@@ -121,19 +121,34 @@ print(run["playbook_id"], "담당", run["agent"])' "$expected"
 # 한 줄만 추가될 수 있다. 기존 값의 수정·삭제나 그 밖의 바이트 차이는 허용하지 않는다.
 gateway_config_change() {
     if cmp -s "$1" "$2"; then return 0; fi
-    python3 - "$1" "$2" <<'PYTHON'
+    uv run --quiet --no-project --python 3.14 --with "$(grep '^ruamel.yaml==' "$HAVEN_REPO_ROOT/plugin/tests/requirements.txt")" \
+        python - "$1" "$2" <<'PYTHON'
 from pathlib import Path
 import sys
+
+from ruamel.yaml import YAML, YAMLError
 
 before, after = (Path(path).read_bytes() for path in sys.argv[1:])
 lines = after.splitlines(keepends=True)
 flag = b"  multiplex_profiles: true\n"
-if lines.count(flag) == 1 and not any(line.startswith(b"  multiplex_profiles:") for line in before.splitlines()):
-    index = lines.index(flag)
-    parent = next((line for line in reversed(lines[:index]) if line[:1].isalpha()), None)
-    if parent == b"gateway:\n" and b"".join(lines[:index] + lines[index + 1:]) == before:
-        print(f"config.yaml {index + 1}행 gateway.multiplex_profiles: true")
-        sys.exit(0)
-sys.exit("config.yaml에 Hermes의 첫 게이트웨이 기록 외의 차이가 있다")
+error = "config.yaml에 Hermes의 첫 게이트웨이 기록 외의 차이가 있다"
+if lines.count(flag) != 1:
+    sys.exit(error)
+index = lines.index(flag)
+if b"".join(lines[:index] + lines[index + 1:]) != before:
+    sys.exit(error)
+
+# 바이트가 한 줄만 달라도 그 줄이 다른 키 아래나 여러 줄 문자열 안에 있을 수 있다.
+try:
+    original = YAML(typ="safe").load(before)
+    updated = YAML(typ="safe").load(after)
+except YAMLError:
+    sys.exit(error)
+gateway = original.get("gateway") if isinstance(original, dict) else None
+if not isinstance(gateway, dict) or "multiplex_profiles" in gateway:
+    sys.exit(error)
+if updated != {**original, "gateway": {**gateway, "multiplex_profiles": True}}:
+    sys.exit(error)
+print(f"config.yaml {index + 1}행 gateway.multiplex_profiles: true")
 PYTHON
 }

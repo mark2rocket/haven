@@ -1,8 +1,10 @@
 """설치 전체 운용 방식과 실행별 담당 고정(부록 C.5·H)."""
+from copy import deepcopy
+
 import pytest
-from conftest import approved_brief, read_log
+from conftest import approved_brief, brief_data, read_log
 from planning import approved_strategy, plan_answer
-from test_assets import upload
+from test_assets import import_batch, upload
 from test_content import produce
 from test_lift_playbooks import TWO_GROUP, approved_plan, imported
 from test_runner_engine import ITEMS
@@ -11,7 +13,7 @@ from haven_marketing import agents, playbooks, sample, settings
 from haven_marketing.approvals import cards
 from haven_marketing.connectors import access
 from haven_marketing.runner import controls, engine
-from haven_marketing.state import layout
+from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx, StateError
 
 USER = Ctx(actor="user")
@@ -143,7 +145,7 @@ def test_disabled_owner_and_user_only_arguments_are_checked_in_solo(acme):
 def test_missing_owner_is_reported_in_saved_runs_and_at_start(acme, board):
     approved_brief(acme)
     queued = engine.start("tracking.build", "acme", {"items": ITEMS}, engine.USER, board=board)
-    layout.roster_file().write_text("agents: [{id: cmo, profile: haven-cmo, name: CMO}]\n", encoding="utf-8")
+    _only_cmo()
     with pytest.raises(StateError, match="없는 에이전트: performance"):
         engine.next_step("acme", queued["run_id"], engine.USER, board)
     with pytest.raises(engine.RunError, match="없는 에이전트: performance"):
@@ -157,3 +159,99 @@ def test_install_sample_uses_team_even_with_solo_selected(home, hermes):
         "brief.create": "cmo", "strategy.build": "cmo", "research.run": "researcher",
         "mix.plan": "performance", "tracking.build": "performance", "content.plan": "content"}
     assert settings.load_global()["team_mode"] == "solo"
+
+
+def _only_cmo():
+    layout.roster_file().write_text("agents: [{id: cmo, profile: haven-cmo, name: CMO}]\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("action", ["approve", "request-changes", "approve-drifted", "batch"])
+def test_missing_owner_refuses_the_whole_decision_before_writing(api, acme, tools, action):
+    if action == "batch":
+        run = import_batch(api)
+        ids = run["reason"]["approval_ids"]
+        batch_id = api.get(f"/approvals/{ids[0]}")["batch_id"]
+        path, body, owner = f"/approvals/batch/{batch_id}/approve", {"approval_ids": ids}, "content"
+    elif action == "approve-drifted":
+        brief = approved_brief(acme)
+        run = api.post("/runs", {"project": "acme", "playbook": "tracking.build", "origin": "routine", "args": {"items": ITEMS}})
+        ids = run["reason"]["approval_ids"]
+        versions.save_draft(acme, USER, artifact_type="brief", artifact_id=brief,
+                            data=brief_data(period={"start": "2027-01-01", "end": "2027-01-31"}))
+        versions.mark_checked(acme, USER, brief, 2)
+        cards.approve(acme, USER, cards.create(acme, USER, brief, 2)["id"])
+        assert api.get(f"/approvals/{ids[0]}")["status"] == "drifted"
+        path, body, owner = f"/approvals/{ids[0]}/{action}", {}, "performance"
+    else:
+        approved_strategy(acme)
+        queued = api.post("/runs", {"project": "acme", "playbook": "mix.plan"})
+        tools.as_worker("haven-performance", queued["kanban_task_id"])
+        assert tools("haven_next")["step"] == "assume"
+        run = tools("haven_submit", {"result": plan_answer()})
+        ids = run["reason"]["approval_ids"]
+        path, body, owner = f"/approvals/{ids[0]}/{action}", {"comment": "예산 변경"}, "performance"
+
+    _only_cmo()
+
+    def snapshot():
+        return ([api.get(f"/approvals/{key}") for key in ids], api.get("/inbox"), api.get("/projects/acme/runs"),
+                read_log(), deepcopy(tools.board.cards))
+
+    before = snapshot()
+    assert f"없는 에이전트: {owner}" in api.post(path, body, status=404)["error"]
+    assert snapshot() == before
+
+
+def test_missing_owner_does_not_block_other_runs_or_cancellation(api, acme, board):
+    approved_strategy(acme)
+    good = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "새 캠페인"}})
+    missing = api.post("/runs", {"project": "acme", "playbook": "mix.plan"})
+    for run in (good, missing):
+        board.close_card(run["kanban_task_id"], "외부 종료")
+    _only_cmo()
+    inbox = api.get("/inbox")["items"]
+    assert {entry["ref"]["id"] for entry in inbox if entry["status"] == "interrupted"} == {good["run_id"], missing["run_id"]}
+    assert api.get("/inbox")["items"] == inbox
+    path = "/runs/" + missing["run_id"]
+    assert "없는 에이전트: performance" in api.get(path, status=404)["error"]
+    assert "없는 에이전트: performance" in api.post(path + "/resume", status=404)["error"]
+    assert api.get("/inbox")["items"] == inbox
+    resumed = api.post(f"/runs/{good['run_id']}/resume")
+    assert resumed["status"] == "running" and board.cards[resumed["kanban_task_id"]]["assignee"] == "haven-cmo"
+    assert api.post(path + "/cancel")["status"] == "cancelled"
+    assert not api.get("/inbox")["items"]
+
+
+def test_shared_approval_checks_both_modes_but_ignores_cancelled_runs(api, acme):
+    approved_brief(acme)
+    body = {"project": "acme", "playbook": "tracking.build", "origin": "routine", "args": {"items": ITEMS}}
+    settings.save_global({"team_mode": "solo"})
+    solo = api.post("/runs", body)
+    settings.save_global({"team_mode": "team"})
+    team = api.post("/runs", body)
+    ids = solo["reason"]["approval_ids"]
+    assert ids == team["reason"]["approval_ids"]
+    _only_cmo()
+    path = f"/approvals/{ids[0]}/approve"
+    assert "없는 에이전트: performance" in api.post(path, status=404)["error"]
+    assert api.get(f"/approvals/{ids[0]}")["status"] == "pending"
+    api.post(f"/runs/{team['run_id']}/cancel")
+    assert api.post(path)["run"]["run_id"] == solo["run_id"]
+
+
+def test_recovery_if_owner_disappears_between_decision_and_notification(api, acme, tools):
+    approved_strategy(acme)
+    good = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "새 캠페인"}})
+    tools.board.close_card(good["kanban_task_id"], "외부 종료")
+    queued = api.post("/runs", {"project": "acme", "playbook": "mix.plan"})
+    tools.as_worker("haven-performance", queued["kanban_task_id"])
+    tools("haven_next")
+    waiting = tools("haven_submit", {"result": plan_answer()})
+    approval, = waiting["reason"]["approval_ids"]
+    cards.request_changes(acme, USER, approval, "예산 변경")
+    _only_cmo()
+    by_id = {entry["ref"]["id"]: entry for entry in api.get("/inbox")["items"]}
+    assert by_id[good["run_id"]]["status"] == "interrupted"
+    assert "없는 에이전트: performance" in by_id[queued["run_id"]]["reason"]["message"]
+    assert api.get(f"/approvals/{approval}")["status"] == "rejected"
+    assert api.post(f"/runs/{queued['run_id']}/cancel")["status"] == "cancelled"

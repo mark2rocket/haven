@@ -152,6 +152,7 @@ def next_step(project: str, run_id: str, caller: Caller, board: Board | None = N
     workspace = Workspace(project)
     with workspace.read() as db:
         run = run_in(db, project, run_id)
+    agents.find(run["agent"])
     if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
         with workspace.write(caller.ctx(run)) as tx:
             apply_gate_decision(tx, run_in(tx.db, project, run_id))
@@ -165,6 +166,7 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
         with workspace.read() as db:
             run = run_in(db, project, run_id)
             recorded = steps_in(db, project, run_id)
+        agents.find(run["agent"])
         playbook = playbooks.find(run["playbook_id"])
         if run["status"] in ("queued", "interrupted"):
             with workspace.write(caller.ctx(run)) as tx:
@@ -334,6 +336,7 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     with workspace.read() as db:
         run = run_in(db, project, run_id)
         recorded = steps_in(db, project, run_id)
+    agents.find(run["agent"])
     playbook = playbooks.find(run["playbook_id"])
     step = playbook.step(run["current_step"]) if playbook else None
     row = recorded.get(step.key) if step else None

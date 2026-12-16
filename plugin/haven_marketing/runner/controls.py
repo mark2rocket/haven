@@ -7,12 +7,13 @@ from __future__ import annotations
 import jsonschema
 
 from .. import agents, playbooks
-from ..state.workspace import Workspace, new_id
+from ..state import layout
+from ..state.workspace import StateError, Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
-    USER, Board, Caller, RunError, as_run, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    apply_gate_decision, stall_in, steps_in,
+    USER, Board, Caller, RunError, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
+    apply_gate_decision, stall_in, steps_in, waiting_for,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -23,10 +24,8 @@ def after_decision(project: str, approval_id: str, board: Board | None = None, c
     """승인 카드의 결정 뒤에 부른다. 그 카드를 기다리던 실행을 전부 잇거나 되돌린다(같은 카드를 두 실행이 기다릴 수 있다).
     가장 먼저 기다리기 시작한 실행의 응답을 돌려준다. 기다리던 실행이 없으면 None. 같은 카드로 다시 불러도 된다."""
     with Workspace(project).read() as db:
-        waiting = [as_run(row) for row in db.execute(
-            "SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,))]
-    replies = [sync_gate(project, run, board, caller) for run in waiting
-               if (run["reason"] or {}).get("kind") == "approval" and approval_id in run["reason"]["approval_ids"]]
+        waiting = waiting_for(db, project, {approval_id})
+    replies = [sync_gate(project, run, board, caller) for run in waiting]
     return replies[0] if replies else None
 
 
@@ -36,6 +35,14 @@ def sync_gate(project: str, run: dict, board: Board | None, caller: Caller) -> d
         current = run_in(tx.db, project, run["id"])
         if current["reason"] != run["reason"] or not apply_gate_decision(tx, current):
             return run_reply(current)
+        if current["status"] == "running":
+            # 결정 저장 직후 통지가 끊기고 복구 전에 담당이 사라진 경우에도 인박스에 남긴다.
+            try:
+                agents.find(current["agent"])
+            except StateError as missing:
+                step = current["current_step"]
+                move_run(tx, current, "input_needed", step=step,
+                         reason={"kind": "error", "step": step, "message": str(missing)})
     if current["status"] == "running":
         return _kick(project, run["id"], caller, board)
     if current["status"] == "succeeded":
@@ -166,8 +173,11 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
 
 def cancel(project: str, run_id: str, board: Board | None = None, *, message: str | None = None, caller: Caller = USER,
            kind: str = "user") -> dict:
-    run = get(project, run_id)
-    with Workspace(project).write(caller.ctx(run)) as tx:
+    # 담당이 사라진 실행도 취소할 수 있다.
+    workspace = Workspace(project)
+    with workspace.read() as db:
+        run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+    with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
         move_run(tx, current, "cancelled", step=current["current_step"],
               reason={"kind": kind, "message": message or "사용자가 취소"})

@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from .. import enums
+from .. import agents, enums
+from ..runner.records import waiting_for
 from ..state import artifacts, machine
 from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
 
@@ -37,6 +38,12 @@ def _require_human(ctx: Ctx) -> None:
     설치가 샘플을 만드는 줄(actor=system, origin=sample)은 여기를 지나지만, 만드는 중인 샘플 프로젝트가 아니면 리듀서가 거부한다."""
     if ctx.actor != "user" and (ctx.actor, ctx.origin) != ("system", "sample"):
         raise StateError(f"승인과 수정 요청은 사람만 한다 (actor={ctx.actor})")
+
+
+def _require_owners(tx: Tx, approval_ids: set[str]) -> None:
+    # 카드와 버전을 바꾸기 전에 같은 쓰기 잠금 안에서 묶음 전체를 확인한다.
+    for run in waiting_for(tx.db, tx.project, approval_ids):
+        agents.find(run["agent"])
 
 
 def _create(tx: Tx, artifact_id: str, version: int, batch_id: str | None, latest_only: bool, reuse: bool) -> str:
@@ -135,6 +142,7 @@ def approve(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
     """승인. 결과의 status 는 approved 이거나, 근거가 바뀌어 있었으면 drifted 다(그때 changed 에 바뀐 필드)."""
     _require_human(ctx)
     with workspace.write(ctx) as tx:
+        _require_owners(tx, {approval_id})
         result = _approve(tx, _card(tx, approval_id))
     return {**result, "events": tx.lines}
 
@@ -151,6 +159,7 @@ def approve_batch(workspace: Workspace, ctx: Ctx, batch_id: str, approval_ids: l
         closed = [card["id"] for card in cards if card["status"] != "pending"]
         if closed:
             raise StateError(f"승인 카드 {', '.join(closed)} 는 pending 상태가 아니라 승인할 수 없다")
+        _require_owners(tx, set(ids))
         results = []
         for approval_id in ids:
             # 앞 카드의 승인이 이 카드의 근거를 바꿨을 수 있다. 그때 이 카드는 이미 drifted 다: 다시 읽어 그대로 알린다.
@@ -170,6 +179,7 @@ def request_changes(workspace: Workspace, ctx: Ctx, approval_id: str, comment: s
         raise StateError("수정 요청에는 코멘트가 필요하다")
     with workspace.write(ctx) as tx:
         card = _card(tx, approval_id)
+        _require_owners(tx, {approval_id})
         machine.move_card(tx, card, "request_changes", comment=comment.strip())
         machine.move_version(tx, card["artifact_id"], card["version"], "changes_requested")
     return {"id": approval_id, "status": "rejected", "events": tx.lines}
@@ -181,6 +191,7 @@ def approve_as_is(workspace: Workspace, ctx: Ctx, approval_id: str) -> dict:
     with workspace.write(ctx) as tx:
         card = _card(tx, approval_id)
         _, row = artifacts.require(tx.db, tx.project, card["artifact_id"], card["version"])
+        _require_owners(tx, {approval_id})
         acknowledged = machine.current_basis(tx, list(json.loads(card["deps_hash_map"])))
         _verify_asset(tx, card)
         machine.move_card(tx, card, "approve_as_is", deps_hash_map=acknowledged)

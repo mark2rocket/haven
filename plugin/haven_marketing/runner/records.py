@@ -69,8 +69,18 @@ def run_in(db: sqlite3.Connection, project: str, run_id: str) -> dict:
     row = db.execute("SELECT * FROM run WHERE project_id=? AND id=?", (project, run_id)).fetchone()
     if row is None:
         raise RunError(f"없는 실행: {run_id}")
-    agents.find(row["agent"])
     return as_run(row)
+
+
+def waiting_for(db: sqlite3.Connection, project: str, approval_ids: set[str]) -> list[dict]:
+    """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 재개가 같은 대상을 본다."""
+    waiting = []
+    for row in db.execute("SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,)):
+        run = as_run(row)
+        reason = run["reason"] or {}
+        if reason.get("kind") == "approval" and not approval_ids.isdisjoint(reason["approval_ids"]):
+            waiting.append(run)
+    return waiting
 
 
 def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dict]:
@@ -82,6 +92,7 @@ def get(project: str, run_id: str) -> dict:
     """실행 하나와 그 단계들(플레이북 순서)."""
     with Workspace(project).read() as db:
         run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+        agents.find(run["agent"])
         recorded = steps_in(db, project, run_id)
     playbook = playbooks.find(run["playbook_id"])
     order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
