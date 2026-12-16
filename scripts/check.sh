@@ -49,4 +49,21 @@ for refused in "/nonexistent-haven-check/home" "/private/tmp/nonexistent-haven-c
         exit 1
     fi
 done
+echo "== 게이트웨이의 첫 기동 기록 외에 설정이 바뀌면 실패한다"
+(
+    export HOME="$home"
+    . "$root/scripts/e2e-lib.sh"
+    before="$home/before.yaml"
+    after="$home/after.yaml"
+    printf 'gateway:\n  port: 1\nother:\n' > "$before"
+    printf 'gateway:\n  port: 1\n  multiplex_profiles: true\nother:\n' > "$after"
+    [ -z "$(gateway_config_change "$before" "$before")" ]
+    gateway_config_change "$before" "$after"
+    for invalid in 'gateway:\n  port: 2\n  multiplex_profiles: true\nother:\n' \
+                   'gateway:\n  port: 1\nother:\n  multiplex_profiles: true\n' \
+                   'gateway:\n  port: 1\n  multiplex_profiles: false\nother:\n'; do
+        printf '%b' "$invalid" > "$after"
+        if gateway_config_change "$before" "$after" 2>/dev/null; then fail "설정 변경을 놓쳤다"; fi
+    done
+)
 echo "check: 통과"

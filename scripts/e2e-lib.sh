@@ -116,3 +116,24 @@ run = json.load(sys.stdin)["body"]
 assert run["agent"] == sys.argv[1] and all(step["agent"] == sys.argv[1] for step in run["steps"]), run["agent"]
 print(run["playbook_id"], "담당", run["agent"])' "$expected"
 }
+
+# PRD §10.1(c). 이름 있는 프로필을 더한 뒤 처음 뜬 Hermes가 gateway 아래에 직접 적는
+# 한 줄만 추가될 수 있다. 기존 값의 수정·삭제나 그 밖의 바이트 차이는 허용하지 않는다.
+gateway_config_change() {
+    if cmp -s "$1" "$2"; then return 0; fi
+    python3 - "$1" "$2" <<'PYTHON'
+from pathlib import Path
+import sys
+
+before, after = (Path(path).read_bytes() for path in sys.argv[1:])
+lines = after.splitlines(keepends=True)
+flag = b"  multiplex_profiles: true\n"
+if lines.count(flag) == 1 and not any(line.startswith(b"  multiplex_profiles:") for line in before.splitlines()):
+    index = lines.index(flag)
+    parent = next((line for line in reversed(lines[:index]) if line[:1].isalpha()), None)
+    if parent == b"gateway:\n" and b"".join(lines[:index] + lines[index + 1:]) == before:
+        print(f"config.yaml {index + 1}행 gateway.multiplex_profiles: true")
+        sys.exit(0)
+sys.exit("config.yaml에 Hermes의 첫 게이트웨이 기록 외의 차이가 있다")
+PYTHON
+}
