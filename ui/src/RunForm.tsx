@@ -2,6 +2,7 @@ import { useContext, useState } from 'react'
 import { ContentForm, contentBooks } from './ContentForm'
 import { available, useAssets, type Asset } from './Assets'
 import { PlanningForm } from './PlanningForm'
+import { WebRead } from './TeamMode'
 import { names } from './model'
 import type { Artifact, Contract, Dict, Run } from './model'
 import { Service, useAction, useResource, Wait } from './state'
@@ -9,15 +10,26 @@ import { Service, useAction, useResource, Wait } from './state'
 interface Props {
   project: string
   playbook: string
+  browser?: string
   briefs?: Artifact[]
   link?: Asset
   run?: Run
   done: () => void
 }
 export function RunForm(props: Props) {
-  if (contentBooks.includes(props.playbook)) return <ContentForm {...props} />
-  return ['mix.plan', 'lift.design', 'lift.analyze'].includes(props.playbook)
-    ? <PlanningForm {...props} /> : <BriefForm {...props} />
+  const { agents } = useContext(Service)
+  const settings = useResource<{ team_mode: string }>(props.run ? null : '/settings')
+  const team = settings.data?.team_mode === 'team'
+  const books = useResource<{ playbooks: { id: string; agent: string }[] }>(team ? '/playbooks' : null, false)
+  const id = props.run?.agent ?? (settings.data?.team_mode === 'solo' ? 'cmo' :
+    books.data?.playbooks.find(book => book.id === props.playbook)?.agent)
+  const owner = agents?.find(a => a.id === id)
+  return <>
+    {owner && <p className="hv-meta">{props.run ? '담당' : '예정 담당'} · {owner.name}</p>}
+    {contentBooks.includes(props.playbook) ? <ContentForm {...props} /> :
+      ['mix.plan', 'lift.design', 'lift.analyze'].includes(props.playbook)
+        ? <PlanningForm {...props} /> : <BriefForm {...props} />}
+  </>
 }
 
 function BriefForm(props: Props) {
@@ -28,6 +40,7 @@ function BriefForm(props: Props) {
       if (props.link) return [{ id: 0, row: { level: 'ad', creative_code: props.link.artifact_id } as Dict }]
       return initial?.map((row, i) => ({ id: i, row })) || [{ id: 0, row: { level: 'campaign' } as Dict }]
     })
+  const permission = useAction()
   const strategy = props.playbook === 'strategy.build'
   const research = props.playbook === 'research.run'
   const tracking = props.playbook === 'tracking.build'
@@ -61,6 +74,7 @@ function BriefForm(props: Props) {
     </div>
   }
   return (
+    <>
     <form
       className="hv-sheet"
       onSubmit={(e) => {
@@ -245,5 +259,12 @@ function BriefForm(props: Props) {
       </div>
       {a.feedback}
     </form>
+    {research && a.error.includes('읽기 권한') && a.error.includes('CMO') && (
+      <details className="hv-sheet">
+        <summary>권한 주기</summary>
+        <WebRead browser={props.browser} action={permission} />
+      </details>
+    )}
+    </>
   )
 }

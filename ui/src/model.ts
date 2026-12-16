@@ -73,6 +73,7 @@ export interface Violation {
   vocab: string | null
 }
 export interface Run {
+  agent: string
   id: string
   status: Enums['run_status']
   playbook_id: string
@@ -87,6 +88,7 @@ export interface Contract {
   versions: { project: number | null; global: number | null }
 }
 export interface Host {
+  teamPending?(): Promise<boolean>
   chat?(turn: { profile: string; project: string; text: string; session?: string }): Promise<string>
   request<T>(path: string, method?: string, body?: unknown, file?: boolean): Promise<T>
   subscribe: (event: () => void, connected: (ok: boolean) => void) => () => void
@@ -267,8 +269,8 @@ export const connectorStates = {
 }
 
 export function agentMessage(message: string, agents: { id: string; name: string }[] = []) {
-  return message.replace(/^(\S+) 에게는 /, (_, id) => {
-    const agent = agents.find((a) => a.id === id)
-    return (agent?.name || '담당 에이전트') + '에게는 '
-  })
+  const name = (id: string) => agents.find(a => a.id === id)?.name || (id === 'cmo' ? 'CMO' : '담당 에이전트')
+  return message
+    .replace(/(^|\s)([a-z][a-z0-9-]*) 에게는 /g, (_, space, id) => space + name(id) + '에게는 ')
+    .replace(/담당 에이전트\(([^)]+)\)/g, (_, id) => name(id))
 }

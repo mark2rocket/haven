@@ -134,6 +134,10 @@ function createWindow(connection, choice) {
       throw new Error('Haven 페이지에서만 요청할 수 있습니다.')
     }
   }
+  ipcMain.handle('haven:team-pending', (event) => {
+    requirePage(event)
+    return choice.mode === 'managed' && shellConfig.read(paths)?.teamPending === true
+  })
   ipcMain.handle('haven:chat', (event, turn) => {
     requirePage(event)
     return chat(connection.hermesHome, turn)
@@ -145,6 +149,13 @@ function createWindow(connection, choice) {
       // IPC에서 예외의 추가 필드는 사라져 상태와 검증 내용을 데이터로 전달한다.
       const { error, violations, problems, project_layer } = response.json || {}
       return { havenFailure: { status: response.status, error, violations, problems, project_layer } }
+    }
+    if (choice.mode === 'managed' && requestPath === '/settings' && method === 'PUT' && body?.team_mode) {
+      const saved = shellConfig.read(paths)
+      if (saved?.teamPending) {
+        delete saved.teamPending
+        shellConfig.write(paths, saved)
+      }
     }
     return file ? response.body : response.json
   })
@@ -165,6 +176,7 @@ function createWindow(connection, choice) {
   window.on('closed', () => {
     stop()
     ipcMain.removeListener('haven:subscribe', replay)
+    ipcMain.removeHandler('haven:team-pending')
     ipcMain.removeHandler('haven:chat')
     ipcMain.removeHandler('haven:request')
   })

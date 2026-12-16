@@ -58,21 +58,24 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
     hermes -p "$profile" config set model.default haven-fake >/dev/null
     hermes -p "$profile" config set model.api_key not-a-real-key >/dev/null
 done
-"$E2E_SCRIPTS/hermes-start.sh" >/dev/null
-require_gateway
-port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-"$HERMES_BIN" dashboard --no-open --skip-build --host 127.0.0.1 --port "$port" >"$scratch/dashboard.log" 2>&1 &
-dashboard_pid=$!
-wait_for 60 "Hermes 대시보드" curl --fail --silent "http://127.0.0.1:$port/"
-require_gateway
-runner=(node)
+runner=(env)
 if [ "$(uname -s)" = Darwin ]; then
     real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
     make_real_account_guard "$scratch"
-    runner=(/usr/bin/sandbox-exec -f "$guard" node)
+    # 중단 검사 중 대시보드가 게이트웨이를 launchd 작업으로 다시 띄우지 못하게 한다.
+    printf '\n(deny process-exec (literal "/bin/launchctl"))\n' >>"$guard"
+    runner=(/usr/bin/sandbox-exec -f "$guard")
+    if "${runner[@]}" /bin/launchctl list >/dev/null 2>&1; then fail "launchctl 차단 실패"; fi
 fi
-TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" test/real-dashboard.mjs "$port" "$scratch" "$HERMES_BIN"
+"${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+require_gateway
+port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+"${runner[@]}" "$HERMES_BIN" dashboard --no-open --skip-build --host 127.0.0.1 --port "$port" >"$scratch/dashboard.log" 2>&1 &
+dashboard_pid=$!
+wait_for 60 "Hermes 대시보드" curl --fail --silent "http://127.0.0.1:$port/"
+require_gateway
+TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-dashboard.mjs "$port" "$scratch" "$HERMES_BIN"
 cleanup
 trap - EXIT
 if command -v launchctl >/dev/null && launchctl list | grep -i -E "hermes|haven"; then fail "launchctl에 남은 작업이 있습니다"; fi
-echo 'e2e-ui: M1~M4 통과'
+echo 'e2e-ui: 팀 M1~M4와 1인 콘텐츠 기획까지 통과'

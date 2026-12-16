@@ -160,12 +160,11 @@ function BoardEvidence({ card }: { card: Card }) {
   )
 }
 export function Board(props: Props) {
-  const { labels } = useContext(Service)
+  const { labels, agents } = useContext(Service)
   const board = useResource<{ cards: Card[] }>('/projects/' + props.project.id + '/board')
   const hermes = useResource<{ columns: { tasks: Task[] }[] }>(
     board.data?.cards.some((c) => c.kanban_task_id) ? '/api/plugins/kanban/board' : null
   )
-  const agents = useResource<{ agents: Agent[] }>('/agents')
   const books = useResource<{ playbooks: Book[] }>('/playbooks', false)
   const [id, select] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -197,7 +196,7 @@ export function Board(props: Props) {
                 {group.map(({ card, task, book }) => {
                   const reason = task?.block_kind && blocks[task.block_kind]
                   const stage = book?.steps.find((s) => s.key === card.step)?.title
-                  const agent = agents.data?.agents.find(
+                  const agent = agents?.find(
                     (a) => a.id === card.agent || a.profile === card.agent
                   )
                   const tag =
@@ -224,7 +223,7 @@ export function Board(props: Props) {
                           : reason || (['대기', '진행'].includes(title) && stage) || names[card.status]}
                       </span>
                       <span className="hv-meta">
-                        {agent?.name || '담당자'} ·{' '}
+                        {agent && agent.name + ' · '}
                         {new Date(card.updated_at).toLocaleString('ko-KR', {
                           month: 'numeric',
                           day: 'numeric',
@@ -251,7 +250,7 @@ export function Board(props: Props) {
           {...props}
           card={current.card}
           book={current.book}
-          agents={agents.data?.agents || []}
+          agents={agents || []}
           close={() => {
             select('')
             trigger.current?.focus()

@@ -3,9 +3,17 @@ import { Service, useResource, useAction, Wait } from './state'
 import type { Host, Labels, Project } from './model'
 import type { Enums } from './enums'
 import { GatewayStatus } from './GatewayStatus'
+import { TeamMode } from './TeamMode'
 import { Workspace } from './Workspace'
 
 export function App({ host }: { host: Host }) {
+  const [pending, setPending] = useState<boolean | undefined>(host.teamPending ? undefined : false)
+  const [setupError, report] = useState('')
+  const checkSetup = useCallback(() => {
+    report('')
+    host.teamPending?.().then(setPending, (e) => report(e.message))
+  }, [host])
+  useEffect(checkSetup, [checkSetup])
   const [tick, setTick] = useState(0),
     [live, setLive] = useState(false)
   const refresh = useCallback(() => setTick((n) => n + 1), [])
@@ -44,11 +52,15 @@ export function App({ host }: { host: Host }) {
   return (
     <div className="hv-app" data-theme={theme} data-embedded={host.embedded}>
       <Service.Provider value={{ host, tick, refresh, labels: {} }}>
-        <Bootstrap
+        {pending === undefined ? <Wait resource={{ error: setupError, retry: checkSetup }} /> : pending ? (
+          <main className="hv-onboard">
+            <TeamMode finish={() => setPending(false)} />
+          </main>
+        ) : <Bootstrap
           live={live}
           theme={theme}
           toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        />
+        />}
       </Service.Provider>
     </div>
   )

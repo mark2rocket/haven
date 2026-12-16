@@ -11,7 +11,7 @@ import type { Enums } from './enums'
 import { Chat, type Destination } from './Chat'
 import { Sources, type Source, type Evidence } from './Research'
 import { EvidencePanel } from './EvidencePanel'
-import type { Connector } from './Connectors'
+import type { Agent, Connector } from './Connectors'
 import { Inbox } from './Inbox'
 import { ArtifactList, Viewer } from './Viewer'
 import { contentBooks } from './ContentForm'
@@ -30,11 +30,14 @@ export function Workspace({
   nonGate: Enums['artifact_type'][]
   live: boolean
 }) {
-  const { host, refresh } = useContext(Service),
+  const service = useContext(Service)
+  const roster = useResource<{ agents: Agent[] }>('/agents')
+  const { host, refresh } = service,
     a = useAction()
   const [tab, setTab] = useState('홈'),
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
+  const [center, showCenter] = useState(false)
   const [hub, showHub] = useState(false)
   const [review, showReview] = useState(false)
   const [link, setLink] = useState<Asset>()
@@ -66,6 +69,7 @@ export function Workspace({
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const go = (t: string) => {
     setTab(t)
+    showCenter(false)
     showHub(false)
     showReview(false)
     setLink(undefined)
@@ -116,6 +120,7 @@ export function Workspace({
     return () => document.removeEventListener('keydown', key)
   }, [])
   return (
+    <Service.Provider value={{ ...service, agents: roster.data?.agents, runs: runs.data?.runs }}>
     <Sources.Provider
       value={{ list: evidence.data?.evidence || [], show: showSource, dismiss: () => show(undefined) }}
     >
@@ -180,6 +185,7 @@ export function Workspace({
                         key={form}
                         playbook={form}
                         project={project.id}
+                        browser={project.settings.research_browser}
                         briefs={list}
                         link={link}
                         done={() => setForm('')}
@@ -233,6 +239,7 @@ export function Workspace({
                       runs.data.runs.map((r) => (
                         <div className="hv-between hv-sheet" key={r.id}>
                           <span>{names[r.playbook_id] || '플레이북'}</span>
+                          <span>{roster.data?.agents.find(a => a.id === r.agent)?.name}</span>
                           <span className="hv-chip">{names[r.status]}</span>
                         </div>
                       ))
@@ -301,9 +308,12 @@ export function Workspace({
                 ) : (
                   <Wait resource={inbox} />
                 ))}
-              {tab === '설정' && <Settings project={project} />}
+              {tab === '설정' && <Settings project={project} openCenter={() => {
+                go('에이전트·연동')
+                showCenter(true)
+              }} />}
               {tab === '에이전트·연동' && (
-                <Management project={project} ask={(prompt) => converse({ prompt })} />
+                <Management center={center} project={project} ask={(prompt) => converse({ prompt })} />
               )}
             </div>
           </main>
@@ -356,5 +366,6 @@ export function Workspace({
         </dialog>
       </div>
     </Sources.Provider>
+    </Service.Provider>
   )
 }

@@ -1,0 +1,203 @@
+import { act } from 'react'
+import { expect, it } from 'vitest'
+import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
+import catalog from '../../plugin/haven_marketing/playbooks/catalog.json'
+import { workspace } from './workspace'
+
+async function choose(el: Element, name: string) {
+  const radio = [...el.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+    .find(input => input.labels?.[0].textContent?.startsWith(name))!
+  await act(async () => radio.click())
+}
+
+it('첫 준비는 팀이 기본이고 저장 실패 뒤에도 샘플 화면을 열지 않는다', async () => {
+  const { el, click, db, request } = await workspace({
+    '/settings': { team_mode: 'team' },
+    'PUT /settings': Error('설정을 저장할 수 없습니다.')
+  }, { embedded: false, teamPending: async () => true })
+  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^팀/)
+  expect(el.querySelector('header')).toBeNull()
+  await click('저장하고 시작하기')
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('저장할 수 없습니다')
+  expect(el.querySelector('header')).toBeNull()
+  db['PUT /settings'] = { team_mode: 'team' }
+  await click('저장하고 시작하기')
+  expect(request).toHaveBeenCalledWith('/settings', 'PUT', { team_mode: 'team' })
+  expect(el.querySelector('header')).toBeTruthy()
+})
+
+it('대시보드 설정에서 1인을 저장할 때 답변 형식과 권한은 건드리지 않는다', async () => {
+  const { el, click, request } = await workspace({
+    '/settings': { team_mode: 'team' }, 'PUT /settings': { team_mode: 'solo' }
+  })
+  await click('설정')
+  await click('운용 방식')
+  await choose(el, '1인')
+  await click('운용 방식 저장')
+  expect(request.mock.calls.filter(([, method]) => method === 'PUT')).toEqual([
+    ['/settings', 'PUT', { team_mode: 'solo' }]
+  ])
+  expect(el.textContent).not.toMatch(/\b(team|solo)\b|team_mode/)
+})
+
+function accessData(connected: boolean) {
+  const access = ['ego_browser', 'builtin_chromium'].map(connector_id => ({ connector_id, level: 'none' }))
+  const settings = { team_mode: 'team' }
+  return {
+    '/projects': { projects: [{ id: 'p', name: '가을', settings: { research_browser: 'ego_browser' } }] },
+    '/settings': settings,
+    'PUT /settings': (body: object) => Object.assign(settings, body),
+    '/agents': { agents: [{ id: 'cmo', name: 'CMO', access }] },
+    '/connectors': { connectors: [
+      { id: 'ego_browser', title: 'ego 브라우저', login_session: true, status: connected ? 'connected' : 'error', readers: [] },
+      { id: 'builtin_chromium', title: '내장 브라우저', login_session: false, readers: [] }
+    ] },
+    'PUT /access': (body: { connector_id: string }) => Object.assign(access.find(g => g.connector_id === body.connector_id)!, body)
+  }
+}
+
+it.each([true, false])('선택한 브라우저 연결 상태(%s)에 맞춰 동의한 연동 하나만 허용한다', async connected => {
+  const { el, click, request } = await workspace(accessData(connected))
+  await click('설정')
+  await click('운용 방식')
+  await choose(el, '1인')
+  expect(el.textContent?.includes('로그인 세션')).toBe(connected)
+  expect(el.textContent).toContain('허용하지 않아도')
+  expect(request.mock.calls.some(([path]) => path === '/access')).toBe(false)
+  await click('웹 읽기 허용')
+  expect(el.textContent).toContain('읽기 허용됨')
+  expect(el.textContent).not.toContain('웹 읽기 허용')
+  await click('운용 방식 저장')
+  await choose(el, '팀')
+  expect(el.textContent).toContain('권한은 유지')
+  await click('운용 방식 저장')
+  expect(request.mock.calls.filter(([path]) => path === '/access')).toEqual([
+    ['/access', 'PUT', { agent: 'cmo', connector_id: connected ? 'ego_browser' : 'builtin_chromium', level: 'read' }]
+  ])
+  await click('연동 센터 열기')
+  expect(el.textContent).toContain('연동 센터 · 확인 필요')
+})
+
+it('첫 준비에서 허용에 실패해도 1인으로 저장한다', async () => {
+  const { el, click, request } = await workspace({
+    ...accessData(true), 'PUT /access': Error('권한 변경을 거부했습니다.')
+  }, { embedded: false, teamPending: async () => true })
+  await choose(el, '1인')
+  expect(el.textContent).toContain('내장 브라우저')
+  await click('웹 읽기 허용')
+  expect(el.textContent).toContain('권한 변경을 거부했습니다.')
+  await click('저장하고 시작하기')
+  expect(request).toHaveBeenCalledWith('/settings', 'PUT', { team_mode: 'solo' })
+  expect(el.querySelector('header')).toBeTruthy()
+})
+
+it('리서치 시작 거부 사유를 표시하고 같은 폼에서 허용 후 재시도한다', async () => {
+  const { el, click, change, db, request } = await workspace({
+    ...accessData(true),
+    '/projects/p/artifacts': { artifacts: [{ artifact_id: 'b', type: 'brief', effective_version: 1, versions: [] }] },
+    'POST /runs': Error('1인 모드에서는 CMO에게 웹 읽기 권한이 필요하다. cmo 에게는 ego 브라우저 읽기 권한이 없다.')
+  })
+  await click('리서치 시작')
+  await change(el.querySelector('textarea[name=request]')!, '시장 조사')
+  await click('실행 시작')
+  expect(el.textContent).toContain('CMO에게는 ego 브라우저 읽기 권한이 없다.')
+  expect(el.textContent).not.toContain('cmo')
+  await act(async () => el.querySelector('summary')!.click())
+  expect(request.mock.calls.some(([path]) => path === '/access')).toBe(false)
+  await click('웹 읽기 허용')
+  db['POST /runs'] = {}
+  await click('실행 시작')
+  expect(request).toHaveBeenCalledWith('/runs', 'POST', expect.objectContaining({
+    args: expect.objectContaining({ request: '시장 조사' })
+  }))
+  expect(el.querySelector('textarea[name=request]')).toBeNull()
+})
+
+it.each(['team', 'solo'])('%s의 새 실행 담당과 이미 시작한 일의 담당을 구분한다', async team_mode => {
+  const roster = [
+    { id: 'cmo', name: 'CMO' }, { id: 'researcher', name: '리서처' },
+    { id: 'performance', name: '퍼포먼스' }, { id: 'content', name: '콘텐츠' }
+  ]
+  const artifacts: object[] = []
+  const version = { status: 'approved', version: 1, created_at: '2026-12-01' }
+  const books = [
+    ['브리프 시작', 'brief.create', 'CMO'], ['리서치 시작', 'research.run', '리서처'],
+    ['전략 만들기', 'strategy.build', 'CMO'], ['미디어 플랜 만들기', 'mix.plan', '퍼포먼스'],
+    ['콘텐츠 기획', 'content.plan', '콘텐츠']
+  ]
+  const { el, click, request, change } = await workspace({
+    '/settings': { team_mode }, '/agents': { agents: roster },
+    '/playbooks': catalog, '/content/catalog': catalog.fixed,
+    '/contracts/channel_vocab?project=p': { effective: vocab },
+    '/projects/p/imports': { imports: [] },
+    '/projects/p/artifacts': { artifacts },
+    'POST /runs': ({ playbook }: { playbook: string }) => {
+      // 다음 폼이 볼 승인 결과를 고정한다. 실제 승인 절차는 대시보드에서 검사한다.
+      if (playbook === 'brief.create' || playbook === 'strategy.build') {
+        const type = playbook.split('.')[0]
+        artifacts.push({ artifact_id: type, type, title: '봄 캠페인', versions: [version], effective_version: 1 })
+      }
+      return { status: 'queued', run_id: 'r' }
+    },
+    '/projects/p/board': { cards: [{ run_id: 'a', agent: 'cmo', playbook_id: 'mix.plan', status: 'succeeded', artifacts: [], updated_at: '2026-12-01' }] }
+  })
+  for (const [button, playbook, name] of books) {
+    await click(button)
+    expect(el.textContent).toContain('예정 담당 · ' + (team_mode === 'solo' ? 'CMO' : name))
+    const field = el.querySelector<HTMLTextAreaElement>('textarea[name=request]')
+    if (field) await change(field, '봄 캠페인')
+    await click('실행 시작')
+    expect(request).toHaveBeenCalledWith('/runs', 'POST', { project: 'p', playbook, args: expect.any(Object) })
+  }
+  await click('칸반')
+  expect(el.querySelector('.hv-board button')?.textContent).toContain('CMO')
+})
+
+it('관리·권한표·스킬·대화 세 축에서 로스터 이름만 표시한다', async () => {
+  const agents = [
+    ['cmo', 'CMO'], ['researcher', '리서처'], ['performance', '퍼포먼스'], ['content', '콘텐츠']
+  ].map(([id, name]) => ({ id, name, profile: 'haven-' + id, installed: true, access: [] }))
+  const thread = { project_id: 'p', session_id: 's', run_id: 'r', agent: 'haven-performance', created_at: '2026-12-01' }
+  const links = { threads: [thread] }
+  const { click, el, change } = await workspace({
+    '/agents': { agents },
+    '/access': { grants: [], grantable: ['read', 'none'] },
+    '/projects/p/artifacts': { artifacts: [{
+      artifact_id: 'a', type: 'media_plan', title: '봄 예산', versions: [{ version: 1, run_id: 'r' }]
+    }] },
+    '/threads?project=p': links,
+    '/threads?agent=haven-performance&project=p': links,
+    '/threads?artifact_id=a': { threads: [] },
+    '/api/sessions/s/messages?profile=haven-performance&inline_images=false': { messages: [] }
+  })
+  const check = () => expect(el.textContent).not.toMatch(/플래너|프로듀서|\b(?:planner|producer|researcher|content|performance|team_mode|team|solo|cmo)\b/)
+  await click('에이전트·연동')
+  for (const a of agents) expect(el.textContent).toContain(a.name)
+  check()
+  await click('연동')
+  await click('권한')
+  for (const a of agents) expect(el.querySelector('table')?.textContent).toContain(a.name)
+  check()
+  await click('스킬')
+  check()
+  await click('채팅')
+  const chat = el.querySelector('.hv-chat')!
+  for (const axis of ['프로젝트', '에이전트', '산출물']) {
+    await click(axis, chat)
+    if (axis === '에이전트') await change(chat.querySelector('select')!, 'haven-performance')
+    expect(chat.querySelector('h2')?.textContent).toContain('퍼포먼스')
+    check()
+  }
+})
+
+it('운용 방식을 불러오지 못하면 임의의 값을 저장하지 않고 재시도한다', async () => {
+  const { el, db, click } = await workspace({
+    '/settings': Error('설정을 불러오지 못했습니다.')
+  }, { embedded: false, teamPending: async () => true })
+  expect(el.textContent).toContain('설정을 불러오지 못했습니다.')
+  expect(el.textContent).not.toContain('저장하고 시작하기')
+  db['/settings'] = { team_mode: 'solo' }
+  await click('다시 시도')
+  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^1인/)
+  expect(el.textContent).toContain('CMO의 웹 읽기 권한을 확인할 수 없습니다.')
+})

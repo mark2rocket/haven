@@ -295,7 +295,7 @@
   align-items: center;
   gap: var(--hv-sm);
 }
-.hv-app input[type='checkbox'] {
+.hv-app :is(input[type='checkbox'], input[type='radio']) {
   accent-color: var(--hv-accent);
 }
 .hv-app :where(button, input, textarea, select) {

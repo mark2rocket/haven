@@ -1,5 +1,6 @@
-import { names, type Violation } from './model'
-import { useResource } from './state'
+import { useContext } from 'react'
+import { agentMessage, names, type Violation } from './model'
+import { Service, useResource } from './state'
 
 type Vocabulary = Record<string, { label: string }>
 export function useVocab(project: string | null) {
@@ -34,6 +35,7 @@ export function explain(text: string) {
     .replace(/is less than the minimum of (\S+)/g, '은 하한 $1 미만입니다.')
 }
 export function Issues({ error }: { error?: Failure }) {
+  const { agents } = useContext(Service)
   if (!error) return null
   const { violations, problems, message } = error
   const details = violations?.map(v => {
@@ -44,7 +46,7 @@ export function Issues({ error }: { error?: Failure }) {
   }) || problems?.map(explain)
   const joined = violations?.map(v => v.field + ': ' + v.message).join('; ') || problems?.join('; ')
   return <div role="alert">
-    {message !== joined && <p>{explain(message)}</p>}
+    {message !== joined && <p>{explain(agentMessage(message, agents))}</p>}
     {problems && <p>숫자의 자릿수와 범위를 확인하세요.</p>}
     {violations && <p>저장 조건을 확인하세요.</p>}
     {details?.map((line, i) => <p key={i}>{line}</p>)}

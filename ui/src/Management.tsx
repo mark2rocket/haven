@@ -155,8 +155,8 @@ function Agents({
     </section>
   )
 }
-export function Management({ project, ask }: { project: Project; ask: (prompt: string) => void }) {
-  const [tab, set] = useState('에이전트')
+export function Management({ project, ask, center }: { project: Project; center: boolean; ask: (prompt: string) => void }) {
+  const [tab, set] = useState(center ? '연동' : '에이전트')
   const agents = useResource<{ agents: Agent[] }>('/agents')
   const list = useResource<{ connectors: Connector[] }>('/connectors')
   return (
