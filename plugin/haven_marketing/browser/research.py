@@ -85,6 +85,16 @@ def _deny(project: str, ctx: Ctx, session_id: str | None, reason: str, connector
     return Refused(message, reason)
 
 
+def require_solo_read(project: str, ctx: Ctx, agent: str) -> None:
+    """카드를 만들기 전에 실제 사용할 브라우저 권한을 확인한다. 읽을 때에도 다시 확인한다."""
+    connector_id, _ = chosen(project)
+    try:
+        access.require_read(agent, connector_id)
+    except access.AccessDenied as denied:
+        message = f"1인 모드에서는 CMO에게 웹 읽기 권한이 필요하다. {denied}"
+        raise _deny(project, ctx, None, denied.reason, connector_id, None, message) from denied
+
+
 def _mark(connector_id: str, status: str, error: str | None = None) -> None:
     """연동을 쓰다가 알게 된 상태를 적는다. 연결 여부가 바뀌면 감사 줄을 남긴다."""
     before = registry.get(connector_id)["status"]

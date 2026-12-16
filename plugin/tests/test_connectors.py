@@ -43,45 +43,45 @@ def test_by_default_only_the_researcher_reads_the_browsers():
 
 
 def test_a_grant_and_a_revoke_are_stored_and_logged_and_write_is_refused(acme):
-    granted = access.set_level("planner", "builtin_chromium", "read", USER)
+    granted = access.set_level("performance", "builtin_chromium", "read", USER)
     assert (granted["level"], [line["action"] for line in granted["events"]]) == ("read", ["access.changed"])
-    assert access.set_level("planner", "builtin_chromium", "read", USER)["events"] == []  # 같은 값은 다시 남기지 않는다
-    access.set_level("planner", "builtin_chromium", "none", USER)
+    assert access.set_level("performance", "builtin_chromium", "read", USER)["events"] == []  # 같은 값은 다시 남기지 않는다
+    access.set_level("performance", "builtin_chromium", "none", USER)
     changed = [line for line in read_log() if line["action"] == "access.changed"]
     assert [(line["actor"], line["target"]["id"], line["detail"]["from"], line["detail"]["to"]) for line in changed] == [
-        ("user", "planner:builtin_chromium", "none", "read"), ("user", "planner:builtin_chromium", "read", "none")]
+        ("user", "performance:builtin_chromium", "none", "read"), ("user", "performance:builtin_chromium", "read", "none")]
     assert json.loads(layout.access_file().read_text())["grants"]["researcher"]["aside_browser"]["level"] == "read"
 
     with pytest.raises(StateError, match="쓰기 권한"):
         access.set_level("researcher", "builtin_chromium", "write", USER)
     with pytest.raises(StateError, match="사람만"):
-        access.set_level("planner", "builtin_chromium", "read", Ctx(actor="agent", agent="haven-planner"))
+        access.set_level("performance", "builtin_chromium", "read", Ctx(actor="agent", agent="haven-performance"))
     with pytest.raises(StateError, match="없는 에이전트"):
         access.set_level("ghost", "builtin_chromium", "read", USER)
     with pytest.raises(StateError, match="없는 연동"):
-        access.set_level("planner", "netscape", "read", USER)
+        access.set_level("performance", "netscape", "read", USER)
 
 
 def test_a_revoke_applies_to_the_next_call_and_a_grant_only_to_sessions_started_after_it(acme):
     """AC11: 회수는 즉시, 부여는 다음 세션부터."""
     access.require_read("researcher", "builtin_chromium", session_started="2000-01-01T00:00:00.000+00:00", in_session=True)
     with pytest.raises(access.AccessDenied) as refused:
-        access.require_read("planner", "builtin_chromium")
+        access.require_read("performance", "builtin_chromium")
     assert refused.value.reason == "no_access"
 
     started_before = "2000-01-01T00:00:00.000+00:00"
-    granted = access.set_level("planner", "builtin_chromium", "read", USER)
+    granted = access.set_level("performance", "builtin_chromium", "read", USER)
     with pytest.raises(access.AccessDenied) as refused:
-        access.require_read("planner", "builtin_chromium", session_started=started_before, in_session=True)
+        access.require_read("performance", "builtin_chromium", session_started=started_before, in_session=True)
     assert refused.value.reason == "not_yet"
-    access.require_read("planner", "builtin_chromium", session_started="9999-01-01T00:00:00.000+00:00", in_session=True)
+    access.require_read("performance", "builtin_chromium", session_started="9999-01-01T00:00:00.000+00:00", in_session=True)
     assert granted["updated_at"] > started_before
     # 세션의 시작을 모르면 받은 권한이 그 뒤의 세션에서 쓰이는지 알 수 없다: 통하지 않는다.
     with pytest.raises(access.AccessDenied) as refused:
-        access.require_read("planner", "builtin_chromium", in_session=True)
+        access.require_read("performance", "builtin_chromium", in_session=True)
     assert refused.value.reason == "not_yet"
     access.require_read("researcher", "builtin_chromium", in_session=True)  # 한 번도 바뀌지 않은 기본 권한은 세션과 무관하다
-    access.require_read("planner", "builtin_chromium")  # 세션이 아닌 호출(call 단계)은 지금의 권한표만 본다
+    access.require_read("performance", "builtin_chromium")  # 세션이 아닌 호출(call 단계)은 지금의 권한표만 본다
 
     access.set_level("researcher", "builtin_chromium", "none", USER)
     with pytest.raises(access.AccessDenied):  # 같은 세션이어도 바로 막힌다

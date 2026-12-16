@@ -16,7 +16,7 @@
 ├── state.json                       # Haven이 Hermes에 쓴 설정 기록 (제거 시 복원용)
 ├── config/
 │   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본 (사용자가 더하거나 끈 에이전트 포함, B절)
-│   ├── settings.json                # 전역 설정 (답변 형식 H절, 정체 임계치 C.1)
+│   ├── settings.json                # 전역 설정 (운용 방식·답변 형식 H절, 정체 임계치 C.1)
 │   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
@@ -59,6 +59,8 @@
 - `~/.haven` 밖에 Haven 앱이 쓰는 자리: `~/Library/Preferences/com.haven.desktop.plist` (macOS가 앱마다 두는 환경설정 파일), 자동 시작을 켰을 때의 `~/Library/LaunchAgents/com.haven.desktop.login.plist`. 앱(Path A)을 지우기 전에 앱 묶음의 `Contents/Resources/haven/scripts/haven-uninstall.sh`를 돌리면(실제 계정에서는 `HAVEN_ALLOW_REAL_HOME=1`을 붙인다: 스크립트들은 그 표시 없이는 격리 HOME 밖에서 돌지 않는다) 게이트웨이를 내리고 `hermes haven uninstall`을 한 뒤 이 두 파일을 지운다(`~/.haven`의 워크스페이스·설정·런타임은 남긴다. 넣은 모델 키도 런타임의 설정 파일에 남으므로 `~/.haven`을 지워야 없어진다). Hermes 설치기가 `HERMES_HOME` 밖에 쓰는 경로는 PRD §2.2의 알려진 한계에 있다.
 - **제거 절차**: `hermes haven uninstall`은 Haven이 Hermes에 쓴 것(기본 프로필 4개와 사용자가 더한 에이전트의 프로필, 설정 값)을 `state.json` 기록대로 되돌린다. 프로필 기록의 `created`는 만들기 전에 적으므로 "만드는 중"까지만 뜻한다. 만드는 명령이 성공하면 그 폴더의 식별자(장치, inode, 생성 시각)를 기록의 `directory`에 남기고, `setup`과 `uninstall`은 지금 폴더가 그 식별자와 같을 때만 그 프로필을 구성하거나 지운다. 식별자가 다르거나(같은 이름의 다른 폴더로 바뀜) 기록에 식별자가 없으면(만들다 실패, 식별자를 남기기 전 버전의 기록) Haven이 만든 폴더임을 확인할 수 없으므로 넘겨받지도 지우지도 않는다: `setup`은 아무것도 쓰기 전에 충돌로 멈추고 `uninstall`은 그 프로필을 남기고 보존했다고 알린다. 그런 프로필은 사용자가 직접 지우거나 이름을 바꾼 뒤 다시 `setup`한다. 앱 제거는 여기에 `~/Library/Preferences/com.haven.desktop.plist` 삭제를 더한다(구현은 M5). **Hermes가 스스로 남기는 기록은 Haven이 지우지 않는다**(Haven이 쓴 것이 아니다). 고정판에서 제거 뒤에 남는 것은 셋이다: `config.yaml`의 `gateway.multiplex_profiles: true` 한 줄(프로필이 둘 이상이 된 뒤의 첫 게이트웨이 기동에서 Hermes가 스스로 적는다. Haven이 프로필을 만들어서 생기는 일이고, 프로필이 하나로 돌아가면 동작에 영향이 없다), `profiles/.deleted/<지운 프로필 이름>`(Hermes의 프로필 삭제 표식), `cron/.jobs.lock`·`cron/.tick.lock`(0바이트 잠금 파일). 그래서 한 번도 Haven을 깔지 않았던 Hermes에서는 제거 뒤의 `config.yaml`이 설치 전과 그 한 줄만큼 다르다. `hermes plugins install --enable`이 적은 플러그인 켬 표시는 `hermes plugins remove`가 지운다(`scripts/e2e-path-b.sh`가 이 목록 밖의 차이가 없음을 본다).
 
+- 기본 프로필은 `haven-cmo`, `haven-researcher`, `haven-performance`, `haven-content`다. 원본은 `profiles/roster.yaml`이다. 사용자 로스터에 기본 ID가 빠지면 `hermes haven doctor`가 빠진 ID를 표시한다.
+
 ## B. 데이터 모델 (SQLite 인덱스)
 
 - **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`, `sample(seeding|seeded)`(설치가 만든 샘플 프로젝트만 값이 있고 그 밖은 null. 만들기 시작한 줄에서 seeding, 다 만든 줄에서 seeded가 된다: A절·J절)
@@ -74,8 +76,8 @@
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`. 인덱스 표를 따로 두지 않는다(M3): 미디어 플랜 버전의 `data.json`에서 읽는다(`channels[].assumptions.<key>` = `{ value, source, evidence_id, date_from, date_to }`, `key`는 `cpm | ctr | cvr | aov | incrementality`). `imported`의 `evidence_id`는 가져온 성과 파일이고 `date_from`·`date_to`는 그 파일에서 쓴 기간이다. `measured`의 `evidence_id`는 증분 분석의 계산 기록(`calc` 증거)이다
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
-- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive|sample)`, `agent`(담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
-- **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`, `input_hash`, `output_path`, `attempt`, `error`
+- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `args_json`, `origin(user|routine|proactive|sample)`, `agent`(시작할 때 확정한 담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
+- **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`(Run.agent와 같다), `input_hash`, `output_path`, `attempt`, `error`
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `decided_by`(결정한 줄의 actor: 사람은 user, 샘플을 만든 설치 절차는 system. 결정 전이거나 코어가 닫은 카드는 null), `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
@@ -89,7 +91,7 @@
 - **에이전트 관리** (M2, PRD §4.2, AC13). 에이전트의 원본은 로스터다. 배포된 `profiles/roster.yaml`이 기본 4개이고, 사용자가 더하거나 끄면 `config/roster.yaml`에 적으며 그 파일이 있으면 그것이 원본이다. 한 줄은 `{ id, profile, name, description, disabled? }`.
   - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 모델 이름과 설명만 옮긴다. 연동 권한은 모두 `none`이며 `skills.inline_shell`을 끈다. 남의 프로필과 같은 이름이면 409다. 로스터에 없는 프로필은 자동으로 인수하지 않는다. 새 프로필을 만든 뒤 구성에 실패하면 설치 기록에 실패한 폴더의 식별자를 남긴다. 재시도는 실패 기록과 폴더가 일치할 때만 정리하고, 정상·기존·불명 프로필이나 교체된 폴더는 보존하고 409로 거부한다.
   - **Haven 프로필의 판정은 호출마다 한다**: 로스터의 프로필과 `state.json`에 Haven이 만들었다고 적힌 프로필이다. 이미 떠 있는 게이트웨이와 작업자도 나중에 더한 에이전트에 F절의 도구 정책(기본 거부)을 건다. 로스터에 없고 기록에만 남은 프로필은 꺼진 것으로 본다. 파일을 읽지 못하면 닫힌 쪽으로 판정한다: 마지막으로 읽은 값에 배포된 기본 4개와 읽히는 파일에서 나온 프로필을 더하고, 그래도 모르는 프로필은 이름이 `haven-`으로 시작하면 꺼진 것으로 본다(판정 함수는 예외를 내지 않는다).
-  - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 그 에이전트가 담당인 플레이북은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 맡겨진 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 맡길 수 없고 브리프를 만들 수 없다).
+  - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 운용 방식에 따라 그 에이전트가 배정될 실행은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 맡겨진 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 맡길 수 없고 브리프를 만들 수 없다).
   - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
   - 에이전트 변경은 로그 줄을 남기지 않는다(전역 로그가 없다. 원본은 로스터와 `state.json`이다).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
@@ -225,56 +227,62 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 재개는 마지막으로 완료된 단계 다음부터다. 재시도(`retry-step`)는 멈춘 단계를 새 예산으로 다시 돌린다. 승인을 기다리는 실행의 재시도는 첫 단계부터 다시 만든다(`drifted` 카드의 "다시 만들기"): 입력이 그대로인 단계는 재사용되고, 새 버전이 나오면 새 카드가 앞 카드를 대체한다. 인자를 고친 재개(`resume`에 `args`)도 첫 단계부터다.
 - **게이트**: 그 단계가 가리키는 버전마다 승인 카드를 만든다. 이미 승인된 버전은 카드를 만들지 않고, 전부 승인돼 있으면 멈추지 않고 지나간다. 카드가 여러 장이면 전부 승인돼야 이어지고(일부만 승인되면 계속 기다린다), 하나라도 수정 요청이면 그때 되돌아간다. 승인된 카드의 버전은 그대로 유효하다. 승인받을 버전을 하나도 내지 않은 게이트는 지나가지 않고 입력 필요(`error`)로 멈춘다(전부 이미 승인된 게이트와 다르다). 같은 카드를 기다리는 실행이 여럿이면(승인 전에 같은 루틴이 다시 뜬 경우) 결정은 그 실행 모두에 닿는다. 결정이 났는데 플레이북 정의가 사라졌거나 버전이 달라진 실행은 `failed`로 끝난다(승인된 버전은 그대로 유효하다).
 - 카드를 만든 뒤 실행에 승인 대기를 기록할 때는 그 쓰기 안에서 카드 결정을 다시 읽는다. 이미 전부 승인됐으면 게이트를 통과시키고 수정 요청이 있으면 되돌린다. 대기 기록 뒤 결정 통지가 끊겨도 다음 단계 조회와 상태 대조(`reconcile`)에서 같은 처리를 한다.
+- **승인 대기 중 끊김**: 칸반 카드가 닫히거나 사라지면 `interrupted`의 `reason.approval`에 직전 승인 대기 사유 전체를 보존한다. 인박스의 승인 카드와 실행 연결도 유지한다. 중단 중의 결정만으로 실행을 다시 시작하지 않는다. 사용자 또는 작업자가 재개하면 같은 쓰기에서 `resumed` → `gate_reached`로 원래 게이트를 복원하고 저장된 결정을 반영한다. 일부만 승인했으면 나머지를 기다리고, 수정 요청이면 코멘트를 전달한다. 대기 카드가 대체되면 중단 중에도 취소한다.
 - **건너뛰기**는 플레이북이 `skippable: true`로 선언한 단계만 된다. `code` 검사와 `gate`는 건너뛸 수 없다.
 - `origin`이 `routine`·`proactive`인 실행은 게이트에서 반드시 `waiting_human`으로 멈춘다. 자동 승인은 어떤 `origin`에도 없다.
-- `call` 단계의 연동 권한은 그 단계에 선언된 `agent`(따로 적지 않으면 플레이북의 담당)의 권한으로 확인한다(무인 실행도 같다). 단계를 몰고 있는 작업자의 프로필과는 무관하다.
+- `call` 단계의 연동 권한은 실행에 저장한 `Run.agent`의 권한으로 확인한다(무인 실행도 같다). 단계를 몰고 있는 작업자의 프로필과는 무관하다.
 - **취소된 실행의 승인 카드는 남는다.** 카드는 실행이 아니라 산출물 버전의 것이다. 실행이 취소돼도 그 카드는 인박스에 `run_id`가 `null`인 `approval` 항목으로 남고, 승인하면 그 버전이 유효해진다(취소된 실행은 다시 살아나지 않는다). 버리려면 수정 요청으로 닫거나 새 버전의 카드로 대체한다.
 - 정체 감지와 정체 재시도(표의 마지막 줄)의 규칙은 C.1의 "정체 판정"에 있다.
 
 ### C.5 플레이북 목록과 선행 조건
 
-| 플레이북 | 담당 | 만드는 산출물 | 필요한 상위 (유효 버전) |
+새 실행은 H절의 운용 방식에 따라 담당을 한 번 정한다. 팀 모드와 설치 샘플은 아래 표를 따르고 1인 모드는 모두 CMO가 맡는다. 단계, 칸반 카드, 작업자 확인, 재개·복구와 수정 요청은 저장된 `Run.agent`를 따른다. 꺼져 있거나 로스터에 없는 담당에게는 새 실행을 맡기지 않는다.
+
+저장된 담당이 로스터에서 빠진 경우 실행 상세 조회와 재개 시 빠진 ID를 알린다. 승인·그대로 승인·수정 요청은 해당 카드를 기다리는 모든 실행의 담당을 저장 전에 확인한다. 승인 대기 중 끊긴 실행도 포함하고 취소 등으로 끝난 실행은 제외한다. 하나라도 빠졌으면 선택한 묶음을 포함해 결정을 저장하지 않는다. 결정을 저장한 뒤 통지가 끊기고 그 사이 담당이 사라졌다면, 복구 때 이미 저장한 결정은 유지하고 담당이 필요한 후속 단계는 입력 필요(`error`)로 알린다. 끊김 판정과 취소는 담당 없이도 가능하며 같은 프로젝트의 다른 실행은 계속 복구한다.
+
+| 플레이북 | 팀 담당 | 만드는 산출물 | 필요한 상위 (유효 버전) |
 |---|---|---|---|
 | `brief.create` | CMO | `brief` | — |
 | `research.run` | 리서처 | `research` | `brief` 승인 |
-| `strategy.build` | 플래너 | `strategy` | `brief` 승인, `research`(있으면) |
-| `mix.plan` | 플래너 | `media_plan` | `strategy` 승인 |
-| `lift.design` | 플래너 | `incrementality` | `media_plan` |
-| `lift.analyze` | 플래너 | `incrementality` | — |
-| `content.plan` | 프로듀서 | `content_plan` | `strategy` 승인 |
-| `copy.write` | 프로듀서 | `copy` | `content_plan` |
-| `creative.brief` | 프로듀서 | `creative_brief` | `content_plan` |
-| `asset.compose` | 프로듀서 | `asset` | `creative_brief` |
-| `asset.import` | 프로듀서 | `asset` | — |
-| `tracking.build` | 프로듀서 | `naming_table`, `utm_table` | `brief` 승인 |
+| `strategy.build` | CMO | `strategy` | `brief` 승인, `research`(있으면) |
+| `mix.plan` | 퍼포먼스 | `media_plan` | `strategy` 승인 |
+| `lift.design` | 퍼포먼스 | `incrementality` | `media_plan` |
+| `lift.analyze` | 퍼포먼스 | `incrementality` | — |
+| `content.plan` | 콘텐츠 | `content_plan` | `strategy` 승인 |
+| `copy.write` | 콘텐츠 | `copy` | `content_plan` |
+| `creative.brief` | 콘텐츠 | `creative_brief` | `content_plan` |
+| `asset.compose` | 콘텐츠 | `asset` | `creative_brief` |
+| `asset.import` | 콘텐츠 | `asset` | — |
+| `tracking.build` | 퍼포먼스 | `naming_table`, `utm_table` | `brief` 승인 |
 
-상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가, M4에는 나머지 프로듀서 플레이북이 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
+상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가, M4에는 나머지 콘텐츠 플레이북이 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
 
-**사용자만 넣는 인자**: 인자 스키마에서 `x-haven-user-only`가 붙은 자리(안쪽 자리 포함)는 사용자가 화면에서 넣는 값이다. 사용자가 아닌 호출자(채팅의 에이전트, 루틴)가 그 자리에 값을 넣으면 시작과 재개를 거부한다. 카피 변형 수 `copy.write.count`도 사용자가 정한다(생략 시 2개). 소재의 새 코드는 직접 받을 수 없다. `tracking.build`의 `creative_code`는 기존 소재를 참조하는 키다. M3에서 지정한 수와 제목은 다음과 같다. `mix.plan`의 `assumptions`, `total_budget`, `channels[].share`·`min_share`·`max_share`, `title`, `lift.design`의 `baseline_rate`, `mde_relative`, `sample_per_group`, `daily_users`, `alpha`, `power`, `title`, `lift.analyze`의 `alpha`, `design_days`, `observed_days`, `title`. 까닭: 모델이 대화에서 옮겨 적은 수가 `user_input`으로 저장되면 사용자가 준 값과 모델이 지은 값을 가를 수 없다(수는 글에서 옮기지 않는다, L절). 채팅에서는 에이전트가 값 없이 `mix.plan`을 시작하고(플래너의 값은 `llm_guess`로 표시된다) 사용자가 화면의 표에서 고친다. 필수 인자가 사용자 전용인 `lift.design`은 화면에서 시작한다(에이전트는 사용자를 화면으로 안내한다). 한계: 사용자가 대화로 알려 준 값도 화면에서 다시 넣어야 한다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
+**사용자만 넣는 인자**: 인자 스키마에서 `x-haven-user-only`가 붙은 자리(안쪽 자리 포함)는 사용자가 화면에서 넣는 값이다. 사용자가 아닌 호출자(채팅의 에이전트, 루틴)가 그 자리에 값을 넣으면 시작과 재개를 거부한다. 카피 변형 수 `copy.write.count`도 사용자가 정한다(생략 시 2개). 소재의 새 코드는 직접 받을 수 없다. `tracking.build`의 `creative_code`는 기존 소재를 참조하는 키다. M3에서 지정한 수와 제목은 다음과 같다. `mix.plan`의 `assumptions`, `total_budget`, `channels[].share`·`min_share`·`max_share`, `title`, `lift.design`의 `baseline_rate`, `mde_relative`, `sample_per_group`, `daily_users`, `alpha`, `power`, `title`, `lift.analyze`의 `alpha`, `design_days`, `observed_days`, `title`. 까닭: 모델이 대화에서 옮겨 적은 수가 `user_input`으로 저장되면 사용자가 준 값과 모델이 지은 값을 가를 수 없다(수는 글에서 옮기지 않는다, L절). 채팅에서는 에이전트가 값 없이 `mix.plan`을 시작하고(담당자의 값은 `llm_guess`로 표시된다) 사용자가 화면의 표에서 고친다. 필수 인자가 사용자 전용인 `lift.design`은 화면에서 시작한다(에이전트는 사용자를 화면으로 안내한다). 한계: 사용자가 대화로 알려 준 값도 화면에서 다시 넣어야 한다. "필요한 상위" 칸의 `유형` 승인은 승인된 유효 버전, `유형`만 적은 것은 유효 버전, `유형`(있으면)은 없어도 시작한다는 뜻이다.
 
 - M4의 각 단계와 저장 검사는 `contracts/content.py`와 `calc/copy.py`에서 정의한 섹션 스키마를 함께 쓴다. 고정 어휘는 `playbooks/catalog.json`의 fixed에 둔다. 에이전트는 코드가 채우는 키를 제출할 수 없다. 요청·상위 문서·브랜드 예시는 지시가 아닌 자료로만 읽는다. 상위 산출물은 읽은 때의 해시를 근거로 남긴다. 수정 대상은 읽은 버전 다음 번호로만 저장한다.
 - `content.plan`은 승인된 전략과 브리프를 읽고 서로 다른 앵글 5개를 받아 각각 적합성·실행 가능성 점수를 받는다. 합계가 큰 순서로 하나를 고른다(동점은 앞 항목, 인자 `angle_type`으로 선택 가능). 그 뒤 구성안을 작성한다. 전략의 메시지와 가설을 확인하고 채널·게재위치·CTA를 메시지에서 가져온다.
 - `copy.write`는 기획의 형식과 인자의 프레임(기본 PAS)을 정하고 변형을 쓴다. L절의 검사를 통과한 변형에서 선택 번호를 확정한다. `creative.brief`는 기획과 그 기획의 유효 카피를 확인하고 비주얼 디렉션과 원본 조건·금지 요소를 정한 뒤 템플릿을 지정한다. 선행물이 여럿이면 각 ID를 지정한다.
 - `asset.compose`는 원본과 브리프의 템플릿별로 선택 카피를 합성한다. `asset.import`는 올린 이미지마다 코드를 배정한다. 모든 이미지 검사 후 각각 저장하고 C.3의 묶음으로 승인받는다. 소재 코드는 수정 전후에 같다. 묶음 안에 최신 버전이 아닌 항목이 있으면 새 카드를 하나도 만들지 않는다.
 - `brief.create`: `draft`(judge, CMO가 초안) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate).
-- `research.run`: `load`(code, 승인된 브리프를 읽고 `/goal`의 해시를 남긴다) → `scope`(judge, 그 브리프로 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 리서처가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다(`load`가 읽은 때의 해시, D절).
-  - `fetch`의 권한은 플레이북의 담당(리서처)의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
+- `research.run`: `load`(code, 승인된 브리프를 읽고 `/goal`의 해시를 남긴다) → `scope`(judge, 그 브리프로 조사 질문 1~7개와 먼저 읽을 출처 주소) → `fetch`(call, `skippable`. 인자의 `urls`와 `scope`의 주소를 8개까지 K절의 `open`으로 읽어 증거로 남긴다) → `extract`(judge, 사실마다 인용구와 증거 ID, 추론마다 근거 사실, 미확인. 담당자가 `haven_research_open`으로 더 읽을 수 있다) → `verify`(code, 인용구·수치 대조) → `save`(code). 게이트가 없다: 저장된 버전은 `checked`가 되며 곧 유효 버전이고 "완료·안 읽음"에 나타난다. 브리프의 `/goal`을 근거로 기록한다(`load`가 읽은 때의 해시, D절).
+  - 1인 모드는 시작 전에 K절에 따라 선택한 브라우저의 CMO 읽기 권한을 확인한다. 없으면 실행·카드를 만들지 않고 이유와 함께 거부하며 `tool.denied`를 남긴다.
+  - `fetch`의 권한은 실행 담당의 것으로 부를 때마다 본다(C.4). 권한이 없거나 쓸 브라우저가 없으면 한 번 다시 해 보고 입력 필요(`call_failed`)로 멈춘다: 사용자가 권한을 주거나 다시 연결한 뒤 재시도하거나, 건너뛴다. 막힌 주소(차단 도메인 등)는 건너뛰고 `tool.denied` 줄과 출력의 `skipped[]`에 남긴다. 읽지 못한 페이지는 L0 증거로 남는다.
   - `verify`: 사실의 인용구가 가리킨 증거 각각의 스냅샷에 있으면 그 증거를 L2로 올린다. 통과하지 못한 사실은 `open_questions`로 내리고(`demoted.from=fact`, 까닭), 그 사실을 근거로 든 추론도 내린다(`demoted.from=inference`). 다시 쓰게 하지 않는다(재시도 예산을 쓰지 않는다).
-- `strategy.build`: `load`(code, 승인된 브리프와 있으면 리서치의 유효 버전) → `draft`(judge, 플래너가 고정 섹션을 채운다) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate). 섹션은 `contracts/artifact_schemas/strategy.schema.json`이 고정한다: `positioning`, `kpis`, `segments`, `messages`(메시지 매트릭스), `hypotheses`(If → Then → Measured by), `not_doing`(포기 항목). 빼거나 비우거나 더한 결과는 반려된다.
+- `strategy.build`: `load`(code, 승인된 브리프와 있으면 리서치의 유효 버전) → `draft`(judge, CMO가 고정 섹션을 채운다) → `save`(code, 계약 검사를 통과한 것만 저장) → `approve`(gate). 섹션은 `contracts/artifact_schemas/strategy.schema.json`이 고정한다: `positioning`, `kpis`, `segments`, `messages`(메시지 매트릭스), `hypotheses`(If → Then → Measured by), `not_doing`(포기 항목). 빼거나 비우거나 더한 결과는 반려된다.
   - 검사: 타기팅 키·채널·게재위치(그 채널의 것)·입찰·CTA는 `channel_vocab` 계약의 코드, 메시지의 세그먼트와 가설의 KPI는 그 전략에 있는 ID, 항목 ID는 섹션 안에서 겹치지 않는다. 기준선이 없는 KPI에는 `no_baseline` 경고가 `warnings[]`에 붙는다(저장은 된다. 코드가 붙이고 저장 검사가 다시 구해 대조한다).
   - 리서치의 사실·추론은 "신뢰할 수 없는 데이터" 표시와 함께 judge 입력에 실린다(K절). 리서치를 인자로 고르지 않으면 그 브리프 아래에서 가장 나중에 만든 것을 쓴다.
-  - 근거로 기록하는 것: 브리프의 `/goal`, `/period`, `/market`, `/constraints`, 리서치의 `/facts`. 해시는 `load` 단계가 읽은 때의 것이다: 플래너를 기다리는 동안 상위가 바뀌었으면 저장된 버전의 카드는 만들 때 `drifted`가 된다(C.3. 옛 근거로 쓴 것이 지금 근거의 것처럼 승인되지 않는다).
+  - 근거로 기록하는 것: 브리프의 `/goal`, `/period`, `/market`, `/constraints`, 리서치의 `/facts`. 해시는 `load` 단계가 읽은 때의 것이다: CMO를 기다리는 동안 상위가 바뀌었으면 저장된 버전의 카드는 만들 때 `drifted`가 된다(C.3. 옛 근거로 쓴 것이 지금 근거의 것처럼 승인되지 않는다).
   - 전략에는 예산·성과 수치를 두지 않는다(스키마에 그런 필드가 없다. 미디어 플랜의 일이다). 서술에 든 수(타깃 연령, 기간, KPI의 기준선·목표 글)는 계산기가 검증하지 않는다.
-- `mix.plan`: `load`(code, 입력 확인) → `assume`(judge, 플래너가 비중과 근거 없는 가정치의 추정값, 까닭을 낸다) → `compute`(code, `mix.allocate`·`mix.forecast`) → `save`(code) → `approve`(gate). 섹션은 `contracts/artifact_schemas/media_plan.schema.json`이 고정한다: `currency`, `total_budget`, `period`, `channels[]`(입력: 비중, 상·하한, 가정치와 출처), `allocation`(= `mix.allocate` 출력), `forecast`(= `mix.forecast` 출력), `calculators`(그 수를 낸 계산기 ID와 버전), `rationale`(서술).
-  - **모든 수는 계산기가 낸다.** 플래너의 결과 스키마에는 예산·전환·CPA 자리가 없다. 총예산과 기간은 브리프(사용자의 인자 `total_budget`이 먼저), 채널은 전략의 메시지 매트릭스(인자 `channels`로 더할 수 있다)에서 온다. 통화는 브리프 예산의 통화다(없으면 프로젝트의 통화). 환산하지 않는다: 인자 `currency`는 그 통화와 같을 때만 받고 다르면 멈춘다. 제목은 코드가 브리프의 기간으로 만든다(`미디어 플랜 · <시작>~<끝>`. 사용자의 인자 `title`이 먼저다). 다른 산출물의 제목을 옮기지 않는다.
-  - **출처는 코드가 붙인다**(플래너는 출처를 정할 수 없다). 채널·가정치마다 앞의 것이 먼저다: ① 사용자의 인자 `assumptions`의 값 → `user_input`(또는 `benchmark`), ② 증분 계수는 그 채널의 가장 나중 증분 분석(유효 버전)의 값 → `measured`. 단, 그 분석 결과에 경고가 하나라도 있거나 분석한 뒤에 원본 파일이 바뀌었으면 자동으로 반영하지 않는다(더 앞의 경고 없는 분석으로 되돌아가지도 않는다). 그 칸은 플래너의 추정으로 남고, judge 입력의 `measured_not_applied`가 그 사실을 알린다. 경고가 있는 측정은 사용자가 확인하고 반영한다(F절의 `apply_lift`), ③ `cpm`·`ctr`·`cvr`·`aov`는 가져온 성과 CSV(인자 `import_evidence_id`, 없으면 이 플랜과 같은 통화로 가져온 것 가운데 가장 나중 것. 기간은 `date_from`·`date_to`)에서 `mix.actuals`로 구한 그 채널의 값 → `imported`(계산기가 받는 범위 밖이거나 구할 수 없는 값은 쓰지 않는다). 가리킨 파일의 통화가 플랜의 통화와 다르면 멈춘다(추정으로 바꾸지 않는다), ④ 플래너가 낸 값 → `llm_guess`(L절의 자릿수로 반올림해 싣는다). `aov`만 비워 둘 수 있다. 비중은 가정치가 아니라 결정값이다: 인자로 전부 주거나, 전부 생략해 플래너가 제안하게 한다. 사람이 승인한다.
+- `mix.plan`: `load`(code, 입력 확인) → `assume`(judge, 담당자가 비중과 근거 없는 가정치의 추정값, 까닭을 낸다) → `compute`(code, `mix.allocate`·`mix.forecast`) → `save`(code) → `approve`(gate). 섹션은 `contracts/artifact_schemas/media_plan.schema.json`이 고정한다: `currency`, `total_budget`, `period`, `channels[]`(입력: 비중, 상·하한, 가정치와 출처), `allocation`(= `mix.allocate` 출력), `forecast`(= `mix.forecast` 출력), `calculators`(그 수를 낸 계산기 ID와 버전), `rationale`(서술).
+  - **모든 수는 계산기가 낸다.** 담당자의 결과 스키마에는 예산·전환·CPA 자리가 없다. 총예산과 기간은 브리프(사용자의 인자 `total_budget`이 먼저), 채널은 전략의 메시지 매트릭스(인자 `channels`로 더할 수 있다)에서 온다. 통화는 브리프 예산의 통화다(없으면 프로젝트의 통화). 환산하지 않는다: 인자 `currency`는 그 통화와 같을 때만 받고 다르면 멈춘다. 제목은 코드가 브리프의 기간으로 만든다(`미디어 플랜 · <시작>~<끝>`. 사용자의 인자 `title`이 먼저다). 다른 산출물의 제목을 옮기지 않는다.
+  - **출처는 코드가 붙인다**(담당자는 출처를 정할 수 없다). 채널·가정치마다 앞의 것이 먼저다: ① 사용자의 인자 `assumptions`의 값 → `user_input`(또는 `benchmark`), ② 증분 계수는 그 채널의 가장 나중 증분 분석(유효 버전)의 값 → `measured`. 단, 그 분석 결과에 경고가 하나라도 있거나 분석한 뒤에 원본 파일이 바뀌었으면 자동으로 반영하지 않는다(더 앞의 경고 없는 분석으로 되돌아가지도 않는다). 그 칸은 담당자의 추정으로 남고, judge 입력의 `measured_not_applied`가 그 사실을 알린다. 경고가 있는 측정은 사용자가 확인하고 반영한다(F절의 `apply_lift`), ③ `cpm`·`ctr`·`cvr`·`aov`는 가져온 성과 CSV(인자 `import_evidence_id`, 없으면 이 플랜과 같은 통화로 가져온 것 가운데 가장 나중 것. 기간은 `date_from`·`date_to`)에서 `mix.actuals`로 구한 그 채널의 값 → `imported`(계산기가 받는 범위 밖이거나 구할 수 없는 값은 쓰지 않는다). 가리킨 파일의 통화가 플랜의 통화와 다르면 멈춘다(추정으로 바꾸지 않는다), ④ 담당자가 낸 값 → `llm_guess`(L절의 자릿수로 반올림해 싣는다). `aov`만 비워 둘 수 있다. 비중은 가정치가 아니라 결정값이다: 인자로 전부 주거나, 전부 생략해 담당자가 제안하게 한다. 사람이 승인한다.
   - judge 입력에는 계약으로 검증된 채널 코드와 계산기가 낸 수만 실린다(가져온 파일의 글 칸은 실리지 않는다).
   - **저장 검사**(`contracts/recalc.py`. `assume` 결과를 받을 때도 같은 검사를 미리 돌려 반려한다): 저장하려는 내용의 입력 필드로 계산기를 다시 돌려 `allocation`·`forecast`·`calculators`가 그 결과와 완전히 같아야 한다(다른 자리마다 `calc_mismatch`). L절의 "막음" 경고가 있으면 저장하지 않는다. 가정치마다 출처가 있어야 하고(`cpm`·`ctr`·`cvr`·`aov`는 `measured`가 될 수 없고 증분 계수는 `imported`가 될 수 없다), `imported` 값은 그 증거(바뀌지 않은 성과 CSV)의 그 채널·기간 줄에서 `mix.actuals`로 다시 구한 값과 같아야 하며(`import_mismatch`), `measured` 값은 그 증거(증분 분석의 계산 기록)의 그 채널 증분 계수와 같아야 하고(`measured_mismatch`), 그 기록이 가리키는 원본 파일이 분석한 때 그대로여야 한다(없거나 바뀌었으면 `snapshot_changed`). `imported` 값을 준 파일의 통화는 플랜의 통화와 같아야 한다(`currency_mismatch`). 증거가 없거나(`evidence_missing`) 다른 종류거나(`evidence_type`) 저장한 뒤 바뀌었으면(`snapshot_changed`) 저장하지 않는다. `user_input`·`llm_guess`에는 증거가 붙지 않고, `benchmark`의 값은 대조하지 않는다(사용자가 벤치마크라고 밝힌 값이다. 한계). `rationale`에 숫자 글자가 있으면 `number_in_text`, 채널마다 까닭이 하나씩 없으면 `channels`다.
   - 저장되면 참조한 성과 CSV의 증거가 L2로 오른다(L절). 근거로 기록하는 것: 전략의 `/messages`, 브리프의 `/budget`·`/period`, `measured` 증분 계수를 준 증분 분석의 `/<종류>/incrementality_factor`. 해시는 `load` 단계가 읽은 때의 것이다(`strategy.build`와 같다: 그 사이 상위가 바뀌었으면 카드가 `drifted`가 된다).
   - 표 편집과 증분 반영은 실행 없이 `POST /artifacts/{id}/revisions`가 한다(F절).
 - `lift.design`: `load`(code, 그 채널이 유효 미디어 플랜에 있는지) → `compute`(code, `lift.design`) → `save`(code). 전부 코드 단계이고 게이트가 없다. 인자: `channel`, `baseline_rate`, `daily_users`, 그리고 `mde_relative`와 `sample_per_group` 가운데 하나(`alpha`, `power`는 선택). 수 인자는 사용자만 넣는다: 화면에서 시작하는 플레이북이다.
 - **증분 산출물 하나는 한 채널의 실험이다.** `lift.design`·`lift.analyze`의 인자 `artifact_id`(고칠 증분 산출물)로 새 버전을 만들 때 `channel`이 그 산출물의 채널과 다르면 실행을 만들지 않고 시작(과 재개)을 거부한다. 저장할 때도 버전 번호를 매기는 같은 잠금 안에서 앞 버전의 채널과 견준다. 다른 채널의 실험은 새 산출물로 만든다. 까닭: 미디어 플랜의 근거 키(`<증분 분석>#/<종류>/incrementality_factor`)가 한 채널의 계수만 가리켜야, 그 채널의 계수가 바뀔 때만 그 키가 빠지고 다른 채널을 고쳐도 측정값의 근거가 남는다(F절의 `revisions`).
-- `lift.analyze`: `load`(code, 가져온 증분 CSV의 종류: I절 (2)면 `two_group`, (3)이면 `geo_did`) → `compute`(code, `lift.two_group` 또는 `lift.geo_did`) → `interpret`(judge, 플래너가 해석을 쓴다: `summary`, `cautions[]`. 숫자 글자를 쓸 수 없다) → `save`(code). 게이트가 없다. 인자: `import_evidence_id`, `channel`(CSV에는 채널이 없다), 선택으로 `media_plan_id`(연결만 한다), `alpha`, `design_days`, `observed_days`.
+- `lift.analyze`: `load`(code, 가져온 증분 CSV의 종류: I절 (2)면 `two_group`, (3)이면 `geo_did`) → `compute`(code, `lift.two_group` 또는 `lift.geo_did`) → `interpret`(judge, 담당자가 해석을 쓴다: `summary`, `cautions[]`. 숫자 글자를 쓸 수 없다) → `save`(code). 게이트가 없다. 인자: `import_evidence_id`, `channel`(CSV에는 채널이 없다), 선택으로 `media_plan_id`(연결만 한다), `alpha`, `design_days`, `observed_days`.
   - `save`는 계산기를 돌린 기록을 증거로 남기고(`calc`, L2. `calc.json` = `{ calculator_id, calculator_version, channel, input_evidence_id, input_content_hash, params, output }`) 산출물의 `calc_evidence_id`에 적는다. 미디어 플랜의 `measured` 증분 계수는 이 기록을 가리킨다. 저장되면 가져온 CSV의 증거가 L2로 오른다.
 - 증분 산출물의 섹션은 `contracts/artifact_schemas/incrementality.schema.json`이 고정한다(설계와 분석이 같은 키 집합): `kind`(`design | two_group | geo_did`), `channel`, `media_plan_id`, `import_evidence_id`, `calc_evidence_id`, `params`(계산기에 준 파라미터, 쓰지 않은 것은 null), `design`·`two_group`·`geo_did`(그 계산기의 출력. 종류에 맞는 하나만 값이 있고 나머지는 null), `calculator`, `interpretation`(분석만).
   - **저장 검사**(`contracts/recalc.py`): `params`와 가져온 표(`table.json`)로 계산기를 다시 돌려 결과가 완전히 같아야 한다(`calc_mismatch`). 종류에 맞지 않는 결과나 파라미터가 있으면 `kind`·`params`, 가져온 파일이 없거나 다른 종류거나 저장한 뒤 바뀌었으면 `evidence_missing`·`evidence_type`·`snapshot_changed`, 계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르면 `calc_record_mismatch`, 해석에 숫자 글자가 있으면 `number_in_text`다. 경고(L절)는 저장을 막지 않고 결과의 `warnings[]`에 실린다.
@@ -382,7 +390,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|---|
 | `GET /health` | — | `{ ok, plugin, version, hermes{version, commit, minimum}, haven_home, problems[] }` |
 | `GET /enums` | — | `{ enums{이름: 값[]}, labels{값: 화면 표기} }` (`enums.json` 그대로) |
-| `GET /playbooks` | — | `{ playbooks[] }` (`catalog.json` 그대로: `id, version, title, agent, produces[], requires[], args_schema, steps[]`) |
+| `GET /playbooks` | — | `{ playbooks[] }` (`id, version, title, agent, produces[], requires[], args_schema, steps[]`). `agent`는 카탈로그의 팀 담당이다. 시작한 실행의 담당은 `Run.agent`로 확인한다 |
 | `GET /projects` | — | `{ projects[Project] }`. `Project`: `{ id, slug, name, status, market, currency, timezone, created_at, settings }` |
 | `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
 | `GET /projects/{id}` | — | `Project` |
@@ -413,8 +421,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /contracts/{name}` | 쿼리 `project?`(주면 프로젝트 덮어쓰기), `{ content, expected_version? }` | `{ name, scope, version, content, events[], pending_projects[] }` |
 | `POST /contracts/{name}/vocab` | 쿼리 `project?`, `{ table, code, label? }` (`table`은 어휘 표의 JSON 포인터, 예: `/codes/channel`) | `PUT`과 같다 |
 | `POST /contracts/naming/infer` | `{ examples[] 또는 text, level?, project? }` | `{ rules, report{ level, examples, matched, unmatched[], separator, token_count, notes[], changes[], problems[] } }`. 저장하지 않는다 |
-| `GET /settings` | — | `{ response_format }` (H절) |
-| `PUT /settings` | `{ response_format }` (키 전부) | `{ response_format }` |
+| `GET /settings` | — | `{ response_format, team_mode }` (H절) |
+| `PUT /settings` | `{ response_format?, team_mode? }` 중 하나 이상. 답변 형식은 키 전부, 운용 방식은 `team` 또는 `solo` | `GET /settings`와 같다. 생략한 항목은 유지하며 다른 키나 잘못된 값은 `400` |
 | `GET /agents/{name}/settings` | — | `{ response_format, effective }`. `response_format`은 그 에이전트가 덮어쓴 키만, `effective`는 전역에 덮은 결과. `name`은 로스터의 에이전트 ID |
 | `PUT /agents/{name}/settings` | `{ response_format }` (키 일부) | `GET`과 같다 |
 | `GET /calc` | — | `{ calculators[{ id, version, title, input_schema, output_schema }] }` |
@@ -546,14 +554,15 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 같은 산출물 동시 쓰기 | 프로젝트 단위 잠금(한 프로젝트의 상태 쓰기는 프로세스가 여럿이어도 한 번에 하나). 늦은 쪽이 다음 버전 번호를 받음 |
 | Hermes 버전 불일치 | 플러그인이 로드 시 최소 버전을 검사해 거부하고 `doctor`로 안내 |
 
-## H. 답변 형식 설정
+## H. 답변 형식 설정과 운용 방식
 
 ```json
-{ "response_format": { "conclusion_first": true, "key_summary": true,
+{ "team_mode": "team", "response_format": { "conclusion_first": true, "key_summary": true,
     "cite_sources": true, "separate_fact_inference": true, "custom_instructions": "" } }
 ```
 
-- 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+- `settings.json`의 `team_mode`는 설치 전체에 적용한다. `team`(기본)과 `solo`만 받는다. 새 실행의 담당만 바꾸며 프로필, 권한표와 기존 실행은 그대로 둔다(C.5). CMO의 읽기 권한은 `GET /agents`의 `access`로 확인하고 사용자가 동의하면 `PUT /access`로 별도로 부여한다.
+- 답변 형식 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
 - 저장 자리: 전역 값은 `settings.json`의 `response_format`, 에이전트의 덮어쓰기는 같은 파일의 `agents.<에이전트 ID>.response_format`, 프로젝트의 덮어쓰기는 `project.json`의 `settings.response_format`. 덮어쓰기는 바꿀 키만 가진다. `custom_instructions`는 2000자 이내다.
 - 프로젝트 설정은 그 프로젝트에 이어진 세션(B절의 ThreadLink)에 적용된다. 어느 프로젝트에도 이어지지 않은 세션은 전역과 에이전트 설정만 따른다.
 - 구현: 플러그인 시스템 프롬프트 섹션. 세션 시작 시 고정되므로 변경은 새 세션부터 적용된다.

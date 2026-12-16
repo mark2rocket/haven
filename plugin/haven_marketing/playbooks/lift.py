@@ -1,6 +1,6 @@
 """`lift.design`, `lift.analyze` (부록 C.5): 홀드아웃 설계와 증분 분석. 게이트가 없다(검사를 통과하면 "완료·안 읽음"에 나타난다).
 
-수는 전부 계산기(`lift.design`, `lift.two_group`, `lift.geo_did`)가 낸다. 플래너는 분석의 해석(숫자 글자 없는 글)만 쓴다.
+수는 전부 계산기(`lift.design`, `lift.two_group`, `lift.geo_did`)가 낸다. 담당자는 분석의 해석(숫자 글자 없는 글)만 쓴다.
 분석은 계산기를 돌린 기록을 증거(`calc`)로 남긴다: 미디어 플랜의 `measured` 증분 계수가 그 기록을 가리킨다.
 """
 from __future__ import annotations

@@ -62,7 +62,7 @@
       "id": "strategy.build",
       "version": "1.0.0",
       "title": "전략 만들기",
-      "agent": "planner",
+      "agent": "cmo",
       "produces": ["strategy"],
       "requires": [{"type": "brief", "state": "approved"}, {"type": "research", "state": "effective", "optional": true}],
       "args_schema": {
@@ -87,7 +87,7 @@
       "id": "mix.plan",
       "version": "1.0.0",
       "title": "미디어 플랜 만들기",
-      "agent": "planner",
+      "agent": "performance",
       "produces": ["media_plan"],
       "requires": [{"type": "strategy", "state": "approved"}],
       "args_schema": {
@@ -100,7 +100,7 @@
           "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "통화 코드. 브리프 예산의 통화와 같아야 한다(환산하지 않는다). 생략하면 브리프의 통화다"},
           "channels": {
             "type": "array",
-            "description": "사용자가 정한 채널별 비중과 상·하한. 비중은 모든 채널에 주거나 전부 생략한다(생략하면 플래너가 제안한다)",
+            "description": "사용자가 정한 채널별 비중과 상·하한. 비중은 모든 채널에 주거나 전부 생략한다(생략하면 담당자가 제안한다)",
             "items": {
               "type": "object",
               "required": ["channel"],
@@ -149,7 +149,7 @@
       "version": "1.0.0",
       "title": "홀드아웃 설계",
       "$comment": "설계 값(전환율, 효과, 표본, 대상 수)은 사용자만 넣는다: 화면에서 시작하는 플레이북이다. 채팅의 에이전트는 사용자를 화면으로 안내한다.",
-      "agent": "planner",
+      "agent": "performance",
       "produces": ["incrementality"],
       "requires": [{"type": "media_plan", "state": "effective"}],
       "args_schema": {
@@ -179,7 +179,7 @@
       "id": "lift.analyze",
       "version": "1.0.0",
       "title": "증분 분석",
-      "agent": "planner",
+      "agent": "performance",
       "produces": ["incrementality"],
       "requires": [],
       "args_schema": {
@@ -208,7 +208,7 @@
       "id": "content.plan",
       "version": "1.0.0",
       "title": "콘텐츠 기획",
-      "agent": "producer",
+      "agent": "content",
       "produces": ["content_plan"],
       "requires": [{"type": "strategy", "state": "approved"}],
       "args_schema": {
@@ -231,7 +231,7 @@
       "id": "copy.write",
       "version": "1.0.0",
       "title": "카피·원고",
-      "agent": "producer",
+      "agent": "content",
       "produces": ["copy"],
       "requires": [{"type": "content_plan", "state": "effective"}],
       "args_schema": {
@@ -254,7 +254,7 @@
       "id": "creative.brief",
       "version": "1.0.0",
       "title": "소재 브리프",
-      "agent": "producer",
+      "agent": "content",
       "produces": ["creative_brief"],
       "requires": [{"type": "content_plan", "state": "effective"}],
       "args_schema": {
@@ -275,7 +275,7 @@
       "id": "asset.compose",
       "version": "1.0.0",
       "title": "소재 합성",
-      "agent": "producer",
+      "agent": "content",
       "produces": ["asset"],
       "requires": [{"type": "creative_brief", "state": "effective"}],
       "args_schema": {
@@ -295,7 +295,7 @@
       "id": "asset.import",
       "version": "1.0.0",
       "title": "소재 가져오기",
-      "agent": "producer",
+      "agent": "content",
       "produces": ["asset"],
       "requires": [],
       "args_schema": {
@@ -315,7 +315,7 @@
       "id": "tracking.build",
       "version": "1.0.0",
       "title": "네이밍·UTM 표 만들기",
-      "agent": "producer",
+      "agent": "performance",
       "produces": ["naming_table", "utm_table"],
       "requires": [{"type": "brief", "state": "approved"}],
       "args_schema": {

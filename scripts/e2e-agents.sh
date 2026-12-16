@@ -9,7 +9,7 @@
 #   2. 새 에이전트의 채팅 턴: 모델에게 터미널·코드 실행·파일 도구가 보이지 않고, 허용 목록 밖의 도구는 훅이 막는다.
 #      금지 도구셋을 켜는 요청은 400 이다.
 #   3. 복제: 원본의 모델을 옮기고 권한은 옮기지 않는다. 끄면 Haven 도구도 막히고, 켜면 다시 된다.
-#   4. hermes haven uninstall: 더한 프로필까지 지우고 설정 파일이 설치 전과 바이트까지 같다.
+#   4. hermes haven uninstall: 더한 프로필까지 지우고 Hermes의 첫 게이트웨이 기록(PRD §10.1(c)) 외에는 설정 파일이 설치 전과 바이트까지 같다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -20,7 +20,7 @@ before="$HAVEN_HOME/e2e-agents-config-before.yaml"
 project="e2ea$(date +%s)"
 fake_pid=""
 added=(haven-analyst haven-scout)
-builtin=(haven-cmo haven-researcher haven-planner haven-producer)
+builtin=(haven-cmo haven-researcher haven-performance haven-content)
 # 이 검증이 바꾸는 로스터·권한 설정은 끝나면 검증 전 상태로 되돌린다(같은 HOME 을 쓰는 다음 검증이 프로필 6개를 만들지 않게).
 save_config "$HAVEN_HOME/config/roster.yaml" "$HAVEN_HOME/config/access.json"
 
@@ -167,7 +167,7 @@ rm -f "${HAVEN_HOME:?}/e2e-agents-turn.txt"
 api GET /agents | python3 -c '
 import json, sys
 agents = json.load(sys.stdin)["body"]["agents"]
-assert [agent["id"] for agent in agents] == ["cmo", "researcher", "planner", "producer", "analyst", "scout"], agents
+assert [agent["id"] for agent in agents] == ["cmo", "researcher", "performance", "content", "analyst", "scout"], agents
 print("에이전트 6개:", ", ".join(agent["profile"] for agent in agents))'
 
 say "4. hermes haven uninstall: 더한 프로필까지 지우고 설정을 되돌린다"
@@ -177,7 +177,11 @@ for name in "${builtin[@]}" "${added[@]}"; do
     [ ! -d "$HERMES_HOME/profiles/$name" ] || fail "프로필이 남았다: $name"
 done
 [ ! -f "$HAVEN_HOME/state.json" ] || fail "state.json 이 남았다"
-cmp "$before" "$config" || fail "설정 파일이 설치 전과 다르다"
-echo "cmp: 설정 파일이 설치 전과 같다 ($(shasum -a 256 "$config" | cut -c1-16)…)"
+change="$(gateway_config_change "$before" "$config")" || fail "Hermes 설정 복원 실패"
+if [ -n "$change" ]; then
+    echo "설정 파일에서 달라진 것은 Hermes의 첫 게이트웨이 기록 한 줄이다 ($change)"
+else
+    echo "cmp: 설정 파일이 설치 전과 같다 ($(shasum -a 256 "$config" | cut -c1-16)…)"
+fi
 echo
 echo "e2e-agents: 통과 (AC 13)"

@@ -2,7 +2,7 @@
   "$comment": "전략 회귀 세트: 같은 브리프에 고정 입력 5개(PRD §5.4, AC 10). 실행마다 승인 대기까지 가고(코드 검사 통과) data.json 의 섹션 키 집합이 keys 와 같아야 한다. channels 는 메시지 매트릭스의 채널이 그 안에 있어야 하는 목록이고, warnings 는 붙어야 하는 경고 종류다. 요청에 적힌 것이라 어떤 모델이든 지켜야 한다.",
   "playbook": "strategy.build",
   "judge_step": "draft",
-  "agent": "haven-planner",
+  "agent": "haven-cmo",
   "brief": {
     "goal": {
       "statement": "가을 신제품 구매 전환을 늘린다",

@@ -54,7 +54,7 @@ def test_the_researcher_reads_a_page_and_it_is_saved_as_evidence_marked_untruste
     assert hermes.chromium_stops == [hermes.chromium_launches[0][0]], "쓰고 난 브라우저는 닫는다"
 
 
-@pytest.mark.parametrize("profile", ["haven-cmo", "haven-planner", "haven-producer"])
+@pytest.mark.parametrize("profile", ["haven-cmo", "haven-performance", "haven-content"])
 def test_an_agent_without_read_access_is_refused_and_the_refusal_is_logged(tools, hermes, web, profile):
     """AC11: 권한 없는 에이전트의 리서치 도구 호출은 거부되고 기록된다."""
     assert tools.visible("haven_research_open") is False  # 다른 프로필(default)에는 보이지 않는다
@@ -118,19 +118,19 @@ def test_a_grant_reaches_sessions_that_start_after_it_not_the_one_already_runnin
     """부여는 다음 세션부터다: 이미 이 프로젝트에 이어진 세션은 새 권한으로 열지 못한다."""
     from haven_marketing.runner import threads
 
-    hermes.profile = "haven-planner"
+    hermes.profile = "haven-performance"
     threads.note_session("old")
     tools("haven_read", {"project": "acme"}, session="old")  # 세션이 프로젝트에 이어진다
-    access.set_level("planner", "builtin_chromium", "read", USER)
+    access.set_level("performance", "builtin_chromium", "read", USER)
 
-    stale = open_as(tools, hermes, "haven-planner", session="old")
+    stale = open_as(tools, hermes, "haven-performance", session="old")
     assert "다음 세션부터" in stale["error"] and web.calls == []
     assert [line["detail"]["reason"] for line in denied()] == ["not_yet"]
 
     threads.note_session("new")
-    assert open_as(tools, hermes, "haven-planner", session="new")["level"] == "L1"
-    assert open_as(tools, hermes, "haven-planner", session="new")["level"] == "L1"  # 그 세션에서는 계속 된다
-    assert "다음 세션부터" in open_as(tools, hermes, "haven-planner", session="old")["error"]
+    assert open_as(tools, hermes, "haven-performance", session="new")["level"] == "L1"
+    assert open_as(tools, hermes, "haven-performance", session="new")["level"] == "L1"  # 그 세션에서는 계속 된다
+    assert "다음 세션부터" in open_as(tools, hermes, "haven-performance", session="old")["error"]
 
 
 @pytest.mark.parametrize("seen_by", ["session_start", "an_earlier_tool_call"])
@@ -162,7 +162,7 @@ def test_a_session_that_began_before_the_grant_cannot_use_it_even_on_its_first_t
             raise AssertionError
 
     entry.register(Context())
-    hermes.profile = "haven-planner"
+    hermes.profile = "haven-performance"
 
     def call(session: str | None) -> dict:
         """Hermes 가 도구를 부르는 순서: 훅 먼저, 그다음 처리 함수."""
@@ -176,7 +176,7 @@ def test_a_session_that_began_before_the_grant_cannot_use_it_even_on_its_first_t
     else:
         for hook in hooks["pre_tool_call"]:
             hook(tool_name="clarify", args={}, session_id="before")
-    access.set_level("planner", "builtin_chromium", "read", USER)
+    access.set_level("performance", "builtin_chromium", "read", USER)
 
     hooks["on_session_start"][0](session_id="after")
     for n in range(5001):

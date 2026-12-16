@@ -2,7 +2,7 @@
   "$comment": "미디어 플랜 회귀 세트: 같은 브리프·전략에 고정 입력 5개(PRD §5.4, AC 6·10). 실행마다 승인 대기까지 가고(계산기 재실행 검사 통과) data.json 의 섹션 키 집합이 keys 와 같아야 한다. facts 는 인자에서 정해지는 값이라 어떤 모델이든 그대로 나와야 한다: 손으로 계산한 기준값이다(예산 = 30,000,000 × 비중. all-from-the-user 의 표는 plugin/tests/test_mix_plan.py 머리의 계산과 같다: meta 노출 = 18,000,000 ÷ 8,000 × 1000 = 2,250,000, 클릭 × 0.0125 = 28,125, 전환 × 0.02 = 562.5, CPA = 32,000 / google 전환 1,200, CPA 10,000 / 합계 전환 1,762.5, CPA = 30,000,000 ÷ 1,762.5 = 17,021.28). warnings 는 예측에 붙어야 하는 경고 종류다.",
   "playbook": "mix.plan",
   "judge_step": "assume",
-  "agent": "haven-planner",
+  "agent": "haven-performance",
   "brief": {
     "goal": {
       "statement": "가을 신제품 구매 전환을 늘린다",
@@ -108,7 +108,7 @@
   ],
   "cases": [
     {
-      "id": "planner-guesses",
+      "id": "model-guesses",
       "args": {},
       "warnings": [
         "llm_guess",

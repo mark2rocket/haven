@@ -9,7 +9,7 @@ from haven_marketing.contracts import artifact_types, changes, store
 from haven_marketing.state import versions
 from haven_marketing.state.workspace import Ctx
 
-AGENT = Ctx(actor="agent", agent="haven-producer", run_id="run_1")
+AGENT = Ctx(actor="agent", agent="haven-content", run_id="run_1")
 USER = Ctx(actor="user")
 NAMING_CHARS = ["a-z", "0-9", "-"]
 UTM_CHARS = ["a-z", "0-9", "-", ".", "_", "~", "%XX"]

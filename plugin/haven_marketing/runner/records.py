@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 
-from .. import playbooks
+from .. import agents, playbooks
 from ..state import artifacts, layout, projects
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
@@ -72,6 +72,27 @@ def run_in(db: sqlite3.Connection, project: str, run_id: str) -> dict:
     return as_run(row)
 
 
+def stopped_in(db: sqlite3.Connection, project: str) -> list[dict]:
+    return [as_run(row) for row in db.execute(
+        "SELECT * FROM run WHERE project_id=? AND status IN ('waiting_human', 'interrupted') ORDER BY updated_at, id", (project,))]
+
+
+def approval_wait(run: dict) -> dict | None:
+    """칸반 카드가 끊겨도 그 실행이 기다리던 승인 카드는 그대로다."""
+    reason = run["reason"] or {}
+    if run["status"] == "interrupted":
+        return reason.get("approval")
+    if run["status"] == "waiting_human" and reason.get("kind") == "approval":
+        return reason
+    return None
+
+
+def waiting_for(db: sqlite3.Connection, project: str, approval_ids: set[str]) -> list[dict]:
+    """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 통지가 같은 대상을 본다."""
+    return [run for run in stopped_in(db, project)
+            if (gate := approval_wait(run)) and not approval_ids.isdisjoint(gate["approval_ids"])]
+
+
 def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dict]:
     rows = db.execute("SELECT * FROM step_result WHERE project_id=? AND run_id=?", (project, run_id)).fetchall()
     return {row["step_key"]: as_step(row) for row in rows}
@@ -81,12 +102,13 @@ def get(project: str, run_id: str) -> dict:
     """실행 하나와 그 단계들(플레이북 순서)."""
     with Workspace(project).read() as db:
         run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+        agents.find(run["agent"])
         recorded = steps_in(db, project, run_id)
     playbook = playbooks.find(run["playbook_id"])
     order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
     types = {step.key: step.type for step in playbook.steps} if playbook else {}
     run["steps"] = [
-        recorded.get(key) or {"step_key": key, "type": types[key], "status": "pending", "agent": None, "input_hash": None,
+        recorded.get(key) or {"step_key": key, "type": types[key], "status": "pending", "agent": run["agent"], "input_hash": None,
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
@@ -156,6 +178,15 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     run.update(status=to, current_step=step, reason=reason)
 
 
+def resume_interrupted(tx: Tx, run: dict) -> None:
+    """재개와 승인 대기 복원을 한 번에 기록해 그 사이에 받은 결정도 같은 게이트에서 처리한다."""
+    gate = approval_wait(run)
+    move_run(tx, run, "resumed", step=run["current_step"])
+    if gate:
+        move_run(tx, run, "gate_reached", step=run["current_step"], reason=gate)
+        apply_gate_decision(tx, run)
+
+
 def apply_gate_decision(tx: Tx, run: dict) -> bool:
     """대기 기록과 같은 잠금에서 카드 결정을 읽고, 진행하거나 되돌렸을 때만 True를 돌려준다."""
     if run["status"] != "waiting_human" or (run["reason"] or {}).get("kind") != "approval":
@@ -182,7 +213,7 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
                 **comment, "kind": "changes_requested", "message": f"수정 요청: {rejected['comment']}", "step": gate.key})
         else:
             reset_steps_from(tx, run, playbook, judge.key)
-            mark_step(tx, run, judge, "running", attempt=1, agent=playbook.agent, error={**comment, "message": "수정 요청"})
+            mark_step(tx, run, judge, "running", attempt=1, error={**comment, "message": "수정 요청"})
             move_run(tx, run, "changes_requested", step=judge.key)
         return True
     path = write_output(tx.project, run["id"], gate.key, None, {"approval_ids": ids})
@@ -194,10 +225,10 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
 
 
 def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,
-          input_hash: str | None = None, output_path: str | None = None, agent: str | None = None) -> None:
+          input_hash: str | None = None, output_path: str | None = None) -> None:
     tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
             hashes={"input_hash": input_hash} if input_hash else None,
-            detail={"type": step.type, "status": status, "agent": agent, "attempt": attempt, "output_path": output_path,
+            detail={"type": step.type, "status": status, "agent": run["agent"], "attempt": attempt, "output_path": output_path,
                     "error": error})
 
 

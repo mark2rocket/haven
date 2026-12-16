@@ -2,8 +2,6 @@
 저장하지 않고 승인 카드·실행 상태·버전 상태에서 그때그때 뽑는다."""
 from __future__ import annotations
 
-import json
-
 from .. import enums, playbooks, settings
 from ..state import projects
 from ..state.workspace import Workspace
@@ -24,27 +22,22 @@ def items(project: str | None = None) -> list[dict]:
                 "SELECT p.*, a.type, a.title FROM approval p JOIN artifact a ON a.project_id=p.project_id AND a.id=p.artifact_id"
                 " WHERE p.project_id=? AND p.status IN ('pending', 'drifted') ORDER BY p.created_at, p.rowid", (slug,),
             ).fetchall()
-            runs = db.execute(
-                "SELECT * FROM run WHERE project_id=? AND status IN ('waiting_human', 'interrupted') ORDER BY updated_at, id",
-                (slug,),
-            ).fetchall()
+            runs = records.stopped_in(db, slug)
             stalled = db.execute(
                 "SELECT r.*, t.stalled_since FROM run r JOIN task_extra t ON t.project_id=r.project_id AND t.run_id=r.id"
                 " WHERE r.project_id=? AND r.status='running' AND t.stall_retry_done=1 ORDER BY t.stalled_since, r.id", (slug,),
             ).fetchall()
         waiting = {}
-        for row in runs:
-            reason = json.loads(row["reason"]) if row["reason"] else {}
-            if reason.get("kind") == "approval":
-                waiting.update({approval_id: row["id"] for approval_id in reason["approval_ids"]})
+        for run in runs:
+            if gate := records.approval_wait(run):
+                waiting.update({approval_id: run["id"] for approval_id in gate["approval_ids"]})
         for card in cards:
             found.append({
                 "tag": "approval", "ref": {"kind": "approval", "id": card["id"]}, "origin": card["origin"], "project_id": slug,
                 "status": card["status"], "artifact_id": card["artifact_id"], "version": card["version"], "type": card["type"],
                 "title": card["title"], "batch_id": card["batch_id"], "run_id": waiting.get(card["id"]), "since": card["created_at"],
             })
-        for row in runs:
-            run = records.as_run(row)
+        for run in runs:
             reason = run["reason"] or {}
             if reason.get("kind") == "approval":
                 continue

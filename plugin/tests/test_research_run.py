@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 from conftest import approved_brief, read_log
 
+from haven_marketing import settings
 from haven_marketing.connectors import access
 from haven_marketing.evidence import store as evidence
 from haven_marketing.runner import controls, engine, inbox
@@ -191,6 +192,22 @@ def test_the_fetch_step_uses_the_researchers_access_whoever_drives_the_run(web, 
     access.set_level("researcher", "builtin_chromium", "read", USER)  # 사용자가 권한을 주고 다시 시킨다
     extract = controls.retry_step("acme", opened["run_id"], caller=RESEARCHER)
     assert (extract["step"], [source["url"] for source in extract["input"]["sources"]]) == ("extract", [REPORT])
+
+
+def test_solo_fetch_keeps_the_cmos_access_after_switching_back_to_team(web):
+    settings.save_global({"team_mode": "solo"})
+    access.set_level("cmo", "builtin_chromium", "read", USER)
+    opened = start()
+    settings.save_global({"team_mode": "team"})
+    access.set_level("cmo", "builtin_chromium", "none", USER)
+    stuck = engine.submit("acme", opened["run_id"], {"questions": ["질문"], "urls": [REPORT]}, CMO)
+    assert stuck["reason"]["kind"] == "call_failed" and not web.calls
+
+    access.set_level("researcher", "builtin_chromium", "none", USER)
+    access.set_level("cmo", "builtin_chromium", "read", USER)
+    extract = controls.retry_step("acme", opened["run_id"])
+    assert extract["step"] == "extract" and ids(extract)[REPORT]
+    assert {step["agent"] for step in engine.get("acme", opened["run_id"])["steps"]} == {"cmo"}
 
 
 def test_a_revoke_in_the_middle_of_a_run_stops_the_next_read(web, acme):

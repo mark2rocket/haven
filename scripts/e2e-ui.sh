@@ -52,7 +52,7 @@ uv run --quiet --no-project --with "$(grep '^websockets' "$HAVEN_REPO_ROOT/plugi
     --origin http://research.haven-evals.example --log "$scratch/cdp.log" &
 cdp_pid=$!
 wait_for 120 "고정 페이지 공급자" test -s "$scratch/cdp.port"
-for profile in haven-cmo haven-producer haven-researcher haven-planner; do
+for profile in haven-cmo haven-content haven-researcher haven-performance; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$scratch/model.port")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null

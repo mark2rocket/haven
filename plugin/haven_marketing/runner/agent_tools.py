@@ -121,11 +121,10 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
 
 
 def register(ctx, roster: Roster) -> None:
-    cmo_profile = roster.by_id("cmo").profile
     board = hermes_host.KanbanBoard(dispatch_tool=ctx.dispatch_tool)
 
     def is_cmo() -> bool:
-        return hermes_host.active_profile() == cmo_profile
+        return roster.id_of(hermes_host.active_profile()) == "cmo"
 
     def is_haven_agent() -> bool:
         return agents.standing(hermes_host.active_profile()) == agents.ACTIVE
@@ -153,7 +152,7 @@ def register(ctx, roster: Roster) -> None:
         if found is None:
             raise engine.RunError("이 카드에 연결된 Haven 실행이 없다. 방금 만든 카드면 잠시 뒤 haven_next 를 다시 부른다.")
         project, run = found
-        if hermes_host.active_profile() != roster.by_id(run["agent"]).profile:
+        if hermes_host.active_profile() != agents.find(run["agent"]).profile:
             raise engine.RunError("이 실행의 담당 에이전트가 아니다.")
         threads.link(project, session_id, caller().ctx(run))
         return project, run
@@ -172,12 +171,10 @@ def register(ctx, roster: Roster) -> None:
     def start(args: dict, session_id: str | None) -> dict:
         if not is_cmo_chat():
             raise engine.RunError("haven_start 는 채팅의 CMO만 쓸 수 있다.")
-        playbook = playbooks.find(args.get("playbook"))
-        assignee = roster.by_id(playbook.agent).profile if playbook else None
-        reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board,
-                             assignee=assignee)
+        reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board)
+        run = engine.get(reply["project"], reply["run_id"])
         threads.link(reply["project"], session_id, Ctx(actor="agent", agent=hermes_host.active_profile(), run_id=reply["run_id"]))
-        return {**reply, "assignee": assignee, "next": _AFTER_START}
+        return {**reply, "assignee": agents.find(run["agent"]).profile, "next": _AFTER_START}
 
     def next_(args: dict, session_id: str | None) -> dict:
         project, run = own_run(session_id)
@@ -207,12 +204,18 @@ def register(ctx, roster: Roster) -> None:
         project, profile = args.get("project"), hermes_host.active_profile()
         task_id = hermes_host.kanban_worker_task()
         found = engine.find_by_task(task_id) if task_id else None
-        run_id = found[1]["id"] if found and found[0] == project else None
+        agent = load_roster().id_of(profile)
+        run_id = None
+        if found:
+            run = found[1]
+            if agent != run["agent"] or found[0] != project:
+                raise engine.RunError("이 실행의 담당 에이전트나 프로젝트가 아니다.")
+            run_id = run["id"]
         # 세션이 시작한 뒤에 받은 권한은 이 세션에 통하지 않는다. 세션을 알 수 없으면 바뀐 적 있는 권한은 통하지 않는다.
         started = threads.session_started(project, session_id)
         threads.link(project, session_id, Ctx(actor="agent", agent=profile))
         return research.open_page(project, args.get("url"), Ctx(actor="agent", agent=profile, run_id=run_id),
-                                  agent=load_roster().id_of(profile), session_id=session_id, session_started=started, in_session=True,
+                                  agent=agent, session_id=session_id, session_started=started, in_session=True,
                                   screenshot=args.get("screenshot") is True)
 
     for schema, handler, visible in (

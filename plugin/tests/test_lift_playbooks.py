@@ -21,8 +21,8 @@ from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
-AGENT = Ctx(actor="agent", agent="haven-planner")
-PLANNER = Caller(actor="agent", agent="haven-planner")
+AGENT = Ctx(actor="agent", agent="haven-performance")
+PERFORMANCE_AGENT = Caller(actor="agent", agent="haven-performance")
 KEYS = sorted(["schema_version", "playbook_version", "contract_versions", "kind", "channel", "media_plan_id", "import_evidence_id",
                "calc_evidence_id", "params", "design", "two_group", "geo_did", "calculator", "interpretation"])
 READING = {"summary": "광고를 본 집단의 전환이 뚜렷하게 많았다", "cautions": []}
@@ -50,10 +50,10 @@ def imported(text: str, kind: str) -> str:
 
 
 def analysed(evidence_id: str, reading: dict | None = None, **args) -> dict:
-    """`lift.analyze` 를 사용자가 시작해 끝까지(해석은 플래너가 낸다): 실행의 응답."""
+    """`lift.analyze` 를 사용자가 시작해 끝까지(해석은 담당자가 낸다): 실행의 응답."""
     opened = engine.start("lift.analyze", "acme", {"import_evidence_id": evidence_id, "channel": "meta", **args}, engine.USER)
     assert (opened["step"], opened["type"]) == ("interpret", "judge"), opened
-    return engine.submit("acme", opened["run_id"], reading or READING, PLANNER)
+    return engine.submit("acme", opened["run_id"], reading or READING, PERFORMANCE_AGENT)
 
 
 def saved_lift(workspace) -> tuple[dict, dict]:
@@ -118,12 +118,12 @@ def test_a_two_group_analysis_matches_the_hand_computed_values_and_records_the_c
 
     assert (opened["step"], opened["type"]) == ("interpret", "judge")
     assert opened["input"]["kind"] == "two_group" and opened["input"]["result"]["incremental_conversions"] == 200
-    assert set(opened["schema"]["properties"]) == {"summary", "cautions"}  # 플래너는 글만 낸다
+    assert set(opened["schema"]["properties"]) == {"summary", "cautions"}  # 담당자는 글만 낸다
     assert "숫자 글자를 쓰지 않는다" in opened["instruction"]
-    wrong = engine.submit("acme", opened["run_id"], {"summary": "전환이 20% 늘었다", "cautions": ["p 값 0.01 미만"]}, PLANNER)
+    wrong = engine.submit("acme", opened["run_id"], {"summary": "전환이 20% 늘었다", "cautions": ["p 값 0.01 미만"]}, PERFORMANCE_AGENT)
     assert [(item["field"], item["kind"]) for item in wrong["violations"]] == [("/summary", "number_in_text"), ("/cautions/0", "number_in_text")]
 
-    done = engine.submit("acme", opened["run_id"], READING, PLANNER)
+    done = engine.submit("acme", opened["run_id"], READING, PERFORMANCE_AGENT)
     assert (done["status"], done["reason"]) == ("succeeded", None)
     found, data = saved_lift(acme)
     assert (found["status"], found["effective"], found["read_at"]) == ("checked", True, None)
@@ -175,7 +175,7 @@ def test_an_analysis_needs_an_untouched_lift_file_and_a_known_channel(acme):
     opened = engine.start("lift.analyze", "acme", {"import_evidence_id": source, "channel": "meta"}, engine.USER)
     path = layout.evidence_dir("acme", source) / "table.json"
     path.write_bytes(path.read_bytes().replace(b"700", b"900"))  # 계산한 뒤 저장하기 전에 파일이 바뀌었다
-    stopped = engine.submit("acme", opened["run_id"], READING, PLANNER)
+    stopped = engine.submit("acme", opened["run_id"], READING, PERFORMANCE_AGENT)
     assert stopped["status"] != "succeeded" and "바뀌어 쓸 수 없다" in str(stopped)
     assert [item for item in versions.list_versions(acme) if item["type"] == "incrementality"] == []
 
@@ -290,12 +290,12 @@ def test_applying_a_lift_result_makes_a_new_plan_version_with_a_measured_factor(
     borrowed = changed(second, "/channels/1/assumptions/incrementality", meta["assumptions"]["incrementality"])
     assert "measured_mismatch" in [item["kind"] for item in refusal(acme, "media_plan", borrowed)]  # meta 의 측정값을 google 에 쓸 수 없다
 
-    # 다음에 만드는 플랜은 그 채널의 측정값을 쓴다(플래너가 추정하지 않는다).
-    opened = engine.start("mix.plan", "acme", {"strategy_id": first["strategy_id"]}, PLANNER)
+    # 다음에 만드는 플랜은 그 채널의 측정값을 쓴다(담당자가 추정하지 않는다).
+    opened = engine.start("mix.plan", "acme", {"strategy_id": first["strategy_id"]}, PERFORMANCE_AGENT)
     channels = {item["channel"]: item for item in opened["input"]["channels"]}
     assert channels["meta"]["known"] == {"incrementality": {"value": 0.166667, "source": "measured"}}
     assert "incrementality" not in channels["meta"]["estimate"] and "incrementality" in channels["google"]["estimate"]
-    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PERFORMANCE_AGENT)
     _, third = plan_of(waiting)
     assert third["channels"][0]["assumptions"]["incrementality"]["source"] == "measured"
 
@@ -327,6 +327,6 @@ def test_a_result_with_warnings_is_applied_only_after_the_user_acknowledges_them
     assert "설계에는 반영할 측정값이 없다" in api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": design["artifact_id"]}}, status=409)["error"]
     assert api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": approved_strategy(acme)}}, status=409)["error"]
     opened = engine.start("lift.analyze", "acme", {"import_evidence_id": imported(TWO_GROUP, "lift_two_group"), "channel": "naver"}, engine.USER)
-    engine.submit("acme", opened["run_id"], READING, PLANNER)
+    engine.submit("acme", opened["run_id"], READING, PERFORMANCE_AGENT)
     naver, _ = saved_lift(acme)
     assert "naver 채널이 없다" in api.post(path, {"base_version": latest, "apply_lift": {"artifact_id": naver["artifact_id"]}}, status=409)["error"]

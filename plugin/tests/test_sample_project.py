@@ -141,14 +141,14 @@ def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board
     assert (back["status"], back["step"]) == ("running", "assume")
     task_id = back["kanban_task_id"]
     assert task_id and board.cards[task_id]["status"] == "ready", "작업자가 집어 갈 카드가 없다"
-    assert board.cards[task_id]["assignee"] == "haven-planner", "담당은 그 에이전트의 프로필이다"
+    assert board.cards[task_id]["assignee"] == "haven-performance", "담당은 그 에이전트의 프로필이다"
     board.claim(task_id)
-    planner = engine.Caller(actor="agent", agent="haven-planner", worker_task=task_id)
-    asked = engine.next_step(slug, back["run_id"], planner, board)
+    performance = engine.Caller(actor="agent", agent="haven-performance", worker_task=task_id)
+    asked = engine.next_step(slug, back["run_id"], performance, board)
     assert asked["step"] == "assume" and "예산을 다시 나눠 주세요" in json.dumps(asked, ensure_ascii=False)
     revised = fixed["mix"]["assume"]
     revised["channels"][0]["share"], revised["channels"][1]["share"] = 0.5, 0.5
-    again = engine.submit(slug, back["run_id"], revised, planner, board)
+    again = engine.submit(slug, back["run_id"], revised, performance, board)
     assert (again["status"], again["reason"]["kind"]) == ("waiting_human", "approval"), again["reason"]
     (plan,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "in_review"]
     assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]

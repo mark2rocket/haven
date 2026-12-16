@@ -6,7 +6,7 @@
 # 실키 없이 돈다. 모델 자리에는 고정 응답을 주는 scripts/fake-llm.py 를 둔다. 확인하는 것:
 #   1. brief.create: CMO가 haven_start(CLI 채팅) → CMO 작업자가 judge 초안 → 게이트에서 카드 blocked
 #      → 수정 요청 → judge 로 돌아가 새 버전 → 같은 카드의 두 번째 게이트(triage) → 승인 → 완료(카드는 Haven이 닫는다)
-#   2. tracking.build: 앱 채팅 경로(/api/ws)로 CMO에게 → 프로듀서 작업자가 코드 단계를 돌려 게이트 → 승인 두 장 → 완료.
+#   2. tracking.build: 앱 채팅 경로(/api/ws)로 CMO에게 → 퍼포먼스 작업자가 코드 단계를 돌려 게이트 → 승인 두 장 → 완료.
 #      채팅 세션이 프로젝트와 실행에 이어진다(ThreadLink).
 #   3. `hermes haven run`(인자만, origin=routine)은 카드도 모델 호출도 없이 게이트에서 멈추고 출처가 routine 인 승인 카드를 만든다(AC 14).
 #   4. 답변 형식 섹션이 Haven 프로필의 시스템 프롬프트에 사용자 설정과 함께 들어가고, 없는 증거를 가리킨 칩이 로그에 남는다.
@@ -50,7 +50,7 @@ rm -f "${log:?}" "${port_file:?}" "${idle_flag:?}" "${skip_flag:?}"
 python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" --idle-flag "$idle_flag" --skip-flag "$skip_flag" &
 fake_pid=$!
 wait_for 10 "가짜 모델 기동" test -s "$port_file"
-for profile in haven-cmo haven-producer; do
+for profile in haven-cmo haven-performance; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$port_file")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null
@@ -102,7 +102,7 @@ import json, sys
 assert (brief["type"], brief["effective_version"], [v["status"] for v in brief["versions"]]) == ("brief", 2, ["superseded", "approved"]), brief
 print("브리프", brief["artifact_id"], "· v1 superseded · v2 approved(유효)")'
 
-say "2. tracking.build: 앱 채팅 경로(/api/ws)로 CMO에게 → 프로듀서가 맡는다"
+say "2. tracking.build: 앱 채팅 경로(/api/ws)로 CMO에게 → 퍼포먼스가 맡는다"
 items='[{"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"}, "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social"}, {"level": "campaign", "tokens": {"brand": "acme", "channel": "google", "objective": "traffic", "date": "261215"}, "landing_url": "https://acme.example/fall?ref=search", "utm_source": "google", "utm_medium": "cpc"}]'
 chat="$(node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "HAVEN_START tracking.build $project {\"items\": $items}" --link "$project")"
 session="$(printf '%s' "$chat" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
@@ -115,7 +115,7 @@ wait_for 30 "카드 blocked" card_is "$tracking_card" blocked
 hermes kanban show "$tracking_card" --json | python3 -c '
 import json, sys
 task = json.load(sys.stdin)["task"]
-assert task["assignee"] == "haven-producer", task["assignee"]
+assert task["assignee"] == "haven-performance", task["assignee"]
 print("카드 담당:", task["assignee"])'
 api GET "/projects/$project/threads" | python3 -c '
 import json, sys

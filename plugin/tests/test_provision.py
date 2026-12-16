@@ -13,7 +13,7 @@ from haven_marketing.state import layout
 from haven_marketing.state.workspace import StateError
 from conftest import FakeProfiles
 
-PROFILES = ["haven-cmo", "haven-researcher", "haven-planner", "haven-producer"]
+PROFILES = ["haven-cmo", "haven-researcher", "haven-performance", "haven-content"]
 OPTIONS = SetupOptions(skills_dir=Path(__file__).parent / "fixtures" / "skills", dispatch_interval=5)
 
 
@@ -72,7 +72,7 @@ def test_setup_is_idempotent(profiles):
 def test_setup_repairs_a_plugin_link_left_pointing_at_an_old_location(profiles, tmp_path):
     """앱을 옮기거나 다른 경로로 다시 설치하면 프로필의 예전 연결은 끊긴 채 남는다."""
     provision.setup(profiles, load_roster(), OPTIONS)
-    link = profiles.profile_dir("haven-planner") / "plugins" / PLUGIN_NAME
+    link = profiles.profile_dir("haven-performance") / "plugins" / PLUGIN_NAME
     link.unlink()
     link.symlink_to(tmp_path / "Haven.app" / "Contents" / "Resources" / "haven" / "plugin")
     assert not (link / "plugin.yaml").is_file()
@@ -85,7 +85,7 @@ def test_setup_repairs_a_plugin_link_left_pointing_at_an_old_location(profiles, 
 
 def test_setup_leaves_a_real_plugin_folder_in_a_profile_alone(profiles):
     provision.setup(profiles, load_roster(), OPTIONS)
-    link = profiles.profile_dir("haven-planner") / "plugins" / PLUGIN_NAME
+    link = profiles.profile_dir("haven-performance") / "plugins" / PLUGIN_NAME
     link.unlink()
     link.mkdir()
     (link / "mine.txt").write_text("사용자가 둔 폴더", encoding="utf-8")
@@ -97,14 +97,14 @@ def test_setup_leaves_a_real_plugin_folder_in_a_profile_alone(profiles):
 
 
 def test_a_foreign_profile_with_the_same_name_stops_setup_before_any_write(profiles):
-    profiles.create_profile("haven-planner", "사용자가 직접 만든 프로필")
+    profiles.create_profile("haven-performance", "사용자가 직접 만든 프로필")
     profiles.created.clear()
     original = (profiles.root() / "config.yaml").read_bytes()
 
     with pytest.raises(ProfileConflict) as conflict:
         provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert conflict.value.names == ["haven-planner"]
+    assert conflict.value.names == ["haven-performance"]
     assert profiles.created == []
     assert (profiles.root() / "config.yaml").read_bytes() == original
     assert install_record.load_state() is None
@@ -156,23 +156,23 @@ def _forget_the_folders(names: list[str]) -> dict:
 def test_a_profile_whose_record_has_no_folder_identity_is_neither_adopted_nor_deleted(profiles, replaced):
     """기록에 폴더 식별자가 없으면(예전 형식) 그 폴더가 Haven 이 만든 것인지 입증할 수 없다. 바뀌었든 아니든 손대지 않는다."""
     provision.setup(profiles, load_roster(), OPTIONS)
-    recorded = _forget_the_folders(["haven-planner"])
-    folder = profiles.profile_dir("haven-planner")
-    marker = _replace_with_another_profile(profiles, "haven-planner") if replaced else folder / "config.yaml"
+    recorded = _forget_the_folders(["haven-performance"])
+    folder = profiles.profile_dir("haven-performance")
+    marker = _replace_with_another_profile(profiles, "haven-performance") if replaced else folder / "config.yaml"
     kept = marker.read_bytes()
     theirs = (folder / "config.yaml").read_bytes()
 
     with pytest.raises(ProfileConflict) as conflict:
         provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert conflict.value.names == ["haven-planner"]
+    assert conflict.value.names == ["haven-performance"]
     assert (folder / "config.yaml").read_bytes() == theirs and install_record.load_state() == recorded, "인수하지 않는다"
 
     report = provision.uninstall(profiles)
 
-    assert marker.read_bytes() == kept and "haven-planner" not in profiles.deleted
-    assert sorted(profiles.deleted) == sorted(name for name in PROFILES if name != "haven-planner")
-    assert any("haven-planner" in line and "보존" in line for line in report.lines)
+    assert marker.read_bytes() == kept and "haven-performance" not in profiles.deleted
+    assert sorted(profiles.deleted) == sorted(name for name in PROFILES if name != "haven-performance")
+    assert any("haven-performance" in line and "보존" in line for line in report.lines)
 
 
 @pytest.mark.parametrize("retry_setup", [True, False])
@@ -220,43 +220,43 @@ def test_a_profile_setup_makes_is_held_off_until_its_guard_is_confirmed(profiles
 
 def test_a_profile_whose_guard_was_not_confirmed_stays_held_across_setups_until_it_is(profiles):
     """확인하지 못한 프로필은 기록에 남는다. 다시 돌린 setup 이 그 프로필만 다시 확인하고, 그때까지 일을 맡기지 않는다."""
-    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+    profiles.unguarded["haven-performance"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
 
     with pytest.raises(RuntimeError) as failure:
         provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert "haven-planner" in str(failure.value) and "차단 훅을 싣지 않았다" in str(failure.value)
+    assert "haven-performance" in str(failure.value) and "차단 훅을 싣지 않았다" in str(failure.value)
     assert "haven-cmo" not in str(failure.value) and profiles.created == PROFILES, "설정은 끝까지 썼다"
-    assert install_record.load_state()["guard_pending"] == ["haven-planner"]
-    assert agents.standing("haven-planner") == agents.DISABLED and agents.standing("haven-cmo") == agents.ACTIVE
+    assert install_record.load_state()["guard_pending"] == ["haven-performance"]
+    assert agents.standing("haven-performance") == agents.DISABLED and agents.standing("haven-cmo") == agents.ACTIVE
     with pytest.raises(StateError):
-        agents.require_enabled("planner")
+        agents.require_enabled("performance")
     agents.require_enabled("cmo")
 
     profiles.reloaded.clear()
     with pytest.raises(RuntimeError):
         provision.setup(profiles, load_roster(), OPTIONS)
-    assert profiles.reloaded == ["haven-planner"], "다른 프로필의 플러그인은 다시 싣지 않는다"
-    assert agents.standing("haven-planner") == agents.DISABLED
+    assert profiles.reloaded == ["haven-performance"], "다른 프로필의 플러그인은 다시 싣지 않는다"
+    assert agents.standing("haven-performance") == agents.DISABLED
 
     profiles.unguarded.clear()
     provision.setup(profiles, load_roster(), OPTIONS)
 
-    assert agents.standing("haven-planner") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
-    agents.require_enabled("planner")
+    assert agents.standing("haven-performance") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
+    agents.require_enabled("performance")
 
 
 def test_setup_confirming_the_guard_does_not_turn_on_an_agent_the_user_turned_off(profiles):
-    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+    profiles.unguarded["haven-performance"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
     with pytest.raises(RuntimeError):
         provision.setup(profiles, load_roster(), OPTIONS)
-    agents.set_disabled("planner", True)
+    agents.set_disabled("performance", True)
     profiles.unguarded.clear()
 
     provision.setup(profiles, load_roster(), OPTIONS)
 
     assert "guard_pending" not in install_record.load_state()
-    assert load_roster().by_id("planner").disabled and agents.standing("haven-planner") == agents.DISABLED
+    assert load_roster().by_id("performance").disabled and agents.standing("haven-performance") == agents.DISABLED
 
 
 def test_setup_does_not_reload_the_plugins_of_profiles_that_were_already_there(profiles):
@@ -335,12 +335,12 @@ def test_uninstall_from_another_hermes_home_deletes_and_restores_nothing(profile
     config_after_setup = (profiles.root() / "config.yaml").read_bytes()
     state_after_setup = install_record.load_state()
     other = FakeProfiles(home / "other-hermes")
-    other.create_profile("haven-planner", "사용자가 직접 만든 프로필")
+    other.create_profile("haven-performance", "사용자가 직접 만든 프로필")
 
     with pytest.raises(WrongHermesHome) as refused:
         provision.uninstall(other)
 
-    assert other.profile_exists("haven-planner") and other.deleted == []
+    assert other.profile_exists("haven-performance") and other.deleted == []
     assert (profiles.root() / "config.yaml").read_bytes() == config_after_setup
     assert install_record.load_state() == state_after_setup
     assert str(profiles.root()) in str(refused.value)  # 어느 홈에서 실행해야 하는지 알려 준다
@@ -396,7 +396,7 @@ def test_a_record_whose_hermes_home_was_deleted_can_be_cleared(profiles, home):
     shutil.rmtree(original_root)
     other = FakeProfiles(home / "other-hermes")
     (other.root() / "config.yaml").write_text("plugins:\n  enabled: []\n", encoding="utf-8")
-    other.create_profile("haven-planner", "사용자가 직접 만든 프로필")
+    other.create_profile("haven-performance", "사용자가 직접 만든 프로필")
     other.created.clear()
 
     with pytest.raises(WrongHermesHome, match="기록만 치운다"):
@@ -405,5 +405,5 @@ def test_a_record_whose_hermes_home_was_deleted_can_be_cleared(profiles, home):
     report = provision.uninstall(other)
 
     assert install_record.load_state() is None
-    assert other.profile_exists("haven-planner") and other.deleted == []
+    assert other.profile_exists("haven-performance") and other.deleted == []
     assert "설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다." in report.lines

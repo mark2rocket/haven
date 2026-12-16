@@ -152,14 +152,7 @@ say "파일 비교 (2) 진단: 다른 것이 Hermes가 스스로 남기는 기�
 #     Hermes가 적는다. hermes_cli/gateway_multiplex_mode.py). 있던 줄의 수정·삭제는 받지 않는다.
 #   - profiles/.deleted/<Haven이 만든 프로필 이름>: Hermes의 프로필 삭제 표식. 내용은 "deleted" 한 줄.
 #   - cron/.jobs.lock, cron/.tick.lock: 예약 작업의 0바이트 잠금 파일.
-own=""
-config_diff="$(diff "$out/before/config.yaml" "$HERMES_HOME/config.yaml" | grep '^[<>]' || true)"
-if [ -n "$config_diff" ]; then
-    [ "$config_diff" = ">   multiplex_profiles: true" ] || { echo "$config_diff"; fail "config.yaml 에 Hermes의 한 줄 말고 다른 차이가 있다"; }
-    at="$(grep -n '^  multiplex_profiles: true$' "$HERMES_HOME/config.yaml" | cut -d: -f1)"
-    [ "$(head -n "$at" "$HERMES_HOME/config.yaml" | grep -E '^[A-Za-z_]+:' | tail -1)" = "gateway:" ] || fail "더해진 줄이 gateway 아래가 아니다"
-    own="config.yaml ${at}행 gateway.multiplex_profiles: true"
-fi
+own="$(gateway_config_change "$out/before/config.yaml" "$HERMES_HOME/config.yaml")" || fail "Hermes 설정 복원 실패"
 while IFS= read -r line; do
     [ -n "$line" ] || continue
     item="${line:68}"

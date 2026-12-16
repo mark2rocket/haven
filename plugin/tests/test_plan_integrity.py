@@ -22,8 +22,8 @@ from haven_marketing.state import layout, projects, versions
 from haven_marketing.state.workspace import Ctx, StateError
 
 USER = Ctx(actor="user")
-AGENT = Ctx(actor="agent", agent="haven-planner")
-PLANNER = Caller(actor="agent", agent="haven-planner")
+AGENT = Ctx(actor="agent", agent="haven-performance")
+PERFORMANCE_AGENT = Caller(actor="agent", agent="haven-performance")
 CMO = Caller(actor="agent", agent="haven-cmo")
 READING = {"summary": "광고를 본 집단의 전환이 뚜렷하게 많았다", "cautions": []}
 GUESSES = [{"channel": channel, "key": key, "value": value}
@@ -49,7 +49,7 @@ def analysed(text: str, channel: str = "meta", **args) -> str:
     """증분 CSV 를 가져와 분석을 끝낸다: 증분 산출물 ID."""
     opened = engine.start("lift.analyze", "acme", {"import_evidence_id": imported(text, "lift_two_group"), "channel": channel, **args},
                           engine.USER)
-    done = engine.submit("acme", opened["run_id"], READING, PLANNER)
+    done = engine.submit("acme", opened["run_id"], READING, PERFORMANCE_AGENT)
     assert done["status"] == "succeeded", done
     return max((item for item in versions.list_versions(versions.Workspace("acme")) if item["type"] == "incrementality"),
                key=lambda item: item["created_at"])["artifact_id"]
@@ -91,9 +91,9 @@ def test_the_chat_agent_cannot_pass_numbers_or_a_title_as_if_the_user_gave_them(
     assert "lift.analyze 의 alpha, title" in analysis["error"]
     assert len(engine.list_runs("acme")) == runs  # 거부된 시작은 실행을 만들지 않는다
 
-    # 값 없이 시작하면 플래너가 추정하고, 전부 추정으로 표시된다. 제목은 코드가 브리프의 기간으로 만든다.
+    # 값 없이 시작하면 담당자가 추정하고, 전부 추정으로 표시된다. 제목은 코드가 브리프의 기간으로 만든다.
     opened = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "meta"}]}, CMO)
-    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PERFORMANCE_AGENT)
     artifact_id, data = plan_of(waiting)
     assert {source for row in sources(data).values() for source in row.values()} == {"llm_guess"}
     assert [item["kind"] for item in data["forecast"]["warnings"]].count("llm_guess") == 10
@@ -114,13 +114,13 @@ def test_changing_the_arguments_of_a_stopped_run_follows_the_same_rule(acme):
 
 def test_it_needs_an_approved_strategy_and_a_budget(acme):
     with pytest.raises(engine.RunError, match="strategy"):
-        engine.start("mix.plan", "acme", {}, PLANNER)
+        engine.start("mix.plan", "acme", {}, PERFORMANCE_AGENT)
     strategy = approved_strategy(acme)
     with pytest.raises(engine.RunError, match="인자가 맞지 않는다"):
         engine.start("mix.plan", "acme", {"strategy_id": strategy, "total_budget": 0}, engine.USER)
     partial = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "meta", "share": 0.5}]}, engine.USER)
     assert partial["status"] == "waiting_human" and "비중은 모든 채널에 주거나 전부 생략한다" in partial["reason"]["message"]
-    unknown = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "tiktok"}]}, PLANNER)
+    unknown = engine.start("mix.plan", "acme", {"strategy_id": strategy, "channels": [{"channel": "tiktok"}]}, PERFORMANCE_AGENT)
     assert "channel_vocab 계약에 없는 채널이다: tiktok" in unknown["reason"]["message"]
 
 
@@ -137,7 +137,7 @@ def test_repeated_keys_and_impossible_dates_do_not_start_a_run(acme):
     assert len(engine.list_runs("acme")) == runs
 
 
-def test_a_number_too_large_from_the_planner_is_sent_back_not_left_running(acme):
+def test_a_number_too_large_from_the_agent_is_sent_back_not_left_running(acme):
     waiting = waiting_plan(acme, plan_answer(channels=[{**plan_answer()["channels"][0], "cpm": 10**35}, plan_answer()["channels"][1]]))
     assert waiting["status"] == "rejected" and waiting["violations"][0]["field"] == "/channels/0/cpm"
 
@@ -184,7 +184,7 @@ def test_a_measurement_with_warnings_is_never_applied_without_the_user_and_an_ol
     meta = opened["input"]["channels"][0]
     assert "incrementality" not in meta["known"] and "incrementality" in meta["estimate"]
     assert meta["measured_not_applied"] == ["not_significant", "small_sample", "undefined_ratio"]
-    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PERFORMANCE_AGENT)
     artifact_id, data = plan_of(waiting)
     assert data["channels"][0]["assumptions"]["incrementality"]["source"] == "llm_guess"
     kinds = [(item["field"], item["kind"]) for item in data["forecast"]["warnings"]]
@@ -258,12 +258,12 @@ def _approve_new_brief_version(workspace, brief_id: str, **changes) -> None:
 
 
 def test_a_plan_made_from_a_brief_that_changed_meanwhile_is_not_offered_as_current(acme):
-    """플래너를 기다리는 동안 브리프의 예산이 바뀌었다: 옛 예산으로 만든 플랜은 근거가 바뀐 카드로 올라온다."""
+    """담당자를 기다리는 동안 브리프의 예산이 바뀌었다: 옛 예산으로 만든 플랜은 근거가 바뀐 카드로 올라온다."""
     strategy = approved_strategy(acme)
     opened = engine.start("mix.plan", "acme", {"strategy_id": strategy}, engine.USER)
     brief = versions.read_data(acme, strategy)["brief_id"]
     _approve_new_brief_version(acme, brief, budget={"amount": 60000000, "currency": "KRW"})
-    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PERFORMANCE_AGENT)
     plan, data = plan_of(waiting)
     assert data["total_budget"] == 30000000 and open_cards(acme, plan) == [(1, "drifted")]
     (approval_id,) = waiting["reason"]["approval_ids"]
@@ -276,9 +276,9 @@ def test_a_strategy_written_from_a_brief_that_changed_meanwhile_is_not_offered_a
     from planning import strategy_draft
 
     brief = approved_brief(acme)
-    opened = engine.start("strategy.build", "acme", {"brief_id": brief}, PLANNER)
+    opened = engine.start("strategy.build", "acme", {"brief_id": brief}, CMO)
     _approve_new_brief_version(acme, brief, constraints=["할인 문구 금지", "경쟁사 언급 금지"])
-    waiting = engine.submit("acme", opened["run_id"], strategy_draft(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], strategy_draft(), CMO)
     (strategy,) = waiting["reason"]["artifact_ids"]
     assert open_cards(acme, strategy) == [(1, "drifted")]
 

@@ -19,7 +19,7 @@ from haven_marketing.state import layout
 from haven_marketing.state.workspace import StateError
 
 OPTIONS = SetupOptions(skills_dir=Path(__file__).parent / "fixtures" / "skills")
-BUILTIN = ["haven-cmo", "haven-researcher", "haven-planner", "haven-producer"]
+BUILTIN = ["haven-cmo", "haven-researcher", "haven-performance", "haven-content"]
 ANALYST = {"id": "analyst", "name": "분석가", "description": "성과 표를 읽고 요약한다."}
 BANNED = ("terminal", "execute_code", "write_file", "patch", "browser_exec", "manage_connections", "web_search")
 
@@ -117,7 +117,7 @@ def test_agents_are_listed_with_profile_model_runs_and_access(api, acme, profile
 
     agents = {agent["id"]: agent for agent in api.get("/agents")["agents"]}
 
-    assert list(agents) == ["cmo", "researcher", "planner", "producer"]
+    assert list(agents) == ["cmo", "researcher", "performance", "content"]
     assert (agents["cmo"]["profile"], agents["cmo"]["installed"], agents["cmo"]["model"], agents["cmo"]["active_runs"]) == (
         "haven-cmo", True, "some-model", 1)
     assert (agents["researcher"]["installed"], agents["researcher"]["model"], agents["researcher"]["active_runs"]) == (False, None, 0)
@@ -133,7 +133,7 @@ def test_adding_an_agent_creates_a_locked_profile_with_no_access(api, installed)
     added = api.post("/agents", ANALYST)
 
     listed = {agent["id"]: agent for agent in api.get("/agents")["agents"]}
-    assert list(listed) == ["cmo", "researcher", "planner", "producer", "analyst"]
+    assert list(listed) == ["cmo", "researcher", "performance", "content", "analyst"]
     assert added == listed["analyst"] and set(added) == set(listed["cmo"])
     assert (added["profile"], added["name"], added["description"], added["builtin"], added["disabled"], added["installed"]) == (
         "haven-analyst", "분석가", "성과 표를 읽고 요약한다.", False, False, True)
@@ -154,9 +154,9 @@ def test_adding_an_agent_creates_a_locked_profile_with_no_access(api, installed)
 
 def test_a_grant_left_under_the_same_id_does_not_reach_a_new_agent(api, installed):
     """권한표에 같은 ID 의 줄이 남아 있어도(손으로 고친 파일) 새 에이전트는 전부 none 에서 시작한다."""
-    api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"})
+    api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "read"})
     path = layout.access_file()
-    path.write_text(path.read_text(encoding="utf-8").replace('"planner"', '"analyst"'), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace('"performance"', '"analyst"'), encoding="utf-8")
     assert access.level("analyst", "builtin_chromium") == "read"
 
     added = api.post("/agents", ANALYST)
@@ -279,20 +279,20 @@ def test_enabling_an_agent_that_is_already_on_does_not_reload_its_plugins(api, i
 
 
 def test_a_default_agent_held_by_setup_is_shown_off_and_enabling_it_confirms_the_guard(api, profiles, monkeypatch):
-    profiles.unguarded["haven-planner"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
+    profiles.unguarded["haven-performance"] = "떠 있는 게이트웨이가 Haven 차단 훅을 싣지 않았다"
     with pytest.raises(RuntimeError):
         provision.setup(profiles, load_roster(), OPTIONS)
     monkeypatch.setattr(hermes_host, "ProfileHost", lambda: profiles)
     monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
     shown = {agent["id"]: agent["disabled"] for agent in api.get("/agents")["agents"]}
-    assert shown == {"cmo": False, "researcher": False, "planner": True, "producer": False}
+    assert shown == {"cmo": False, "researcher": False, "performance": True, "content": False}
 
-    assert "차단 훅을 싣지 않았다" in api.post("/agents/planner/enable", {}, status=409)["error"]
-    assert agents.standing("haven-planner") == agents.DISABLED
+    assert "차단 훅을 싣지 않았다" in api.post("/agents/performance/enable", {}, status=409)["error"]
+    assert agents.standing("haven-performance") == agents.DISABLED
 
     profiles.unguarded.clear()
-    api.post("/agents/planner/enable", {})
-    assert agents.standing("haven-planner") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
+    api.post("/agents/performance/enable", {})
+    assert agents.standing("haven-performance") == agents.ACTIVE and "guard_pending" not in install_record.load_state()
 
 
 def test_an_agent_turned_off_while_its_guard_was_being_confirmed_stays_off(installed):
@@ -341,7 +341,7 @@ def test_a_profile_that_could_not_be_created_leaves_no_agent_behind(api, install
 
     assert api.post("/agents", ANALYST, status=500)["error"]
 
-    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "planner", "producer"]
+    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "performance", "content"]
     assert "haven-analyst" not in install_record.load_state()["profiles"]
     assert "guard_pending" not in install_record.load_state()
 
@@ -355,7 +355,7 @@ def test_a_profile_made_but_not_configured_does_not_block_adding_it_again(api, i
             broken.setattr(installed, "delete_profile", lambda name: (_ for _ in ()).throw(RuntimeError("삭제 실패")))
         assert api.post("/agents", ANALYST, status=500)["error"]
 
-    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "planner", "producer"]
+    assert [agent.id for agent in load_roster().agents] == ["cmo", "researcher", "performance", "content"]
     assert installed.profile_exists("haven-analyst") is not delete_works
     assert ("haven-analyst" in install_record.load_state()["profiles"]) is not delete_works
     if not delete_works:
@@ -538,9 +538,10 @@ def test_disable_and_start_are_serialized(api, installed, acme, board, monkeypat
     original = agents.require_enabled
 
     def pause(agent):
-        original(agent)
+        enabled = original(agent)
         reached.set()
         assert resume.wait(5)
+        return enabled
 
     monkeypatch.setattr(agents, "require_enabled", pause)
     with ThreadPoolExecutor(2) as pool:
@@ -557,13 +558,13 @@ def test_disable_and_start_are_serialized(api, installed, acme, board, monkeypat
 def test_the_list_tells_a_guard_wait_apart_from_an_agent_the_person_turned_off(api, installed, acme):
     installed.unguarded["haven-analyst"] = "떠 있는 게이트웨이가 답하지 않았다"
     api.post("/agents", ANALYST, status=409)
-    api.post("/agents/producer/disable", {})
+    api.post("/agents/content/disable", {})
 
     def shown():
         return {agent["id"]: (agent["disabled"], agent["guard_pending"]) for agent in api.get("/agents")["agents"]}
 
-    assert shown() == {"cmo": (False, False), "researcher": (False, False), "planner": (False, False),
-                       "producer": (True, False), "analyst": (True, True)}
+    assert shown() == {"cmo": (False, False), "researcher": (False, False), "performance": (False, False),
+                       "content": (True, False), "analyst": (True, True)}
 
     installed.unguarded.clear()
     assert api.post("/agents/analyst/enable", {})["guard_pending"] is False

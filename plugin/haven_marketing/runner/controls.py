@@ -6,14 +6,15 @@ from __future__ import annotations
 
 import jsonschema
 
-from .. import playbooks
-from ..roster import load_roster
-from ..state.workspace import Workspace, new_id
+from .. import agents, playbooks
+from ..state import layout
+from ..state.transitions import ENDED_RUN
+from ..state.workspace import StateError, Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
-    USER, Board, Caller, RunError, as_run, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    apply_gate_decision, stall_in, steps_in,
+    USER, Board, Caller, RunError, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
+    apply_gate_decision, approval_wait, resume_interrupted, stall_in, steps_in, waiting_for,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -24,10 +25,8 @@ def after_decision(project: str, approval_id: str, board: Board | None = None, c
     """승인 카드의 결정 뒤에 부른다. 그 카드를 기다리던 실행을 전부 잇거나 되돌린다(같은 카드를 두 실행이 기다릴 수 있다).
     가장 먼저 기다리기 시작한 실행의 응답을 돌려준다. 기다리던 실행이 없으면 None. 같은 카드로 다시 불러도 된다."""
     with Workspace(project).read() as db:
-        waiting = [as_run(row) for row in db.execute(
-            "SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,))]
-    replies = [sync_gate(project, run, board, caller) for run in waiting
-               if (run["reason"] or {}).get("kind") == "approval" and approval_id in run["reason"]["approval_ids"]]
+        waiting = waiting_for(db, project, {approval_id})
+    replies = [sync_gate(project, run, board, caller) for run in waiting]
     return replies[0] if replies else None
 
 
@@ -37,6 +36,14 @@ def sync_gate(project: str, run: dict, board: Board | None, caller: Caller) -> d
         current = run_in(tx.db, project, run["id"])
         if current["reason"] != run["reason"] or not apply_gate_decision(tx, current):
             return run_reply(current)
+        if current["status"] == "running":
+            # 결정 저장 직후 통지가 끊기고 복구 전에 담당이 사라진 경우에도 인박스에 남긴다.
+            try:
+                agents.find(current["agent"])
+            except StateError as missing:
+                step = current["current_step"]
+                move_run(tx, current, "input_needed", step=step,
+                         reason={"kind": "error", "step": step, "message": str(missing)})
     if current["status"] == "running":
         return _kick(project, run["id"], caller, board)
     if current["status"] == "succeeded":
@@ -68,10 +75,12 @@ def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, rec
     playbook = playbooks.find(run["playbook_id"])
     # 칸반의 담당은 프로필 이름이다(에이전트 ID 가 아니다): 그 프로필의 작업자가 카드를 집는다.
     new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
-                                 assignee=load_roster().by_id(playbook.agent).profile,
+                                 assignee=agents.find(run["agent"]).profile,
                                  idempotency_key=f"{run_id}-{new_id('card')}")
     with Workspace(project).write(caller.ctx(run)) as tx:
-        link_task(tx, new_task, run_id, run["current_step"])
+        gate = approval_wait(run)
+        link_task(tx, new_task, run_id, run["current_step"], gate["artifact_ids"] if gate else None,
+                  gate["approval_ids"][0] if gate else None)
     return run_reply(get(project, run_id))
 
 
@@ -88,7 +97,9 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
     if run["status"] == "interrupted":
         with Workspace(project).write(caller.ctx(run)) as tx:
             current = run_in(tx.db, project, run_id)
-            move_run(tx, current, "resumed", step=current["current_step"])
+            resume_interrupted(tx, current)
+        if current["status"] in ENDED_RUN:
+            return run_reply(current)
         return _kick(project, run_id, caller, board)
     if not _waiting_for_input(run):
         raise RunError(f"재개할 수 있는 상태가 아니다: {run['status']}")
@@ -143,7 +154,7 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
         row = steps_in(tx.db, project, run_id).get(first)
         reset_steps_from(tx, current, playbook, first)
         if step.type == "judge":  # 새 예산으로 다시 연다. 지난 위반 내용은 그대로 전한다
-            mark_step(tx, current, step, "running", attempt=1, agent=playbook.agent, error=(row or {}).get("error"))
+            mark_step(tx, current, step, "running", attempt=1, error=(row or {}).get("error"))
         move_run(tx, current, "retried", step=first)
     return _kick(project, run_id, caller, board, reclaim=stalled)
 
@@ -167,8 +178,11 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
 
 def cancel(project: str, run_id: str, board: Board | None = None, *, message: str | None = None, caller: Caller = USER,
            kind: str = "user") -> dict:
-    run = get(project, run_id)
-    with Workspace(project).write(caller.ctx(run)) as tx:
+    # 담당이 사라진 실행도 취소할 수 있다.
+    workspace = Workspace(project)
+    with workspace.read() as db:
+        run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+    with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
         move_run(tx, current, "cancelled", step=current["current_step"],
               reason={"kind": kind, "message": message or "사용자가 취소"})

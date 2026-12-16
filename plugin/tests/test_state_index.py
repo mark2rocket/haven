@@ -51,9 +51,9 @@ def test_one_session_can_link_several_artifact_versions():
     projects.create("acme", "Acme", USER)
     links = [("art_naming", 1), ("art_utm", 1), ("art_naming", 1), (None, None), ("art_naming", 2)]
     for artifact_id, version in links:
-        with Workspace("acme").write(Ctx(actor="agent", agent="haven-producer", run_id="run_1")) as tx:
+        with Workspace("acme").write(Ctx(actor="agent", agent="haven-content", run_id="run_1")) as tx:
             tx.emit("thread.linked", {"kind": "thread", "id": "session-1"},
-                    detail={"agent": "haven-producer", "artifact_id": artifact_id, "version": version})
+                    detail={"agent": "haven-content", "artifact_id": artifact_id, "version": version})
     with Workspace("acme").read() as db:
         rows = sorted((row["artifact_id"] or "", row["version"] or 0, row["run_id"]) for row in db.execute("SELECT * FROM thread_link"))
     assert rows == [("", 0, "run_1"), ("art_naming", 1, "run_1"), ("art_naming", 2, "run_1"), ("art_utm", 1, "run_1")]

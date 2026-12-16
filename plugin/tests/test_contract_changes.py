@@ -10,7 +10,7 @@ from haven_marketing.state import layout, projects, versions
 from haven_marketing.state.workspace import Ctx, Workspace
 
 USER = Ctx(actor="user")
-AGENT = Ctx(actor="agent", agent="haven-producer", run_id="run_1")
+AGENT = Ctx(actor="agent", agent="haven-content", run_id="run_1")
 
 ADD_VOCAB_WORKER = """
 import sys

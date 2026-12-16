@@ -6,7 +6,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
-profiles=(haven-cmo haven-researcher haven-planner haven-producer)
+profiles=(haven-cmo haven-researcher haven-performance haven-content)
 config="$HERMES_HOME/config.yaml"
 before="$HAVEN_HOME/e2e-config-before.yaml"
 other="$HAVEN_HOME/e2e-other-hermes" # 같은 계정의 두 번째 Hermes 홈(사용자의 Hermes 흉내)
@@ -20,7 +20,7 @@ for name in "${profiles[@]}"; do
 done
 
 say "같은 이름의 남의 프로필이 있으면 setup 은 멈추고 아무것도 쓰지 않는다"
-hermes profile create haven-planner --no-alias >/dev/null
+hermes profile create haven-performance --no-alias >/dev/null
 set +e
 hermes haven setup
 code=$?
@@ -28,7 +28,7 @@ set -e
 [ "$code" = 3 ] || fail "충돌인데 종료 코드가 3이 아니다: $code"
 cmp "$before" "$config" || fail "충돌로 멈췄는데 설정 파일이 바뀌었다"
 [ ! -f "$HAVEN_HOME/state.json" ] || fail "충돌로 멈췄는데 state.json 이 생겼다"
-hermes profile delete haven-planner --yes >/dev/null
+hermes profile delete haven-performance --yes >/dev/null
 
 say "hermes haven setup"
 hermes haven setup --dispatch-interval 5 --skills-dir "$HAVEN_REPO_ROOT/plugin/tests/fixtures/skills"
@@ -57,13 +57,13 @@ say "다른 Hermes 홈에서 uninstall 하면 거부하고 아무것도 지우�
 mkdir -p "$other/plugins"
 ln -s "$HAVEN_REPO_ROOT/plugin" "$other/plugins/haven-marketing"
 printf 'plugins:\n  enabled:\n    - haven-marketing\n' >"$other/config.yaml"
-HERMES_HOME="$other" "$HERMES_BIN" profile create haven-planner --no-alias >/dev/null
+HERMES_HOME="$other" "$HERMES_BIN" profile create haven-performance --no-alias >/dev/null
 set +e
 HERMES_HOME="$other" "$HERMES_BIN" haven uninstall
 code=$?
 set -e
 [ "$code" = 4 ] || fail "다른 홈의 uninstall 인데 종료 코드가 4가 아니다: $code"
-[ -d "$other/profiles/haven-planner" ] || fail "다른 홈에서 사용자가 만든 프로필이 지워졌다"
+[ -d "$other/profiles/haven-performance" ] || fail "다른 홈에서 사용자가 만든 프로필이 지워졌다"
 [ -f "$HAVEN_HOME/state.json" ] || fail "거부했는데 state.json 이 지워졌다"
 for name in "${profiles[@]}"; do
     [ -d "$HERMES_HOME/profiles/$name" ] || fail "거부했는데 원래 홈의 프로필이 지워졌다: $name"

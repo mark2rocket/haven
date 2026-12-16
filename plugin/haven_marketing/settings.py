@@ -1,7 +1,7 @@
-"""답변 형식 설정(부록 H). 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+"""운용 방식과 답변 형식 설정(부록 H). 답변 형식 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
 
 전역 파일 하나에 전역 값과 에이전트별 덮어쓰기를 함께 둔다:
-`{ "response_format": {…}, "agents": { "<에이전트 ID>": { "response_format": {…} } } }`
+`{ "team_mode": "team", "response_format": {…}, "agents": { "<에이전트 ID>": { "response_format": {…} } } }`
 """
 from __future__ import annotations
 
@@ -60,16 +60,33 @@ def stall_seconds() -> dict[str, int]:
     return {**STALL_SECONDS, **stored}
 
 
+def _team_mode(stored: dict) -> str:
+    mode = stored.get("team_mode", "team")
+    if mode not in ("team", "solo"):
+        raise ValueError("team_mode는 team 또는 solo여야 한다")
+    return mode
+
+
+def _global_settings(stored: dict) -> dict:
+    return {"team_mode": _team_mode(stored),
+            "response_format": {**DEFAULT_RESPONSE_FORMAT, **stored.get("response_format", {})}}
+
+
 def load_global() -> dict:
-    return {"response_format": {**DEFAULT_RESPONSE_FORMAT, **_read().get("response_format", {})}}
+    return _global_settings(_read())
 
 
 def save_global(settings: object) -> dict:
-    if not isinstance(settings, dict) or set(settings) != {"response_format"}:
-        raise ValueError("설정은 { \"response_format\": {…} } 모양이어야 한다")
-    value = check_response_format(settings["response_format"], partial=False)
-    _write(lambda stored: stored.update(response_format=value))
-    return load_global()
+    if not isinstance(settings, dict) or not settings or set(settings) - {"response_format", "team_mode"}:
+        raise ValueError("전역 설정은 response_format과 team_mode 중 하나 이상만 받는다")
+    if "response_format" in settings:
+        check_response_format(settings["response_format"], partial=False)
+
+    def update(stored: dict) -> None:
+        stored.update(settings)
+        _team_mode(stored)
+
+    return _global_settings(_write(update))
 
 
 def load_agent(agent: str) -> dict:

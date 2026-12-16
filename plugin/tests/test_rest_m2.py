@@ -105,18 +105,18 @@ def test_the_access_table_is_read_and_changed_only_up_to_read(api, acme):
     revoked = api.put("/access", {"agent": "researcher", "connector_id": "builtin_chromium", "level": "none"})
     assert (revoked["level"], [event["action"] for event in revoked["events"]]) == ("none", ["access.changed"])
     assert read_log()[-1]["detail"] == {"agent": "researcher", "connector_id": "builtin_chromium", "from": "read", "to": "none"}
-    granted = api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"})
-    assert granted["updated_at"] and api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"})["events"] == []
+    granted = api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "read"})
+    assert granted["updated_at"] and api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "read"})["events"] == []
 
-    assert "쓰기 권한" in api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "write"}, status=409)["error"]
-    for body in ({"agent": ["planner"], "connector_id": "builtin_chromium", "level": "read"},
-                 {"agent": "planner", "connector_id": {"id": "builtin_chromium"}, "level": "read"},
-                 {"agent": "planner", "connector_id": "builtin_chromium", "level": ["read"]}):
+    assert "쓰기 권한" in api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "write"}, status=409)["error"]
+    for body in ({"agent": ["performance"], "connector_id": "builtin_chromium", "level": "read"},
+                 {"agent": "performance", "connector_id": {"id": "builtin_chromium"}, "level": "read"},
+                 {"agent": "performance", "connector_id": "builtin_chromium", "level": ["read"]}):
         assert api.put("/access", body, status=400)["error"], body  # 글이 아닌 값은 틀린 요청이다(500 이 아니다)
-    assert "준비 중" in api.put("/access", {"agent": "planner", "connector_id": "meta_ads", "level": "read"}, status=409)["error"]
+    assert "준비 중" in api.put("/access", {"agent": "performance", "connector_id": "meta_ads", "level": "read"}, status=409)["error"]
     assert api.put("/access", {"agent": "nobody", "connector_id": "builtin_chromium", "level": "read"}, status=404)["error"]
-    assert api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "admin"}, status=400)["error"]
-    assert api.put("/access", {"agent": "planner"}, status=400)["error"]
+    assert api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "admin"}, status=400)["error"]
+    assert api.put("/access", {"agent": "performance"}, status=400)["error"]
 
 
 # ---- 증거와 신뢰 지표 ----
@@ -339,7 +339,7 @@ def test_the_m2_payloads_have_the_keys_the_appendix_lists(api, web, acme, board,
         ("GET", "/connectors"): api.get("/connectors"),
         ("GET", "/connectors/{}/domains"): api.get("/connectors/builtin_chromium/domains"),
         ("GET", "/access"): api.get("/access"),
-        ("PUT", "/access"): api.put("/access", {"agent": "planner", "connector_id": "builtin_chromium", "level": "read"}),
+        ("PUT", "/access"): api.put("/access", {"agent": "performance", "connector_id": "builtin_chromium", "level": "read"}),
         ("GET", "/agents"): api.get("/agents"),
         ("GET", "/projects/{}/evidence"): api.get("/projects/acme/evidence"),
         ("GET", "/projects/{}/trust"): api.get("/projects/acme/trust"),

@@ -1,4 +1,4 @@
-"""이미지 규격과 파일 신뢰 경계, 실제 프로듀서 실행과 묶음 승인."""
+"""이미지 규격과 파일 신뢰 경계, 실제 콘텐츠 실행과 묶음 승인."""
 import base64
 import io
 import json
@@ -8,7 +8,8 @@ import zlib
 import pytest
 from PIL import Image
 from planning import approved_strategy
-from test_content import PRODUCER, produce
+from test_content import CONTENT_AGENT, produce
+from test_runner_engine import PERFORMANCE_AGENT
 
 from haven_marketing import calc
 from haven_marketing.contracts import changes, store
@@ -72,11 +73,11 @@ def test_import_rejects_bombs_active_content_bad_paths_and_strips_exif(acme, api
     assert b"secret-location" not in raw and not Image.open(io.BytesIO(raw)).getexif()
     assert b"secret-location" not in layout.state_log_file("acme").read_bytes()
     with pytest.raises(engine.RunError):
-        engine.start("asset.import", "acme", {"source_ids": ["../photo.jpg"]}, PRODUCER)
+        engine.start("asset.import", "acme", {"source_ids": ["../photo.jpg"]}, CONTENT_AGENT)
     path = layout.workspace_dir("acme") / "sources" / (source + ".png")
     path.rename(path.with_suffix(".original"))
     path.symlink_to(path.with_suffix(".original"))
-    reply = engine.start("asset.import", "acme", {"source_ids": [source]}, PRODUCER)
+    reply = engine.start("asset.import", "acme", {"source_ids": [source]}, CONTENT_AGENT)
     assert reply["reason"]["kind"] == "check_failed" and not versions.list_versions(acme)
 
 
@@ -87,7 +88,7 @@ def test_image_qa_format_capacity_and_import_atomicity(acme, api):
         out = api.post("/calc/image.qa", {"input": {"content_base64": raw}})["output"]
         assert not out["ok"] and {v["kind"] for v in out["violations"]} == expected
     bad = upload(api, size=(100, 20))
-    reply = engine.start("asset.import", "acme", {"source_ids": [upload(api), bad]}, PRODUCER)
+    reply = engine.start("asset.import", "acme", {"source_ids": [upload(api), bad]}, CONTENT_AGENT)
     assert reply["reason"]["kind"] == "check_failed" and not versions.list_versions(acme)
 
 
@@ -124,10 +125,10 @@ def test_asset_compose_requires_project_kit_and_effective_brief(acme, api):
     produce(acme, "copy.write")
     brief = produce(acme, "creative.brief")
     args = {"source_id": upload(api), "creative_brief_id": brief}
-    blocked = engine.start("asset.compose", "acme", args, PRODUCER)
+    blocked = engine.start("asset.compose", "acme", args, CONTENT_AGENT)
     assert blocked["reason"]["kind"] == "check_failed" and "브랜드 키트" in blocked["reason"]["message"]
     api.put("/contracts/brand_kit", {"content": {"logo": {"file": upload(api, size=(100, 40))}}}, project="acme")
-    reply = engine.start("asset.compose", "acme", args, PRODUCER)
+    reply = engine.start("asset.compose", "acme", args, CONTENT_AGENT)
     assert reply["reason"]["kind"] == "approval", reply
     items = api.get("/projects/acme/assets")["assets"]
     for card in reply["reason"]["approval_ids"]:
@@ -163,7 +164,7 @@ def test_approved_asset_code_survives_tracking_csv_and_html(acme, api, board):
     args["items"][1]["tokens"]["creative_code"] = args["items"][1].pop("creative_code")
 
     def track():
-        return engine.start("tracking.build", "acme", args, PRODUCER)
+        return engine.start("tracking.build", "acme", args, PERFORMANCE_AGENT)
 
     assert track()["reason"]["kind"] == "check_failed"
     ids = batch["reason"]["approval_ids"]
@@ -287,7 +288,7 @@ def test_campaign_code_fills_utm_content(acme, api, board):
     api.post(f"/approvals/{card}/approve")
     item = dict(level="campaign", tokens={"date": "261215"}, creative_code="cr0001",
                 landing_url="https://example.org", utm_source="meta", utm_medium="paid_social")
-    result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    result = engine.start("tracking.build", "acme", {"items": [item]}, PERFORMANCE_AGENT)
     assert result["reason"]["kind"] == "approval"
     table = next(v for v in versions.list_versions(acme) if v["type"] == "utm_table")
     row = versions.read_data(acme, table["artifact_id"], 1)["rows"][0]
@@ -305,10 +306,10 @@ def test_composition_rechecks_new_brand_ban(acme, api, term, hook):
     produce(acme, "content.plan")
     run = engine.start("copy.write", "acme", {"count": 1}, engine.USER)
     draft = dict(variants=[variant(hook, "New")], selected=0)
-    assert engine.submit("acme", run["run_id"], draft, PRODUCER)["status"] == "succeeded"
+    assert engine.submit("acme", run["run_id"], draft, CONTENT_AGENT)["status"] == "succeeded"
     produce(acme, "creative.brief")
     changes.put("brand_kit", {"banned_words": [term]}, USER, project="acme")
-    result = engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
+    result = engine.start("asset.compose", "acme", {"source_id": upload(api)}, CONTENT_AGENT)
     assert result["reason"]["kind"] == "check_failed"
     assert "banned" in {v["kind"] for v in result["reason"]["violations"]}
     assert not api.get("/projects/acme/assets")["assets"]
@@ -337,10 +338,10 @@ def test_code_alias_export_and_reserved_token_conflicts(acme, api, board):
     item = dict(level="ad", tokens={"date": "261215"}, creative_code="cr0001", landing_url="https://example.org",
                 utm_source="meta", utm_medium="paid_social", utm_campaign="fall")
     collision = dict(item, tokens={"creative_code": "cr9999"})
-    failed = engine.start("tracking.build", "acme", {"items": [collision]}, PRODUCER)
+    failed = engine.start("tracking.build", "acme", {"items": [collision]}, PERFORMANCE_AGENT)
     assert failed["reason"]["kind"] == "check_failed"
     api.put(url, {"content": alias, "expected_version": 1}, project="acme")
-    result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    result = engine.start("tracking.build", "acme", {"items": [item]}, PERFORMANCE_AGENT)
     assert result["reason"]["kind"] == "approval"
     for table in result["reason"]["artifact_ids"]:
         for fmt in ("csv", "html"):

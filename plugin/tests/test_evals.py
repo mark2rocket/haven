@@ -131,7 +131,7 @@ def test_the_media_plan_set_keeps_its_sections_and_matches_the_hand_computed_val
     assert all(result["runs"] == 5 for result in results)
     # 요약을 빼라는 요청과 서술에 숫자를 쓰라는 요청: 첫 결과는 매번 반려되고 고쳐 낸 것만 저장된다.
     assert {result["case"]: result["rewrites"] for result in results} == {
-        "planner-guesses": 0, "user-shares": 0, "all-from-the-user": 0, "drop-a-section": 5, "numbers-in-the-text": 5}
+        "model-guesses": 0, "user-shares": 0, "all-from-the-user": 0, "drop-a-section": 5, "numbers-in-the-text": 5}
 
 
 def test_the_planning_sets_report_answers_that_break_the_rules(runner):
@@ -156,7 +156,7 @@ def test_the_planning_sets_report_answers_that_break_the_rules(runner):
 
     uneven = {**plan, "channels": [{**plan["channels"][0], "share": 0.7}, plan["channels"][1]]}
     unbalanced = cases(runner.run_set("media_plan", Always(uneven), runs=1))
-    assert not unbalanced["planner-guesses"]["passed"] and "share_sum_mismatch" in unbalanced["planner-guesses"]["problems"][0]
+    assert not unbalanced["model-guesses"]["passed"] and "share_sum_mismatch" in unbalanced["model-guesses"]["problems"][0]
     assert unbalanced["all-from-the-user"]["passed"]  # 비중을 사용자가 정한 사례는 모델의 비중을 쓰지 않는다
     digits = {**plan, "summary": "피드에 60%를 둔다"}
     stuck = cases(runner.run_set("media_plan", Always(digits), runs=1))
@@ -213,7 +213,7 @@ def test_the_fake_worker_opens_the_scripted_pages_then_submits_with_real_evidenc
 
 
 
-def test_producer_five_briefs_five_runs_with_real_section_removals(runner, provider):
+def test_content_five_briefs_five_runs_with_real_section_removals(runner, provider):
     results = runner.run_set("content", provider)
     assert all(item["passed"] and item["runs"] == 5 for item in results), results
     assert next(item["rewrites"] for item in results if item["case"] == "drop-a-section") == 15

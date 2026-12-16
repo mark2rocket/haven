@@ -182,14 +182,14 @@ def test_a_stalled_step_is_skipped_only_when_it_is_skippable(acme, board, monkey
     calls = []
     steps = (Step("fetch", "call", run=lambda context: calls.append("fetch") or {}, skippable=True),
              Step("strict", "code", run=lambda context: calls.append("strict") or {}))
-    playbook = Playbook(id="test.flow", version="1", title="시험", agent="producer", produces=(), requires=(),
+    playbook = Playbook(id="test.flow", version="1", title="시험", agent="content", produces=(), requires=(),
                         args_schema={"type": "object"}, steps=steps)
     monkeypatch.setattr(playbooks, "find", lambda playbook_id: playbook)
     started = engine.start("test.flow", "acme", {}, Caller(actor="user"), board=board)
     task_id = started["kanban_task_id"]
     board.claim(task_id)
     # 작업자가 첫 단계를 돌리다가 멈춘 것을 흉내 낸다: 실행은 running, 단계는 끝나지 않았다.
-    with Workspace("acme").write(Caller(actor="agent", agent="haven-producer").ctx({"id": started["run_id"], "origin": "user"})) as tx:
+    with Workspace("acme").write(Caller(actor="agent", agent="haven-content").ctx({"id": started["run_id"], "origin": "user"})) as tx:
         move_run(tx, run_in(tx.db, "acme", started["run_id"]), "started", step="fetch")
 
     assert reconcile(board, now=later(4)) == []  # call 단계의 임계치는 5분이다

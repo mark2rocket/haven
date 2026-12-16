@@ -24,7 +24,7 @@ def STANDING(profile: str) -> str | None:
 def test_the_default_format_is_the_appendix_one():
     from appendix import section
 
-    documented = json.loads(section("## H. 답변 형식 설정").split("```json\n")[1].split("```")[0])
+    documented = json.loads(section("## H. 답변 형식 설정과 운용 방식").split("```json\n")[1].split("```")[0])
     assert settings.load_global() == documented and settings.response_format() == documented["response_format"]
 
 

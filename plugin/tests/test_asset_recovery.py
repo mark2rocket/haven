@@ -2,7 +2,7 @@
 import pytest
 from planning import approved_strategy
 from test_assets import import_batch, upload
-from test_content import FIXTURES, PRODUCER, produce
+from test_content import FIXTURES, CONTENT_AGENT, produce
 from test_content_versions import newer_import
 
 from haven_marketing.approvals import cards
@@ -23,7 +23,7 @@ def interrupted_batch(api, monkeypatch, book="asset.import"):
         patch.setattr(cards, "create_batch", stop_after_commit)
         with pytest.raises(RuntimeError, match="기록 전 중단"):
             args = {"source_ids": [upload(api)] * 3} if book == "asset.import" else {"source_id": upload(api)}
-            engine.start(book, "acme", args, PRODUCER)
+            engine.start(book, "acme", args, CONTENT_AGENT)
     return saved["run_id"], saved["cards"]
 
 
@@ -34,7 +34,7 @@ def test_recovery_never_reopens_rejected_asset(acme, api, monkeypatch, newer):
     if newer:
         newer_import(acme, c["artifact_id"])
     before = cards.open_cards(acme)
-    result = engine.next_step("acme", run, PRODUCER)
+    result = engine.next_step("acme", run, CONTENT_AGENT)
     assert all(card["artifact_id"] != b["artifact_id"] for card in cards.open_cards(acme))
     api.post(f"/approvals/{b['id']}/approve", status=409)
     assert result["reason"]["kind"] == "error"
@@ -48,7 +48,7 @@ def test_recovery_never_reopens_rejected_asset(acme, api, monkeypatch, newer):
 def test_recovery_reuses_original_batch_after_partial_approval(acme, api, monkeypatch):
     run, (a, b, c) = interrupted_batch(api, monkeypatch)
     api.post(f"/approvals/{a['id']}/approve")
-    result = engine.next_step("acme", run, PRODUCER)
+    result = engine.next_step("acme", run, CONTENT_AGENT)
     assert result["reason"]["approval_ids"] == [b["id"], c["id"]]
     assert {card["batch_id"] for card in cards.open_cards(acme)} == {a["batch_id"]}
 
@@ -63,7 +63,7 @@ def test_recovery_checks_latest_even_for_an_existing_card(acme, api, monkeypatch
     versions.save_draft(acme, Ctx(actor="user"), artifact_id=key, artifact_type="asset", origin_kind="imported",
                         data=data, attachments={"image.png": images.read_source("acme", data["source_id"])})
     before = cards.open_cards(acme)
-    result = engine.next_step("acme", run, PRODUCER)
+    result = engine.next_step("acme", run, CONTENT_AGENT)
     assert result["reason"]["kind"] == "error" and "v2" in result["reason"]["message"]
     assert cards.open_cards(acme) == before
 
@@ -79,7 +79,7 @@ def test_existing_batches_cannot_be_combined(acme, api):
 def test_recovery_after_all_approvals_finishes_without_new_cards(acme, api, monkeypatch):
     run, batch = interrupted_batch(api, monkeypatch)
     api.post(f"/approvals/batch/{batch[0]['batch_id']}/approve", {"approval_ids": [c["id"] for c in batch]})
-    assert engine.next_step("acme", run, PRODUCER)["status"] == "succeeded"
+    assert engine.next_step("acme", run, CONTENT_AGENT)["status"] == "succeeded"
     assert cards.open_cards(acme) == []
 
 
@@ -94,7 +94,7 @@ def test_recovery_keeps_drifted_cards_and_blocks_normal_approval(acme, api, monk
     monkeypatch.setitem(first["hook"], "text", "새로운 출발")
     produce(acme, "copy.write", artifact_id=copy_id)
 
-    result = engine.next_step("acme", run, PRODUCER)
+    result = engine.next_step("acme", run, CONTENT_AGENT)
     assert result["reason"]["approval_ids"] == [c["id"] for c in batch]
     assert {c["status"] for c in cards.open_cards(acme)} == {"drifted"}
     api.post(f"/approvals/{batch[0]['id']}/approve", status=409)
@@ -116,7 +116,7 @@ def test_approvals_between_batch_and_run_record_do_not_strand_run(acme, api, mon
 
     monkeypatch.setattr(cards, "create_batch", approve_before_record)
     if recover:
-        result = engine.next_step("acme", run, PRODUCER)
+        result = engine.next_step("acme", run, CONTENT_AGENT)
     else:
         result = import_batch(api, count=3)
     assert result["status"] == "succeeded"
@@ -124,7 +124,7 @@ def test_approvals_between_batch_and_run_record_do_not_strand_run(acme, api, mon
     assert not cards.open_cards(acme)
     assert [v["status"] for v in versions.list_versions(acme)] == ["approved"] * 3
     reconcile()
-    assert engine.next_step("acme", run, PRODUCER)["status"] == "succeeded"
+    assert engine.next_step("acme", run, CONTENT_AGENT)["status"] == "succeeded"
 
 
 def test_batch_latest_check_cannot_be_disabled(acme, api, monkeypatch):
@@ -136,7 +136,7 @@ def test_batch_latest_check_cannot_be_disabled(acme, api, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(cards, "create_batch", stop)
         with pytest.raises(RuntimeError, match="직전"):
-            engine.start("asset.import", "acme", {"source_ids": [upload(api)] * 2}, PRODUCER)
+            engine.start("asset.import", "acme", {"source_ids": [upload(api)] * 2}, CONTENT_AGENT)
     newer_import(acme, items[1][0])
     with pytest.raises(TypeError, match="latest_only"):
         cards.create_batch(acme, Ctx(actor="user"), items, latest_only=False)
@@ -156,5 +156,5 @@ def test_decided_gate_recovers_even_if_notification_is_lost(acme, api, recover_b
     if recover_by == "reconcile":
         reconcile()
     else:
-        engine.next_step("acme", run["run_id"], PRODUCER)
+        engine.next_step("acme", run["run_id"], CONTENT_AGENT)
     assert engine.get("acme", run["run_id"])["status"] == "succeeded"

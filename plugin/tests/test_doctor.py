@@ -23,32 +23,48 @@ def test_before_setup_it_points_at_setup(profiles, hermes):
         "설치 기록",
         "프로필 haven-cmo",
         "프로필 haven-researcher",
-        "프로필 haven-planner",
-        "프로필 haven-producer",
+        "프로필 haven-performance",
+        "프로필 haven-content",
     ]
     assert all("hermes haven setup" in check.detail for check in checks if check.name.startswith("프로필"))
 
 
+def test_user_roster_missing_builtin_agents_reports_the_ids_and_keeps_the_guard(profiles, hermes, home):
+    from test_plugin_entry import RecordingContext, _register
+
+    from haven_marketing.state import layout
+
+    layout.roster_file().parent.mkdir(parents=True, exist_ok=True)
+    layout.roster_file().write_text("agents: [{id: writer, profile: haven-writer, name: 작가}]\n", encoding="utf-8")
+    checks = doctor.run_checks(profiles, load_roster())
+    missing = next(check for check in checks if check.name == "기본 에이전트")
+    assert not missing.ok and "cmo" in missing.detail and "performance" in missing.detail
+    assert "writer" not in missing.detail and "roster.yaml" in missing.detail
+    ctx = RecordingContext()
+    _register(ctx)
+    assert "pre_tool_call" in ctx.hooks
+
+
 def test_a_reenabled_locked_toolset_is_reported(profiles, hermes):
     provision.setup(profiles, load_roster(), SetupOptions())
-    config = profiles.profile_dir("haven-producer") / "config.yaml"
+    config = profiles.profile_dir("haven-content") / "config.yaml"
     config.write_text(config.read_text(encoding="utf-8").replace("    - terminal\n", ""), encoding="utf-8")
 
     checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
-    assert not checks["프로필 haven-producer"].ok
-    assert "terminal" in checks["프로필 haven-producer"].detail
+    assert not checks["프로필 haven-content"].ok
+    assert "terminal" in checks["프로필 haven-content"].detail
     assert checks["프로필 haven-cmo"].ok
 
 
 def test_deferred_tool_loading_turned_back_on_is_reported(profiles, hermes):
     """꺼 두지 않으면 Hermes가 Haven 도구를 모델의 도구 목록에서 빼서 작업자가 단계를 진행하지 못한다."""
     provision.setup(profiles, load_roster(), SetupOptions())
-    config = profiles.profile_dir("haven-planner") / "config.yaml"
+    config = profiles.profile_dir("haven-performance") / "config.yaml"
     config.write_text(config.read_text(encoding="utf-8").replace('enabled: "off"', "enabled: auto"), encoding="utf-8")
 
     checks = {check.name: check for check in doctor.run_checks(profiles, load_roster())}
-    assert not checks["프로필 haven-planner"].ok
-    assert "tools.tool_search.enabled" in checks["프로필 haven-planner"].detail
+    assert not checks["프로필 haven-performance"].ok
+    assert "tools.tool_search.enabled" in checks["프로필 haven-performance"].detail
 
 
 def test_an_old_hermes_fails_the_version_check(profiles, hermes):

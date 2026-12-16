@@ -1,4 +1,4 @@
-"""`research.run` (부록 C.5): 브리프를 읽어 두고, 리서처가 조사 질문을 정하고, 출처를 읽어 증거로 남기고, 사실마다 인용구를 붙인다.
+"""`research.run` (부록 C.5): 브리프를 읽어 두고, 담당자가 조사 질문을 정하고, 출처를 읽어 증거로 남기고, 사실마다 인용구를 붙인다.
 코드가 인용구를 스냅샷과 대조해 통과한 것만 "확인된 사실"로 저장한다. 통과하지 못한 것은 "미확인"으로 내려간다(PRD §7.1).
 
 게이트가 없다. 검사를 통과한 버전이 곧 유효 버전이고 "완료·안 읽음"에 나타난다.
@@ -76,12 +76,12 @@ def _scope_check(context: StepContext, result: dict) -> list[dict]:
 
 
 def _fetch(context: StepContext) -> dict:
-    """정해 둔 출처를 리서치 도구와 같은 길로 읽는다. 권한은 이 플레이북의 담당(리서처)의 것으로, 부를 때마다 확인한다."""
+    """정해 둔 출처를 리서치 도구와 같은 길로 읽는다. 권한은 실행 담당의 것으로, 부를 때마다 확인한다."""
     wanted = list(dict.fromkeys([*context.args.get("urls", []), *context.outputs["scope"]["urls"]]))[:MAX_URLS]
     sources, skipped = [], []
     for url in wanted:
         try:
-            page = research.open_page(context.project, url, context.ctx, agent=_entry()["agent"])
+            page = research.open_page(context.project, url, context.ctx, agent=context.agent)
         except research.Refused as refused:
             if refused.reason in ("no_access", "not_yet"):  # 사용자가 권한을 주고 다시 시켜야 한다
                 raise Transient(str(refused)) from refused
