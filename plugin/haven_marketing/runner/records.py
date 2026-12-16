@@ -72,15 +72,25 @@ def run_in(db: sqlite3.Connection, project: str, run_id: str) -> dict:
     return as_run(row)
 
 
+def stopped_in(db: sqlite3.Connection, project: str) -> list[dict]:
+    return [as_run(row) for row in db.execute(
+        "SELECT * FROM run WHERE project_id=? AND status IN ('waiting_human', 'interrupted') ORDER BY updated_at, id", (project,))]
+
+
+def approval_wait(run: dict) -> dict | None:
+    """칸반 카드가 끊겨도 그 실행이 기다리던 승인 카드는 그대로다."""
+    reason = run["reason"] or {}
+    if run["status"] == "interrupted":
+        return reason.get("approval")
+    if run["status"] == "waiting_human" and reason.get("kind") == "approval":
+        return reason
+    return None
+
+
 def waiting_for(db: sqlite3.Connection, project: str, approval_ids: set[str]) -> list[dict]:
-    """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 재개가 같은 대상을 본다."""
-    waiting = []
-    for row in db.execute("SELECT * FROM run WHERE project_id=? AND status='waiting_human' ORDER BY updated_at, id", (project,)):
-        run = as_run(row)
-        reason = run["reason"] or {}
-        if reason.get("kind") == "approval" and not approval_ids.isdisjoint(reason["approval_ids"]):
-            waiting.append(run)
-    return waiting
+    """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 통지가 같은 대상을 본다."""
+    return [run for run in stopped_in(db, project)
+            if (gate := approval_wait(run)) and not approval_ids.isdisjoint(gate["approval_ids"])]
 
 
 def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dict]:
@@ -166,6 +176,15 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     tx.emit("run.updated", {"kind": "run", "id": run["id"]},
             detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
     run.update(status=to, current_step=step, reason=reason)
+
+
+def resume_interrupted(tx: Tx, run: dict) -> None:
+    """재개와 승인 대기 복원을 한 번에 기록해 그 사이에 받은 결정도 같은 게이트에서 처리한다."""
+    gate = approval_wait(run)
+    move_run(tx, run, "resumed", step=run["current_step"])
+    if gate:
+        move_run(tx, run, "gate_reached", step=run["current_step"], reason=gate)
+        apply_gate_decision(tx, run)
 
 
 def apply_gate_decision(tx: Tx, run: dict) -> bool:

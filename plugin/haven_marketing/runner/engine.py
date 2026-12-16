@@ -24,7 +24,7 @@ from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
-    run_in, run_reply, steps_in, write_output,
+    resume_interrupted, run_in, run_reply, steps_in, write_output,
 )
 
 __all__ = ["USER", "Board", "Caller", "RunError", "find_by_task", "get", "list_runs", "locate"]  # records 에서 온 공개 이름
@@ -171,8 +171,10 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
         if run["status"] in ("queued", "interrupted"):
             with workspace.write(caller.ctx(run)) as tx:
                 run = run_in(tx.db, project, run_id)
-                if run["status"] in ("queued", "interrupted"):
-                    move_run(tx, run, "started" if run["status"] == "queued" else "resumed", step=run["current_step"])
+                if run["status"] == "queued":
+                    move_run(tx, run, "started", step=run["current_step"])
+                elif run["status"] == "interrupted":
+                    resume_interrupted(tx, run)
             continue
         if run["status"] != "running":
             settle_card(run, caller, board)

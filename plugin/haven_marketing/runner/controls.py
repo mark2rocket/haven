@@ -8,12 +8,13 @@ import jsonschema
 
 from .. import agents, playbooks
 from ..state import layout
+from ..state.transitions import ENDED_RUN
 from ..state.workspace import StateError, Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
     USER, Board, Caller, RunError, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    apply_gate_decision, stall_in, steps_in, waiting_for,
+    apply_gate_decision, approval_wait, resume_interrupted, stall_in, steps_in, waiting_for,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -77,7 +78,9 @@ def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, rec
                                  assignee=agents.find(run["agent"]).profile,
                                  idempotency_key=f"{run_id}-{new_id('card')}")
     with Workspace(project).write(caller.ctx(run)) as tx:
-        link_task(tx, new_task, run_id, run["current_step"])
+        gate = approval_wait(run)
+        link_task(tx, new_task, run_id, run["current_step"], gate["artifact_ids"] if gate else None,
+                  gate["approval_ids"][0] if gate else None)
     return run_reply(get(project, run_id))
 
 
@@ -94,7 +97,9 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
     if run["status"] == "interrupted":
         with Workspace(project).write(caller.ctx(run)) as tx:
             current = run_in(tx.db, project, run_id)
-            move_run(tx, current, "resumed", step=current["current_step"])
+            resume_interrupted(tx, current)
+        if current["status"] in ENDED_RUN:
+            return run_reply(current)
         return _kick(project, run_id, caller, board)
     if not _waiting_for_input(run):
         raise RunError(f"재개할 수 있는 상태가 아니다: {run['status']}")

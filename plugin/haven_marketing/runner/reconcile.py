@@ -10,7 +10,7 @@ from ..state.log import LogCorrupt
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import StateError, Workspace
 from .controls import cancel, sync_gate
-from .records import Board, Caller, list_runs, move_run, run_in, run_reply, stall_in
+from .records import Board, Caller, approval_wait, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
 
@@ -42,8 +42,8 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
     changed = []
     for run in list_runs(project, active_only=True):
         system = Caller(actor="system")
-        if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
-            ids = run["reason"]["approval_ids"]
+        if gate := approval_wait(run):
+            ids = gate["approval_ids"]
             marks = ",".join("?" for _ in ids)
             with Workspace(project).read() as db:
                 statuses = [row["status"] for row in db.execute(
@@ -52,7 +52,7 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
                 changed.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
                                       caller=system, kind="card_superseded"))
                 continue
-            if "rejected" in statuses or set(statuses) == {"approved"}:
+            if run["status"] == "waiting_human" and ("rejected" in statuses or set(statuses) == {"approved"}):
                 changed.append(sync_gate(project, run, board, system))
                 continue
         reason = _lost(project, run, board, now)
@@ -63,7 +63,11 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
             continue
         with Workspace(project).write(system.ctx(run)) as tx:
             current = run_in(tx.db, project, run["id"])
+            if current["kanban_task_id"] != run["kanban_task_id"]:
+                continue
             if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
+                if gate := approval_wait(current):
+                    reason["approval"] = gate
                 move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
                 changed.append(run_reply(current))
     return changed
