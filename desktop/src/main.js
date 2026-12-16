@@ -17,14 +17,15 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { app, BrowserWindow, Menu, ipcMain, shell: desktop } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell: desktop } = require('electron')
 
 const autostart = require('./autostart')
-const { recordE2e } = require('./e2e-record')
+const { recordE2e, updateProbe } = require('./e2e-record')
 const { apiRequest } = require('./gateway-attach')
 const { connect, havenPaths, restart, runScript, samplePending } = require('./runtime')
 const { connectModel, prepare } = require('./setup-flow')
 const { setupUi } = require('./setup-window')
+const { updateMenu } = require('./update-menu')
 const shellConfig = require('./shell-config')
 const { chat, apiPath, watchEvents, PAGE: PAGE_PATH } = require('./ui-bridge')
 
@@ -184,13 +185,14 @@ function createWindow(connection, choice) {
   return window.loadURL(origin + PAGE_PATH).then(() => window)
 }
 
-// 앱 메뉴의 Haven 항목: 모델 연결 다시 하기, 로그인 자동 시작, 연결 방식 다시 고르기.
-function installMenu(choice) {
+function installMenu(choice, updates) {
   const again = () => {
     app.relaunch()
     app.exit(0)
   }
   const items = [
+    ...updates.items(),
+    { type: 'separator' },
     choice.mode === 'managed' && {
       label: 'AI 모델 연결…',
       click: () => {
@@ -255,8 +257,19 @@ async function main() {
   log(`게이트웨이 ${connection.mode}: ${connection.identity.api_origin}`)
   const window = await createWindow(connection, choice)
   ui.close()
-  installMenu(choice)
+  const probe = e2eOut && updateProbe(e2eOut)
+  const updates = updateMenu({
+    paths, version: app.getVersion(), log,
+    refresh: () => installMenu(choice, updates),
+    ...(probe || {
+      show: options => dialog.showMessageBox(window, options),
+      open: url => desktop.openExternal(url),
+    }),
+  })
+  installMenu(choice, updates)
+  if (!e2eOut) void updates.start()
   if (e2eOut) {
+    if (probe) await probe.record(updates)
     const ok = await recordE2e({ window, connection, choice, ui, e2eOut, home, started })
     app.exit(ok ? 0 : 1)
   }
