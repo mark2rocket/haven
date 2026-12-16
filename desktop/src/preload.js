@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('havenShell', {
   embedded: false,
+  teamPending: () => ipcRenderer.invoke('haven:team-pending'),
   mode: process.argv.includes('--haven-attached') ? 'Attached' : 'Managed',
   chat: (turn) => ipcRenderer.invoke('haven:chat', turn),
   request: (path, method, body, file) => ipcRenderer.invoke('haven:request', path, method, body, file),

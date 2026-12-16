@@ -1,7 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import type { Host, Labels } from './model'
+import type { Agent } from './Connectors'
+import { agentMessage, type Host, type Labels, type Run } from './model'
 
-export const Service = createContext<{ host: Host; labels: Labels; tick: number; refresh: () => void }>(null!)
+export const Service = createContext<{
+  host: Host
+  labels: Labels
+  tick: number
+  refresh: () => void
+  agents?: Agent[]
+  runs?: Run[]
+}>(null!)
 export function useResource<T>(path: string | null, live = true) {
   const { host, tick } = useContext(Service)
   const [attempt, retry] = useState(0)
@@ -34,7 +42,7 @@ export function Wait({ resource }: { resource: { error?: string; retry: () => vo
   )
 }
 export function useAction() {
-  const { refresh } = useContext(Service)
+  const { refresh, agents } = useContext(Service)
   const lock = useRef(false)
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
@@ -49,7 +57,7 @@ export function useAction() {
       await work()
       setMessage(success)
     } catch (e) {
-      setError((e as Error).message)
+      setError(agentMessage((e as Error).message, agents))
     } finally {
       refresh()
       lock.current = false
@@ -58,6 +66,7 @@ export function useAction() {
   }
   return {
     act,
+    error,
     busy,
     feedback: (
       <>

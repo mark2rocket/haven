@@ -87,8 +87,8 @@ test('처음 실행: Hermes 가 없으면 전용 설치를 하고, 모델 연결
   assert.deepEqual(calls.saved, [entered])
   assert.equal(calls.restarts, 1)
   assert.equal(connection.identity.api_origin, 'http://127.0.0.1:5001', '다시 띄운 게이트웨이의 주소를 쓴다')
-  assert.deepEqual(choice, { mode: 'managed' })
-  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: false })
+  assert.deepEqual(choice, { mode: 'managed', teamPending: true })
+  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: false, teamPending: true })
 })
 
 test('확인하지 못한 모델 연결은 까닭을 보이고 다시 묻는다. "나중에"는 기억해서 다음 실행에 묻지 않는다', async (t) => {
@@ -99,10 +99,11 @@ test('확인하지 못한 모델 연결은 까닭을 보이고 다시 묻는다.
   const asked = ui.seen.filter(([kind]) => kind === 'model').map(([, error]) => error)
   assert.deepEqual(asked, ['', '모델 연결을 확인하지 못했다: HTTP 401. 주소·모델 이름·키를 확인한다'])
   assert.equal(calls.restarts, 0)
-  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: true })
+  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: true, teamPending: true })
 
   const again = fakeUi() // 아무것도 묻지 않아야 한다
   await prepare({ ...options, ui: again })
+  assert.equal(shell.read(options.paths).teamPending, true, '준비를 닫아도 운용 방식을 다시 묻는다')
   assert.deepEqual(again.seen, [['working', 'Haven을 준비하는 중']])
 })
 
@@ -196,7 +197,7 @@ test('기억한 연결이 실패했을 때 "다시 고르기"는 선택을 지�
 
   assert.deepEqual(ui.seen.find(([kind]) => kind === 'failed'), ['failed', '기존 Hermes의 게이트웨이가 꺼져 있습니다. Hermes를 켠 뒤 다시 시도하세요.'])
   assert.deepEqual(calls.connect.map((choice) => choice.mode), ['attach', 'managed'])
-  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: false })
+  assert.deepEqual(shell.read(options.paths), { mode: 'managed', modelLater: false, teamPending: true })
 })
 
 test('환경 변수로 준 연결은 묻지 않고 쓰고, 기억하지 않는다', async (t) => {

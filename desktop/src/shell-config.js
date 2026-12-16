@@ -13,7 +13,10 @@ function file(paths) {
 function read(paths) {
   try {
     const saved = JSON.parse(fs.readFileSync(file(paths), 'utf8'))
-    if (saved.mode === 'managed') return { mode: 'managed', modelLater: saved.modelLater === true }
+    if (saved.mode === 'managed') return {
+      mode: 'managed', modelLater: saved.modelLater === true,
+      ...(saved.teamPending === true && { teamPending: true }),
+    }
     if (saved.mode === 'attach' && typeof saved.hermesHome === 'string' && path.isAbsolute(saved.hermesHome)) {
       return { mode: 'attach', hermesHome: saved.hermesHome }
     }

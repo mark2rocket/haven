@@ -64,14 +64,14 @@ fake_pid=$!
 wait_for 10 "가짜 모델 공급자" test -s "$out/model.port"
 model_url="http://127.0.0.1:$(cat "$out/model.port")/v1"
 
-say "처음 실행: 준비 화면 → Hermes 설치·기동 → 모델 연결 → 샘플 프로젝트 화면"
-HAVEN_DESKTOP_E2E_MODEL_URL="$model_url" HAVEN_DESKTOP_E2E_MODEL_NAME=haven-fake HAVEN_MODEL_API_KEY="$model_key" \
+say "처음 실행: 준비 화면 → Hermes 설치·기동 → 모델 연결 → 1인 선택(권한 보류) → 샘플 프로젝트 화면"
+HAVEN_DESKTOP_E2E_TEAM_MODE=solo HAVEN_DESKTOP_E2E_MODEL_URL="$model_url" HAVEN_DESKTOP_E2E_MODEL_NAME=haven-fake HAVEN_MODEL_API_KEY="$model_key" \
     HAVEN_DESKTOP_E2E_AUTOSTART=on launch first "$app/Contents/MacOS/Haven"
 expect first installed true
 python3 - "$out/first/result.json" "$HOME" <<'PY' || fail "처음 실행의 결과가 기대와 다르다"
 import json, sys
 result, home = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2]
-assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "working", "model", "working"], result["setup_phases"]
+assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "working", "model", "working", "team"], result["setup_phases"]
 assert result["hermes_home"] == home + "/.haven/runtime"
 page = result["page"]
 assert page["project"] == "샘플 · 담소 티 봄 정기배송", page["project"]
@@ -80,7 +80,13 @@ assert result["autostart"] == {"file": home + "/Library/LaunchAgents/com.haven.d
 print(f"앱 시작부터 샘플 프로젝트 화면까지: {result['elapsed_ms'] / 1000:.0f}초")
 PY
 [ "$(wc -c <"$out/first/setup.png")" -gt 2000 ] || fail "준비 화면 캡처가 비었다"
-mkdir -p "$captures"
+mkdir -p "$captures" "$HAVEN_REPO_ROOT/docs/captures/team"
+cp "$out/first/solo.png" "$HAVEN_REPO_ROOT/docs/captures/team/path-a.png"
+[ "$(api GET /settings | pick team_mode)" = solo ] || fail "1인 모드가 저장되지 않았다"
+api GET /access | node -e '
+const grants = JSON.parse(require("fs").readFileSync(0)).body.grants.filter(g => g.agent === "cmo")
+if (!grants.length || grants.some(g => g.level !== "none")) process.exit(1)
+' || fail "동의 없이 CMO에게 권한을 주었다"
 cp "$out/first/page.png" "$captures/path-a-sample.png"
 cp "$out/first/setup.png" "$captures/path-a-setup.png"
 

@@ -82,6 +82,7 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePendi
       }
     }
   }
+  if (choice.mode === 'managed' && !shell.read(paths)) choice = { ...choice, teamPending: true }
   if (!forcedAttach) shell.write(paths, choice) // 환경 변수로 준 연결은 그 실행에만 쓴다
   // 사용자의 Hermes(Path B)에는 넣지 않는다: 그쪽은 사용자가 돌리는 `hermes haven setup` 이 넣는다.
   if (choice.mode === 'managed') await putSample({ ui, samplePending, makeSample, skipSample })

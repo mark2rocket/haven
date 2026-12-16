@@ -155,7 +155,7 @@ export function Viewer({
   select: (n: number) => void
   close: () => void
 }) {
-  const { host, labels, refresh } = useContext(Service),
+  const { host, labels, refresh, agents, runs } = useContext(Service),
     a = useAction()
   const item = list.find((x) => x.artifact_id === id)
   const scope = item?.type === 'asset' || !item ? '?project=' + project : ''
@@ -164,6 +164,8 @@ export function Viewer({
     detail = result.data
   const heading = useRef<HTMLHeadingElement>(null),
     [readError, setReadError] = useState('')
+  const run = runs?.find(r => r.id === detail?.run_id)
+  const owner = agents?.find(a => a.id === run?.agent)
   const unread = detail?.read_at === null
   useEffect(() => {
     heading.current?.focus()
@@ -216,6 +218,7 @@ export function Viewer({
         ) : (
           <>
             <h3>{detail.title}</h3>
+            {owner && <span className="hv-meta">담당 · {owner.name}</span>}
             <label>
               버전
               <select value={n} onChange={(e) => select(Number(e.target.value))}>

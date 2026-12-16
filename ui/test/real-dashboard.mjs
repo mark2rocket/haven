@@ -1,3 +1,4 @@
+import { exerciseTeam } from './real-team.mjs'
 import { exerciseM4 } from './real-content.mjs'
 import { exerciseM3 } from './real-planning.mjs'
 import { exerciseM2 } from './real-workspace.mjs'
@@ -263,6 +264,7 @@ sys.stdout.buffer.write(url.group())
   await exerciseM2({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM4({ root, page, slug, api, scratch, button, waitFor })
+  await exerciseTeam({ root, page, slug, api, scratch, button, waitFor })
   await button('다크 모드').click()
   await capture('dark')
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
@@ -271,6 +273,7 @@ sys.stdout.buffer.write(url.group())
   process.kill(pid, 'SIGTERM')
   await root.getByText('게이트웨이 중단', { exact: true }).waitFor({ timeout: 30000 })
   assert.doesNotMatch(await root.locator('.hv-toolbar').innerText(), /연결됨/)
+  await cp(scratch + '/team', new URL('../../docs/captures/team/', import.meta.url), { recursive: true })
   await cp(scratch + '/m4', new URL('../../docs/captures/m4/', import.meta.url), { recursive: true })
   console.log(receivedEvents ? '대시보드 이벤트 수신 ' + receivedEvents + '건' : '대시보드 주기적 재조회')
   console.log(
