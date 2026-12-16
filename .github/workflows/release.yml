@@ -1,0 +1,66 @@
+name: Haven DMG
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: 태그와 앱 버전 확인
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "태그와 앱 버전이 일치해야 합니다 (v$version)." >&2
+            exit 1
+          fi
+          test "$(uname -m)" = arm64
+      - uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+        with:
+          version: '0.12.17'
+          enable-cache: false
+      - run: bash scripts/check.sh
+      # 서명·공증은 인증서 준비 뒤에 추가한다.
+      - run: cd desktop && npm ci && npm run dmg
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: DMG와 SHA-256 확인
+        working-directory: desktop/dist
+        run: |
+          files=(*.dmg)
+          test "${#files[@]}" = 1 && test -f "${files[0]}" || exit 1
+          dmg="${files[0]}"
+          hdiutil verify "$dmg"
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+          shasum -a 256 -c "$dmg.sha256"
+          cat > release.md <<NOTES
+          Haven $GITHUB_REF_NAME (Apple Silicon)
+
+          1. DMG를 내려받아 엽니다.
+          2. 실행 중인 Haven을 종료하고 Haven.app을 응용 프로그램 폴더로 옮깁니다.
+          3. 기존 앱이 있으면 교체한 뒤 Haven을 엽니다.
+
+          서명이 없어 macOS가 처음 열 때 막을 수 있습니다. 시스템 설정 → 개인정보 보호 및 보안에서 “그래도 열기”를 누르세요.
+
+          SHA-256
+
+              $(cat "$dmg.sha256")
+          NOTES
+      - name: 태그의 릴리스에 DMG와 SHA-256 파일 올리기
+        working-directory: desktop/dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Haven $GITHUB_REF_NAME" \
+            --notes-file release.md *.dmg *.dmg.sha256
