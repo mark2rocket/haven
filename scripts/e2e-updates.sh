@@ -70,6 +70,15 @@ async function verify() {
   assert.deepEqual((await launch('fallback', manual)).opened, [pages + 'latest'])
   body = JSON.stringify({ ...release, tag_name: 'v' + version })
   assert.deepEqual((await launch('current', manual)).dialogs, [{ message: '최신 버전입니다' }])
+  saved.updates.lastCheckedAt = 0
+  fs.writeFileSync(config, JSON.stringify(saved))
+  body = JSON.stringify({ ...release, tag_name: 'v01.2.3', html_url: pages + 'tag/v01.2.3' })
+  const invalid = await launch('leading-zero')
+  assert.deepEqual(invalid, { dialogs: [], opened: [], label: '업데이트 확인…' })
+  const direct = await launch('leading-zero-direct', manual)
+  assert.equal(direct.label, '업데이트 확인…')
+  assert.deepEqual(direct.opened, [])
+  assert.ok(direct.dialogs.every(d => d.message === '최신 버전입니다'))
   body = '{'
   assert.equal((await launch('broken', manual)).dialogs[0].message, '확인하지 못했습니다')
   body = JSON.stringify({ ...release, body: 'x'.repeat(256 * 1024) })

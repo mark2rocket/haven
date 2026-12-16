@@ -8,21 +8,50 @@ const page = 'https://github.com/mark2rocket/haven/releases/'
 const release = { tag_name: 'v1.10.0', draft: false, prerelease: false, html_url: page + 'tag/v1.10.0' }
 const fixed = (fields) => async () => Response.json({ ...release, ...fields })
 
-test('고정 주소에 버전만 보내며 5초 뒤 중단하고 리디렉션은 따르지 않는다', async (t) => {
-  const timeout = t.mock.method(AbortSignal, 'timeout')
+test('고정 주소에 버전만 보내며 리디렉션은 따르지 않는다', async () => {
   let calls = 0
   const result = await latest('1.9.9', async (url, options) => {
     calls++
     assert.equal(url, 'https://api.github.com/repos/mark2rocket/haven/releases/latest')
-    assert.deepEqual(options, {
+    const { signal, ...request } = options
+    assert.deepEqual(request, {
       headers: { 'User-Agent': 'Haven/1.9.9' }, redirect: 'error', credentials: 'omit',
-      signal: timeout.mock.calls[0].result,
     })
-    assert.deepEqual(timeout.mock.calls[0].arguments, [5000])
+    assert.ok(signal instanceof AbortSignal)
     return fixed({ name: '<b>제목</b>', body: '<script>' })()
   })
   assert.equal(calls, 1)
   assert.deepEqual(result, { version: '1.10.0', url: release.html_url })
+})
+
+test('일부 본문만 도착해도 요청 시작 5초 뒤 읽기를 중단한다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { promise: reading, resolve } = Promise.withResolvers()
+  let cancelled = false
+  const pending = latest('0.1.0', async () => {
+    t.mock.timers.tick(1000)
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.from('{'))
+      },
+      // GC 뒤 fetch가 중단 신호를 본문에 전달하지 않는 상황을 재현한다.
+      cancel() { cancelled = true },
+      pull() { resolve() },
+    }))
+  })
+  await reading
+  t.mock.timers.tick(3999)
+  assert.equal(cancelled, false)
+  t.mock.timers.tick(1)
+  assert.equal(cancelled, true)
+  await assert.rejects(pending, { name: 'AbortError' })
+})
+
+test('단독 0은 허용하고 세 자리 중 하나라도 선행 0이 있으면 무시한다', async () => {
+  for (const tag_name of ['v01.2.3', 'v1.02.3', 'v1.2.03', 'v1.00.0', 'v00.1.1']) {
+    assert.equal(await latest('0.1.0', fixed({ tag_name })), null, tag_name)
+  }
+  assert.equal((await latest('0.1.0', fixed({ tag_name: 'v0.10.0' }))).version, '0.10.0')
 })
 
 test('정식 버전 세 자리를 앞에서부터 숫자로 비교한다', async () => {
