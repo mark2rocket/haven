@@ -16,7 +16,7 @@ from haven_marketing.contracts import changes
 from haven_marketing.state import index, layout, machine, projects, versions
 from haven_marketing.state.workspace import Ctx, StateError, Workspace
 
-AGENT = Ctx(actor="agent", agent="haven-planner", run_id="run_1")
+AGENT = Ctx(actor="agent", agent="haven-performance", run_id="run_1")
 USER = Ctx(actor="user")
 
 # 부록의 표: (출발 상태들, 도착 상태, 키)

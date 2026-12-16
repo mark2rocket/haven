@@ -9,13 +9,13 @@ from haven_marketing.state import layout
 
 def test_the_packaged_roster_has_the_four_haven_agents():
     roster = load_roster()
-    assert [(agent.id, agent.profile) for agent in roster.agents] == [
-        ("cmo", "haven-cmo"),
-        ("researcher", "haven-researcher"),
-        ("planner", "haven-planner"),
-        ("producer", "haven-producer"),
+    assert [(agent.id, agent.profile, agent.name) for agent in roster.agents] == [
+        ("cmo", "haven-cmo", "CMO"),
+        ("researcher", "haven-researcher", "리서처"),
+        ("performance", "haven-performance", "퍼포먼스"),
+        ("content", "haven-content", "콘텐츠"),
     ]
-    assert roster.by_id("producer").profile == "haven-producer"
+    assert roster.by_id("content").profile == "haven-content"
 
 
 def test_a_user_roster_in_the_haven_home_wins(home):

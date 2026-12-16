@@ -5,6 +5,7 @@ import json
 from functools import cache
 from pathlib import Path
 
+from .. import settings
 from ..runner.playbook import Playbook, Requirement, Step
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -48,6 +49,13 @@ def _registry() -> dict[str, Playbook]:
             ),
         )
     return registry
+
+
+def owner_of(playbook: Playbook, *, origin: str) -> str:
+    """새 실행에서만 담당을 정한다. 그 뒤에는 실행에 저장한 ID를 쓴다."""
+    if origin != "sample" and settings.load_global()["team_mode"] == "solo":
+        return "cmo"
+    return playbook.agent
 
 
 def find(playbook_id: str) -> Playbook | None:

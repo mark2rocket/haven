@@ -102,7 +102,10 @@ def get_project(project_id: str):
 def update_project(project_id: str, body: dict = Body(...)):
     body = rest.as_object(body)
     if "settings" in body:
-        settings.check_response_format(rest.as_object(body["settings"]).get("response_format", {}), partial=True)
+        overrides = rest.as_object(body["settings"])
+        if "team_mode" in overrides:
+            raise ValueError("team_mode는 전역 설정에서만 바꿀 수 있다")
+        settings.check_response_format(overrides.get("response_format", {}), partial=True)
     return projects.update(project_id, body, USER)
 
 
@@ -195,13 +198,11 @@ def archive(artifact_id: str, body: dict = Body(default={}), project: str | None
 def start_run(body: dict = Body(...)):
     """화면에서 시작한 실행(인자만으로). 담당 에이전트의 칸반 카드에 실린다."""
     body = rest.as_object(body)
-    playbook = playbooks.find(body["playbook"])
-    assignee = load_roster().by_id(playbook.agent).profile if playbook else None
     origin = enums.require("origin", body.get("origin", "user"))
     if origin == "sample":
         raise ValueError("origin=sample 은 설치 절차만 쓴다")
     return engine.start(body["playbook"], body["project"], body.get("args") or {}, engine.USER,
-                        origin=origin, board=rest.board(), assignee=assignee)
+                        origin=origin, board=rest.board())
 
 
 @router.get("/projects/{project_id}/runs")

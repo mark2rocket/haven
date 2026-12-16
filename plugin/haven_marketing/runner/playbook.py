@@ -26,6 +26,7 @@ class StepContext:
 
     project: str
     run_id: str
+    agent: str  # 실행 담당 ID. ctx.agent는 실제 호출자의 프로필이다.
     args: dict
     origin: str
     ctx: Ctx  # 이 단계가 쓰는 줄에 실릴 주체

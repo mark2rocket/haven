@@ -26,9 +26,9 @@ const responses: Record<string, unknown> = {
     versions: { project: 2, global: 1 },
     schema
   },
-  '/agents': { agents: [{ id: 'planner', name: '플래너' }] },
+  '/agents': { agents: [{ id: 'performance', name: '퍼포먼스' }] },
   '/settings': { response_format: baseFormat },
-  '/agents/planner/settings': { effective: baseFormat, response_format: { conclusion_first: true } }
+  '/agents/performance/settings': { effective: baseFormat, response_format: { conclusion_first: true } }
 }
 const request = vi.fn(async (path: string, method = 'GET') => {
   if (method !== 'GET') return {}
@@ -80,11 +80,11 @@ it('등록 코드 제외는 저장 전 초안이고 프로젝트에서 바꾼 �
 })
 it('에이전트 설정은 상위 설정으로 돌린 키를 빼고 저장한다', async () => {
   await button('답변 형식')
-  await select('적용 범위', 'agent:planner')
+  await select('적용 범위', 'agent:performance')
   await select('결론 먼저', 'inherit')
   await select('핵심 요약', 'false')
   await button('답변 형식 저장')
-  expect(request).toHaveBeenCalledWith('/agents/planner/settings', 'PUT', {
+  expect(request).toHaveBeenCalledWith('/agents/performance/settings', 'PUT', {
     response_format: { key_summary: false }
   })
 })

@@ -40,7 +40,7 @@ def test_setup_then_uninstall_exit_zero(profiles, use, capsys):
 
 def test_a_foreign_profile_is_exit_3_with_one_line(profiles, use, capsys):
     use(profiles)
-    profiles.create_profile("haven-planner", "사용자 프로필")
+    profiles.create_profile("haven-performance", "사용자 프로필")
     assert _run("setup") == 3
     assert capsys.readouterr().err.startswith("✗ 같은 이름의 프로필이 이미 있고")
 
@@ -48,14 +48,14 @@ def test_a_foreign_profile_is_exit_3_with_one_line(profiles, use, capsys):
 def test_uninstall_in_another_hermes_home_is_exit_4_and_changes_nothing(profiles, use, home, capsys):
     provision.setup(profiles, load_roster(), SetupOptions())
     other = FakeProfiles(home / "other-hermes")
-    other.create_profile("haven-planner", "사용자 프로필")
+    other.create_profile("haven-performance", "사용자 프로필")
     use(other)
 
     assert _run("uninstall") == 4
 
     error = capsys.readouterr().err
     assert "다른 Hermes 홈의 것" in error and "Traceback" not in error
-    assert other.profile_exists("haven-planner")
+    assert other.profile_exists("haven-performance")
     assert install_record.load_state() is not None
 
 
@@ -159,6 +159,36 @@ def test_run_starts_a_routine_run_from_arguments_that_stops_at_the_gate_with_rou
     cli.dispatch(parser.parse_args(["run", "brief.create", "--project", "acme", "--args", '{"request": "분기 브리프"}']))
     queued = _json(capsys)
     assert queued["status"] == "queued" and board.cards[queued["kanban_task_id"]]["assignee"] == "haven-cmo"
+
+
+def test_solo_cli_run_keeps_its_owner_after_reindex_and_resume_in_team_mode(profiles, use, acme, board, capsys, monkeypatch):
+    import json
+
+    from conftest import approved_brief, delete_index
+
+    from haven_marketing import settings
+    from haven_marketing.runner import controls, engine
+    from haven_marketing.runner.reconcile import reconcile
+    from haven_marketing.state import index
+
+    use(profiles)
+    monkeypatch.setattr(hermes_host, "KanbanBoard", lambda dispatch_tool=None: board)
+    approved_brief(acme)
+    settings.save_global({"team_mode": "solo"})
+    assert _run("run", playbook="tracking.build", project="acme", run_args=json.dumps({"items": ITEMS}),
+                args_file=None, origin="user") == 0
+    queued = _json(capsys)
+    task = queued["kanban_task_id"]
+    assert board.cards[task]["assignee"] == "haven-cmo"
+    board.close_card(task, "외부 종료")
+    settings.save_global({"team_mode": "team"})
+    delete_index()
+    index.reindex()
+    assert reconcile(board)[0]["status"] == "interrupted"
+    resumed = controls.resume("acme", queued["run_id"], board)
+    assert resumed["kanban_task_id"] != task
+    assert board.cards[resumed["kanban_task_id"]]["assignee"] == "haven-cmo"
+    assert engine.get("acme", queued["run_id"])["agent"] == "cmo"
 
 
 def test_run_refusals_are_exit_1_with_one_line(profiles, use, acme, board, capsys, monkeypatch):

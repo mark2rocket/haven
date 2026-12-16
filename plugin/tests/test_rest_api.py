@@ -90,7 +90,7 @@ def _requirements(cell: str) -> list[dict]:
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
     """부록 C.5: 구현된 플레이북의 담당·산출물·선행 조건이 표와 같다."""
-    agents = {"CMO": "cmo", "리서처": "researcher", "플래너": "planner", "프로듀서": "producer"}
+    agents = {"CMO": "cmo", "리서처": "researcher", "퍼포먼스": "performance", "콘텐츠": "content"}
     rows = {row[0].strip("`"): row for row in table_rows(section("### C.5 플레이북 목록과 선행 조건"))}
     for entry in playbooks.catalog():
         _, agent, produces, requires = rows[entry["id"]]
@@ -141,10 +141,10 @@ def test_one_stem_runs_end_to_end_over_rest(api, board):
     assert [event["action"] for event in approved["events"]] == ["approval.resolved", "artifact.status_changed"]
     assert board.cards[started["kanban_task_id"]]["status"] == "done" and api.get("/inbox")["items"] == []
 
-    # 추적 표: 인자만으로. 프로듀서의 카드에 실리고, 작업자가 코드 단계를 돌려 게이트에서 멈춘다.
+    # 추적 표: 인자만으로. 퍼포먼스의 카드에 실리고, 작업자가 코드 단계를 돌려 게이트에서 멈춘다.
     tracking = api.post("/runs", {"project": "fall", "playbook": "tracking.build", "args": {"items": ITEMS}})
     board.claim(tracking["kanban_task_id"])
-    engine.next_step("fall", tracking["run_id"], engine.Caller(actor="agent", agent="haven-producer",
+    engine.next_step("fall", tracking["run_id"], engine.Caller(actor="agent", agent="haven-performance",
                                                               worker_task=tracking["kanban_task_id"]), board)
     run = api.get(f"/runs/{tracking['run_id']}")
     assert (run["status"], run["current_step"], [step["status"] for step in run["steps"]]) == (

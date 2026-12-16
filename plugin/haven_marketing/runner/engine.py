@@ -16,10 +16,11 @@ import jsonschema
 
 from .. import agents, playbooks
 from ..approvals import cards
+from ..browser import research
 from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
-from ..state.workspace import StateError, Tx, Workspace, new_id
+from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
@@ -38,7 +39,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
         outputs[step.key] = saved["output"] if saved else None
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
-    return StepContext(project=project, run_id=run["id"], args=run["args"], origin=run["origin"], ctx=caller.ctx(run),
+    return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=caller.ctx(run),
                        outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 
@@ -93,7 +94,7 @@ def card_body(run_id: str, playbook: Playbook) -> str:
 
 
 def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, origin: str = "user",
-          board: Board | None = None, assignee: str | None = None) -> dict:
+          board: Board | None = None) -> dict:
     """실행을 만든다. 칸반 카드를 쓰는 실행은 `queued` 로 돌려주고(작업자가 몬다), 아니면 이 프로세스에서 돌린다.
 
     칸반 카드는 사람이 시킨 실행(`origin=user`)과 judge 단계가 있는 플레이북에 만든다.
@@ -118,19 +119,21 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     # 비활성화 쪽도 같은 잠금 안에서 진행 중인 실행을 센다. 설정 → 프로젝트 순서로 잠근다.
     with lock.locked(layout.config_dir()):
         try:
-            agents.require_enabled(playbook.agent)
+            owner = agents.require_enabled(playbooks.owner_of(playbook, origin=origin))
+            if playbook.id == "research.run" and owner.id == "cmo":
+                research.require_solo_read(project, Ctx(actor=caller.actor, agent=caller.agent, origin=origin), owner.id)
         except StateError as off:
             raise RunError(str(off)) from None
         with Workspace(project).write(caller.ctx(run)) as tx:
             check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
-                  args=args, agent=playbook.agent)
+                     args=args, agent=owner.id)
     uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))
     if not uses_card:
         return drive(project, run_id, caller, None)
     try:
         task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
-                                    assignee=assignee or playbook.agent, idempotency_key=run_id)
+                                    assignee=owner.profile, idempotency_key=run_id)
     except Exception as error:
         with Workspace(project).write(caller.ctx(run)) as tx:
             move_run(tx, run_in(tx.db, project, run_id), "failed", step=playbook.steps[0].key,
@@ -231,15 +234,14 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
         with workspace.write(caller.ctx(run)) as tx:
             run = run_in(tx.db, project, run["id"])
             mark_step(tx, run, step, "succeeded", attempt=max(row["attempt"], 1), input_hash=input_hash,
-                  output_path=row["output_path"], agent=caller.agent)
+                  output_path=row["output_path"])
             _advance(tx, run, playbook, step.key)
         return None
     attempt = 0
     while True:
         attempt += 1
         with workspace.write(caller.ctx(run)) as tx:
-            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=attempt, input_hash=input_hash,
-                  agent=caller.agent)
+            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=attempt, input_hash=input_hash)
         try:
             output = step.run(context)
         except Transient as error:
@@ -254,7 +256,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
         path = write_output(project, run["id"], step.key, input_hash, output)
         with workspace.write(caller.ctx(run)) as tx:
             current = run_in(tx.db, project, run["id"])
-            mark_step(tx, current, step, "succeeded", attempt=attempt, input_hash=input_hash, output_path=path, agent=caller.agent)
+            mark_step(tx, current, step, "succeeded", attempt=attempt, input_hash=input_hash, output_path=path)
             _advance(tx, current, playbook, step.key)
         return None
 
@@ -264,7 +266,7 @@ def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str,
     with Workspace(project).write(caller.ctx(run)) as tx:
         current = _still_judging(tx, run["id"], step, attempt) if judged else run_in(tx.db, project, run["id"])
         error = {"message": message, "violations": violations}
-        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, agent=caller.agent, error=error)
+        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
         move_run(tx, current, "input_needed", step=step.key,
               reason={"kind": kind, "step": step.key, "message": message, "violations": violations})
@@ -283,9 +285,9 @@ def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller
     with Workspace(project).write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
         failure = {"message": message, "violations": violations, "step": step.key}
-        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, agent=caller.agent, error=failure)
+        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=failure)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=failure)
-        mark_step(tx, current, judge, "running", attempt=judged["attempt"] + 1, agent=caller.agent, error=failure)
+        mark_step(tx, current, judge, "running", attempt=judged["attempt"] + 1, error=failure)
         move_run(tx, current, "step_changed", step=judge.key)
     return None
 
@@ -302,7 +304,7 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
     """judge 단계의 지시를 돌려준다. 결과는 에이전트가 `submit` 으로 낸다."""
     if row is None or row["status"] != "running":
         with Workspace(project).write(caller.ctx(run)) as tx:
-            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1, agent=playbook.agent)
+            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1)
         row = {"attempt": 1, "error": None}
     return run_reply(
         run, type="judge", title=step.title, instruction=_prompt(step), input=step.inputs(context) if step.inputs else {},
@@ -343,7 +345,7 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
         with workspace.write(caller.ctx(run)) as tx:
             current = _still_judging(tx, run_id, step, row["attempt"])
             path = write_output(project, run_id, step.key, None, result)
-            mark_step(tx, current, step, "succeeded", attempt=row["attempt"], output_path=path, agent=caller.agent)
+            mark_step(tx, current, step, "succeeded", attempt=row["attempt"], output_path=path)
             _advance(tx, current, playbook, step.key)
         return drive(project, run_id, caller, board)
     if row["attempt"] > RETRY_BUDGET["judge"]:
@@ -354,7 +356,7 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     with workspace.write(caller.ctx(run)) as tx:
         current = _still_judging(tx, run_id, step, row["attempt"])
         tx.emit("check.failed", {"kind": "step", "id": f"{run_id}/{step.key}"}, result="failed", detail=failure)
-        mark_step(tx, current, step, "running", attempt=row["attempt"] + 1, agent=caller.agent, error=failure)
+        mark_step(tx, current, step, "running", attempt=row["attempt"] + 1, error=failure)
     return run_reply(run, status="rejected", violations=violations, attempts_left=RETRY_BUDGET["judge"] + 1 - row["attempt"],
                   how="violations 를 고쳐 haven_submit 으로 다시 낸다.")
 
@@ -395,10 +397,10 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
         current = run_in(tx.db, project, run["id"])
         if not waiting:
             path = write_output(project, run["id"], step.key, None, {"approval_ids": []})
-            mark_step(tx, current, step, "succeeded", attempt=1, output_path=path, agent=caller.agent)
+            mark_step(tx, current, step, "succeeded", attempt=1, output_path=path)
             _advance(tx, current, playbook, step.key)
             return
-        mark_step(tx, current, step, "running", attempt=1, agent=caller.agent)
+        mark_step(tx, current, step, "running", attempt=1)
         artifact_ids = [card["artifact_id"] for card in waiting]
         approval_ids = [card["id"] for card in waiting]
         move_run(tx, current, "gate_reached", step=step.key, reason={

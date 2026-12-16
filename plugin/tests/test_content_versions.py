@@ -1,9 +1,9 @@
-"""M3 공용 저장·승인 경계에 프로듀서 실행을 연결한 회귀 검사."""
+"""M3 공용 저장·승인 경계에 콘텐츠 실행을 연결한 회귀 검사."""
 import pytest
 from conftest import approved_brief, before_save_write, brief_data
 from planning import approved_strategy
 from test_assets import import_batch, upload
-from test_content import FIXTURES, PRODUCER, produce
+from test_content import FIXTURES, CONTENT_AGENT, produce
 
 from haven_marketing.approvals import cards
 from haven_marketing.runner import controls, engine
@@ -16,12 +16,12 @@ USER = Ctx(actor="user")
 def test_copy_count_has_to_come_from_the_user_at_start_and_resume(acme):
     approved_strategy(acme)
     produce(acme, "content.plan")
-    for caller in (PRODUCER, engine.Caller(actor="system")):
+    for caller in (CONTENT_AGENT, engine.Caller(actor="system")):
         with pytest.raises(engine.RunError, match="count"):
             engine.start("copy.write", "acme", {"count": 1}, caller)
-    stuck = engine.start("copy.write", "acme", {"plan_id": "missing"}, PRODUCER)
+    stuck = engine.start("copy.write", "acme", {"plan_id": "missing"}, CONTENT_AGENT)
     with pytest.raises(engine.RunError, match="count"):
-        controls.resume("acme", stuck["run_id"], args={"count": 1}, caller=PRODUCER)
+        controls.resume("acme", stuck["run_id"], args={"count": 1}, caller=CONTENT_AGENT)
     reply = controls.resume("acme", stuck["run_id"], args={"count": 1})
     assert reply["schema"]["properties"]["variants"]["maxItems"] == 1
 
@@ -30,9 +30,9 @@ def test_two_writers_cannot_revise_the_same_copy_from_one_version(acme):
     approved_strategy(acme)
     produce(acme, "content.plan")
     key = produce(acme, "copy.write")
-    slow = engine.start("copy.write", "acme", {"artifact_id": key}, PRODUCER)
+    slow = engine.start("copy.write", "acme", {"artifact_id": key}, CONTENT_AGENT)
     assert produce(acme, "copy.write", artifact_id=key) == key
-    result = engine.submit("acme", slow["run_id"], FIXTURES["copy.write/write"], PRODUCER)
+    result = engine.submit("acme", slow["run_id"], FIXTURES["copy.write/write"], CONTENT_AGENT)
     assert result["status"] != "succeeded"
     assert [v["version"] for v in versions.list_versions(acme, key)] == [1, 2]
 
@@ -90,7 +90,7 @@ def test_tracking_uses_original_brief_hash_if_approval_races_save(acme, monkeypa
 
     monkeypatch.setattr(versions, "save_draft", late)
     item = dict(level="campaign", tokens=dict(brand="acme", channel="meta", objective="conv", date="261215"))
-    result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    result = engine.start("tracking.build", "acme", {"items": [item]}, CONTENT_AGENT)
     assert drafts[0]["stale_reason"] == [f"upstream:{brief}#/goal"]
     card = cards.get(acme, result["reason"]["approval_ids"][0])
     assert card["status"] == "drifted" and card["deps_hash_map"] == basis
@@ -101,26 +101,26 @@ def test_brief_cannot_become_effective_after_selected_copy_changes(acme, api, mo
     approved_strategy(acme)
     produce(acme, "content.plan")
     copy_id = produce(acme, "copy.write")
-    run = engine.start("creative.brief", "acme", {}, PRODUCER)
-    engine.submit("acme", run["run_id"], FIXTURES["creative.brief/direction"], PRODUCER)
+    run = engine.start("creative.brief", "acme", {}, CONTENT_AGENT)
+    engine.submit("acme", run["run_id"], FIXTURES["creative.brief/direction"], CONTENT_AGENT)
     original = getattr(versions, boundary)
 
     def revise_before_lock(workspace, ctx, *args, **kwargs):
         if ctx.run_id == run["run_id"]:
-            edit = engine.start("copy.write", "acme", {"artifact_id": copy_id}, PRODUCER)
+            edit = engine.start("copy.write", "acme", {"artifact_id": copy_id}, CONTENT_AGENT)
             first, second = FIXTURES["copy.write/write"]["variants"]
             variant = dict(first, hook={"text": "새로운 첫걸음", "evidence_ids": []})
             changed = dict(variants=[variant, second], selected=0)
-            assert engine.submit("acme", edit["run_id"], changed, PRODUCER)["status"] == "succeeded"
+            assert engine.submit("acme", edit["run_id"], changed, CONTENT_AGENT)["status"] == "succeeded"
         return original(workspace, ctx, *args, **kwargs)
 
     monkeypatch.setattr(versions, boundary, revise_before_lock)
-    result = engine.submit("acme", run["run_id"], FIXTURES["creative.brief/templates"], PRODUCER)
+    result = engine.submit("acme", run["run_id"], FIXTURES["creative.brief/templates"], CONTENT_AGENT)
     assert versions.get(acme, copy_id)["version"] == 2
     assert versions.read_data(acme, copy_id)["variants"][0]["hook"]["text"] == "새로운 첫걸음"
     api.put("/contracts/brand_kit", {"content": {}}, project="acme")
     with pytest.raises(engine.RunError, match="creative_brief"):
-        engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
+        engine.start("asset.compose", "acme", {"source_id": upload(api)}, CONTENT_AGENT)
     assert result["status"] == "running" and copy_id in result["feedback"]["message"]
     briefs = [v for v in versions.list_versions(acme) if v["type"] == "creative_brief"]
     assert [v["status"] for v in briefs] == ([] if boundary == "save_draft" else ["draft"])
@@ -132,7 +132,7 @@ def test_brief_cannot_become_effective_after_selected_copy_changes(acme, api, mo
 def test_implicit_plan_must_still_be_unambiguous(acme, monkeypatch, boundary):
     approved_strategy(acme)
     produce(acme, "content.plan")
-    run = engine.start("copy.write", "acme", {}, PRODUCER)
+    run = engine.start("copy.write", "acme", {}, CONTENT_AGENT)
     original = getattr(versions, boundary)
 
     def add_plan_before_lock(*args, **kwargs):
@@ -141,7 +141,7 @@ def test_implicit_plan_must_still_be_unambiguous(acme, monkeypatch, boundary):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(versions, boundary, add_plan_before_lock)
-    reply = engine.submit("acme", run["run_id"], FIXTURES["copy.write/write"], PRODUCER)
+    reply = engine.submit("acme", run["run_id"], FIXTURES["copy.write/write"], CONTENT_AGENT)
     items = versions.list_versions(acme)
     assert len([v for v in items if v["type"] == "content_plan" and v["effective"]]) == 2
     assert reply["status"] != "succeeded"
@@ -155,7 +155,7 @@ def test_composition_rechecks_implicit_brief_in_write(acme, api, monkeypatch):
     produce(acme, "creative.brief")
     api.put("/contracts/brand_kit", {"content": {}}, project="acme")
     before_save_write(monkeypatch, lambda: produce(acme, "creative.brief"))
-    reply = engine.start("asset.compose", "acme", {"source_id": upload(api)}, PRODUCER)
+    reply = engine.start("asset.compose", "acme", {"source_id": upload(api)}, CONTENT_AGENT)
     items = versions.list_versions(acme)
     assert len([v for v in items if v["type"] == "creative_brief" and v["effective"]]) == 2
     assert reply["reason"]["kind"] == "check_failed"
@@ -169,10 +169,10 @@ def test_contract_change_while_writing_requires_fresh_inputs(acme, api, book):
         produce(acme, "content.plan")
     if book == "creative.brief":
         produce(acme, "copy.write")
-    run = engine.start(book, "acme", {}, PRODUCER)
+    run = engine.start(book, "acme", {}, CONTENT_AGENT)
     api.put("/contracts/brand_kit", {"content": {}}, project="acme")
     while run["status"] == "running" and not run.get("feedback"):
-        run = engine.submit("acme", run["run_id"], FIXTURES[book + "/" + run["step"]], PRODUCER)
+        run = engine.submit("acme", run["run_id"], FIXTURES[book + "/" + run["step"]], CONTENT_AGENT)
     assert not any(v["run_id"] == run["run_id"] for v in versions.list_versions(acme))
     assert "계약" in (run.get("feedback") or run["reason"])["message"]
     saved = versions.read_data(acme, produce(acme, book))
@@ -189,10 +189,10 @@ def test_contract_change_before_image_batch_requires_fresh_inputs(acme, api, mon
         api.put("/contracts/brand_kit", {"content": {}}, project="acme")
     args = {"source_id": upload(api)} if book == "asset.compose" else {"source_ids": [upload(api)]}
     before_save_write(monkeypatch, lambda: api.put("/contracts/naming_rules", {"content": {"separator": "-"}}, project="acme"))
-    result = engine.start(book, "acme", args, PRODUCER)
+    result = engine.start(book, "acme", args, CONTENT_AGENT)
     assert result["reason"]["kind"] == "check_failed" and "계약" in result["reason"]["message"]
     assert not any(v["type"] == "asset" for v in versions.list_versions(acme))
-    fresh = engine.start(book, "acme", args, PRODUCER)
+    fresh = engine.start(book, "acme", args, CONTENT_AGENT)
     for key in fresh["reason"]["artifact_ids"]:
         assert versions.read_data(acme, key, 1)["contract_versions"]["naming_rules"]["project"] == 1
 

@@ -912,7 +912,7 @@
       }
     ]
   },
-  "mix.plan/assume#planner-guesses": {
+  "mix.plan/assume#model-guesses": {
     "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
     "channels": [
       {

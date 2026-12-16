@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, compat, hermes_host, read_yaml
-from ..roster import Roster
+from ..roster import Roster, packaged_ids
 from ..state import layout
 from . import install_record
 from .provision import Profiles, same_hermes_home
@@ -56,6 +56,10 @@ def run_checks(profiles: Profiles, roster: Roster, version: hermes_host.HermesVe
         Check("플러그인 활성화", _enabled(_config(root / "config.yaml")), f"{root / 'config.yaml'} 의 plugins.enabled")
     )
     checks.append(_install_record_check(root))
+
+    absent = packaged_ids() - {agent.id for agent in roster.agents}
+    if absent:
+        checks.append(Check("기본 에이전트", False, f"roster.yaml에 기본 에이전트가 없다: {', '.join(sorted(absent))}"))
 
     for agent in roster.agents:
         home = profiles.profile_dir(agent.profile)

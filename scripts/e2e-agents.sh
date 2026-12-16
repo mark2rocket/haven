@@ -20,7 +20,7 @@ before="$HAVEN_HOME/e2e-agents-config-before.yaml"
 project="e2ea$(date +%s)"
 fake_pid=""
 added=(haven-analyst haven-scout)
-builtin=(haven-cmo haven-researcher haven-planner haven-producer)
+builtin=(haven-cmo haven-researcher haven-performance haven-content)
 # 이 검증이 바꾸는 로스터·권한 설정은 끝나면 검증 전 상태로 되돌린다(같은 HOME 을 쓰는 다음 검증이 프로필 6개를 만들지 않게).
 save_config "$HAVEN_HOME/config/roster.yaml" "$HAVEN_HOME/config/access.json"
 
@@ -167,7 +167,7 @@ rm -f "${HAVEN_HOME:?}/e2e-agents-turn.txt"
 api GET /agents | python3 -c '
 import json, sys
 agents = json.load(sys.stdin)["body"]["agents"]
-assert [agent["id"] for agent in agents] == ["cmo", "researcher", "planner", "producer", "analyst", "scout"], agents
+assert [agent["id"] for agent in agents] == ["cmo", "researcher", "performance", "content", "analyst", "scout"], agents
 print("에이전트 6개:", ", ".join(agent["profile"] for agent in agents))'
 
 say "4. hermes haven uninstall: 더한 프로필까지 지우고 설정을 되돌린다"

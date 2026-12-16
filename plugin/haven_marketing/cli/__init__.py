@@ -72,7 +72,7 @@ def _fail(code: int, reason: Exception) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
-    from .. import compat, hermes_host, playbooks
+    from .. import compat, hermes_host
     from ..contracts.store import ContractError
     from ..roster import load_roster
     from ..state.log import LogCorrupt
@@ -139,11 +139,9 @@ def _run(args: argparse.Namespace) -> int:
         from ..runner import engine
 
         run_args = json.loads(args.args_file.read_text(encoding="utf-8")) if args.args_file else json.loads(args.run_args)
-        playbook = playbooks.find(args.playbook)
-        assignee = load_roster().by_id(playbook.agent).profile if playbook else None
         # 사람이 아니라 예약·스크립트가 부르는 진입점이다. 승인은 여기서 되지 않는다: 게이트에서 멈추고 카드가 뜬다.
         reply = engine.start(args.playbook, args.project, run_args, engine.Caller(actor="system"), origin=args.origin,
-                             board=hermes_host.KanbanBoard(), assignee=assignee)
+                             board=hermes_host.KanbanBoard())
         print(json.dumps(reply, ensure_ascii=False))
         return 0
 

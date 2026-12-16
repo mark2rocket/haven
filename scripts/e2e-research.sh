@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 리서치(PRD §4.4·§7.1, 부록 C.1·C.5·K) 검증: 실제 Hermes에서 리서처가 research.run 을 끝까지 돌리고, 권한과 정체 판정이 통하는지 본다.
+# 리서치(PRD §4.4·§7.1, 부록 C.1·C.5·K) 검증: 실제 Hermes에서 담당자가 research.run 을 끝까지 돌리고, 권한과 정체 판정이 통하는지 본다.
 #
 #   HOME=/private/tmp/hv-xxxx scripts/e2e-research.sh
 #
@@ -8,7 +8,7 @@
 # 붙지 않는다. 필요한 것: uv(가짜 CDP 의 websockets). 확인하는 것:
 #   1. 권한(AC 11): 권한 없는 에이전트(CMO)의 haven_research_open 은 거부되고 로그에 남는다. 차단 도메인도 그렇다.
 #      회수는 바로 통하고, 다시 주면 새 세션부터 읽힌다(전부터 있던 세션은 도구를 부른 적이 없어도 이어 부르면 not_yet 이다).
-#   2. research.run(AC 4·5): CMO가 시작 → 리서처 작업자가 질문을 정하고, 출처를 읽고, 페이지를 하나 더 열고, 사실을 낸다
+#   2. research.run(AC 4·5): CMO가 시작 → 리서치 작업자가 질문을 정하고, 출처를 읽고, 페이지를 하나 더 열고, 사실을 낸다
 #      → 인용구가 스냅샷에 없는 사실과 거기 기댄 추론은 미확인으로 내려간다 → 게이트 없이 끝나 "완료·안 읽음"에 나타난다.
 #   3. 정체(AC 12): 모델이 응답하지 않으면 한 번 다시 시키고(Hermes 카드 reclaim), 그래도 그대로면 인박스에 stalled 카드가 생긴다.
 #      사용자가 재시도하면 새 작업자가 이어서 끝낸다.
@@ -29,7 +29,7 @@ state_log="$HAVEN_HOME/workspaces/$project/state_log.jsonl"
 fake_pid=""
 cdp_pid=""
 # 이 검증이 바꾸는 연동·권한 설정은 끝나면 검증 전 상태로 되돌린다.
-save_config "$connectors_file" "$access_file"
+save_config "$settings_file" "$connectors_file" "$access_file"
 
 # 정체 임계치(부록 C.1의 stall_seconds)를 적거나(초) 지운다(인자 없음). 다른 설정은 그대로 둔다.
 stall_seconds() {
@@ -101,6 +101,7 @@ for profile in haven-cmo haven-researcher; do
 done
 "$E2E_SCRIPTS/hermes-start.sh" | head -1
 hermes haven doctor
+set_team_mode
 api POST /projects "{\"slug\": \"$project\", \"name\": \"e2e 리서치\"}" | pick id
 api POST /connectors/ego_browser/connect "{\"endpoint\": \"ws://127.0.0.1:$(cat "$cdp_port_file")/devtools/browser/fake\"}" | python3 -c '
 import json, sys
@@ -164,20 +165,30 @@ ask haven-researcher "HAVEN_CALL haven_research_open {\"project\": \"$project\",
 [ "$(log_count evidence.saved)" = 2 ] || fail "다시 준 뒤의 새 세션이 페이지를 읽지 못했다"
 echo "access.changed $(log_count access.changed)줄 · 회수 직후 거부 · 다시 준 뒤: 전부터 있던 세션 둘(읽은 적 있음, 도구를 부른 적 없음)은 not_yet, 새 세션은 읽음"
 
-say "2. research.run: CMO가 시작한다 → 리서처 작업자가 끝까지 돈다 (게이트 없음)"
+owner=researcher
+if [ "${HAVEN_E2E_TEAM_MODE:-team}" = solo ]; then
+    owner=cmo
+    refusal="$(api POST /runs "{\"project\":\"$project\",\"playbook\":\"research.run\",\"args\":{\"request\":\"권한 검사\"}}" || true)"
+    echo "$refusal" | pick error | grep -q "1인 모드에서는 CMO에게 웹 읽기 권한" || fail "권한 없이 리서치 시작"
+    api PUT /access '{"agent":"cmo","connector_id":"ego_browser","level":"read"}' | pick level
+    api PUT /access '{"agent":"researcher","connector_id":"ego_browser","level":"none"}' | pick level
+fi
+
+say "2. research.run: CMO가 시작한다 → 리서치 작업자가 끝까지 돈다 (게이트 없음)"
 ask haven-cmo "HAVEN_START research.run $project {\"request\": \"Acme 의 시장 위치와 구매층을 조사해 줘\"}" | head -1
 research_run="$(api GET "/projects/$project/runs" | pick runs.0.id)"
 [ "$research_run" != "$brief_run" ] || fail "리서치 실행이 만들어지지 않았다"
 research_card="$(run_card "$research_run")"
 echo "실행 $research_run · 카드 $research_card"
 wait_for 180 "리서치 실행 succeeded" run_is "$research_run" succeeded
+check_run_owner "$research_run" researcher
 wait_for 30 "카드 done" card_is "$research_card" done
 hermes kanban show "$research_card" --json | python3 -c '
 import json, sys
 body = json.load(sys.stdin)
 kinds = [event["kind"] for event in body["events"]]
-assert body["task"]["assignee"] == "haven-researcher" and "protocol_violation" not in kinds and "gave_up" not in kinds, kinds
-print("카드 담당:", body["task"]["assignee"], "· 프로토콜 위반 없음")'
+assert body["task"]["assignee"] == "haven-" + sys.argv[1] and "protocol_violation" not in kinds and "gave_up" not in kinds, kinds
+print("카드 담당:", body["task"]["assignee"], "· 프로토콜 위반 없음")' "$owner"
 api GET "/runs/$research_run" | python3 -c '
 import json, sys
 run = json.load(sys.stdin)["body"]
@@ -215,8 +226,8 @@ print("증거: 보고·구매자 조사 L2(대조 통과), 가격표 L1(읽기�
 api GET "/projects/$project/board" | python3 -c '
 import json, sys
 (card,) = [card for card in json.load(sys.stdin)["body"]["cards"] if card["run_id"] == sys.argv[1]]
-assert (card["status"], card["tag"], card["agent"], [made["type"] for made in card["artifacts"]]) == ("succeeded", None, "researcher", ["research"]), card
-print("칸반 뷰: 완료 · 산출물 research v1")' "$research_run"
+assert (card["status"], card["tag"], card["agent"], [made["type"] for made in card["artifacts"]]) == ("succeeded", None, sys.argv[2], ["research"]), card
+print("칸반 뷰: 완료 · 산출물 research v1")' "$research_run" "$owner"
 api GET "/inbox?project=$project" | python3 -c '
 import json, sys
 inbox = json.load(sys.stdin)["body"]
@@ -249,9 +260,9 @@ for raw in open(sys.argv[1], encoding="utf-8"):
         worker_tools = tools
         if entry["decision"].get("tool", ("",))[0] == "haven_research_open":
             opened.append(entry["decision"]["tool"][1]["url"])
-assert worker_tools and "haven_research_open" in worker_tools, "리서처 작업자의 모델 요청이 기록되지 않았다"
+assert worker_tools and "haven_research_open" in worker_tools, "리서치 작업자의 모델 요청이 기록되지 않았다"
 assert opened == [f"{sys.argv[3]}/acme-buyers.html"], opened
-print("리서처 작업자가 직접 연 페이지:", opened[0], "· Hermes의 브라우저·웹·터미널·파일 도구는 보이지 않았다")
+print("리서치 작업자가 직접 연 페이지:", opened[0], "· Hermes의 브라우저·웹·터미널·파일 도구는 보이지 않았다")
 entries = [json.loads(raw) for raw in open(sys.argv[2], encoding="utf-8")]
 decisions = [(entry["url"], entry["decision"]) for entry in entries if entry["kind"] == "decision"]
 assert decisions and all(url.startswith(sys.argv[3] + "/") and decision == "continue" for url, decision in decisions), decisions

@@ -119,7 +119,7 @@ export function Lift(props: Props) {
         </tr>)}</tbody>
       </table>
     </div>
-    {text && <><h3>플래너 해석 초안</h3><p>{text.summary}</p>
+    {text && <><h3>증분 분석 해석 초안</h3><p>{text.summary}</p>
       {text.cautions.map((v, i) => <p key={i}>유의 사항 · {v}</p>)}</>}
     <Trust project={detail.project_id} />
     {kind !== 'design' && output.incrementality_factor != null && <Apply {...props} />}

@@ -1,4 +1,4 @@
-"""`strategy.build` (부록 C.5): 플래너가 승인된 브리프(와 있으면 리서치)로 전략을 쓰고, 코드가 검사를 통과한 것만 저장하고, 사람이 승인한다.
+"""`strategy.build` (부록 C.5): CMO가 승인된 브리프(와 있으면 리서치)로 전략을 쓰고, 코드가 검사를 통과한 것만 저장하고, 사람이 승인한다.
 
 섹션은 스키마(`contracts/artifact_schemas/strategy.schema.json`)가 고정한다. 타기팅·게재위치·입찰·CTA는 어휘 계약 값만 들어간다.
 예산과 성과 수치는 전략에 두지 않는다(미디어 플랜의 일). 서술에 든 수는 계산기가 검증하지 않는다(부록 L).
@@ -16,7 +16,7 @@ from . import catalog, upstream
 from .tracking_build import approved_brief
 
 SCHEMA_VERSION = 1
-# 코드가 채우는 키. 플래너는 나머지 섹션만 쓴다.
+# 코드가 채우는 키. CMO는 나머지 섹션만 쓴다.
 CODE_KEYS = ("schema_version", "playbook_version", "contract_versions", "brief_id", "research_id", "warnings")
 # 전략이 브리프에서 읽는 필드. 이 필드가 바뀌면 대기 카드가 drifted 가 된다(부록 C.3).
 BRIEF_FIELDS = ("/goal", "/period", "/market", "/constraints")
@@ -56,7 +56,7 @@ def _load(context: StepContext) -> dict:
 
 
 def _content_schema(context: StepContext) -> dict:
-    """전략 스키마에서 코드가 채우는 키를 뺀 것: 플래너가 채울 섹션."""
+    """전략 스키마에서 코드가 채우는 키를 뺀 것: CMO가 채울 섹션."""
     schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
     return {"type": "object", "additionalProperties": False,
             "required": [name for name in schema["required"] if name not in CODE_KEYS],

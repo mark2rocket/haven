@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 격리된 Hermes에서 프로듀서의 고정 단계와 부분 승인, 추적 표까지 검증한다.
+# 격리된 Hermes에서 콘텐츠 제작의 고정 단계와 부분 승인, 추적 표까지 검증한다.
 # HOME=/private/tmp/hv-xxxxxx bash scripts/e2e-content.sh
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
@@ -9,12 +9,14 @@ prior="$(readlink "$link" || true)"
 log="$HAVEN_HOME/$project.jsonl"
 port_file="$HAVEN_HOME/$project.port"
 fake_pid=""
+save_config "$HAVEN_HOME/config/settings.json"
 cleanup() {
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     if [ -n "$fake_pid" ]; then
         kill "$fake_pid" 2>/dev/null || true
         wait "$fake_pid" 2>/dev/null || true
     fi
+    restore_config
     rm -f "${port_file:?}" "${log:?}"
     if [ -n "$prior" ] && [ "$(readlink "$link")" = "$HAVEN_REPO_ROOT/plugin" ]; then
         ln -sfn "$prior" "$link"
@@ -31,7 +33,7 @@ hermes haven setup --dispatch-interval 5 >/dev/null
 python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" &
 fake_pid=$!
 wait_for 10 "가짜 모델 기동" test -s "$port_file"
-for profile in haven-cmo haven-planner haven-producer; do
+for profile in haven-cmo haven-performance haven-content; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$port_file")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null
@@ -40,6 +42,7 @@ done
 "$E2E_SCRIPTS/hermes-start.sh" | head -1
 require_gateway
 hermes haven doctor
+set_team_mode
 api POST /projects "{\"slug\":\"$project\",\"name\":\"격리 콘텐츠 검증\"}" | pick id
 api PUT "/contracts/brand_kit?project=$project" '{"content":{"safe_zone":{"top_pct":5}}}' | pick version
 
@@ -48,6 +51,11 @@ run_book() {
     require_gateway
     run="$(api POST /runs "{\"project\":\"$project\",\"playbook\":\"$name\",\"args\":$args}" | pick run_id)"
     wait_for 150 "$name $target" run_is "$run" "$target"
+    case "$name" in
+        brief.create|strategy.build) check_run_owner "$run" cmo ;;
+        tracking.build) check_run_owner "$run" performance ;;
+        *) check_run_owner "$run" content ;;
+    esac
     echo "$name $run $target"
 }
 approval() { api GET "/runs/$run" | pick "reason.approval_ids.$1"; }

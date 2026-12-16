@@ -2,8 +2,7 @@
 import pytest
 from conftest import approved_brief, before_save_write
 from test_assets import import_batch
-from test_content import PRODUCER
-from test_runner_engine import ITEMS
+from test_runner_engine import ITEMS, PERFORMANCE_AGENT
 
 from haven_marketing.approvals import cards
 from haven_marketing.runner import engine
@@ -33,7 +32,7 @@ def test_linked_asset_must_still_be_usable_at_save(acme, api, monkeypatch, chang
         before_table_save(monkeypatch, lambda: import_batch(api, count=1))
     item = dict(level="ad", tokens={"format": "img", "date": "261215"}, creative_code="cr0001",
                 landing_url="https://acme.example/fall", utm_source="meta", utm_medium="paid_social", utm_campaign="fall")
-    result = engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+    result = engine.start("tracking.build", "acme", {"items": [item]}, PERFORMANCE_AGENT)
     asset = versions.get(acme, "cr0001", 1)
     assert asset["archived"] if change == "archive" else asset["status"] == "in_review"
     assert result["reason"]["kind"] == "check_failed", result
@@ -43,7 +42,7 @@ def test_linked_asset_must_still_be_usable_at_save(acme, api, monkeypatch, chang
 def test_two_first_writers_do_not_create_duplicate_tables(acme, monkeypatch):
     approved_brief(acme)
     def track():
-        return engine.start("tracking.build", "acme", {"items": ITEMS}, PRODUCER, origin="routine")
+        return engine.start("tracking.build", "acme", {"items": ITEMS}, PERFORMANCE_AGENT, origin="routine")
 
     winner = {}
     before_table_save(monkeypatch, lambda: winner.update(track()))
@@ -59,7 +58,7 @@ def test_tracking_inbox_follows_creation_order_when_timestamps_tie(acme, api, mo
     approved_brief(acme)
     ids = iter(["apr_zzzz", "apr_aaaa"])
     monkeypatch.setattr(cards, "new_id", lambda _: next(ids))
-    reply = engine.start("tracking.build", "acme", {"items": ITEMS}, PRODUCER)
+    reply = engine.start("tracking.build", "acme", {"items": ITEMS}, PERFORMANCE_AGENT)
     assert reply["reason"]["approval_ids"] == ["apr_zzzz", "apr_aaaa"]
     items = api.get("/inbox", project="acme")["items"]
     assert [item["type"] for item in items] == ["naming_table", "utm_table"]
@@ -76,7 +75,7 @@ def test_tracking_keeps_the_contract_used_to_compose_each_table(acme, api, monke
                 landing_url="https://acme.example/fall", utm_source="meta", utm_medium="paid_social", utm_campaign="fall")
 
     def track():
-        return engine.start("tracking.build", "acme", {"items": [item]}, PRODUCER)
+        return engine.start("tracking.build", "acme", {"items": [item]}, PERFORMANCE_AGENT)
 
     if state != "new":
         first = track()

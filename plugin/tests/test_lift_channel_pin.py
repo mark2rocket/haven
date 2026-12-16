@@ -8,7 +8,7 @@ import pytest
 from conftest import brief_data
 from planning import waiting_plan
 from test_lift_playbooks import geo_csv
-from test_plan_integrity import CLEAN, PLANNER, READING, STRONGER, USER, analysed, imported, open_cards, plan_of
+from test_plan_integrity import CLEAN, PERFORMANCE_AGENT, READING, STRONGER, USER, analysed, imported, open_cards, plan_of
 
 from haven_marketing.runner import controls, engine
 from haven_marketing.state import versions
@@ -57,7 +57,7 @@ def test_an_analysis_redone_with_another_method_replaces_its_basis(acme, api):
     plan, _ = plan_of(waiting_plan(acme))
     opened = engine.start("lift.analyze", "acme", {"import_evidence_id": imported(geo_csv(), "lift_geo"), "channel": "meta",
                                                   "artifact_id": lift}, engine.USER)
-    assert engine.submit("acme", opened["run_id"], READING, PLANNER)["status"] == "succeeded"
+    assert engine.submit("acme", opened["run_id"], READING, PERFORMANCE_AGENT)["status"] == "succeeded"
     assert open_cards(acme, plan) == [(1, "drifted")]
     path = f"/artifacts/{plan}/revisions"
     kept = api.post(path, {"base_version": 1, "total_budget": 20000000})

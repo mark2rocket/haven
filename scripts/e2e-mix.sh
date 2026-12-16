@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 전략 → 미디어믹스 → 증분(PRD §6.4, flow 6, 부록 C.5·F·L) 검증: 실제 Hermes에서 플래너가 세 플레이북을 돌리고,
+# 전략 → 미디어믹스 → 증분(PRD §6.4, flow 6, 부록 C.5·F·L) 검증: 실제 Hermes에서 담당자가 플레이북을 돌리고,
 # 미디어 플랜의 수가 계산기 재실행과 같은지, 표 편집과 증분 반영이 모델 없이 새 버전을 만드는지 본다.
 #
 #   HOME=/private/tmp/hv-xxxx scripts/e2e-mix.sh
 #
 # 실키를 쓰지 않는다. 모델 자리에는 scripts/fake-llm.py 를 둔다(고정 결과는 evals/judge-fixtures.json). 확인하는 것:
-#   1. strategy.build: CMO가 시작 → 플래너 작업자가 초안을 낸다 → 승인 카드 → 승인.
+#   1. strategy.build: CMO가 시작 → CMO 작업자가 초안을 낸다 → 승인 카드 → 승인.
 #   2. 가져오기: 성과 CSV 를 올리면 증거(local_file)가 된다. 형식이 틀린 CSV 는 줄 번호와 사유로 거부된다.
-#   3. mix.plan(AC 6): 플래너가 비중과 추정값을 낸다 → 가져온 값은 imported, 모델의 값은 llm_guess 로 표시되고 카드에 경고가 실린다.
+#   3. mix.plan(AC 6): 담당자가 비중과 추정값을 낸다 → 가져온 값은 imported, 모델의 값은 llm_guess 로 표시되고 카드에 경고가 실린다.
 #      채팅의 CMO 가 인자로 넣은 가정치와 제목은 거부된다(수와 제목은 사용자만 넣는다).
 #      저장된 배분·예측은 REST 의 계산기(/calc/mix.allocate, /calc/mix.forecast)를 다시 돌린 값과 완전히 같다.
 #   4. 표 편집: 비중을 고치면 모델 호출 없이 새 버전과 새 카드가 생긴다.
@@ -21,9 +21,11 @@ port_file="$HAVEN_HOME/e2e-mix-llm.port"
 project="e2em$(date +%s)"
 fake_pid=""
 
+save_config "$HAVEN_HOME/config/settings.json"
 cleanup() {
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     [ -z "$fake_pid" ] || kill "$fake_pid" 2>/dev/null || true
+    restore_config
     rm -f "${port_file:?}"
 }
 trap cleanup EXIT
@@ -57,7 +59,7 @@ rm -f "${log:?}" "${port_file:?}"
 python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" &
 fake_pid=$!
 wait_for 10 "가짜 모델 기동" test -s "$port_file"
-for profile in haven-cmo haven-planner; do
+for profile in haven-cmo haven-performance; do
     hermes -p "$profile" config set model.provider custom >/dev/null
     hermes -p "$profile" config set model.base_url "http://127.0.0.1:$(cat "$port_file")/v1" >/dev/null
     hermes -p "$profile" config set model.default haven-fake >/dev/null
@@ -65,6 +67,7 @@ for profile in haven-cmo haven-planner; do
 done
 "$E2E_SCRIPTS/hermes-start.sh" | head -1
 hermes haven doctor
+set_team_mode
 api POST /projects "{\"slug\": \"$project\", \"name\": \"e2e 미디어믹스\"}" | pick id
 
 say "브리프를 승인해 둔다(전략의 선행 조건)"
@@ -73,17 +76,18 @@ brief_run="$(api GET "/projects/$project/runs" | pick runs.0.id)"
 wait_for 90 "브리프 실행 waiting_human" run_is "$brief_run" waiting_human
 api POST "/approvals/$(approvals)/approve" | pick run.status
 
-say "1. strategy.build: CMO가 시작한다 → 플래너 작업자가 초안을 낸다 → 승인"
+say "1. strategy.build: CMO가 시작한다 → CMO 작업자가 초안을 낸다 → 승인"
 ask haven-cmo "HAVEN_START strategy.build $project {}" | head -1
 strategy_run="$(api GET "/projects/$project/runs" | pick runs.0.id)"
 [ "$strategy_run" != "$brief_run" ] || fail "전략 실행이 만들어지지 않았다"
 wait_for 180 "전략 실행 waiting_human" run_is "$strategy_run" waiting_human
+check_run_owner "$strategy_run" cmo
 strategy_card="$(api GET "/runs/$strategy_run" | pick kanban_task_id)"
 hermes kanban show "$strategy_card" --json | python3 -c '
 import json, sys
 body = json.load(sys.stdin)
 kinds = [event["kind"] for event in body["events"]]
-assert body["task"]["assignee"] == "haven-planner" and "protocol_violation" not in kinds and "gave_up" not in kinds, kinds
+assert body["task"]["assignee"] == "haven-cmo" and "protocol_violation" not in kinds and "gave_up" not in kinds, kinds
 print("카드 담당:", body["task"]["assignee"], "· 프로토콜 위반 없음")'
 strategy="$(latest strategy)"
 api GET "/artifacts/$strategy/versions/1" | python3 -c '
@@ -108,9 +112,10 @@ assert (body["level"], body["rows"], body["rounded"]) == ("L1", 2, 1), body
 print(body["evidence_id"])')"
 echo "성과 CSV 증거 $performance (L1, 긴 소수 1칸은 반올림해 읽고 원본은 그대로 둔다)"
 
-say "3. mix.plan: 플래너가 비중과 추정값을 낸다 → 수는 계산기가 낸다 → 승인 카드에 경고 (AC 6)"
+say "3. mix.plan: 담당자가 비중과 추정값을 낸다 → 수는 계산기가 낸다 → 승인 카드에 경고 (AC 6)"
 plan_run="$(start_run mix.plan '{}')"
 wait_for 180 "미디어 플랜 실행 waiting_human" run_is "$plan_run" waiting_human
+check_run_owner "$plan_run" performance
 plan="$(latest media_plan)"
 plan_card="$(approvals)"
 verify_plan() {
@@ -192,6 +197,7 @@ wait_for 30 "앞 카드를 기다리던 실행 정리" run_is "$plan_run" cancel
 say "5. lift.design → 증분 CSV 가져오기 → lift.analyze (게이트 없음)"
 design_run="$(start_run lift.design '{"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}')"
 wait_for 180 "설계 실행 succeeded" run_is "$design_run" succeeded
+check_run_owner "$design_run" performance
 api GET "/artifacts/$(latest incrementality)/versions/1" | python3 -c '
 import json, sys
 body = json.load(sys.stdin)["body"]
@@ -201,6 +207,7 @@ print("설계: 집단당 표본 %d · 기간 %d일" % (design["sample_per_group"
 lift_file="$(import_csv lift_two_group $'group,users,conversions,revenue,spend\ntest,10000,1200,12000000,600000\ncontrol,10000,1000,10000000,\n' | pick evidence_id)"
 analyze_run="$(start_run lift.analyze "{\"import_evidence_id\": \"$lift_file\", \"channel\": \"meta\", \"media_plan_id\": \"$plan\"}")"
 wait_for 180 "증분 분석 실행 succeeded" run_is "$analyze_run" succeeded
+check_run_owner "$analyze_run" performance
 lift="$(latest incrementality)"
 api GET "/artifacts/$lift/versions/1" | python3 -c '
 import json, sys

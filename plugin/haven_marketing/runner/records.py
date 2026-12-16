@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 
-from .. import playbooks
+from .. import agents, playbooks
 from ..state import artifacts, layout, projects
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
@@ -69,6 +69,7 @@ def run_in(db: sqlite3.Connection, project: str, run_id: str) -> dict:
     row = db.execute("SELECT * FROM run WHERE project_id=? AND id=?", (project, run_id)).fetchone()
     if row is None:
         raise RunError(f"없는 실행: {run_id}")
+    agents.find(row["agent"])
     return as_run(row)
 
 
@@ -86,7 +87,7 @@ def get(project: str, run_id: str) -> dict:
     order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
     types = {step.key: step.type for step in playbook.steps} if playbook else {}
     run["steps"] = [
-        recorded.get(key) or {"step_key": key, "type": types[key], "status": "pending", "agent": None, "input_hash": None,
+        recorded.get(key) or {"step_key": key, "type": types[key], "status": "pending", "agent": run["agent"], "input_hash": None,
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
@@ -182,7 +183,7 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
                 **comment, "kind": "changes_requested", "message": f"수정 요청: {rejected['comment']}", "step": gate.key})
         else:
             reset_steps_from(tx, run, playbook, judge.key)
-            mark_step(tx, run, judge, "running", attempt=1, agent=playbook.agent, error={**comment, "message": "수정 요청"})
+            mark_step(tx, run, judge, "running", attempt=1, error={**comment, "message": "수정 요청"})
             move_run(tx, run, "changes_requested", step=judge.key)
         return True
     path = write_output(tx.project, run["id"], gate.key, None, {"approval_ids": ids})
@@ -194,10 +195,10 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
 
 
 def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,
-          input_hash: str | None = None, output_path: str | None = None, agent: str | None = None) -> None:
+          input_hash: str | None = None, output_path: str | None = None) -> None:
     tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
             hashes={"input_hash": input_hash} if input_hash else None,
-            detail={"type": step.type, "status": status, "agent": agent, "attempt": attempt, "output_path": output_path,
+            detail={"type": step.type, "status": status, "agent": run["agent"], "attempt": attempt, "output_path": output_path,
                     "error": error})
 
 

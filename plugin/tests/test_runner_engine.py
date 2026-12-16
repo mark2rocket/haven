@@ -18,7 +18,7 @@ from haven_marketing.state.workspace import Ctx, StateError
 
 USER = Ctx(actor="user")
 CMO = Caller(actor="agent", agent="haven-cmo")
-PRODUCER = Caller(actor="agent", agent="haven-producer")
+PERFORMANCE_AGENT = Caller(actor="agent", agent="haven-performance")
 SYSTEM = Caller(actor="system")
 DRAFT = {key: value for key, value in brief_data().items() if key not in ("schema_version", "playbook_version")}
 ITEMS = [
@@ -30,7 +30,7 @@ ITEMS = [
 ]
 
 
-def worker(board, task_id, agent="haven-producer") -> Caller:
+def worker(board, task_id, agent="haven-performance") -> Caller:
     board.claim(task_id)
     return Caller(actor="agent", agent=agent, worker_task=task_id)
 
@@ -144,7 +144,7 @@ def test_a_judge_result_that_fails_checks_is_returned_twice_then_goes_to_a_perso
 
 
 def _fake(monkeypatch, *steps: Step, requires=()) -> None:
-    playbook = Playbook(id="test.flow", version="1", title="시험", agent="producer", produces=(), requires=tuple(requires),
+    playbook = Playbook(id="test.flow", version="1", title="시험", agent="performance", produces=(), requires=tuple(requires),
                         args_schema={"type": "object"}, steps=tuple(steps))
     monkeypatch.setattr(playbooks, "find", lambda playbook_id: playbook if playbook_id == "test.flow" else None)
 
@@ -156,13 +156,13 @@ def test_a_failed_code_step_goes_back_to_the_judge_that_made_its_input_and_spend
         return {"ok": True}
 
     _fake(monkeypatch, Step("write", "judge", schema=lambda context: {"type": "object", "required": ["n"]}), Step("verify", "code", run=verify))
-    opened = engine.start("test.flow", "acme", {}, PRODUCER)
+    opened = engine.start("test.flow", "acme", {}, PERFORMANCE_AGENT)
 
-    back = engine.submit("acme", opened["run_id"], {"n": 1}, PRODUCER)
+    back = engine.submit("acme", opened["run_id"], {"n": 1}, PERFORMANCE_AGENT)
     assert (back["status"], back["step"], back["attempt"], back["feedback"]["step"]) == ("running", "write", 2, "verify")
     assert back["feedback"]["violations"][0]["field"] == "/n"
-    engine.submit("acme", opened["run_id"], {"n": 2}, PRODUCER)
-    exhausted = engine.submit("acme", opened["run_id"], {"n": 2}, PRODUCER)  # 세 번째도 실패: 예산(2회 재시도)이 다했다
+    engine.submit("acme", opened["run_id"], {"n": 2}, PERFORMANCE_AGENT)
+    exhausted = engine.submit("acme", opened["run_id"], {"n": 2}, PERFORMANCE_AGENT)  # 세 번째도 실패: 예산(2회 재시도)이 다했다
     assert (exhausted["status"], exhausted["reason"]["kind"], exhausted["step"]) == ("waiting_human", "budget_exhausted", "verify")
 
     controls.retry_step("acme", opened["run_id"])  # verify 를 다시 돌려도 입력이 같으니 또 실패하고, judge 로 되돌아가지는 못한다
@@ -330,10 +330,10 @@ def test_retrying_a_run_whose_card_drifted_builds_new_versions_on_the_new_basis(
 def test_a_user_run_rides_a_kanban_card_and_the_worker_drives_it(acme, board):
     approved_brief(acme)
 
-    queued = engine.start("tracking.build", "acme", {"items": ITEMS}, CMO, board=board, assignee="haven-producer")
+    queued = engine.start("tracking.build", "acme", {"items": ITEMS}, CMO, board=board)
 
     task_id = queued["kanban_task_id"]
-    assert queued["status"] == "queued" and board.cards[task_id]["assignee"] == "haven-producer"
+    assert queued["status"] == "queued" and board.cards[task_id]["assignee"] == "haven-performance"
     assert board.cards[task_id]["key"] == queued["run_id"] and "haven_next" in board.cards[task_id]["body"]
 
     waiting = engine.next_step("acme", queued["run_id"], worker(board, task_id), board)

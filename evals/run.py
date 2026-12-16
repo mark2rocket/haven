@@ -137,14 +137,14 @@ def _content_once(case, spec, provider, project):
     fixtures = json.loads((EVALS / "judge-fixtures.json").read_text(encoding="utf-8"))
     brief = fixtures["brief.create/draft#" + case["id"]]
     _approved_brief(project, brief["attempts"][-1] if "attempts" in brief else brief)
-    _approved(project, "strategy.build", "haven-planner", {}, fixtures["strategy.build/draft"])
+    _approved(project, "strategy.build", "haven-cmo", {}, fixtures["strategy.build/draft"])
     changes.put("brand_kit", {}, Ctx(actor="user"), project=project)
     source = images.upload(project, base64.b64encode(png(Image.new("RGB", (40, 40), "teal"))).decode())
-    producer = engine.Caller(actor="agent", agent="haven-producer")
+    content = engine.Caller(actor="agent", agent="haven-content")
     workspace, rewrites, keys, problems = Workspace(project), 0, {}, []
     for book in (spec["playbook"], "copy.write", "creative.brief", "asset.compose"):
         args = {"source_id": source["source_id"]} if book == "asset.compose" else {"request": case["request"]}
-        reply = engine.start(book, project, args, producer)
+        reply = engine.start(book, project, args, content)
         while reply["status"] == "running" and reply.get("type") == "judge":
             instruction = {k: reply[k] for k in ("title", "instruction", "input", "schema", "feedback", "how")}
             answer = provider.judge(instruction, book + "/" + reply["step"])
@@ -155,10 +155,10 @@ def _content_once(case, spec, provider, project):
                     answer["variants"][0].pop("body", None)
                 elif reply["step"] in ("outline", "direction"):
                     answer.pop("stages" if book == "content.plan" else "forbidden", None)
-            reply = engine.submit(project, reply["run_id"], answer, producer)
+            reply = engine.submit(project, reply["run_id"], answer, content)
             if reply["status"] == "rejected":
                 rewrites += 1
-                reply = engine.next_step(project, reply["run_id"], producer)
+                reply = engine.next_step(project, reply["run_id"], content)
         expected = "in_review" if book == "asset.compose" else "checked"
         items = [v for v in versions.list_versions(workspace) if v["run_id"] == reply["run_id"]]
         if not items or any(v["status"] != expected for v in items):
@@ -180,10 +180,10 @@ def _planned_once(case: dict, spec: dict, provider: Provider, project: str) -> d
 
     _approved_brief(project, spec["brief"])
     if "strategy" in spec:
-        _approved(project, "strategy.build", "haven-planner", {}, spec["strategy"])
+        _approved(project, "strategy.build", "haven-cmo", {}, spec["strategy"])
     agent = engine.Caller(actor="agent", agent=spec["agent"])
     key = f"{spec['playbook']}/{spec['judge_step']}#{case['id']}"
-    # 사례의 인자(비중, 가정치)는 사용자가 화면에서 넣는 값이다: 시작은 사용자가 하고, 결과는 플래너가 낸다.
+    # 사례의 인자(비중, 가정치)는 사용자가 화면에서 넣는 값이다: 시작은 사용자가 하고, 결과는 담당자가 낸다.
     reply = engine.next_step(project, engine.start(spec["playbook"], project, case["args"], engine.USER)["run_id"], agent)
     rewrites = 0
     while reply["status"] == "running" and reply.get("type") == "judge":

@@ -99,3 +99,20 @@ restore_config() {
         if [ -e "$file.e2e-keep" ]; then mv "$file.e2e-keep" "$file"; else rm -f "${file:?}"; fi
     done
 }
+
+# HAVEN_E2E_TEAM_MODE=solo 로 같은 시나리오를 1인 모드에서 검사한다.
+set_team_mode() {
+    local mode="${HAVEN_E2E_TEAM_MODE:-team}"
+    [ "$(api PUT /settings "{\"team_mode\":\"$mode\"}" | pick team_mode)" = "$mode" ] || fail "운용 방식 설정 실패"
+    echo "운용 방식 $mode"
+}
+
+check_run_owner() {
+    local expected="$2"
+    if [ "${HAVEN_E2E_TEAM_MODE:-team}" = solo ]; then expected=cmo; fi
+    api GET "/runs/$1" | python3 -c '
+import json, sys
+run = json.load(sys.stdin)["body"]
+assert run["agent"] == sys.argv[1] and all(step["agent"] == sys.argv[1] for step in run["steps"]), run["agent"]
+print(run["playbook_id"], "담당", run["agent"])' "$expected"
+}

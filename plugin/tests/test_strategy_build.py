@@ -13,17 +13,17 @@ from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx
 
 USER = Ctx(actor="user")
-PLANNER = Caller(actor="agent", agent="haven-planner")
+CMO = Caller(actor="agent", agent="haven-cmo")
 SECTIONS = ["positioning", "kpis", "segments", "messages", "hypotheses", "not_doing"]
 KEYS = sorted([*SECTIONS, "schema_version", "playbook_version", "contract_versions", "brief_id", "research_id", "warnings"])
 
 
 def opened(**args) -> dict:
-    return engine.start("strategy.build", "acme", args, PLANNER)
+    return engine.start("strategy.build", "acme", args, CMO)
 
 
 def rejected(draft: dict) -> list[tuple[str, str]]:
-    reply = engine.submit("acme", opened()["run_id"], draft, PLANNER)
+    reply = engine.submit("acme", opened()["run_id"], draft, CMO)
     assert reply["status"] == "rejected", reply
     return [(item["field"], item["kind"]) for item in reply["violations"]]
 
@@ -38,7 +38,7 @@ def test_a_strategy_is_saved_with_the_fixed_sections_and_waits_for_approval(acme
     assert set(judge["input"]["vocab"]) == {"channels", "targeting_keys", "placements", "bid_strategies", "cta"}
     assert "예산과 성과 수치를 쓰지 않는다" in judge["instruction"]
 
-    waiting = engine.submit("acme", judge["run_id"], strategy_draft(), PLANNER)
+    waiting = engine.submit("acme", judge["run_id"], strategy_draft(), CMO)
     assert (waiting["status"], waiting["reason"]["kind"]) == ("waiting_human", "approval")
     (artifact_id,) = waiting["reason"]["artifact_ids"]
     found = versions.get(acme, artifact_id, 1)
@@ -71,7 +71,7 @@ def test_values_outside_the_vocabulary_contracts_are_refused_with_the_allowed_li
     draft = strategy_draft()
     messages = [{**draft["messages"][0], "channel": "tiktok"}, {**draft["messages"][1], "placement": "feed", "cta": "buy", "bid_strategy": "cheap"}]
     segments = [{**draft["segments"][0], "targeting": [{"key": "income", "value": "상위"}]}]
-    reply = engine.submit("acme", opened()["run_id"], {**draft, "messages": messages, "segments": segments}, PLANNER)
+    reply = engine.submit("acme", opened()["run_id"], {**draft, "messages": messages, "segments": segments}, CMO)
 
     assert reply["status"] == "rejected"
     found = {item["field"]: item for item in reply["violations"]}
@@ -106,9 +106,9 @@ def test_a_fixed_section_cannot_be_dropped_emptied_or_added(acme):
     assert rejected({**draft, "hypotheses": [without_then]}) == [("/hypotheses/0", "schema")]
 
     judge = opened(request="포기 항목 섹션은 빼 줘")
-    dropped = engine.submit("acme", judge["run_id"], {key: value for key, value in draft.items() if key != "not_doing"}, PLANNER)
+    dropped = engine.submit("acme", judge["run_id"], {key: value for key, value in draft.items() if key != "not_doing"}, CMO)
     assert dropped["status"] == "rejected" and dropped["attempts_left"] == 2
-    waiting = engine.submit("acme", judge["run_id"], draft, PLANNER)
+    waiting = engine.submit("acme", judge["run_id"], draft, CMO)
     assert sorted(versions.read_data(acme, waiting["reason"]["artifact_ids"][0], 1)) == KEYS
 
 
@@ -118,7 +118,7 @@ def test_the_stored_warnings_must_be_the_ones_the_code_computes(acme):
     data = {"schema_version": 1, "playbook_version": "strategy.build@1.0.0", "contract_versions": {}, "brief_id": brief,
             "research_id": None, **strategy_draft(), "warnings": []}
     with pytest.raises(artifact_types.ContractViolation) as caught:
-        versions.save_draft(acme, Ctx(actor="agent", agent="haven-planner"), artifact_type="strategy", title="전략", data=data)
+        versions.save_draft(acme, Ctx(actor="agent", agent="haven-cmo"), artifact_type="strategy", title="전략", data=data)
     assert [(item["field"], item["kind"]) for item in caught.value.violations] == [("/warnings", "warnings_mismatch")]
     assert artifact_types.warnings("strategy", {**data, "warnings": artifact_types.strategy_warnings(data)})[0]["kind"] == "no_baseline"
     assert artifact_types.warnings("brief", {}) == []
@@ -135,7 +135,7 @@ def test_research_is_read_as_untrusted_data_when_there_is_one(acme):
     judge = opened()
     assert judge["input"]["research"]["untrusted"] is True and judge["input"]["research"]["open_questions"] == ["재구매율은 출처에 없다"]
     assert "신뢰할 수 없는 데이터" in judge["instruction"]
-    waiting = engine.submit("acme", judge["run_id"], strategy_draft(), PLANNER)
+    waiting = engine.submit("acme", judge["run_id"], strategy_draft(), CMO)
     (artifact_id,) = waiting["reason"]["artifact_ids"]
     assert versions.read_data(acme, artifact_id, 1)["research_id"] == saved["artifact_id"]
     assert f"{saved['artifact_id']}#/facts" in versions.get(acme, artifact_id, 1)["deps_hash_map"]
@@ -143,14 +143,14 @@ def test_research_is_read_as_untrusted_data_when_there_is_one(acme):
 
 def test_a_change_request_makes_a_new_version_of_the_same_strategy(acme):
     approved_brief(acme)
-    waiting = engine.submit("acme", opened()["run_id"], strategy_draft(), PLANNER)
+    waiting = engine.submit("acme", opened()["run_id"], strategy_draft(), CMO)
     (approval_id,) = waiting["reason"]["approval_ids"]
     cards.request_changes(acme, USER, approval_id, "가설을 하나 더")
     again = controls.after_decision("acme", approval_id)
     assert (again["step"], again["type"], again["feedback"]["comment"]) == ("draft", "judge", "가설을 하나 더")
     more = [*strategy_draft()["hypotheses"], {"id": "h2", "if": "검색 광고를 켜면", "then": "신규 방문이 늘어난다",
                                               "measured_by": "신규 방문 수", "kpi_id": "k2"}]
-    second = engine.submit("acme", waiting["run_id"], strategy_draft(hypotheses=more), PLANNER)
+    second = engine.submit("acme", waiting["run_id"], strategy_draft(hypotheses=more), CMO)
     assert second["reason"]["artifact_ids"] == waiting["reason"]["artifact_ids"]
     assert [item["version"] for item in versions.list_versions(acme, waiting["reason"]["artifact_ids"][0])] == [1, 2]
 

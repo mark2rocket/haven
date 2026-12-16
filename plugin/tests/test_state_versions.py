@@ -10,7 +10,7 @@ from haven_marketing.contracts import artifact_types, changes, store
 from haven_marketing.state import hashing, index, layout, projects, versions
 from haven_marketing.state.workspace import Ctx, StateError, Workspace
 
-AGENT = Ctx(actor="agent", agent="haven-producer", run_id="run_1")
+AGENT = Ctx(actor="agent", agent="haven-content", run_id="run_1")
 USER = Ctx(actor="user")
 
 

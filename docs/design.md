@@ -50,7 +50,7 @@
 | 소재 | [Airbridge GO 소재 라이브러리](https://go.airbridge.io/help/prepare/creatives-library) | 비율을 유지한 격자, 썸네일에 사용 가능 채널, 이름에 코드가 들어가고 내려받을 때 유지 |
 | | [Framebird 미디어 검토](https://framebird.io/help/galleries-media/manage-and-review-media) | "시안 고르기"(나란히)와 "버전 차이 보기"(슬라이더·겹치기)를 구분. 비교 중에도 파일명과 상태 표시 |
 | 미디어 플랜 | [Bionic 미디어 플래닝](https://www.bionic-ads.com/2021/08/solved-media-planning-for-programmatic-advertising) | 한 행에 기간별 금액, 아래 합계. 예상치 뒤의 가정률을 드러냄 |
-| | [EGGKNITE Media Mix Planner](https://www.eggknite.com/calculators/media-mix) | 배분과 가정을 고치면 결과가 즉시 갱신. 전환 수를 통합 CPA 옆에 |
+| | [EGGKNITE 미디어믹스 계산기](https://www.eggknite.com/calculators/media-mix) | 배분과 가정을 고치면 결과가 즉시 갱신. 전환 수를 통합 CPA 옆에 |
 
 Meta의 사람·파트너 할당 도움말은 수집 시 열리지 않아 쓰지 못했다. 같은 패턴은 TikTok Business Center와 Google Ads 문서에서 가져왔다.
 

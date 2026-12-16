@@ -1,8 +1,8 @@
 """`mix.plan` (부록 C.5): 승인된 전략 아래에 미디어 플랜(배분표와 예측)을 만든다.
 
-플래너는 비중과, 근거가 없는 가정치의 추정값, 그리고 서술만 낸다. 수는 전부 계산기(`mix.allocate`, `mix.forecast`)가 낸다.
+담당자는 비중과, 근거가 없는 가정치의 추정값, 그리고 서술만 낸다. 수는 전부 계산기(`mix.allocate`, `mix.forecast`)가 낸다.
 가정치의 출처는 코드가 붙인다: 인자로 온 값은 `user_input`(또는 `benchmark`), 가져온 성과에서 구한 값은 `imported`,
-증분 분석에서 온 증분 계수는 `measured`, 플래너가 낸 값은 `llm_guess` 다. 플래너는 출처를 정할 수 없다.
+증분 분석에서 온 증분 계수는 `measured`, 담당자가 낸 값은 `llm_guess` 다. 담당자는 출처를 정할 수 없다.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from ..state.workspace import Workspace
 from . import catalog, upstream
 
 SCHEMA_VERSION = 1
-GUESSED = recalc.ASSUMPTION_KEYS  # 근거가 없으면 플래너가 추정하는 것. 객단가(aov)만 비워 둘 수 있다
+GUESSED = recalc.ASSUMPTION_KEYS  # 근거가 없으면 담당자가 추정하는 것. 객단가(aov)만 비워 둘 수 있다
 _KINDS = {"cpm": "money", "ctr": "rate", "cvr": "rate", "aov": "money", "incrementality": "rate"}
 _RESULT_FIELDS = {"/rationale/summary": "/summary"}
 
@@ -136,7 +136,7 @@ def _load(context: StepContext) -> dict:
         raise StepFailed(f"channel_vocab 계약에 없는 채널이다: {', '.join(unknown)}")
     shares = [given.get(channel, {}).get("share") for channel in channels]
     if any(share is not None for share in shares) and any(share is None for share in shares):
-        raise StepFailed("비중은 모든 채널에 주거나 전부 생략한다(생략하면 플래너가 제안한다)")
+        raise StepFailed("비중은 모든 채널에 주거나 전부 생략한다(생략하면 담당자가 제안한다)")
 
     known: dict[str, dict] = {channel: {} for channel in channels}
     held = {}
@@ -221,7 +221,7 @@ def _schema(context: StepContext) -> dict:
 
 
 def _plan(context: StepContext, result: dict) -> tuple[dict, list[dict]]:
-    """플래너의 결과와 확인한 입력으로 만든 미디어 플랜의 입력 필드와 서술. 둘째 값은 결과에서 빠진 것들(위반)."""
+    """담당자의 결과와 확인한 입력으로 만든 미디어 플랜의 입력 필드와 서술. 둘째 값은 결과에서 빠진 것들(위반)."""
     loaded = context.outputs["load"]
     answers = {item["channel"]: (index, item) for index, item in enumerate(result["channels"])}
     problems, channels = [], []
@@ -258,7 +258,7 @@ def _plan(context: StepContext, result: dict) -> tuple[dict, list[dict]]:
 def _data(context: StepContext, result: dict) -> dict:
     inputs, problems = _plan(context, result)
     if problems:
-        raise StepFailed("플래너의 결과에 빠진 것이 있다", problems)
+        raise StepFailed("담당자의 결과에 빠진 것이 있다", problems)
     try:
         computed = recalc.compute_plan(inputs, context.contracts)
     except CalcError as error:
@@ -278,7 +278,7 @@ def _check(context: StepContext, result: dict) -> list[dict]:
     except StepFailed as failed:
         return failed.violations
     except artifact_types.ContractViolation as error:
-        # 플랜의 자리(/rationale/…)를 플래너가 낸 결과의 자리로 바꿔 알려 준다.
+        # 플랜의 자리(/rationale/…)를 담당자가 낸 결과의 자리로 바꿔 알려 준다.
         return [{**item, "field": _RESULT_FIELDS.get(item["field"], item["field"].replace("/rationale/channels/", "/channels/"))}
                 for item in error.violations]
     return []

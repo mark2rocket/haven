@@ -78,10 +78,12 @@ def held(agent: Agent) -> bool:
     return agent.disabled or agent.profile in provision.guard_pending(install_record.load_state())
 
 
-def require_enabled(agent_id: str) -> None:
+def require_enabled(agent_id: str) -> Agent:
     """등록되지 않았거나 꺼진 에이전트에게는 일을 맡기지 않는다."""
-    if held(find(agent_id)):
+    agent = find(agent_id)
+    if held(agent):
         raise StateError(f"담당 에이전트({agent_id})가 꺼져 있다. 에이전트 화면에서 켠 뒤 다시 시작한다")
+    return agent
 
 
 def add(profiles: provision.Profiles, *, agent_id: object, name: object, description: object = None,

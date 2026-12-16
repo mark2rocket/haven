@@ -10,7 +10,7 @@ from haven_marketing.approvals import cards, drift
 from haven_marketing.state import hashing, index, layout, versions
 from haven_marketing.state.workspace import Ctx, StateError, Workspace
 
-AGENT = Ctx(actor="agent", agent="haven-planner", run_id="run_1")
+AGENT = Ctx(actor="agent", agent="haven-cmo", run_id="run_1")
 USER = Ctx(actor="user")
 
 
@@ -42,7 +42,7 @@ def open_cards_of(acme, artifact_id: str) -> list[dict]:
 
 def test_a_card_puts_a_checked_gate_version_in_review_and_records_its_basis(acme, loose_types):
     brief = approved_brief(acme)
-    strategy, version, card = strategy_on(acme, brief, ctx=Ctx(actor="agent", agent="haven-planner", origin="routine"))
+    strategy, version, card = strategy_on(acme, brief, ctx=Ctx(actor="agent", agent="haven-cmo", origin="routine"))
     assert (card["status"], card["origin"], card["batch_id"], card["resolved_at"]) == ("pending", "routine", None, None)
     assert card["deps_hash_map"] == versions.get(acme, strategy, version)["deps_hash_map"] == {
         f"{brief}#/budget/amount": hashing.json_hash(30000000), f"{brief}#/market": hashing.json_hash("KR"),
@@ -203,7 +203,7 @@ def make_assets(acme, count: int) -> list[tuple[str, int]]:
 
 def test_a_batch_is_one_card_row_per_asset_and_can_be_approved_in_part(acme, loose_types):
     items = make_assets(acme, 4)
-    batch = cards.create_batch(acme, Ctx(actor="agent", agent="haven-producer", origin="routine"), items)
+    batch = cards.create_batch(acme, Ctx(actor="agent", agent="haven-content", origin="routine"), items)
     ids = [card["id"] for card in batch["cards"]]
     assert len(set(ids)) == 4 and {card["batch_id"] for card in batch["cards"]} == {batch["batch_id"]}
     assert {card["origin"] for card in batch["cards"]} == {"routine"}

@@ -8,16 +8,16 @@ agents:
   - id: cmo
     profile: haven-cmo
     name: CMO
-    description: Haven CMO. 의도를 나누고 브리프를 쓰며 플레이북을 골라 담당 에이전트에게 맡긴다.
+    description: Haven CMO. 브리프와 전략을 쓰고 플레이북을 고른다. 1인 모드에서는 모든 실행을 맡는다.
   - id: researcher
     profile: haven-researcher
     name: 리서처
     description: Haven 리서처. 시장·경쟁사·오디언스를 조사하고 사실과 추론을 나눠 적는다.
-  - id: planner
-    profile: haven-planner
-    name: 플래너
-    description: Haven 플래너. 포지셔닝, 메시지, 가설, 미디어믹스, 증분 설계·분석을 맡는다.
-  - id: producer
-    profile: haven-producer
-    name: 프로듀서
-    description: Haven 프로듀서. 콘텐츠 기획, 카피, 소재 브리프, 소재, 네이밍·UTM 표를 만든다.
+  - id: performance
+    profile: haven-performance
+    name: 퍼포먼스
+    description: Haven 퍼포먼스. 미디어믹스, 증분 설계·분석과 네이밍·UTM 표를 맡는다.
+  - id: content
+    profile: haven-content
+    name: 콘텐츠
+    description: Haven 콘텐츠. 콘텐츠 기획, 카피, 소재 브리프와 이미지 소재를 만든다.

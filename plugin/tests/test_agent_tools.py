@@ -35,14 +35,14 @@ def test_each_tool_is_only_visible_to_its_role(tools, hermes):
     assert [tools.visible(name) for name in ALL] == [False, False, False, False]
     hermes.profile = "haven-cmo"
     assert [tools.visible(name) for name in ALL] == [True, False, False, True]
-    hermes.profile, hermes.worker_task = "haven-producer", "t_1"
+    hermes.profile, hermes.worker_task = "haven-performance", "t_1"
     assert [tools.visible(name) for name in ALL] == [False, True, True, True]
     hermes.profile = "haven-cmo"  # 카드를 맡은 CMO 작업자: 맡은 실행만 한다. 새 일을 맡기지 않는다
     assert [tools.visible(name) for name in ALL] == [False, True, True, True]
 
 
 def test_calls_from_the_wrong_role_are_refused_even_if_the_tool_is_reached(tools, hermes, acme):
-    hermes.profile = "haven-producer"
+    hermes.profile = "haven-performance"
     assert tools("haven_start", {"playbook": "brief.create", "project": "acme", "args": {"request": "x"}}) == {
         "error": "haven_start 는 채팅의 CMO만 쓸 수 있다."}
     assert "칸반 작업자 세션에서만" in tools("haven_next")["error"]
@@ -51,32 +51,32 @@ def test_calls_from_the_wrong_role_are_refused_even_if_the_tool_is_reached(tools
     hermes.worker_task = None
     hermes.profile = "default"
     assert tools("haven_read", {"project": "acme"}) == {"error": "Haven 에이전트만 쓸 수 있다."}
-    hermes.profile, hermes.worker_task = "haven-producer", "t_9999"
+    hermes.profile, hermes.worker_task = "haven-performance", "t_9999"
     assert tools("haven_submit", {"result": {}}) == {"error": "이 카드에 연결된 Haven 실행이 없다. 방금 만든 카드면 잠시 뒤 haven_next 를 다시 부른다."}
     assert engine.list_runs("acme") == []
 
 
 def test_the_cmo_hands_a_playbook_to_its_agent_and_that_agent_carries_it_to_the_gate(tools, hermes, acme):
-    """CMO → 프로듀서: `haven_start` 하나로 맡기고, 프로듀서의 작업자가 게이트까지 몬다. 승인 뒤에는 카드가 닫힌다."""
+    """CMO → 퍼포먼스: `haven_start` 하나로 맡기고, 퍼포먼스의 작업자가 게이트까지 몬다. 승인 뒤에는 카드가 닫힌다."""
     brief = approved_brief(acme)
     hermes.profile = "haven-cmo"
 
     started = tools("haven_start", {"playbook": "tracking.build", "project": "acme", "args": {"items": ITEMS}}, session="chat-1")
 
     task_id = started["kanban_task_id"]
-    assert (started["status"], started["assignee"]) == ("queued", "haven-producer")
-    assert tools.board.cards[task_id]["assignee"] == "haven-producer" and "next" in started
+    assert (started["status"], started["assignee"]) == ("queued", "haven-performance")
+    assert tools.board.cards[task_id]["assignee"] == "haven-performance" and "next" in started
     assert ("chat-1", "haven-cmo", None, None, started["run_id"]) in links("acme")
 
     hermes.profile, hermes.worker_task = "haven-cmo", task_id  # 다른 에이전트가 그 카드를 잡아도 실행을 몰 수 없다
     assert tools("haven_next") == {"error": "이 실행의 담당 에이전트가 아니다."}
 
-    tools.as_worker("haven-producer", task_id)
+    tools.as_worker("haven-performance", task_id)
     waiting = tools("haven_next", session="worker-1")
     assert (waiting["status"], waiting["step"]) == ("waiting_human", "approve") and "next" in waiting
     assert tools.board.cards[task_id]["status"] == "blocked"
     lines = [line for line in read_log() if line["run_id"] == started["run_id"] and line["action"] == "artifact.version_created"]
-    assert {(line["actor"], line["agent"]) for line in lines} == {("agent", "haven-producer")}  # 누가 만들었는지 남는다
+    assert {(line["actor"], line["agent"]) for line in lines} == {("agent", "haven-performance")}  # 누가 만들었는지 남는다
     assert threads.project_of("worker-1") == "acme"
 
     for approval_id in waiting["reason"]["approval_ids"]:
@@ -111,13 +111,13 @@ def test_a_start_that_the_runner_refuses_tells_the_agent_why(tools, hermes, acme
 
 def test_haven_read_gives_the_effective_version_and_links_the_chat_to_what_it_read(tools, hermes, acme):
     brief = approved_brief(acme)
-    hermes.profile = "haven-planner"
+    hermes.profile = "haven-performance"
 
     found = tools("haven_read", {"project": "acme", "artifact_id": brief}, session="chat-7")
 
     assert (found["version"], found["status"], found["effective"]) == (1, "approved", True)
     assert found["data"]["goal"]["statement"] == brief_data()["goal"]["statement"]
-    assert ("chat-7", "haven-planner", brief, 1, None) in links("acme")
+    assert ("chat-7", "haven-performance", brief, 1, None) in links("acme")
     assert "없는 산출물" in tools("haven_read", {"project": "acme", "artifact_id": "art_nope"})["error"]
     assert "없는 증거" in tools("haven_read", {"project": "acme", "evidence_id": "ev_nope"})["error"]
     before = len(read_log())
@@ -129,7 +129,7 @@ def test_haven_read_gives_the_effective_version_and_links_the_chat_to_what_it_re
                                   {"project": "acme", "evidence_id": "Bad Id"}, {"project": 7}])
 def test_a_malformed_argument_comes_back_as_an_error_not_an_exception(tools, hermes, acme, args):
     """사소 8: 프로젝트가 없거나 ID 형식이 틀린 호출도 예외가 Hermes로 나가지 않고 `{ "error" }` 로 돌아온다."""
-    hermes.profile = "haven-planner"
+    hermes.profile = "haven-performance"
     assert tools("haven_read", args)["error"]
 
 

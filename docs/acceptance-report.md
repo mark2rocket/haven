@@ -269,3 +269,4 @@ Hermes 설치기가 `~/.zshrc`·`~/.zprofile`에 PATH 줄을 더하며 계정에
 4. **한 줄기 돌려 보기**: "새 프로젝트" → "브리프 시작"(목표·기간·예산·제약 한 줄) → 승인 → "추적 표 만들기" → "전략 만들기" → "미디어 플랜 만들기" → "콘텐츠 기획".
    "리서치 시작"은 먼저 에이전트·연동 탭에서 브라우저를 연결하고 리서처에게 권한을 줘야 한다. 실제 모델의 답은 §6의 표대로 본다.
 5. **제거**: `HAVEN_ALLOW_REAL_HOME=1 bash /Applications/Haven.app/Contents/Resources/haven/scripts/haven-uninstall.sh` 뒤에 앱과 `~/.haven`을 지운다. 넣은 키는 `~/.haven`을 지워야 없어진다.
+이 보고서 뒤에 에이전트 구성이 바뀌었다(현행 [PRD §4](haven-mvp-prd.md#4-에이전트-로스터와-답변-형식)).

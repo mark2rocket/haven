@@ -1,11 +1,11 @@
-"""전략·미디어 플랜 테스트가 함께 쓰는 도우미: 플래너의 고정 결과와, 승인된 전략·승인 대기 미디어 플랜을 만드는 길."""
+"""전략·미디어 플랜 테스트가 함께 쓰는 도우미: 담당자의 고정 결과와, 승인된 전략·승인 대기 미디어 플랜을 만드는 길."""
 from __future__ import annotations
 
 from conftest import approved_brief
 
 
 def strategy_draft(**changes) -> dict:
-    """플래너가 내는 전략 초안(계약을 통과한다). KPI 하나는 기준선이 없다."""
+    """CMO가 내는 전략 초안(계약을 통과한다). KPI 하나는 기준선이 없다."""
     draft = {
         "positioning": {"target": "25~34세 러너", "category": "데일리 러닝화", "benefit": "가벼운 착화감",
                         "reason_to_believe": "2025년 구매자 조사의 재구매 의향"},
@@ -31,10 +31,10 @@ def approved_strategy(workspace, brief_id: str | None = None, **changes) -> str:
     from haven_marketing.runner import controls, engine
     from haven_marketing.state.workspace import Ctx
 
-    planner = engine.Caller(actor="agent", agent="haven-planner")
+    cmo = engine.Caller(actor="agent", agent="haven-cmo")
     brief_id = brief_id or approved_brief(workspace)
-    opened = engine.start("strategy.build", workspace.project, {"brief_id": brief_id}, planner)
-    waiting = engine.submit(workspace.project, opened["run_id"], strategy_draft(**changes), planner)
+    opened = engine.start("strategy.build", workspace.project, {"brief_id": brief_id}, cmo)
+    waiting = engine.submit(workspace.project, opened["run_id"], strategy_draft(**changes), cmo)
     (approval_id,) = waiting["reason"]["approval_ids"]
     cards.approve(workspace, Ctx(actor="user"), approval_id)
     controls.after_decision(workspace.project, approval_id)
@@ -42,7 +42,7 @@ def approved_strategy(workspace, brief_id: str | None = None, **changes) -> str:
 
 
 def plan_answer(**changes) -> dict:
-    """플래너가 `mix.plan` 의 assume 단계에 내는 결과: 비중, 추정값, 까닭(숫자 글자 없음)."""
+    """담당자가 `mix.plan` 의 assume 단계에 내는 결과: 비중, 추정값, 까닭(숫자 글자 없음)."""
     answer = {
         "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
         "channels": [
@@ -58,9 +58,9 @@ def waiting_plan(workspace, answer: dict | None = None, **args) -> dict:
     """`mix.plan` 을 사용자가 시작해 승인 대기까지 돌린다. 승인된 전략이 없으면 먼저 만든다. 돌려주는 것은 실행의 응답이다."""
     from haven_marketing.runner import engine
 
-    planner = engine.Caller(actor="agent", agent="haven-planner")
+    performance = engine.Caller(actor="agent", agent="haven-performance")
     if "strategy_id" not in args:
         args["strategy_id"] = approved_strategy(workspace)
-    # 인자의 수(비중, 가정치)는 사용자만 넣는다: 시작은 사용자가 하고, 결과는 플래너가 낸다.
+    # 인자의 수(비중, 가정치)는 사용자만 넣는다: 시작은 사용자가 하고, 결과는 담당자가 낸다.
     opened = engine.start("mix.plan", workspace.project, args, engine.USER)
-    return engine.submit(workspace.project, opened["run_id"], answer or plan_answer(), planner)
+    return engine.submit(workspace.project, opened["run_id"], answer or plan_answer(), performance)

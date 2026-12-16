@@ -23,8 +23,8 @@ from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx, Workspace
 
 USER = Ctx(actor="user")
-AGENT = Ctx(actor="agent", agent="haven-planner")
-PLANNER = Caller(actor="agent", agent="haven-planner")
+AGENT = Ctx(actor="agent", agent="haven-performance")
+PERFORMANCE_AGENT = Caller(actor="agent", agent="haven-performance")
 KEYS = sorted(["schema_version", "playbook_version", "contract_versions", "strategy_id", "brief_id", "currency", "total_budget",
                "period", "channels", "allocation", "forecast", "calculators", "rationale"])
 
@@ -78,7 +78,7 @@ def imported_performance() -> str:
 
 def test_every_number_of_the_plan_comes_from_the_calculators_and_matches_the_hand_computed_table(acme):
     strategy = approved_strategy(acme)
-    opened = engine.start("mix.plan", "acme", {"strategy_id": strategy}, PLANNER)
+    opened = engine.start("mix.plan", "acme", {"strategy_id": strategy}, PERFORMANCE_AGENT)
 
     assert (opened["step"], opened["type"]) == ("assume", "judge")
     assert opened["input"]["plan"] == {"currency": "KRW", "total_budget": 30000000, "period": {"start": "2026-12-15", "end": "2027-01-15"}}
@@ -86,9 +86,9 @@ def test_every_number_of_the_plan_comes_from_the_calculators_and_matches_the_han
         ("meta", {}, ["cpm", "ctr", "cvr", "aov", "incrementality"]), ("google", {}, ["cpm", "ctr", "cvr", "aov", "incrementality"])]
     assert "수는 네가 계산하지 않는다" in opened["instruction"] and "숫자 글자를 쓰지 않는다" in opened["instruction"]
     properties = opened["schema"]["properties"]["channels"]["items"]["properties"]
-    assert "source" not in properties and "budget" not in properties  # 플래너는 출처도 예산도 낼 수 없다
+    assert "source" not in properties and "budget" not in properties  # 담당자는 출처도 예산도 낼 수 없다
 
-    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], plan_answer(), PERFORMANCE_AGENT)
     assert (waiting["status"], waiting["reason"]["kind"]) == ("waiting_human", "approval")
     run = engine.get("acme", waiting["run_id"])
     assert [(step["step_key"], step["type"], step["status"]) for step in run["steps"]] == [
@@ -114,7 +114,7 @@ def test_every_number_of_the_plan_comes_from_the_calculators_and_matches_the_han
     assert "| 합계 | 3,250,000 | 58,125 | 1,762.5 | 17,021.28 | 76,125,000 | 2.5375 | 581.25 | 51,612.9 | 0.8688 |" in view
 
 
-def test_values_the_planner_gives_are_marked_as_guesses_and_the_card_carries_the_warnings(acme, api):
+def test_values_the_agent_gives_are_marked_as_guesses_and_the_card_carries_the_warnings(acme, api):
     """AC6: `llm_guess` 가정치가 있으면 경고가 뜬다. 출처는 코드가 붙인다."""
     waiting = waiting_plan(acme)
     artifact_id, data = plan_of(waiting)
@@ -143,7 +143,7 @@ def test_values_the_planner_gives_are_marked_as_guesses_and_the_card_carries_the
 def test_values_from_the_user_and_from_an_imported_file_carry_their_source_and_are_not_guessed(acme):
     """가져온 성과(meta 이틀): 지출 2,000,000, 노출 400,000, 클릭 8,000, 전환 160, 매출 8,000,000
     → CPM = 2,000,000 ÷ 400,000 × 1000 = 5,000 / CTR = 0.02 / CVR = 160 ÷ 8,000 = 0.02 / 객단가 = 8,000,000 ÷ 160 = 50,000.
-    google 은 노출이 0 이라 관측값이 없다(나눌 수 없다): 플래너가 추정한다."""
+    google 은 노출이 0 이라 관측값이 없다(나눌 수 없다): 담당자가 추정한다."""
     evidence_id = imported_performance()
     strategy = approved_strategy(acme)
     opened = engine.start("mix.plan", "acme", {"strategy_id": strategy, "assumptions": [
@@ -159,11 +159,11 @@ def test_values_from_the_user_and_from_an_imported_file_carry_their_source_and_a
     assert channels["google"]["estimate"] == ["ctr", "cvr", "aov", "incrementality"]
     assert evidence.get("acme", evidence_id)["level"] == "L1"
 
-    # 플래너가 근거 있는 값을 덮어쓰려 해도(meta 의 cpm 1) 코드의 값이 들어간다.
+    # 담당자가 근거 있는 값을 덮어쓰려 해도(meta 의 cpm 1) 코드의 값이 들어간다.
     answer = plan_answer()
     answer["channels"][0] = {**answer["channels"][0], "cpm": 1, "ctr": None, "cvr": None, "aov": None, "incrementality": None}
     answer["channels"][1] = {**answer["channels"][1], "cpm": None, "aov": None}
-    waiting = engine.submit("acme", opened["run_id"], answer, PLANNER)
+    waiting = engine.submit("acme", opened["run_id"], answer, PERFORMANCE_AGENT)
     _, data = plan_of(waiting)
 
     meta, google = data["channels"]
@@ -180,7 +180,7 @@ def test_values_from_the_user_and_from_an_imported_file_carry_their_source_and_a
     assert read_log()[-1]["action"] in ("run.updated", "approval.created", "task.linked", "step.updated")
 
 
-def test_the_planner_result_is_refused_when_the_plan_would_not_pass_the_save_check(acme):
+def test_the_agent_result_is_refused_when_the_plan_would_not_pass_the_save_check(acme):
     strategy = approved_strategy(acme)
     answer = plan_answer()
     meta, google = answer["channels"]

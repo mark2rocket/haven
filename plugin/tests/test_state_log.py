@@ -28,14 +28,14 @@ def workspace() -> Workspace:
 
 
 def test_a_line_carries_the_appendix_fields(workspace):
-    ctx = Ctx(actor="agent", agent="haven-producer", origin="routine", run_id="run_1")
+    ctx = Ctx(actor="agent", agent="haven-content", origin="routine", run_id="run_1")
     link_thread(workspace, "session-1", ctx)
     line = read_log("acme")[-1]
     assert set(line) == {
         "seq", "txn", "txn_len", "ts", "actor", "agent", "origin", "action", "target", "run_id", "hashes", "result", "detail",
     }
     assert (line["seq"], line["txn"], line["txn_len"]) == (2, 2, 1)
-    assert (line["actor"], line["agent"], line["origin"], line["run_id"]) == ("agent", "haven-producer", "routine", "run_1")
+    assert (line["actor"], line["agent"], line["origin"], line["run_id"]) == ("agent", "haven-content", "routine", "run_1")
     assert (line["action"], line["result"]) == ("thread.linked", "ok")
 
 

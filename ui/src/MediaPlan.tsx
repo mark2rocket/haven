@@ -138,7 +138,7 @@ export function MediaPlan({ detail, latest, open }: Props) {
         <tfoot><tr><th scope="row">합계</th>{output('합계', forecast?.total)}</tr></tfoot>
       </table>
     </div>
-    <h3>플래너의 최초 제안 근거</h3>
+    <h3>최초 제안 근거</h3>
     <p>{plan.rationale.summary}</p>
     {plan.rationale.channels.map(c => <p key={c.channel}>{channelName(c.channel)} · {c.reason}</p>)}
   </section>

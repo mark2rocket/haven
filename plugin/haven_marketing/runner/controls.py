@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import jsonschema
 
-from .. import playbooks
-from ..roster import load_roster
+from .. import agents, playbooks
 from ..state.workspace import Workspace, new_id
 from .engine import card_body, drive, settle_card
 from .playbook import Playbook, refuse_user_only
@@ -68,7 +67,7 @@ def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, rec
     playbook = playbooks.find(run["playbook_id"])
     # 칸반의 담당은 프로필 이름이다(에이전트 ID 가 아니다): 그 프로필의 작업자가 카드를 집는다.
     new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
-                                 assignee=load_roster().by_id(playbook.agent).profile,
+                                 assignee=agents.find(run["agent"]).profile,
                                  idempotency_key=f"{run_id}-{new_id('card')}")
     with Workspace(project).write(caller.ctx(run)) as tx:
         link_task(tx, new_task, run_id, run["current_step"])
@@ -143,7 +142,7 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
         row = steps_in(tx.db, project, run_id).get(first)
         reset_steps_from(tx, current, playbook, first)
         if step.type == "judge":  # 새 예산으로 다시 연다. 지난 위반 내용은 그대로 전한다
-            mark_step(tx, current, step, "running", attempt=1, agent=playbook.agent, error=(row or {}).get("error"))
+            mark_step(tx, current, step, "running", attempt=1, error=(row or {}).get("error"))
         move_run(tx, current, "retried", step=first)
     return _kick(project, run_id, caller, board, reclaim=stalled)
 
