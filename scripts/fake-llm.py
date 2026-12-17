@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import socketserver
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -270,6 +271,14 @@ class Handler(BaseHTTPRequestHandler):
             return
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        """표준 HTTPServer 는 묶을 때 호스트 이름을 역방향 조회한다(socket.getfqdn). 조회가 느린 기기(CI 러너)에서는
+        그 사이에 띄우는 쪽의 기다림이 끝난다. 이름이 필요 없으므로 조회 없이 묶는다."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port-file", required=True)
@@ -282,7 +291,7 @@ def main() -> None:
     FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag)
     Handler.log_path = options.log
     Handler.key = options.key
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     with open(options.port_file, "w", encoding="utf-8") as port_file:
         port_file.write(str(server.server_address[1]))
     server.serve_forever()
