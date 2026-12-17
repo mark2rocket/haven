@@ -253,3 +253,17 @@ test('구독 선택은 키 없이 연결하고 서비스가 다시 띄운 게이
   assert.equal(calls.restarts, 0)
   assert.equal(calls.saved.length, 0)
 })
+
+test('인증 서버가 돌려준 입력은 준비 오류·거부·로그·검증 결과에 보내지 않는다', async t => {
+  const leak = 'FAKE-TEST login@example.invalid long-token'
+  const error = Object.assign(new Error(leak + '\n✗ ' + leak), { code: leak })
+  assert.ok(!explain(error).includes(leak) && !refusal(error).includes(leak))
+  const ui = fakeUi({ choose: ['managed'] })
+  const lines = []
+  ui.progress = line => lines.push(line)
+  ui.failed = (message, detail) => { lines.push(message, detail.message, detail.code); throw detail }
+  const { options } = host(t, { ui })
+  await assert.rejects(prepare({ ...options, connectWith: async () => { throw error } }))
+  assert.equal(lines.length, 4)
+  assert.ok(!JSON.stringify(lines).includes(leak))
+})

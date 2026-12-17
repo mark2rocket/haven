@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 고정판 설치에만 네트워크가 필요하다. 인증 서버는 Hermes가 지원하는 MiniMax 주소로 바꾼다.
+# 고정판 설치에만 네트워크가 필요하다. 인증 서버는 Hermes가 지원하는 MiniMax·Nous 주소로 바꾼다.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 sandbox="$(scripts/new-home.sh)"

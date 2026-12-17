@@ -12,8 +12,9 @@ set -euo pipefail
 case "${1:-}" in
     status) exec "$HERMES_BIN" haven model --status ;;
     begin) exec "$HERMES_BIN" haven model --begin "${HAVEN_MODEL_PROVIDER:?}" ;;
-    subscribe) exec "$HERMES_BIN" haven model --provider "${HAVEN_MODEL_PROVIDER:?}" --model "${HAVEN_MODEL_NAME:?}" ;;
+    cancel) exec "$HERMES_BIN" haven model --cancel-login "${HAVEN_MODEL_PROVIDER:?}" ;;
+    subscribe) exec "$HERMES_BIN" haven model --provider "${HAVEN_MODEL_PROVIDER:?}" ;;
     disconnect) exec "$HERMES_BIN" haven model --disconnect ;;
-    "") exec "$HERMES_BIN" haven model --base-url "${HAVEN_MODEL_BASE_URL:?}" --model "${HAVEN_MODEL_NAME:?}" ${HAVEN_MODEL_NO_CHECK:+--no-check} ;;
+    "") exec "$HERMES_BIN" haven model ${HAVEN_MODEL_NO_CHECK:+--no-check} ;;
     *) exit 2 ;;
 esac

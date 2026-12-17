@@ -8,6 +8,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const { createInterface } = require('node:readline')
 const { spawn } = require('node:child_process')
 
 const { AttachError, identify } = require('./gateway-attach')
@@ -60,41 +61,36 @@ function pluginStale(bundledPlugin, paths) {
   return bundled !== null && bundled !== mark(paths.plugin)
 }
 
-// 스크립트를 끝까지 돌린다. 출력은 줄 단위로 onLine 에 넘기고, 끝나면 마지막 줄들을 돌려준다.
+// 인증 오류에는 공급자가 되돌린 입력값도 들어간다. 설치 단계만 로그에 전달한다.
+const STAGE = /^haven: 설치 단계 (prerequisites|repository|venv|python-deps|config|products|setup|gateway|complete)$/
+
 function runScript(script, args, { env, onLine }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [script, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-    const tail = []
-    const feed = (chunk) => {
-      for (const line of chunk.toString('utf8').split('\n')) {
-        if (!line.trim()) continue
-        tail.push(line)
-        if (tail.length > 20) tail.shift()
-        if (onLine) onLine(line)
-      }
-    }
-    child.stdout.on('data', feed)
-    child.stderr.on('data', feed)
-    child.on('error', (error) => reject(new RuntimeError('script_failed', `${path.basename(script)}: ${error.message}`)))
-    child.on('close', (code) => {
-      if (code === 0) resolve(tail)
-      else reject(new RuntimeError('script_failed', `${path.basename(script)} 종료 코드 ${code}\n${tail.join('\n')}`))
+    const child = spawn('bash', [script, ...args], { env, stdio: ['ignore', 'pipe', 'ignore'] })
+    const failed = () => reject(new RuntimeError('script_failed', '준비 스크립트를 실행하지 못했습니다.'))
+    let last
+    createInterface({ input: child.stdout }).on('line', line => {
+      if (line.trim()) last = line
+      if (onLine && STAGE.test(line)) onLine(line)
+    })
+    child.on('error', failed)
+    child.on('close', code => {
+      if (code === 0) resolve(last ? [last] : [])
+      else failed()
     })
   })
 }
 
 async function waitForGateway(hermesHome, { identifyGateway, timeoutMs, sleep }) {
   const deadline = Date.now() + timeoutMs
-  let last
   while (Date.now() < deadline) {
     try {
       return await identifyGateway(hermesHome)
-    } catch (error) {
-      last = error
+    } catch {
       await sleep(POLL_MS)
     }
   }
-  throw new RuntimeError('gateway_timeout', `게이트웨이가 준비되지 않았다: ${last ? last.message : '응답 없음'}`)
+  throw new RuntimeError('gateway_timeout', '게이트웨이가 준비되지 않았습니다.')
 }
 
 // 반환: { mode: 'attached' | 'started' | 'installed' | 'updated', hermesHome, identity }

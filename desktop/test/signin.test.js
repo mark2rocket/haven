@@ -95,7 +95,7 @@ test('신뢰하지 않는 인증 주소를 열지 않고 취소한다', async ()
     await assert.rejects(service.signIn(id), /시작하지 못했습니다/)
     await assert.rejects(service.openVerification())
     assert.deepEqual(opened, [])
-    assert.equal(calls.at(-1)[0], 'DELETE')
+    assert.deepEqual(calls.slice(-2), [['DELETE', '/api/providers/oauth/sessions/session'], ['GET', '/api/providers/oauth']])
   }
 })
 
@@ -138,4 +138,76 @@ test('키 카드는 고정 주소만 쓰고 목록 실패 시 직접 입력한�
   await assert.rejects(service.saveModel({ preset: 'unknown' }))
   assert.deepEqual(await service.keyModels({ key: secret, baseUrl: 'https://user@localhost/' }), [])
   assert.equal(seen.length, 6)
+})
+
+for (const outcome of ['cancelled', 'expired', 'error', 'denied']) {
+  test('승인 저장 직후 ' + outcome + '이면 새 로그인만 지우고 실제 상태를 확인한다', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let connected = false
+    const { service, calls } = fixture({ request: (path, method) => {
+      if (path.endsWith('/start')) {
+        connected = true
+        return { status: 200, json: { session_id: 'race', user_code: 'FAKE-TEST', verification_url: url,
+          expires_in: outcome === 'expired' ? 1 : 30, poll_interval: 2 } }
+      }
+      if (method === 'DELETE') {
+        if (path.endsWith('/' + id)) connected = false
+        return { status: 200, json: { ok: true } }
+      }
+      if (path.includes('/poll/')) return { status: 200, json: { status: outcome, error_message: secret } }
+      return { status: 200, json: { providers: [{ id, flow: 'device_code', status: { logged_in: connected } }] } }
+    } })
+    const session = await service.signIn(id)
+    if (outcome === 'cancelled') await session.cancel()
+    else t.mock.timers.tick(2000)
+    assert.equal(await session.done, outcome)
+    assert.equal(connected, false)
+    assert.ok(calls.some(([verb, path]) => verb === 'DELETE' && path.endsWith('/sessions/race')))
+    assert.deepEqual(calls.at(-1), ['GET', '/api/providers/oauth'])
+    assert.ok(!calls.some(([action]) => action === 'disconnect'), '기존 키와 모델은 건드리지 않는다')
+  })
+}
+
+test('진행 중인 폴링이 늦게 승인되어도 취소 뒤 기존 로그인은 유지한다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let finishPoll
+  const { service, calls } = fixture({ request: (path, method) => {
+    if (path.endsWith('/start')) return { status: 200, json: { session_id: 'old', user_code: 'FAKE-TEST',
+      verification_url: url, expires_in: 30, poll_interval: 1 } }
+    if (path.includes('/poll/')) return new Promise(resolve => { finishPoll = resolve })
+    return { status: 200, json: method === 'DELETE' ? { ok: true } : { providers: catalog } }
+  } })
+  const session = await service.signIn(id)
+  t.mock.timers.tick(1000)
+  await session.cancel()
+  finishPoll({ status: 200, json: { status: 'approved', account_email: secret } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(await session.done, 'cancelled')
+  assert.equal((await service.status()).account, null)
+  assert.ok(!calls.some(([verb, path]) => verb === 'DELETE' && path.endsWith('/' + id)))
+})
+
+test('취소 정리 중에는 다시 시작할 수 없고 해제가 실패하면 남은 로그인을 알린다', async () => {
+  let connected = false, release
+  const barrier = new Promise(resolve => { release = resolve })
+  const { service } = fixture({
+    request: (path, method) => {
+      if (path.endsWith('/start')) {
+        connected = true
+        return { status: 200, json: { session_id: 'race', user_code: 'FAKE-TEST', verification_url: url,
+          expires_in: 30, poll_interval: 2 } }
+      }
+      if (method === 'DELETE') return { status: 200, json: { ok: path.includes('/sessions/') } }
+      return { status: 200, json: { providers: [{ id, flow: 'device_code', status: { logged_in: connected } }] } }
+    },
+    run: async (_, args) => {
+      if (args[0] === 'cancel') { await barrier; throw new Error(secret) }
+    },
+  })
+  const session = await service.signIn(id)
+  const closing = session.cancel()
+  await assert.rejects(service.signIn(id), /이미 연결 중/)
+  release()
+  assert.equal(await closing, 'approved')
+  assert.equal((await service.accounts())[0].connected, true)
 })

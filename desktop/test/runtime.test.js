@@ -215,3 +215,37 @@ test('준비가 도중에 끊긴 런타임은 띄우기 전에 준비 스크립�
     assert.deepEqual(host.scripts, [['haven-bootstrap.sh'], ['hermes-start.sh', '--no-wait']])
   }
 })
+
+test('준비 스크립트의 인증 오류 원문은 진행 로그와 예외에 남지 않는다', async t => {
+  const { runScript } = require('../src/runtime')
+  const home = tempHome(t)
+  const script = path.join(home, 'haven-bootstrap.sh')
+  const leak = 'ABCD-1234 login@example.org dummy-oauth-value'
+  fs.writeFileSync(script, 'echo "haven: 설치 단계 config"\necho "' + leak + '"\necho "' + leak + '" >&2\nexit 1\n')
+  const progress = []
+  await assert.rejects(runScript(script, [], { env: { HOME: home }, onLine: line => progress.push(line) }),
+    error => error.code === 'script_failed' && !error.message.includes(leak))
+  assert.deepEqual(progress, ['haven: 설치 단계 config'])
+})
+
+test('모델·주소·키 입력은 Hermes 프로세스 인자에 포함되지 않는다', () => {
+  const { spawnSync } = require('node:child_process')
+  const scripts = path.resolve(__dirname, '../../scripts')
+  const home = spawnSync('bash', [path.join(scripts, 'new-home.sh')], { encoding: 'utf8' }).stdout.trim()
+  assert.ok(home)
+  try {
+    const bin = path.join(home, '.haven/runtime/hermes-agent/.hermes/bin/hermes')
+    fs.mkdirSync(path.dirname(bin), { recursive: true })
+    fs.writeFileSync(bin, '#!/bin/bash\nfor arg in "$@"; do [[ "$arg" == *sensitive* ]] && exit 1; done\n' +
+      '[[ "$HAVEN_MODEL_NAME" == sensitive-model && "$HAVEN_MODEL_BASE_URL" == https://sensitive-url && "$HAVEN_MODEL_API_KEY" == sensitive-key ]]\n', { mode: 0o700 })
+    for (const args of [[], ['subscribe']]) {
+      const result = spawnSync('bash', [path.join(scripts, 'hermes-model.sh'), ...args], { env: {
+        HOME: home, PATH: process.env.PATH, HAVEN_MODEL_PROVIDER: 'nous', HAVEN_MODEL_NAME: 'sensitive-model',
+        HAVEN_MODEL_BASE_URL: 'https://sensitive-url', HAVEN_MODEL_API_KEY: 'sensitive-key',
+      } })
+      assert.equal(result.status, 0)
+    }
+  } finally {
+    assert.equal(spawnSync('bash', [path.join(scripts, 'remove-temp.sh'), home]).status, 0)
+  }
+})

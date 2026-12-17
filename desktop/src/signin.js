@@ -104,13 +104,31 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     return card
   }
 
+  async function abandon(id, sid, wasConnected, result) {
+    // Hermes는 승인 저장과 세션 취소에 같은 잠금을 쓴다. 취소 응답 뒤에는 저장이 끝났을 수 있다.
+    const closed = await api(OAUTH + '/sessions/' + sid, 'DELETE').catch(() => null)
+    const current = await account(id)
+    if (wasConnected) return closed?.ok ? result : 'error'
+    // 세션이 아직 저장할 수 있다면 제거 시 재시도할 수 있도록 시작 기록을 남긴다.
+    if (!closed?.ok && !current.connected) return 'error'
+    if (current.connected) await api(OAUTH + '/' + id, 'DELETE').catch(() => null)
+    // 대시보드가 지우지 않는 Nous 공유 사본도 정리한다. 다른 계정·키·모델은 그대로 둔다.
+    const cleaned = await command('cancel', { HAVEN_MODEL_PROVIDER: id }).then(() => true, () => false)
+    const remaining = await account(id)
+    if (remaining.connected) {
+      approved = { id, account: remaining.account }
+      return 'approved'
+    }
+    return cleaned && closed?.ok ? result : 'error'
+  }
+
   async function signIn(id) {
     if (active || changing) throw new Error('이미 연결 중입니다.')
     const session = { id }
     active = session
-    let sid
+    let sid, wasConnected
     try {
-      await account(id)
+      wasConnected = (await account(id)).connected
       // 승인 직후 앱이 닫혀도 제거할 수 있도록 공급자 이름만 설치 기록에 남긴다.
       await command('begin', { HAVEN_MODEL_PROVIDER: id })
       const start = await api(OAUTH + '/' + id + '/start', 'POST')
@@ -130,12 +148,11 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
         clearTimeout(timer)
         clearTimeout(deadline)
         session.url = null
-        const cleanup = ['cancelled', 'expired', 'error'].includes(result)
-          ? api(OAUTH + '/sessions/' + sid, 'DELETE').catch(() => { result = 'error' })
-          : Promise.resolve()
-        cleanup.then(() => {
+        const cleanup = result === 'approved' ? Promise.resolve(result)
+          : abandon(id, sid, wasConnected, result).catch(() => 'error')
+        cleanup.then(verdict => {
           active = null
-          settle(result)
+          settle(verdict)
         })
         return done
       }
@@ -155,7 +172,7 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
       schedule()
       return { code, url: session.url, expiresIn, done, cancel: () => finish('cancelled') }
     } catch {
-      if (sid) await api(OAUTH + '/sessions/' + sid, 'DELETE').catch(() => {})
+      if (sid) await abandon(id, sid, wasConnected, 'error').catch(() => {})
       active = null
       throw new Error('로그인을 시작하지 못했습니다. 다시 시도하세요.')
     }

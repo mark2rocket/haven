@@ -24,7 +24,7 @@ const { recordE2e, updateProbe } = require('./e2e-record')
 const { apiRequest } = require('./gateway-attach')
 const { signInService } = require('./signin')
 const { connect, havenPaths, runScript, samplePending } = require('./runtime')
-const { connectModel, prepare } = require('./setup-flow')
+const { connectModel, explain, failureCode, prepare } = require('./setup-flow')
 const { setupUi } = require('./setup-window')
 const { updateMenu } = require('./update-menu')
 const shellConfig = require('./shell-config')
@@ -58,7 +58,7 @@ function scriptEnv(extra = {}) {
   }
   delete env.HAVEN_USER_HERMES
   delete env.HAVEN_ATTACH_HERMES_HOME
-  if (!('HAVEN_MODEL_API_KEY' in extra)) delete env.HAVEN_MODEL_API_KEY
+  for (const name of ['HAVEN_MODEL_API_KEY', 'HAVEN_MODEL_BASE_URL', 'HAVEN_MODEL_NAME']) delete env[name]
   // 설치 스크립트는 실제 사용자 HOME을 기본으로 거부한다(개발·테스트 보호). 묶인 앱만 허용한다.
   if (app.isPackaged) env.HAVEN_ALLOW_REAL_HOME = '1'
   return env
@@ -254,7 +254,7 @@ async function main() {
       }),
     ...runtime,
   })
-  log(`게이트웨이 ${connection.mode}: ${connection.identity.api_origin}`)
+  log(`게이트웨이 ${connection.mode}`)
   const window = await createWindow(connection, choice)
   ui.close()
   const probe = e2eOut && updateProbe(e2eOut)
@@ -279,10 +279,10 @@ async function main() {
 app.on('window-all-closed', () => app.quit())
 
 main().catch((error) => {
-  log(`실패: ${error.message}`)
+  log(`실패: ${explain(error)}`)
   if (e2eOut) {
     fs.mkdirSync(e2eOut, { recursive: true })
-    fs.writeFileSync(path.join(e2eOut, 'result.json'), JSON.stringify({ error: error.message, code: error.code || null }))
+    fs.writeFileSync(path.join(e2eOut, 'result.json'), JSON.stringify({ error: explain(error), code: failureCode(error) }))
   }
   app.exit(1)
 })

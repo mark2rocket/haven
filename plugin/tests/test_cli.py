@@ -267,7 +267,7 @@ def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
     else:
         monkeypatch.setenv("HAVEN_MODEL_API_KEY", key)
     return _run("model", **{"base_url": "http://127.0.0.1:9/v1", "model": "some-model", "no_check": True, "status": False,
-                          "begin": None, "disconnect": False, "provider": None, **extra})
+                          "begin": None, "cancel_login": None, "disconnect": False, "provider": None, **extra})
 
 
 def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profiles, use, capsys, monkeypatch):
@@ -286,6 +286,11 @@ def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profi
     (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
     assert _model(monkeypatch, key=None) == 1 and root.read_bytes() == before, "키가 없으면 쓰지 않는다"
     assert _model(monkeypatch, base_url="ftp://example.com") == 1 and root.read_bytes() == before
+    monkeypatch.setenv("HAVEN_MODEL_BASE_URL", "https://test.invalid/v1")
+    monkeypatch.setenv("HAVEN_MODEL_NAME", "from-environment")
+    assert _model(monkeypatch, base_url=None, model=None) == 0
+    saved = read_yaml(root)["model"]
+    assert (saved["base_url"], saved["default"]) == ("https://test.invalid/v1", "from-environment")
     assert _model(monkeypatch) == 0
     out = capsys.readouterr().out
     assert "설정 파일 5개" in out and "sk-test" not in out, "키는 출력에 나오지 않는다"

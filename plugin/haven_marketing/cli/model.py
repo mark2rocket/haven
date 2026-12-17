@@ -36,7 +36,10 @@ def _installation(profiles: Profiles) -> dict:
 
 
 def _check_url(base_url: str) -> str:
-    parts = urlsplit(base_url)
+    try:
+        parts = urlsplit(base_url)
+    except ValueError:
+        raise StateError("모델 주소를 확인한다") from None
     if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
             or parts.query or parts.fragment or any(c.isspace() or c == "\\" for c in base_url)):
         raise StateError("모델 주소는 사용자 정보·쿼리 없는 http(s) 주소여야 한다")
@@ -87,6 +90,17 @@ def begin(profiles: Profiles, provider: str) -> None:
         pending = state.setdefault("model_logins", [])
         if provider not in pending:
             pending.append(provider)
+            install_record.save_state(state)
+
+
+def cancel_login(profiles: Profiles, provider: str) -> None:
+    _check_provider(provider)
+    with lock.locked(layout.config_dir()):
+        state = _installation(profiles)
+        pending = state.get("model_logins", [])
+        if provider in pending:
+            hermes_host.disconnect_provider(profiles.root(), provider)
+            pending.remove(provider)
             install_record.save_state(state)
 
 
@@ -162,7 +176,7 @@ def _write(profiles: Profiles, roster: Roster, writes: ConfigWrites, keep: str |
 def subscribe(profiles: Profiles, roster: Roster, provider: str, model: str) -> tuple[list[str], str]:
     _installation(profiles)
     _check_provider(provider)
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}", model):
+    if model.lower().startswith("sk-") or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}", model):
         raise StateError("모델 이름을 확인한다")
     try:
         verified = hermes_host.check_subscription(provider, model)
