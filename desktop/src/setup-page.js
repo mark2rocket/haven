@@ -1,37 +1,66 @@
 'use strict'
-// 준비 화면(setup.html)의 그리기. 상태는 메인 프로세스가 정하고(havenSetup.onState), 여기는 보이기와 누른 것 전하기만 한다.
-;(() => {
-  const el = (id) => document.getElementById(id)
-  const TITLES = { choose: 'Haven을 준비합니다', working: 'Haven을 준비하는 중', failed: '준비하지 못했습니다', model: 'AI 모델 연결',
-    sample: '샘플 프로젝트를 넣지 못했습니다' }
 
-  function render(state) {
-    el('title').textContent = TITLES[state.phase] || 'Haven'
-    el('line').textContent = state.line || ''
-    for (const phase of ['choose', 'failed', 'model', 'sample']) el(phase).hidden = state.phase !== phase
-    el('existing').hidden = el('start-attach').hidden = !state.existingHermes
-    if (state.existingHermes) el('existing').textContent = `이 컴퓨터에 Hermes가 있습니다: ${state.existingHermes}`
-    el('reason').textContent = state.error || ''
-    el('model-error').textContent = state.modelError || ''
-    el('sample-error').textContent = state.sampleError || ''
-    el('model-save').disabled = state.busy === true
-    el('autostart-row').hidden = !state.canAutostart
-    el('autostart').checked = state.autostart === true
-    el('log-box').hidden = !(state.log && state.log.length)
-    el('log').textContent = (state.log || []).join('\n')
+const el = id => document.getElementById(id)
+const bridge = window.havenSetup
+const statusLine = message => { el('status').textContent = message }
+let visible
+
+function screen(id, note, step = 2) {
+  for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== id
+  document.querySelector('header').hidden = id === 'choose'
+  document.querySelectorAll('header i').forEach((item, index) => item.classList.toggle('on', index < step))
+  el('step').textContent = step === 1 ? '1 / 4 준비' : '2 / 4 AI 계정'
+  el('notice').textContent = note
+  el('notice').hidden = !note
+  el('log-box').hidden = true
+  if (visible !== id) {
+    visible = id
+    statusLine('')
+    el('log-box').open = false
+    const title = el(id).querySelector('h1')
+    title.tabIndex = -1
+    title.focus({ preventScroll: true, focusVisible: false })
+    window.scrollTo(0, 0)
   }
+}
 
-  el('start-managed').addEventListener('click', () => window.havenSetup.choose('managed'))
-  el('start-attach').addEventListener('click', () => window.havenSetup.choose('attach'))
-  el('retry').addEventListener('click', () => window.havenSetup.retry())
-  el('back').addEventListener('click', () => window.havenSetup.back())
-  el('model-later').addEventListener('click', () => window.havenSetup.modelLater())
-  el('sample-later').addEventListener('click', () => window.havenSetup.sampleLater())
-  el('sample-skip').addEventListener('click', () => window.havenSetup.sampleSkip())
-  el('autostart').addEventListener('change', (event) => window.havenSetup.autostart(event.target.checked))
-  el('model-form').addEventListener('submit', (event) => {
-    event.preventDefault()
-    window.havenSetup.model({ baseUrl: el('model-url').value, model: el('model-name').value, key: el('model-key').value })
-  })
-  window.havenSetup.onState(render)
-})()
+const stages = [
+  '작업 엔진을 설치하고 있습니다.',
+  '팀원 4명이 쓸 설정을 준비하고 있습니다.',
+  '샘플 프로젝트를 넣고 있습니다.',
+  'AI 계정 연결 상태를 점검하고 있습니다.',
+]
+function render(state) {
+  const { phase, stage, line } = state
+  if (phase === 'model') return showAccounts(state)
+  el('start-attach').hidden = !state.existingHermes
+  el('reason').textContent = state.error || ''
+  el('sample-error').textContent = state.sampleError || ''
+  screen(phase, state.attach ? '이미 쓰는 Hermes에 연결합니다. 계정은 Hermes에서 관리합니다.'
+    : phase === 'sample' ? '샘플 없이 계속하면 다음 실행부터 샘플을 다시 넣지 않습니다.'
+    : '작업 엔진은 Haven 전용 폴더에 설치합니다. 설치 과정에서 터미널의 경로 설정도 바뀔 수 있습니다.', 1)
+  if (phase === 'working') {
+    el('working-title').textContent = state.attach ? '기존 Hermes에 연결합니다' : '팀을 준비하는 중입니다'
+    const current = stage === undefined ? line : stages[stage]
+    el('line').textContent = current
+    el('line').setAttribute('aria-live', 'polite')
+    el('checklist').hidden = stage === undefined
+    el('sample-step').textContent = state.noSample ? '샘플 없이 진행' : '샘플 프로젝트 넣기'
+    document.querySelectorAll('ol li').forEach((item, index) => {
+      item.className = index === stage ? 'now' : index > stage ? 'next' : 'done'
+      item.setAttribute('aria-label', item.textContent + (index === stage ? ' 진행 중' : index > stage ? ' 대기' : ' 완료'))
+    })
+    el('bar').setAttribute('aria-valuenow', stage ?? 0)
+    el('bar').firstElementChild.style.width = ((stage ?? 0) + 0.5) * 25 + '%'
+  }
+  el('log-box').hidden = !['failed', 'working'].includes(phase) || !state.log.length
+  el('log').textContent = state.log.join('\n')
+}
+
+el('start-managed').onclick = () => bridge.choose('managed')
+el('start-attach').onclick = () => bridge.choose('attach')
+el('retry').onclick = bridge.retry
+el('back').onclick = bridge.back
+el('sample-later').onclick = bridge.sampleLater
+el('sample-skip').onclick = bridge.sampleSkip
+bridge.onState(render)

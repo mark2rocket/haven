@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld('havenSetup', {
   modelLater: () => ipcRenderer.send('haven-setup:act', { kind: 'model-later' }),
   sampleLater: () => ipcRenderer.send('haven-setup:act', { kind: 'sample-later' }),
   sampleSkip: () => ipcRenderer.send('haven-setup:act', { kind: 'sample-skip' }),
-  autostart: (on) => ipcRenderer.send('haven-setup:act', { kind: 'autostart', on: on === true }),
+  account: (command, data) => ipcRenderer.invoke('haven-setup:account', command, data),
+  finish: () => ipcRenderer.send('haven-setup:act', { kind: 'finish' }),
 })

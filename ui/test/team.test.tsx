@@ -15,13 +15,13 @@ it('첫 준비는 팀이 기본이고 저장 실패 뒤에도 샘플 화면을 �
     '/settings': { team_mode: 'team' },
     'PUT /settings': Error('설정을 저장할 수 없습니다.')
   }, { embedded: false, teamPending: async () => true })
-  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^팀/)
+  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^4인 팀/)
   expect(el.querySelector('header')).toBeNull()
-  await click('저장하고 시작하기')
+  await click('계속')
   expect(el.querySelector('[role=alert]')?.textContent).toContain('저장할 수 없습니다')
   expect(el.querySelector('header')).toBeNull()
   db['PUT /settings'] = { team_mode: 'team' }
-  await click('저장하고 시작하기')
+  await click('계속')
   expect(request).toHaveBeenCalledWith('/settings', 'PUT', { team_mode: 'team' })
   expect(el.querySelector('header')).toBeTruthy()
 })
@@ -82,11 +82,11 @@ it('첫 준비에서 허용에 실패해도 1인으로 저장한다', async () =
   const { el, click, request } = await workspace({
     ...accessData(true), 'PUT /access': Error('권한 변경을 거부했습니다.')
   }, { embedded: false, teamPending: async () => true })
-  await choose(el, '1인')
+  await choose(el, 'CMO 1인')
   expect(el.textContent).toContain('내장 브라우저')
   await click('웹 읽기 허용')
   expect(el.textContent).toContain('권한 변경을 거부했습니다.')
-  await click('저장하고 시작하기')
+  await click('계속')
   expect(request).toHaveBeenCalledWith('/settings', 'PUT', { team_mode: 'solo' })
   expect(el.querySelector('header')).toBeTruthy()
 })
@@ -195,9 +195,37 @@ it('운용 방식을 불러오지 못하면 임의의 값을 저장하지 않고
     '/settings': Error('설정을 불러오지 못했습니다.')
   }, { embedded: false, teamPending: async () => true })
   expect(el.textContent).toContain('설정을 불러오지 못했습니다.')
-  expect(el.textContent).not.toContain('저장하고 시작하기')
+  expect(el.textContent).not.toContain('계속')
   db['/settings'] = { team_mode: 'solo' }
   await click('다시 시도')
-  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^1인/)
+  expect(el.querySelector(':checked')?.closest('label')?.textContent).toMatch(/^CMO 1인/)
   expect(el.textContent).toContain('CMO의 웹 읽기 권한을 확인할 수 없습니다.')
+})
+
+it.each([true, false])('완료에서 실제 계정과 샘플을 요약하고 선택한 자동 시작만 저장한다 (%s)', async ready => {
+  const starts: boolean[] = []
+  const { el, click, request } = await workspace(accessData(false), {
+    embedded: false, teamPending: async () => true,
+    setupSummary: async () => ({ account: ready ? 'ChatGPT' : null, sample: ready, autostart: false }),
+    begin: async on => {
+      starts.push(on)
+      if (starts.length === 1) throw Error()
+    }
+  })
+  expect(el.textContent).toContain('3 / 4 운용 방식')
+  await click('계속')
+  expect(el.textContent).toContain('4 / 4 완료')
+  expect(el.textContent).toContain(ready ? 'ChatGPT · 연결됨' : '연결 안 됨 · 메뉴의 AI 계정에서 연결')
+  expect(el.textContent).toContain(ready ? '준비됨' : '준비되지 않음')
+  expect(el.textContent).toContain('승인 없이 밖으로 나가는 일없음')
+  expect(request.mock.calls.some(([path]) => path === '/access')).toBe(false)
+  const check = el.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  expect(check.checked).toBe(false)
+  await act(async () => check.click())
+  expect(starts).toEqual([])
+  await click('Haven 시작')
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('저장하지 못했습니다')
+  await click('Haven 시작')
+  expect(starts).toEqual([true, true])
+  expect(el.querySelector('header')).toBeTruthy()
 })

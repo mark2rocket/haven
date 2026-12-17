@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 
 const css = readFileSync(new URL('../src/haven.css', import.meta.url), 'utf8')
+const setup = readFileSync(new URL('../../desktop/src/setup.html', import.meta.url), 'utf8')
 const guide = readFileSync(new URL('../../docs/design.md', import.meta.url), 'utf8')
 const rows = [...guide.matchAll(/\| `--([\w-]+)` \| `(#[A-F0-9]+)` \| `(#[A-F0-9]+)`/g)]
 function luminance(hex: string) {
@@ -26,6 +27,9 @@ for (const [index, selector] of ['.hv-app {', ".hv-app[data-theme='dark'] {"].en
       ].map((m) => [m[1], m[2]])
     )
     it('설계의 색 토큰을 모두 사용한다', () => {
+      const palette = setup.split(':root {')[index + 1].split('}')[0]
+      const setupTokens = [...palette.matchAll(/--hv-([\w-]+):\s*(#[\w]+);/g)].map(m => [m[1], m[2]])
+      expect(Object.fromEntries(setupTokens)).toEqual(tokens)
       expect(rows).toHaveLength(12)
       expect(tokens).toEqual(Object.fromEntries(rows.map((r) => [r[1], r[index + 2].toLowerCase()])))
     })

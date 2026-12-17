@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Haven 전용 Hermes(Path A)의 모델 연결을 쓰거나 읽는다. Haven 앱의 "AI 모델 연결"이 부른다.
+# Haven 전용 Hermes(Path A)의 모델 연결을 쓰거나 읽는다. Haven 앱의 "AI 계정"이 부른다.
 #
 #   HAVEN_MODEL_BASE_URL=… HAVEN_MODEL_NAME=… HAVEN_MODEL_API_KEY=… scripts/hermes-model.sh   # 확인하고 쓴다
 #   scripts/hermes-model.sh status                                                           # 지금 연결(JSON, 키는 있는지만)

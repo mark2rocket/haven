@@ -10,12 +10,13 @@ const autostart = require('./autostart')
 const E2E_PAGE_WAIT_MS = 20_000
 
 // 검증 실행: 페이지가 연결 상태를 그릴 때까지 기다렸다가 화면과 결과를 파일로 남긴다.
-async function recordE2e({ window, connection, choice, ui, e2eOut, home, started }) {
+async function recordE2e({ window, connection, choice, ui, e2eOut, home, started, drive }) {
+  const wanted = process.env.HAVEN_DESKTOP_E2E_AUTOSTART
   if (choice.teamPending) {
     const solo = process.env.HAVEN_DESKTOP_E2E_TEAM_MODE === 'solo'
-    const first = await visitScreen(window, { name: 'team', steps: [], expect: '운용 방식 고르기' }, e2eOut)
+    const first = await visitScreen(window, { name: 'team', steps: [], expect: '일을 어떻게 맡길까요?' }, e2eOut)
     if (!first.ok || !await window.webContents.executeJavaScript(
-      "document.querySelector('input[type=radio]:checked')?.closest('label').innerText.startsWith('팀')"
+      "document.querySelector('input[type=radio]:checked')?.closest('label').innerText.startsWith('4인 팀')"
     )) throw Error('처음 준비에서 팀이 선택되지 않았습니다.')
     ui.phases.push('team')
     if (solo) {
@@ -23,7 +24,19 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
       const consent = await visitScreen(window, { name: 'solo', steps: [], expect: '웹 읽기 허용' }, e2eOut)
       if (!consent.ok) throw Error('웹 읽기 동의 안내가 없습니다.')
     }
-    await visitScreen(window, { name: 'started', steps: [{ click: '저장하고 시작하기' }], expect: '새 프로젝트' }, e2eOut)
+    if (drive) await drive('team', window.webContents)
+    const summary = await visitScreen(window, { name: 'complete', steps: drive ? [] : [{ click: '계속' }], expect: 'Haven 시작' }, e2eOut)
+    if (!summary.ok || !summary.text.includes(solo ? 'CMO 1인' : '4인 팀')) throw Error('완료 화면을 확인하지 못했습니다.')
+    ui.phases.push('complete')
+    if (drive) await drive('complete', window.webContents)
+    else if (wanted) await window.webContents.executeJavaScript(`{
+      const box = document.querySelector('.hv-first input[type=checkbox]')
+      if (box.checked !== ${wanted === 'on'}) box.click()
+    }`)
+    await visitScreen(window, { name: 'started', steps: drive ? [] : [{ click: 'Haven 시작' }], expect: '새 프로젝트' }, e2eOut)
+  } else if (wanted) {
+    const item = Menu.getApplicationMenu().getMenuItemById('autostart')
+    if (item && item.checked !== (wanted === 'on')) item.click()
   }
   const deadline = Date.now() + E2E_PAGE_WAIT_MS
   let page

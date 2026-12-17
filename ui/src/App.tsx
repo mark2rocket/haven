@@ -3,7 +3,7 @@ import { Service, useResource, useAction, Wait } from './state'
 import type { Host, Labels, Project } from './model'
 import type { Enums } from './enums'
 import { GatewayStatus } from './GatewayStatus'
-import { TeamMode } from './TeamMode'
+import { FirstRun } from './FirstRun'
 import { Workspace } from './Workspace'
 
 export function App({ host }: { host: Host }) {
@@ -53,9 +53,7 @@ export function App({ host }: { host: Host }) {
     <div className="hv-app" data-theme={theme} data-embedded={host.embedded}>
       <Service.Provider value={{ host, tick, refresh, labels: {} }}>
         {pending === undefined ? <Wait resource={{ error: setupError, retry: checkSetup }} /> : pending ? (
-          <main className="hv-onboard">
-            <TeamMode finish={() => setPending(false)} />
-          </main>
+          <FirstRun finish={() => setPending(false)} />
         ) : <Bootstrap
           live={live}
           theme={theme}

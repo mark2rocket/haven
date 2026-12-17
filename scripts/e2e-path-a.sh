@@ -8,7 +8,7 @@
 #   1. 앱을 묶는다(electron-builder: .app 과 DMG). DMG는 마운트하지 않고 hdiutil 로 검사만 한다.
 #   2. .app 을 격리 HOME의 Applications 로 복사해 거기서 띄운다(이 기기의 /Applications 는 쓰지 않는다).
 #   3. 앱이 준비 화면을 거쳐 Hermes(고정 커밋)를 깔고, 플러그인을 ~/.haven/plugin 으로 복사해 잇고,
-#      가짜 모델 공급자(scripts/fake-llm.py)로 "AI 모델 연결"을 하고, 샘플 프로젝트가 열린 Haven 화면을 띄운다.
+#      가짜 모델 공급자(scripts/fake-llm.py)로 "AI 계정"을 연결하고, 샘플 프로젝트가 열린 Haven 화면을 띄운다.
 #   4. 로그인 자동 시작을 켜고 끈다: 격리 HOME의 Library/LaunchAgents 파일만 본다(launchctl 로 등록하지 않는다).
 #   5. 샘플을 지운 뒤, 넣지 못할 때(계속·샘플 없이 계속), 넣다가 끊긴 뒤에 앱을 다시 띄워 본다. 게이트웨이는 내려가지 않아야 한다.
 #      만드는 자리에 누구 것인지 모르는 것이 있으면 샘플 스크립트가 아무것도 지우지 않고 멈추는지도 본다.
@@ -71,7 +71,7 @@ expect first installed true
 python3 - "$out/first/result.json" "$HOME" <<'PY' || fail "처음 실행의 결과가 기대와 다르다"
 import json, sys
 result, home = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2]
-assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "working", "model", "working", "team"], result["setup_phases"]
+assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "working", "model", "working", "team", "complete"], result["setup_phases"]
 assert result["hermes_home"] == home + "/.haven/runtime"
 page = result["page"]
 assert page["project"] == "샘플 · 담소 티 봄 정기배송", page["project"]

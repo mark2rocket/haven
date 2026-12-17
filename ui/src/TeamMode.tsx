@@ -7,7 +7,7 @@ type Mode = 'team' | 'solo'
 interface Props {
   openCenter?: () => void
   project?: Project
-  finish?: () => void
+  finish?: (mode: Mode) => void
 }
 
 export function TeamMode({ project, finish, openCenter }: Props) {
@@ -24,34 +24,45 @@ export function TeamMode({ project, finish, openCenter }: Props) {
   }
   return (
     <section className="hv-sheet" aria-label="운용 방식">
-      {finish ? <h1>Haven 준비 · 운용 방식 고르기</h1> : <h2>운용 방식</h2>}
+      {finish ? <>
+        <h1>일을 어떻게 맡길까요?</h1>
+        <p className="hv-meta">나중에 설정에서 언제든 바꿀 수 있습니다. 진행 중인 일은 바뀌지 않습니다.</p>
+      </> : <h2>운용 방식</h2>}
       <fieldset disabled={busy}>
-        <legend>모든 프로젝트에서 새 일을 누가 맡을까요?</legend>
+        <legend hidden={!!finish}>모든 프로젝트에서 새 일을 누가 맡을까요?</legend>
         <label className="hv-check">
           <input type="radio" name="mode" checked={mode === 'team'} onChange={() => select('team')} />
-          <span><strong>팀</strong> · CMO와 리서처, 퍼포먼스, 콘텐츠가 역할에 따라 나눠 맡습니다.</span>
+          {finish ? <span>
+            <strong>4인 팀</strong> <b>기본</b>
+            <small>CMO가 일을 나누고 리서처·퍼포먼스·콘텐츠가 각자 맡은 일을 합니다.</small>
+            <span className="hv-roles">{['CMO', '리서처', '퍼포먼스', '콘텐츠'].map(role => <span key={role}>{role}</span>)}</span>
+          </span> : <span><strong>팀</strong> · CMO와 리서처, 퍼포먼스, 콘텐츠가 역할에 따라 나눠 맡습니다.</span>}
         </label>
         <label className="hv-check">
           <input type="radio" name="mode" checked={mode === 'solo'} onChange={() => select('solo')} />
-          <span><strong>1인</strong> · CMO 혼자 브리프부터 콘텐츠 제작까지 맡습니다.</span>
+          {finish ? <span>
+            <strong>CMO 1인</strong>
+            <small>CMO 한 명이 처음부터 끝까지 맡습니다.</small>
+          </span> : <span><strong>1인</strong> · CMO 혼자 브리프부터 콘텐츠 제작까지 맡습니다.</span>}
         </label>
       </fieldset>
-      <p>두 방식의 품질 검사는 같습니다. 설정에서 언제든 바꿀 수 있고, 진행 중인 일은 처음 맡은 담당자가 끝냅니다.</p>
+      {!finish && <p>두 방식의 품질 검사는 같습니다. 설정에서 언제든 바꿀 수 있고, 진행 중인 일은 처음 맡은 담당자가 끝냅니다.</p>}
       {mode === 'solo' && <>
         <WebRead browser={project?.settings.research_browser} action={permission} />
         <p>권한 없이도 1인 모드를 저장할 수 있습니다.</p>
       </>}
-      <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. 에이전트·연동 → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>
+      {(!finish || mode === 'solo') && <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. 에이전트·연동 → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>}
       <div className="hv-actions">
         <button className="hv-primary" disabled={busy} onClick={() => void save.act(async () => {
           await host.request('/settings', 'PUT', { team_mode: mode })
-          finish?.()
+          finish?.(mode)
         }, (mode === 'team' ? '팀' : '1인') + ' 모드로 저장했습니다.')}>
-          {save.busy ? '저장 중…' : finish ? '저장하고 시작하기' : '운용 방식 저장'}
+          {save.busy ? '저장 중…' : finish ? '계속' : '운용 방식 저장'}
         </button>
         {openCenter && <button disabled={busy} onClick={openCenter}>연동 센터 열기</button>}
       </div>
       {save.feedback}
+      {finish && <p className="hv-notice">어느 쪽이든 승인 규칙은 같습니다. 웹 읽기는 별도로 허용해야 합니다.</p>}
     </section>
   )
 }

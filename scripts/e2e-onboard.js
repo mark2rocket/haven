@@ -1,0 +1,226 @@
+'use strict'
+// 격리한 검증 묶음에서만 main.js 앞에 실행한다. 설치·게이트웨이·공급자 경계에 고정 응답을 둔다.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+const { setTimeout: delay } = require('node:timers/promises')
+const { app, Menu, nativeTheme } = require('electron')
+const runtime = require('./runtime')
+const signin = require('./signin')
+const setup = require('./setup-window')
+const records = require('./e2e-record')
+const out = process.env.HAVEN_DESKTOP_E2E_OUT
+const scenario = process.env.HAVEN_DESKTOP_E2E_CASE
+const home = process.env.HOME
+assert(app.isPackaged && /\/hv-\w{6}$/.test(home) && out === home + '/out')
+fs.mkdirSync(out)
+nativeTheme.themeSource = process.env.HAVEN_DESKTOP_E2E_THEME
+const errors = ['expired', 'denied', 'offline', 'error']
+let finish, current = { method: 'none' }, mode = 'team', attempts = 0, menu = 0
+setTimeout(() => { console.error('시간 초과', scenario); app.exit(1) }, 30000)
+const identity = {}
+const server = http.createServer((req, res) => {
+  const file = path.basename(req.url)
+  const type = { html: 'text/html', js: 'text/javascript', css: 'text/css' }[file.split('.').pop()]
+  if (!type || !/^haven(-app)?\.(html|js|css)$/.test(file)) return res.writeHead(404).end()
+  res.setHeader('Content-Type', type)
+  res.end(fs.readFileSync(path.join(process.resourcesPath, 'haven/plugin/dashboard/dist', file)))
+})
+server.listen(0, '127.0.0.1', () => { identity.api_origin = 'http://127.0.0.1:' + server.address().port })
+runtime.connect = async ({ onProgress, attachTo }) => {
+  if (scenario === 'fail' && attempts++ < 2) throw Object.assign(Error(), { code: 'script_failed' })
+  if (!attachTo) {
+    onProgress('haven: 설치 단계 repository')
+    onProgress('haven: 설치 단계 profiles')
+    await delay(550)
+  }
+  return { mode: attachTo ? 'attached' : 'installed', identity, hermesHome: attachTo || runtime.havenPaths(home).hermesHome }
+}
+runtime.runScript = async (script, args) => {
+  assert.equal(path.basename(script), 'hermes-sample.sh')
+  if (scenario === 'fail' && !args.length) throw Error()
+  const { sampleProject } = runtime.havenPaths(home)
+  if (args.length) return fs.writeFileSync(path.join(home, 'skipped'), '')
+  fs.mkdirSync(sampleProject, { recursive: true })
+  fs.writeFileSync(path.join(sampleProject, 'project.json'), '{"sample":true}')
+}
+require('./ui-bridge').watchEvents = () => () => {}
+require('./gateway-attach').apiRequest = async (_, { path: route, body }) => {
+  if (body?.team_mode) mode = body.team_mode
+  const db = {
+    settings: { team_mode: mode },
+    enums: { enums: { non_gate_artifact_type: [] }, labels: {} },
+    health: { ok: true, version: '0.1.0', hermes: { version: '1.0.2' } },
+    projects: { projects: [] },
+  }
+  return { status: 200, json: db[path.basename(route)] }
+}
+const create = signin.signInService
+signin.signInService = opts => {
+  const { keyPresets, accounts } = create({ ...opts, request: async () => ({ status: 200,
+    json: { providers: ['openai-codex', 'nous', 'xai-oauth', 'minimax-oauth'].map(id => ({ id, flow: 'device_code' })) },
+  }) })
+  return {
+    keyPresets, accounts,
+    status: async () => current,
+    signIn: async () => ({ code: 'DEMO-ONLY', done: new Promise(resolve => { finish = resolve }),
+      cancel: async () => { finish('cancelled'); return 'cancelled' } }),
+    openVerification: async () => {},
+    recommended: async () => 'gpt-5',
+    models: async () => ['gpt-5', 'mini'],
+    choose: async (id, model) => {
+      const { name } = (await accounts()).find(item => item.id === id)
+      current = { method: 'subscription', model, provider: id, name, account: 'm•••@example.invalid', verified: 'status' }
+      return { identity, verified: id === 'minimax-oauth' ? 'status' : 'call' }
+    },
+    disconnect: async () => { current = { method: 'none' }; return identity },
+    keyModels: async () => ['demo-model'],
+    saveModel: async ({ preset, model, key }) => {
+      assert(preset === 'anthropic' && model === 'demo-model' && key === 'demo')
+      current = { method: 'key', model, name: keyPresets[0].name }
+    },
+    restart: async () => identity,
+  }
+}
+
+async function drive(phase, web) {
+  if (!web.debugger.isAttached()) {
+    web.debugger.attach()
+    await web.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  }
+  const read = script => web.executeJavaScript(script)
+  async function until(script) {
+    for (let n = 0; n < 100; n++) {
+      if (await read(script)) return
+      await delay(40)
+    }
+    throw Error('화면 대기 실패 ' + script)
+  }
+  const visible = id => until(`(() => {const e = document.getElementById('${id}'); return e?.getClientRects().length && !e.disabled})()`)
+  async function key(keyCode) {
+    web.sendInputEvent({ type: 'keyDown', keyCode })
+    web.sendInputEvent({ type: 'keyUp', keyCode })
+    await delay(40)
+  }
+  async function tabTo(condition) {
+    for (let n = 0; n < 25; n++) {
+      if (await read(condition)) return
+      await key('Tab')
+    }
+    console.error('키보드로 도달하지 못했습니다', condition)
+    throw Error()
+  }
+  async function press(id) {
+    await visible(id)
+    await tabTo(`document.activeElement.id === '${id}'`)
+    await key('Space')
+  }
+  if (phase === 'team') {
+    await tabTo("document.activeElement.textContent === '계속'")
+    return key('Space')
+  }
+  if (phase === 'complete') {
+    const text = await read('document.body.innerText')
+    const expected = { login: 'ChatGPT · 연결됨', key: 'Anthropic (Claude) API 키 · 연결됨',
+      fail: '연결 안 됨 · 메뉴의 AI 계정에서 연결' }
+    assert(text.includes(expected[scenario]))
+    assert(text.includes(scenario === 'fail' ? '준비되지 않음' : '준비됨'))
+    await tabTo("document.activeElement.type === 'checkbox'")
+    await key('Space')
+    await tabTo("document.activeElement.textContent === 'Haven 시작'")
+    return key('Space')
+  }
+  async function snap(name) {
+    await delay(200)
+    const text = await read('document.body.innerText')
+    assert(!/openai-codex|device_code|managed|haven-cmo|\/Users\/|\/hv-|[0-9a-f]{40}/i.test(text))
+    assert(await read('document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight'))
+    fs.writeFileSync(path.join(out, name + '.png'), (await web.capturePage()).toPNG())
+  }
+  if (phase === 'choose') {
+    await visible('start-managed')
+    await snap('1-start')
+    return press(scenario === 'attach' ? 'start-attach' : 'start-managed')
+  }
+  if (phase === 'failed') {
+    await visible('retry')
+    await snap('E-prepare')
+    return press(attempts === 1 ? 'back' : 'retry')
+  }
+  if (menu) {
+    await visible('disconnect')
+    if (menu === 2) {
+      await press('disconnect')
+      await press('keep')
+      await press('disconnect')
+      return press('remove')
+    }
+    await press('switch')
+    await press('nous')
+    await visible('copy')
+    finish('approved')
+    return press('continue')
+  }
+  await visible('openai-codex')
+  await snap('3-account')
+  if (scenario === 'fail') return press('model-later')
+  if (scenario === 'key') {
+    await press('use-key')
+    await snap('3b-api-key')
+    await tabTo("document.activeElement.id === 'model-key'")
+    await web.insertText('demo')
+    await press('model-save')
+    await visible('key-models')
+    return press('model-save')
+  }
+  await press('openai-codex')
+  await visible('copy')
+  await press('cancel')
+  await press('openai-codex')
+  for (const error of errors) {
+    await visible('copy')
+    finish(error)
+    await visible('again')
+    await snap('E-' + error)
+    await press('again')
+  }
+  await visible('copy')
+  await snap('4-login')
+  finish('approved')
+  await visible('continue')
+  await snap('5-connected')
+  await press('change')
+  await visible('choices')
+  await tabTo("document.activeElement.id === 'choices'")
+  await web.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'char', text: 'm' })
+  await press('apply')
+  await visible('continue')
+  assert.equal(current.model, 'mini')
+  await press('continue')
+}
+const setupUi = setup.setupUi
+setup.setupUi = opts => setupUi({ ...opts, drive })
+const record = records.recordE2e
+records.recordE2e = async opts => {
+  const ok = await record({ ...opts, drive })
+  assert(ok)
+  if (scenario === 'attach') assert(!Menu.getApplicationMenu().getMenuItemById('account'))
+  if (scenario === 'login') {
+    assert.equal(current.provider, 'openai-codex')
+    const item = Menu.getApplicationMenu().getMenuItemById('account')
+    assert.equal(item.label, 'AI 계정')
+    for (menu = 1; menu <= 2; menu++) {
+      item.click()
+      for (let n = 0; n < 100 && (menu === 1 ? current.provider !== 'nous' : current.method !== 'none'); n++) await delay(50)
+      await delay(300)
+      assert.equal(current.method, menu === 1 ? 'subscription' : 'none')
+      if (menu === 1) assert.equal(current.provider, 'nous')
+    }
+  }
+  if (scenario === 'key') assert.equal(current.method, 'key')
+  if (scenario === 'fail') assert.equal(fs.existsSync(path.join(home, 'skipped')), process.env.HAVEN_DESKTOP_E2E_SAMPLE === 'skip')
+  fs.writeFileSync(path.join(out, 'passed'), '')
+  return ok
+}
+require('./main')

@@ -267,3 +267,73 @@ test('인증 서버가 돌려준 입력은 준비 오류·거부·로그·검증
   assert.equal(lines.length, 4)
   assert.ok(!JSON.stringify(lines).includes(leak))
 })
+
+for (const verdict of ['approved', 'denied', 'expired', 'cancelled']) {
+  test('코드 로그인 ' + verdict + ' 뒤 확인한 연결만 한 번 적용한다', async t => {
+    const { accountSession } = require('../src/setup-account')
+    const ui = fakeUi({ choose: ['managed'] })
+    const { options, calls } = host(t, { ui, sample: 'pending' })
+    const order = []
+    const accounts = {
+      signIn: async () => {
+        order.push('start')
+        return { code: 'DEMO', done: Promise.resolve(verdict), cancel: async () => { order.push('cancel') } }
+      },
+      openVerification: async () => { order.push('open') },
+      status: async () => ({ provider: 'nous', account: null }),
+      choose: async () => {
+        order.push('choose')
+        return { identity: IDENTITY, verified: 'status' }
+      },
+    }
+    ui.model = async (_, service) => {
+      assert.equal(calls.sampleTries, 1)
+      const session = accountSession(service, null, () => false)
+      const { request } = session
+      assert.deepEqual(await request('start', 'nous'), { value: { code: 'DEMO', opened: true } })
+      if (verdict === 'cancelled') await request('cancel')
+      const result = await request('wait')
+      assert.equal(result.value, verdict)
+      if (result.value === 'approved') {
+        assert.deepEqual(await request('choose', { id: 'nous', model: 'sample' }), {
+          value: { account: null, verified: 'status' },
+        })
+      }
+      return session.result()
+    }
+    await prepare({ ...options, accounts })
+    assert.deepEqual(order, ['start', 'open', ...({ approved: ['choose'], cancelled: ['cancel'] }[verdict] || [])])
+    assert.equal(shell.read(options.paths).modelLater, verdict !== 'approved')
+    assert.equal(calls.restarts, 0)
+    assert.equal(calls.saved.length, 0)
+  })
+}
+
+test('키 발급은 고정된 HTTPS 주소만 열고 외부 오류는 노출하지 않는다', async () => {
+  const { accountSession } = require('../src/setup-account')
+  const opened = []
+  const service = { keyPresets: [{ id: 'good', issueUrl: 'https://example.invalid/' },
+    { id: 'bad', issueUrl: 'http://example.invalid/' }], signIn: async () => { throw Error('secret') } }
+  const { request } = accountSession(service, url => opened.push(url), () => true)
+  for (const input of ['good', 'custom', 'bad', 'https://example.invalid/other']) await request('issue', input)
+  assert.deepEqual(opened, ['https://example.invalid/'])
+  assert.deepEqual(await request('start', 'good'), { failure: 'offline' })
+})
+
+test('시작 중 창을 닫으면 인증 페이지를 열지 않고 로그인 정리를 기다린다', async () => {
+  const { accountSession } = require('../src/setup-account')
+  let resolve, finish
+  const events = []
+  const session = accountSession({
+    signIn: () => new Promise(done => { resolve = done }),
+    openVerification: async () => { events.push('open') },
+  }, null, () => false)
+  const started = session.request('start', 'nous')
+  const closing = session.close().then(() => events.push('closed'))
+  resolve({ cancel: () => new Promise(done => { events.push('cancel'); finish = done }) })
+  await started
+  assert.deepEqual(events, ['cancel'])
+  finish()
+  await closing
+  assert.deepEqual(events, ['cancel', 'closed'])
+})
