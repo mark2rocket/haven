@@ -26,6 +26,8 @@ def register(ctx) -> None:
     from haven_marketing.runner import agent_tools, engine, threads
     from haven_marketing.state.workspace import Ctx, Workspace
 
+    hermes_host.protect_login_logs()
+
     # `hermes haven doctor` 는 호환되지 않는 Hermes 에서도 떠야 원인을 알려 줄 수 있다.
     if callable(getattr(ctx, "register_cli_command", None)):
         ctx.register_cli_command(

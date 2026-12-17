@@ -1,94 +1,198 @@
-"""`hermes haven model`: Haven 전용 Hermes(Path A)의 모델 연결을 쓴다(PRD §2.2, 부록 A).
-
-Path A는 `.managed` 표식이 Hermes의 설정 화면·명령을 막아서 Haven이 런타임의 설정 파일에 직접 쓴다. 쓰는 곳은 루트와
-Haven 프로필들의 `config.yaml` 이다. 받는 연결은 OpenAI 호환 끝점 하나다(주소·모델·키). 키는 인자가 아니라 환경 변수로 받는다
-(프로세스 목록에 남지 않게). 사용자의 Hermes(Path B)에서는 거부한다: 그쪽 모델과 키는 Hermes가 맡는다.
-"""
+"""잠긴 전용 설치의 모델 설정. 구독 인증 정보는 Hermes만 다룬다."""
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .. import hermes_host, read_yaml
 from ..roster import Roster
+from ..state import layout, lock
+from ..state.atomic import atomic_write
 from ..state.workspace import StateError
+from . import install_record
 from .install_record import ConfigWrites, apply_writes
-from .provision import Profiles
+from .provision import Profiles, owned_profile, same_hermes_home
 
 KEY_ENV = "HAVEN_MODEL_API_KEY"
-REPLY_BYTES = 4096  # 공급자의 거부 답에서 읽는 양
-MARKER = "haven"  # scripts/hermes-lock.sh 가 `.managed` 에 쓰는 내용
+SUBSCRIPTIONS = {"openai-codex", "nous", "xai-oauth", "minimax-oauth"}
+KEY_FIELDS = ("model.api_key", "model.base_url")
+MODEL_FIELDS = KEY_FIELDS + ("model.default", "model.provider")
 
 
 def managed_by_haven(root: Path) -> bool:
     marker = root / ".managed"
-    return marker.is_file() and marker.read_text(encoding="utf-8").strip() == MARKER
+    return not marker.is_symlink() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == "haven"
+
+
+def _installation(profiles: Profiles) -> dict:
+    state = install_record.load_state()
+    if not managed_by_haven(profiles.root()) or not state or not same_hermes_home(state["hermes_root"], profiles.root()):
+        raise StateError("이 Hermes는 Haven 전용 설치가 아니다. 모델과 키는 Hermes의 설정에서 정한다")
+    return state
 
 
 def _check_url(base_url: str) -> str:
-    parts = urlsplit(base_url)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-        raise StateError("모델 주소는 http(s) 주소여야 한다(사용자 정보·쿼리 없이). 예: https://openrouter.ai/api/v1")
+    try:
+        parts = urlsplit(base_url)
+    except ValueError:
+        raise StateError("모델 주소를 확인한다") from None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+            or parts.query or parts.fragment or any(c.isspace() or c == "\\" for c in base_url)):
+        raise StateError("모델 주소는 사용자 정보·쿼리 없는 http(s) 주소여야 한다")
     return base_url.rstrip("/")
 
 
-def _reply(raw: bytes, api_key: str) -> str:
-    """공급자의 거부 답을 오류 글에 실을 한 줄로. 키를 되돌려 보내는 공급자가 있다: 자르기 전에 키를 가리고,
-    읽기 한도에서 끊긴 답의 끝에 걸린 키의 앞부분도 가린다(끝이 키의 첫 글자와 같기만 해도 가린다)."""
-    text = raw.decode("utf-8", "replace").replace(api_key, "(키)")
-    if len(raw) >= REPLY_BYTES:
-        for length in range(len(api_key) - 1, 0, -1):
-            if text.endswith(api_key[:length]):
-                text = text[:-length] + "(키)"
-                break
-    return " ".join(text.split())[:200]
-
-
 def probe(base_url: str, model: str, api_key: str, *, timeout: float = 30.0) -> None:
-    """시험 호출 한 번(가장 짧은 채팅 요청). 실패하면 까닭을 한 줄로 알린다. 키는 메시지에 싣지 않는다.
-    길이 제한 같은 선택 인자는 보내지 않는다: 공급자마다 받는 이름이 달라 멀쩡한 키가 거부된다."""
+    """시험 호출 한 번. 공급자 응답은 키나 이메일을 포함할 수 있어 오류에 싣지 않는다."""
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
     request = urllib.request.Request(base_url + "/chat/completions", data=body, method="POST", headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {api_key}"})
+        "Content-Type": "application/json"})
+    request.add_unredirected_header("Authorization", f"Bearer {api_key}")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             json.load(response)
     except urllib.error.HTTPError as refused:
-        said = _reply(refused.read(REPLY_BYTES), api_key)
-        raise StateError(f"모델 연결을 확인하지 못했다: HTTP {refused.code}. 주소·모델 이름·키를 확인한다"
-                         + (f" (공급자의 답: {said})" if said else "")) from None
-    except (urllib.error.URLError, TimeoutError, ValueError) as failed:
-        reason = getattr(failed, "reason", failed)
-        raise StateError(f"모델 연결을 확인하지 못했다: {reason}") from None
+        raise StateError(f"모델 연결을 확인하지 못했다: HTTP {refused.code}. 주소·모델 이름·키를 확인한다") from None
+    except (OSError, ValueError):
+        raise StateError("모델 연결을 확인하지 못했다. 주소·모델 이름·키를 확인한다") from None
+
+
+def _model(path: Path) -> dict:
+    value = read_yaml(path).get("model") if path.is_file() else None
+    return value if isinstance(value, dict) else {}
+
+
+def status(profiles: Profiles) -> dict:
+    root = profiles.root()
+    managed = managed_by_haven(root)
+    found = _model(root / "config.yaml") if managed else {}
+    provider = found.get("provider")
+    has_key = provider == "custom" and bool(found.get("api_key"))
+    method = "key" if has_key else "subscription" if provider in SUBSCRIPTIONS and found.get("default") else "none"
+    return {"managed": managed, "base_url": found.get("base_url") if has_key else None,
+            "model": found.get("default") if method != "none" else None, "has_key": has_key,
+            "method": method, "provider": provider if method != "none" else None}
+
+
+def _check_provider(provider: str) -> None:
+    if provider not in SUBSCRIPTIONS:
+        raise StateError("지원하지 않는 구독이다")
+
+
+def begin(profiles: Profiles, provider: str) -> None:
+    _check_provider(provider)
+    with lock.locked(layout.config_dir()):
+        state = _installation(profiles)
+        pending = state.setdefault("model_logins", [])
+        if provider not in pending:
+            pending.append(provider)
+            install_record.save_state(state)
+
+
+def cancel_login(profiles: Profiles, provider: str) -> None:
+    _check_provider(provider)
+    with lock.locked(layout.config_dir()):
+        state = _installation(profiles)
+        pending = state.get("model_logins", [])
+        if provider in pending:
+            hermes_host.disconnect_provider(profiles.root(), provider)
+            pending.remove(provider)
+            install_record.save_state(state)
+
+
+def _forget(profiles: Profiles, state: dict, keep: str | None = None) -> None:
+    root = profiles.root()
+    previous = set(state.get("model_logins", []))
+    previous.add(_model(root / "config.yaml").get("provider"))
+    for provider in (previous & SUBSCRIPTIONS) - {keep}:
+        hermes_host.disconnect_provider(root, provider)
+    state["model_logins"] = [keep] if keep else []
+    install_record.save_state(state)
+
+
+def _scrub_backups(home: Path) -> None:
+    folder = home / "backups" / "config"
+    if folder.resolve() != folder:
+        raise StateError("설정 사본 폴더가 링크여서 정리할 수 없다")
+    for path in folder.glob("config.yaml.*"):
+        if not path.is_file() or path.is_symlink() or b"api_key" not in path.read_bytes():
+            continue
+        found = _model(path)
+        if found.get("provider") == "custom" and found.get("api_key"):
+            apply_writes(path, ConfigWrites(deletes=("model.api_key",)))
+
+
+def remove_connections(profiles: Profiles, state: dict) -> None:
+    """설치 잠금을 잡은 끊기·제거에서만 부른다. 소유가 확인된 홈만 다룬다."""
+    _forget(profiles, state)
+    homes = [profiles.root()] + [profiles.profile_dir(name) for name, entry in state["profiles"].items()
+                                 if owned_profile(profiles, name, entry)]
+    for home in homes:
+        path = home / "config.yaml"
+        found = _model(path)
+        if found.get("provider") in SUBSCRIPTIONS or (found.get("provider") == "custom" and found.get("api_key")):
+            # 주석이 있는 빈 매핑을 ruamel이 잘못 직렬화할 수 있다. 다른 값이 없으면 매핑째 뺀다.
+            fields = MODEL_FIELDS if any("model." + key not in MODEL_FIELDS for key in found) else ("model",)
+            apply_writes(path, ConfigWrites(deletes=fields))
+        _scrub_backups(home)
+
+
+def disconnect(profiles: Profiles) -> None:
+    with lock.locked(layout.config_dir()):
+        remove_connections(profiles, _installation(profiles))
+
+
+def _write(profiles: Profiles, roster: Roster, writes: ConfigWrites, keep: str | None = None) -> list[str]:
+    with lock.locked(layout.config_dir()):
+        state = _installation(profiles)
+        homes = []
+        for name in sorted(roster.profile_names()):
+            if not owned_profile(profiles, name, state["profiles"].get(name, {})):
+                raise StateError("전용 프로필을 확인할 수 없다. 설치를 다시 확인한다")
+            homes.append(profiles.profile_dir(name))
+        homes.append(profiles.root())
+        originals = {}
+        try:
+            for home in homes:
+                path = home / "config.yaml"
+                if path.is_symlink() or not path.is_file():
+                    raise StateError("설정 파일을 확인할 수 없다")
+                _scrub_backups(home)
+                originals[path] = path.read_bytes()
+                apply_writes(path, writes)
+                path.chmod(0o600)
+        except Exception:
+            for path, data in originals.items():
+                atomic_write(path, data)
+            raise
+        _forget(profiles, state, keep)
+        return [str(path) for path in originals]
+
+
+def subscribe(profiles: Profiles, roster: Roster, provider: str, model: str) -> tuple[list[str], str]:
+    _installation(profiles)
+    _check_provider(provider)
+    if model.lower().startswith("sk-") or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,199}", model):
+        raise StateError("모델 이름을 확인한다")
+    try:
+        verified = hermes_host.check_subscription(provider, model)
+    except Exception:
+        raise StateError("구독 연결을 확인하지 못했다. 로그인과 모델을 확인한다") from None
+    writes = ConfigWrites(sets={"model.provider": provider, "model.default": model}, deletes=KEY_FIELDS)
+    return _write(profiles, roster, writes, provider), verified
 
 
 def connect(profiles: Profiles, roster: Roster, *, base_url: str, model: str, api_key: str, check: bool = True) -> list[str]:
-    """연결을 (확인하고) 루트와 Haven 프로필의 설정 파일에 쓴다. 쓴 파일들을 돌려준다. 확인이 실패하면 아무것도 쓰지 않는다."""
-    root = profiles.root()
-    if not managed_by_haven(root):
-        raise StateError("이 Hermes는 Haven 전용 설치가 아니다. 모델과 키는 Hermes의 설정에서 정한다")
+    _installation(profiles)
     base_url = _check_url(base_url)
-    if not model.strip() or not api_key.strip():
+    if not model.strip() or not api_key.strip() or api_key.strip() in model or api_key.strip() in base_url:
         raise StateError(f"모델 이름과 키({KEY_ENV})가 필요하다")
     if check:
         probe(base_url, model.strip(), api_key.strip())
     writes = ConfigWrites(sets={"model.provider": "custom", "model.base_url": base_url, "model.default": model.strip(),
                                 "model.api_key": api_key.strip()})
-    written = []
-    for home in (root, *(profiles.profile_dir(name) for name in sorted(roster.profile_names()) if profiles.profile_exists(name))):
-        apply_writes(home / "config.yaml", writes)
-        written.append(str(home / "config.yaml"))
-    return written
-
-
-def status(profiles: Profiles) -> dict:
-    """지금 적힌 연결(키는 있는지만). 화면이 "연결됨/안 됨"을 가르는 데 쓴다."""
-    from .. import read_yaml
-
-    config = profiles.root() / "config.yaml"
-    found = (read_yaml(config).get("model") or {}) if config.is_file() else {}
-    found = found if isinstance(found, dict) else {}
-    return {"managed": managed_by_haven(profiles.root()), "base_url": found.get("base_url"), "model": found.get("default"),
-            "has_key": bool(found.get("api_key"))}
+    return _write(profiles, roster, writes)

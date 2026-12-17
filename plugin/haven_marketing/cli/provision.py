@@ -345,6 +345,11 @@ def _revert_installation(profiles: Profiles, state: dict, report: Report) -> Non
         report.add("설치 기록만 지웠다. 지금 Hermes 홈은 건드리지 않았다.")
         return
 
+    from . import model
+
+    if model.managed_by_haven(profiles.root()):
+        model.remove_connections(profiles, state)
+
     for name, entry in state["profiles"].items():
         if not entry.get("created"):
             continue

@@ -9,6 +9,7 @@ Hermes 모듈은 함수 안에서 가져온다. 단위 테스트는 Hermes 없�
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -374,3 +375,61 @@ def tool_refusal(result: object) -> str | None:
     if body.get("error"):
         return str(body["error"])
     return None if body.get("ok") else f"성공 표시가 없는 결과: {str(result)[:200]}"
+
+
+def _mask_oauth_log(record: logging.LogRecord) -> bool:
+    # 고정판은 공급자가 반환한 본문을 예외 메시지와 traceback 양쪽에 넣을 수 있다.
+    if record.module in {"oauth", "web_server_oauth"}:
+        record.msg = "OAuth 요청 처리 (상세 정보 생략)"
+        record.args = ()
+        record.exc_info = record.exc_text = record.stack_info = None
+    return True
+
+
+def protect_login_logs() -> None:
+    from .cli.model import managed_by_haven
+
+    root = Path.home() / ".haven" / "runtime"
+    if os.environ.get("HERMES_HOME") == str(root) and managed_by_haven(root):
+        logging.getLogger("hermes_cli.web_server").addFilter(_mask_oauth_log)
+
+
+def disconnect_provider(root: Path, provider: str) -> None:
+    """내부: 대시보드 DELETE와 같은 경로. 프로필에서 부른 CLI도 루트에서만 끊는다."""
+    from hermes_cli.auth import clear_provider_auth
+    from hermes_constants import get_hermes_home
+
+    if Path(get_hermes_home()).resolve() != root.resolve():
+        raise RuntimeError("전용 Hermes 루트에서 계정 연결을 끊어야 한다")
+    if provider == "nous":
+        from hermes_cli.auth_nous import _clear_shared_nous_state, _nous_shared_store_path
+
+        shared = _nous_shared_store_path()
+        if shared != root / "shared/nous_auth.json" or shared.resolve() != shared:
+            raise RuntimeError("전용 설치의 Nous 공유 인증 경로를 확인할 수 없다")
+    clear_provider_auth(provider)
+    if provider == "nous":
+        # 대시보드 DELETE만으로는 남는다. Hermes logout과 같은 함수를 쓰되 실패를 확인한다.
+        _clear_shared_nous_state("logout")
+        if shared.exists():
+            raise RuntimeError("Nous 공유 인증을 지우지 못했다")
+
+
+def check_subscription(provider: str, model: str) -> str:
+    """내부: 명시한 공급자의 어댑터만 사용한다. 자동 대체나 대화·도구·프로젝트 문맥은 없다."""
+    from agent.auxiliary_client import resolve_provider_client
+
+    # 고정판 보조 클라이언트에는 MiniMax 구독 전용 라우터가 없다.
+    if provider == "minimax-oauth":
+        from hermes_cli.auth import get_minimax_oauth_auth_status
+
+        if get_minimax_oauth_auth_status().get("logged_in"):
+            return "status"
+        raise RuntimeError("로그인 필요")
+    client, resolved = resolve_provider_client(provider, model)
+    if client and resolved:
+        reply = client.chat.completions.create(
+            model=resolved, messages=[{"role": "user", "content": "ping"}], timeout=30)
+        if reply.choices and reply.choices[0].message.content:
+            return "call"
+    raise RuntimeError("시험 호출 실패")

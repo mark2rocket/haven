@@ -83,3 +83,31 @@ def test_a_card_haven_made_cannot_be_closed_by_its_worker_even_before_the_run_is
     assert guard(tool_name="kanban_complete", session_id="s1", args={})["action"] == "block"
     hermes.worker_task = "t_user"
     assert guard(tool_name="kanban_complete", session_id="s1", args={}) is None
+
+
+def test_only_managed_gateway_masks_oauth_failures_before_logging(home, hermes, monkeypatch):
+    import logging
+
+    root = home / ".haven/runtime"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    logger = logging.getLogger("hermes_cli.web_server")
+    monkeypatch.setattr(logger, "filters", [])
+    _register(RecordingContext())
+    assert not logger.filters
+    (root / ".managed").write_text("haven\n")
+    _register(RecordingContext())
+    _register(RecordingContext())
+    assert len(logger.filters) == 1
+    for source in ["web_server_oauth.py", "web_routers/oauth.py"]:
+        try:
+            raise ValueError("ABCD-1234 login@example.org dummy-oauth-value")
+        except ValueError:
+            import sys
+
+            record = logger.makeRecord(logger.name, logging.WARNING, source, 1, "error %s", ("dummy-oauth-value",), sys.exc_info())
+            assert logger.filter(record)
+            line = logging.Formatter().format(record)
+            assert not any(value in line for value in ["ABCD-1234", "login@example.org", "dummy-oauth-value"])
+    ordinary = logger.makeRecord(logger.name, logging.WARNING, "other.py", 1, "still visible", (), None)
+    assert logger.filter(ordinary) and ordinary.getMessage() == "still visible"

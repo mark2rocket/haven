@@ -22,8 +22,9 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell: desktop } = require('e
 const autostart = require('./autostart')
 const { recordE2e, updateProbe } = require('./e2e-record')
 const { apiRequest } = require('./gateway-attach')
-const { connect, havenPaths, restart, runScript, samplePending } = require('./runtime')
-const { connectModel, prepare } = require('./setup-flow')
+const { signInService } = require('./signin')
+const { connect, havenPaths, runScript, samplePending } = require('./runtime')
+const { connectModel, explain, failureCode, prepare } = require('./setup-flow')
 const { setupUi } = require('./setup-window')
 const { updateMenu } = require('./update-menu')
 const shellConfig = require('./shell-config')
@@ -57,7 +58,7 @@ function scriptEnv(extra = {}) {
   }
   delete env.HAVEN_USER_HERMES
   delete env.HAVEN_ATTACH_HERMES_HOME
-  if (!('HAVEN_MODEL_API_KEY' in extra)) delete env.HAVEN_MODEL_API_KEY
+  for (const name of ['HAVEN_MODEL_API_KEY', 'HAVEN_MODEL_BASE_URL', 'HAVEN_MODEL_NAME']) delete env[name]
   // 설치 스크립트는 실제 사용자 HOME을 기본으로 거부한다(개발·테스트 보호). 묶인 앱만 허용한다.
   if (app.isPackaged) env.HAVEN_ALLOW_REAL_HOME = '1'
   return env
@@ -79,18 +80,17 @@ function setAutostart(on) {
 
 const openSetup = () => setupUi({ home, e2eOut, canAutostart, setAutostart, log })
 
-// 전용 런타임에 하는 일들: 모두 scripts/ 의 스크립트가 한다.
+// 창을 여러 번 열어도 진행 중인 인증은 메인 프로세스에 하나만 둔다.
+const accounts = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
+
 function managedRuntime(ui) {
   const script = (name) => path.join(scriptsDir(), name)
   const options = (extra) => ({ env: { ...scriptEnv(extra), HOME: home }, onLine: ui.progress })
   return {
-    async modelStatus() {
-      const lines = await runScript(script('hermes-model.sh'), ['status'], { env: { ...scriptEnv(), HOME: home } })
-      return JSON.parse(lines[lines.length - 1])
-    },
-    saveModel: ({ baseUrl, model, key }) =>
-      runScript(script('hermes-model.sh'), [], options({ HAVEN_MODEL_BASE_URL: baseUrl, HAVEN_MODEL_NAME: model, HAVEN_MODEL_API_KEY: key })),
-    restart: () => restart({ home, scriptsDir: scriptsDir(), env: scriptEnv(), onProgress: ui.progress }),
+    accounts,
+    modelStatus: accounts.status,
+    saveModel: accounts.saveModel,
+    restart: accounts.restart,
     samplePending: () => samplePending(paths),
     makeSample: () => runScript(script('hermes-sample.sh'), [], options()),
     skipSample: () => runScript(script('hermes-sample.sh'), ['skip'], options()),
@@ -201,7 +201,7 @@ function installMenu(choice, updates) {
           const ui = openSetup()
           await ui.open()
           const runtime = managedRuntime(ui)
-          const restarted = await connectModel({ ui, saveModel: runtime.saveModel, restart: runtime.restart,
+          const restarted = await connectModel({ ui, ...runtime,
             modelLater: () => shellConfig.write(paths, { mode: 'managed', modelLater: true }) })
           ui.close()
           if (restarted) again() // 게이트웨이의 주소가 바뀌었다
@@ -254,7 +254,7 @@ async function main() {
       }),
     ...runtime,
   })
-  log(`게이트웨이 ${connection.mode}: ${connection.identity.api_origin}`)
+  log(`게이트웨이 ${connection.mode}`)
   const window = await createWindow(connection, choice)
   ui.close()
   const probe = e2eOut && updateProbe(e2eOut)
@@ -279,10 +279,10 @@ async function main() {
 app.on('window-all-closed', () => app.quit())
 
 main().catch((error) => {
-  log(`실패: ${error.message}`)
+  log(`실패: ${explain(error)}`)
   if (e2eOut) {
     fs.mkdirSync(e2eOut, { recursive: true })
-    fs.writeFileSync(path.join(e2eOut, 'result.json'), JSON.stringify({ error: error.message, code: error.code || null }))
+    fs.writeFileSync(path.join(e2eOut, 'result.json'), JSON.stringify({ error: explain(error), code: failureCode(error) }))
   }
   app.exit(1)
 })

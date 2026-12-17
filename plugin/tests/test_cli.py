@@ -6,7 +6,7 @@ import argparse
 import pytest
 
 from haven_marketing import cli, hermes_host
-from haven_marketing.cli import install_record, model, provision
+from haven_marketing.cli import install_record, provision
 from haven_marketing.cli.provision import SetupOptions
 from haven_marketing.roster import load_roster
 from conftest import FakeProfiles
@@ -266,11 +266,14 @@ def _model(monkeypatch, key: str | None = "sk-test", **extra) -> int:
         monkeypatch.delenv("HAVEN_MODEL_API_KEY", raising=False)
     else:
         monkeypatch.setenv("HAVEN_MODEL_API_KEY", key)
-    return _run("model", **{"base_url": "http://127.0.0.1:9/v1", "model": "some-model", "no_check": True, "status": False, **extra})
+    return _run("model", **{"base_url": "http://127.0.0.1:9/v1", "model": "some-model", "no_check": True, "status": False,
+                          "begin": None, "cancel_login": None, "disconnect": False, "provider": None, **extra})
 
 
 def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profiles, use, capsys, monkeypatch):
     """PRD §2.2: Path A에서는 Haven이 런타임의 설정 파일에 모델과 키를 직접 쓴다. 사용자의 Hermes(Path B)에는 쓰지 않는다."""
+    import json
+
     from haven_marketing import read_yaml
 
     use(profiles)
@@ -283,6 +286,11 @@ def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profi
     (profiles.root() / ".managed").write_text("haven\n", encoding="utf-8")
     assert _model(monkeypatch, key=None) == 1 and root.read_bytes() == before, "키가 없으면 쓰지 않는다"
     assert _model(monkeypatch, base_url="ftp://example.com") == 1 and root.read_bytes() == before
+    monkeypatch.setenv("HAVEN_MODEL_BASE_URL", "https://test.invalid/v1")
+    monkeypatch.setenv("HAVEN_MODEL_NAME", "from-environment")
+    assert _model(monkeypatch, base_url=None, model=None) == 0
+    saved = read_yaml(root)["model"]
+    assert (saved["base_url"], saved["default"]) == ("https://test.invalid/v1", "from-environment")
     assert _model(monkeypatch) == 0
     out = capsys.readouterr().out
     assert "설정 파일 5개" in out and "sk-test" not in out, "키는 출력에 나오지 않는다"
@@ -290,7 +298,10 @@ def test_the_model_connection_is_written_only_into_a_runtime_haven_manages(profi
         assert read_yaml(config)["model"] == {"default": "some-model", "provider": "custom", "base_url": "http://127.0.0.1:9/v1",
                                               "api_key": "sk-test"}
     assert _run("model", base_url=None, model=None, no_check=True, status=True) == 0
-    assert capsys.readouterr().out.strip() == '{"managed": true, "base_url": "http://127.0.0.1:9/v1", "model": "some-model", "has_key": true}'
+    assert json.loads(capsys.readouterr().out) == {
+        "managed": True, "base_url": "http://127.0.0.1:9/v1", "model": "some-model",
+        "has_key": True, "method": "key", "provider": "custom",
+    }
 
 
 def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, capsys, monkeypatch):
@@ -326,11 +337,11 @@ def test_a_connection_that_fails_the_trial_call_is_not_written(profiles, use, ca
         url = f"http://127.0.0.1:{server.server_port}/v1"
         assert _model(monkeypatch, key="sk-bad", base_url=url, no_check=False) == 1
         refused = capsys.readouterr().err
-        assert "HTTP 401" in refused and "공급자의 답: {\"error\": \"bad key\"}" in refused and "sk-bad" not in refused
+        assert "HTTP 401" in refused and "bad key" not in refused and "sk-bad" not in refused
         assert root.read_bytes() == before
         # 키를 되돌려 보내는 공급자: 오류 글의 길이 한도나 읽기 한도에 키가 걸려 잘려도 앞부분이 남지 않는다.
         echoed = "sk-bad-" + "0123456789abcdef" * 4
-        for body in ("x" * 180 + echoed, " " * (model.REPLY_BYTES - 10) + echoed + " tail", "again " + echoed + " twice " + echoed):
+        for body in ("x" * 180 + echoed, " " * (4096 - 10) + echoed + " tail", "again " + echoed + " twice " + echoed):
             refusal[0] = body.encode("utf-8")
             assert _model(monkeypatch, key=echoed, base_url=url, no_check=False) == 1, body[:40]
             refused = capsys.readouterr().err

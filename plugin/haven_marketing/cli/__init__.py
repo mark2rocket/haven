@@ -26,7 +26,12 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     model.add_argument("--base-url", help="OpenAI 호환 끝점 주소 (예: https://openrouter.ai/api/v1)")
     model.add_argument("--model", help="모델 이름")
     model.add_argument("--no-check", action="store_true", help="시험 호출 없이 쓴다")
-    model.add_argument("--status", action="store_true", help="지금 적힌 연결을 JSON 으로 보인다(키는 있는지만)")
+    mode = model.add_mutually_exclusive_group()
+    mode.add_argument("--provider", help="승인한 구독의 공급자 ID")
+    mode.add_argument("--cancel-login", help="중단한 로그인의 공급자 ID")
+    mode.add_argument("--begin", help="로그인을 시작할 공급자 ID")
+    mode.add_argument("--disconnect", action="store_true", help="계정 연결을 끊고 설정을 지운다")
+    mode.add_argument("--status", action="store_true", help="지금 적힌 연결을 JSON 으로 보인다(키는 있는지만)")
     sample = commands.add_parser("sample", help="샘플 프로젝트만 넣는다(아직 넣지 않았을 때). Haven 앱이 부른다")
     sample.add_argument("--skip", action="store_true", help="만들지 않고, 앞으로도 넣지 않기로 적는다")
     add_setup_options(commands.add_parser("update", help="프로필과 설정을 현재 플러그인 버전에 맞춘다"))
@@ -119,9 +124,24 @@ def _run(args: argparse.Namespace) -> int:
         if args.status:
             print(json.dumps(model.status(profiles), ensure_ascii=False))
             return 0
-        written = model.connect(profiles, load_roster(), base_url=args.base_url or "", model=args.model or "",
+        if args.begin:
+            model.begin(profiles, args.begin)
+            return 0
+        if args.cancel_login:
+            model.cancel_login(profiles, args.cancel_login)
+            return 0
+        if args.disconnect:
+            model.disconnect(profiles)
+            return 0
+        name = args.model if args.model is not None else os.environ.get("HAVEN_MODEL_NAME", "")
+        if args.provider:
+            written, verified = model.subscribe(profiles, load_roster(), args.provider, name)
+            print(json.dumps({"verified": verified, "count": len(written)}))
+            return 0
+        url = args.base_url if args.base_url is not None else os.environ.get("HAVEN_MODEL_BASE_URL", "")
+        written = model.connect(profiles, load_roster(), base_url=url, model=name,
                                 api_key=os.environ.get(model.KEY_ENV, ""), check=not args.no_check)
-        print(f"모델 연결을 썼다: 설정 파일 {len(written)}개 ({args.model} @ {args.base_url})")
+        print(f"모델 연결을 썼다: 설정 파일 {len(written)}개")
         return 0
 
     if command == "sample":

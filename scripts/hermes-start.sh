@@ -27,7 +27,12 @@ if [ "$wait" = 1 ] && HERMES_HOME="$home" node "$HAVEN_REPO_ROOT/desktop/src/att
 fi
 
 mkdir -p "$home/logs"
-HERMES_HOME="$home" nohup "$HERMES_BIN" gateway run >>"$home/logs/haven-gateway.out" 2>&1 &
+# 공급자 오류 원문이 표준 오류로도 나오므로 잠긴 설치에서는 별도 사본을 남기지 않는다.
+output="$home/logs/haven-gateway.out"
+if [ -f "$home/.managed" ] && [ "$(cat "$home/.managed")" = haven ]; then
+    output=/dev/null
+fi
+HERMES_HOME="$home" nohup "$HERMES_BIN" gateway run >>"$output" 2>&1 &
 [ "$wait" = 1 ] || exit 0
 
 for _ in $(seq 1 60); do
@@ -38,6 +43,5 @@ for _ in $(seq 1 60); do
     fi
     sleep 1
 done
-echo "haven: 게이트웨이가 60초 안에 준비되지 않았다. 로그: $home/logs/haven-gateway.out" >&2
-tail -20 "$home/logs/haven-gateway.out" >&2 || true
+echo "haven: 게이트웨이가 60초 안에 준비되지 않았다." >&2
 exit 1

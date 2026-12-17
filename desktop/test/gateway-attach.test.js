@@ -174,3 +174,17 @@ test('파일 요청은 PNG 바이트를 그대로 돌려주고 오류는 JSON으
   assert.deepEqual((await apiRequest(home, { path: '/image', file: true })).body, png)
   assert.equal((await apiRequest(home, { path: '/missing', file: true })).json.error, '소재가 바뀌었습니다.')
 })
+
+test('모델과 로그인 상속 확인은 프로필 티켓을 받고 무응답이면 끝낸다', async t => {
+  const home = tempHome(t)
+  const api = await apiServer(t, (req, res) => {
+    if (req.url.startsWith('/api/model/info')) res.end('{}')
+  })
+  const requests = await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin, {
+    served_profiles: [{ home: path.join(home, 'profiles', 'haven-cmo'), profile_id: 'cmo' }],
+  }))
+  await apiRequest(home, { path: '/api/model/info?profile=haven-cmo' })
+  await assert.rejects(apiRequest(home, { path: '/api/providers/oauth?profile=haven-cmo', timeoutMs: 25 }),
+    { code: 'http_failed' })
+  assert.deepEqual(requests.filter(r => r.verb === 'session-ticket').map(r => r.params.profile_id), ['cmo', 'cmo'])
+})

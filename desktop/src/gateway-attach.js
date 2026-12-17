@@ -115,7 +115,7 @@ async function mintTicket(hermesHome, identity, { profile, interactive = false }
   return result.ticket
 }
 
-function httpRequest(origin, { method, requestPath, headers, body }) {
+function httpRequest(origin, { method, requestPath, headers, body, timeoutMs }) {
   return new Promise((resolve, reject) => {
     const url = new URL(requestPath, origin)
     const payload = body === undefined ? null : Buffer.from(JSON.stringify(body))
@@ -130,6 +130,7 @@ function httpRequest(origin, { method, requestPath, headers, body }) {
       },
       (response) => {
         const chunks = []
+        response.on('error', reject)
         response.on('data', (chunk) => chunks.push(chunk))
         response.on('end', () => {
           resolve({ status: response.statusCode, body: Buffer.concat(chunks) })
@@ -137,21 +138,24 @@ function httpRequest(origin, { method, requestPath, headers, body }) {
       },
     )
     request.on('error', (error) => reject(new AttachError('http_failed', error.message)))
+    if (timeoutMs) request.setTimeout(timeoutMs, () => request.destroy(new Error('timeout')))
     if (payload) request.write(payload)
     request.end()
   })
 }
 
 // 플러그인 API 한 번 호출. 반환: { status, body(파일 성공 시 Buffer, 그 외 문자열), json(파싱되면) }.
-async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body, file = false } = {}) {
+async function apiRequest(hermesHome, { method = 'GET', path: requestPath, body, timeoutMs, file = false } = {}) {
   const identity = await identify(hermesHome)
-  const profile = requestPath.startsWith('/api/sessions/')
+  const profile = (requestPath.startsWith('/api/sessions/') || requestPath.startsWith('/api/model/info?') ||
+    requestPath.startsWith('/api/providers/oauth?'))
     ? new URL(requestPath, identity.api_origin).searchParams.get('profile')
     : null
   const ticket = await mintTicket(hermesHome, identity, { profile })
   const response = await httpRequest(identity.api_origin, {
     method,
     requestPath,
+    timeoutMs,
     headers: { [TICKET_HEADER]: ticket },
     body,
   })

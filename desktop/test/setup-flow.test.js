@@ -225,3 +225,45 @@ test('원인 문장: 모르는 오류는 첫 줄만, 스크립트의 거부는 �
   assert.equal(refusal(new Error('x 종료 코드 1')), '모델 연결을 저장하지 못했습니다. 주소·모델 이름·키를 확인하세요.')
   assert.equal(refusal(new Error('x 종료 코드 1'), '다른 일의 일반 문장'), '다른 일의 일반 문장')
 })
+
+test('이미 연결된 구독은 키가 없어도 다시 묻지 않는다', async t => {
+  const ui = fakeUi({ choose: ['managed'] })
+  const { options, calls } = host(t, { ui })
+  await prepare({ ...options, modelStatus: async () => ({ method: 'subscription', has_key: false }) })
+  assert.equal(calls.saved.length, 0)
+  assert.equal(calls.restarts, 0)
+})
+
+test('구독 선택은 키 없이 연결하고 서비스가 다시 띄운 게이트웨이를 쓴다', async t => {
+  const ui = fakeUi({ choose: ['managed'] })
+  const { options, calls } = host(t, { ui })
+  const accounts = {
+    choose: async (provider, model) => {
+      assert.deepEqual([provider, model], ['nous', 'picked'])
+      return { identity: { instance_id: 'new' }, verified: 'call' }
+    },
+  }
+  ui.model = async (error, service) => {
+    assert.equal(error, '')
+    assert.equal(service, accounts)
+    return { provider: 'nous', model: 'picked' }
+  }
+  const { connection } = await prepare({ ...options, accounts })
+  assert.equal(connection.identity.instance_id, 'new')
+  assert.equal(calls.restarts, 0)
+  assert.equal(calls.saved.length, 0)
+})
+
+test('인증 서버가 돌려준 입력은 준비 오류·거부·로그·검증 결과에 보내지 않는다', async t => {
+  const leak = 'FAKE-TEST login@example.invalid long-token'
+  const error = Object.assign(new Error(leak + '\n✗ ' + leak), { code: leak })
+  assert.ok(!explain(error).includes(leak) && !refusal(error).includes(leak))
+  const ui = fakeUi({ choose: ['managed'] })
+  const lines = []
+  ui.progress = line => lines.push(line)
+  ui.failed = (message, detail) => { lines.push(message, detail.message, detail.code); throw detail }
+  const { options } = host(t, { ui })
+  await assert.rejects(prepare({ ...options, connectWith: async () => { throw error } }))
+  assert.equal(lines.length, 4)
+  assert.ok(!JSON.stringify(lines).includes(leak))
+})
