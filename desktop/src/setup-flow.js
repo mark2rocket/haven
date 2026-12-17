@@ -7,7 +7,7 @@
 //   choose(existingHermes)  → 'managed' | 'attach'     처음 실행 때만 묻는다
 //   working(line), progress(line)                       진행 한 줄과 세부 로그
 //   failed(message)         → 'retry' | 'back'          원인 한 문장과 다시 시도
-//   model(error)            → { baseUrl, model, key } | null(나중에)
+//   model(error, accounts)  → { provider, model }(구독) | { baseUrl 또는 preset, model, key } | null(나중에)
 //   sampleFailed(reason)    → 'later' | 'skip'           샘플을 넣지 못했다. 어느 쪽이든 앱은 연다
 
 const shell = require('./shell-config')
@@ -41,18 +41,22 @@ async function putSample({ ui, samplePending, makeSample, skipSample }) {
   }
 }
 
-async function connectModel({ ui, saveModel, restart, modelLater }) {
+async function connectModel({ ui, accounts, saveModel, restart, modelLater }) {
   let error = ''
   for (;;) {
-    const entered = await ui.model(error)
+    const entered = await ui.model(error, accounts)
     if (!entered) {
       modelLater()
       return null
     }
     try {
+      if (entered.provider) {
+        const result = await accounts.choose(entered.provider, entered.model)
+        return result.identity
+      }
       await saveModel(entered)
     } catch (failed) {
-      error = refusal(failed)
+      error = entered.provider ? '구독 연결을 확인하지 못했습니다. 로그인과 모델을 확인하세요.' : refusal(failed)
       continue
     }
     ui.working('새 모델 연결로 다시 시작하는 중')
@@ -60,7 +64,7 @@ async function connectModel({ ui, saveModel, restart, modelLater }) {
   }
 }
 
-async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePending, makeSample, skipSample, modelStatus, saveModel, restart }) {
+async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePending, makeSample, skipSample, accounts, modelStatus, saveModel, restart }) {
   let choice = forcedAttach ? { mode: 'attach', hermesHome: forcedAttach } : shell.read(paths)
   let connection
   for (;;) {
@@ -86,8 +90,10 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePendi
   if (!forcedAttach) shell.write(paths, choice) // 환경 변수로 준 연결은 그 실행에만 쓴다
   // 사용자의 Hermes(Path B)에는 넣지 않는다: 그쪽은 사용자가 돌리는 `hermes haven setup` 이 넣는다.
   if (choice.mode === 'managed') await putSample({ ui, samplePending, makeSample, skipSample })
-  if (choice.mode === 'managed' && !choice.modelLater && !(await modelStatus()).has_key) {
-    const restarted = await connectModel({ ui, saveModel, restart, modelLater: () => shell.write(paths, { ...choice, modelLater: true }) })
+  if (choice.mode === 'managed' && !choice.modelLater) {
+    const status = await modelStatus()
+    if (status.has_key || ['key', 'subscription'].includes(status.method)) return { connection, choice }
+    const restarted = await connectModel({ ui, accounts, saveModel, restart, modelLater: () => shell.write(paths, { ...choice, modelLater: true }) })
     if (restarted) connection = { ...connection, identity: restarted }
   }
   return { connection, choice }

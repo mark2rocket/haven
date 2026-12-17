@@ -22,7 +22,8 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell: desktop } = require('e
 const autostart = require('./autostart')
 const { recordE2e, updateProbe } = require('./e2e-record')
 const { apiRequest } = require('./gateway-attach')
-const { connect, havenPaths, restart, runScript, samplePending } = require('./runtime')
+const { signInService } = require('./signin')
+const { connect, havenPaths, runScript, samplePending } = require('./runtime')
 const { connectModel, prepare } = require('./setup-flow')
 const { setupUi } = require('./setup-window')
 const { updateMenu } = require('./update-menu')
@@ -79,18 +80,17 @@ function setAutostart(on) {
 
 const openSetup = () => setupUi({ home, e2eOut, canAutostart, setAutostart, log })
 
-// 전용 런타임에 하는 일들: 모두 scripts/ 의 스크립트가 한다.
+// 창을 여러 번 열어도 진행 중인 인증은 메인 프로세스에 하나만 둔다.
+const accounts = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
+
 function managedRuntime(ui) {
   const script = (name) => path.join(scriptsDir(), name)
   const options = (extra) => ({ env: { ...scriptEnv(extra), HOME: home }, onLine: ui.progress })
   return {
-    async modelStatus() {
-      const lines = await runScript(script('hermes-model.sh'), ['status'], { env: { ...scriptEnv(), HOME: home } })
-      return JSON.parse(lines[lines.length - 1])
-    },
-    saveModel: ({ baseUrl, model, key }) =>
-      runScript(script('hermes-model.sh'), [], options({ HAVEN_MODEL_BASE_URL: baseUrl, HAVEN_MODEL_NAME: model, HAVEN_MODEL_API_KEY: key })),
-    restart: () => restart({ home, scriptsDir: scriptsDir(), env: scriptEnv(), onProgress: ui.progress }),
+    accounts,
+    modelStatus: accounts.status,
+    saveModel: accounts.saveModel,
+    restart: accounts.restart,
     samplePending: () => samplePending(paths),
     makeSample: () => runScript(script('hermes-sample.sh'), [], options()),
     skipSample: () => runScript(script('hermes-sample.sh'), ['skip'], options()),
@@ -201,7 +201,7 @@ function installMenu(choice, updates) {
           const ui = openSetup()
           await ui.open()
           const runtime = managedRuntime(ui)
-          const restarted = await connectModel({ ui, saveModel: runtime.saveModel, restart: runtime.restart,
+          const restarted = await connectModel({ ui, ...runtime,
             modelLater: () => shellConfig.write(paths, { mode: 'managed', modelLater: true }) })
           ui.close()
           if (restarted) again() // 게이트웨이의 주소가 바뀌었다

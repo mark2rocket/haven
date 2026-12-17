@@ -9,7 +9,11 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
 
-if [ "${1:-}" = status ]; then
-    exec "$HERMES_BIN" haven model --status
-fi
-exec "$HERMES_BIN" haven model --base-url "${HAVEN_MODEL_BASE_URL:?}" --model "${HAVEN_MODEL_NAME:?}" ${HAVEN_MODEL_NO_CHECK:+--no-check}
+case "${1:-}" in
+    status) exec "$HERMES_BIN" haven model --status ;;
+    begin) exec "$HERMES_BIN" haven model --begin "${HAVEN_MODEL_PROVIDER:?}" ;;
+    subscribe) exec "$HERMES_BIN" haven model --provider "${HAVEN_MODEL_PROVIDER:?}" --model "${HAVEN_MODEL_NAME:?}" ;;
+    disconnect) exec "$HERMES_BIN" haven model --disconnect ;;
+    "") exec "$HERMES_BIN" haven model --base-url "${HAVEN_MODEL_BASE_URL:?}" --model "${HAVEN_MODEL_NAME:?}" ${HAVEN_MODEL_NO_CHECK:+--no-check} ;;
+    *) exit 2 ;;
+esac

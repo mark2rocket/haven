@@ -102,7 +102,8 @@ CMO 도구: haven_start 만 · 작업자 도구: haven_next, haven_submit · 터
 - **표식은 프로세스의 `HERMES_HOME`에서 찾는다.** 루트에만 두면 `hermes -p haven-cmo update --check`가 `✓ Up to date with the latest release`로 통과한다. 프로필 폴더에도 두면 막힌다. 그래서 `scripts/hermes-lock.sh`와 `hermes haven setup`이 루트와 프로필마다 쓴다.
 - **표식은 Hermes의 설정 쓰기를 전부 막는다.** `hermes config set` → `Cannot set configuration values…`, `PUT /api/env` → 400 `Cannot set OPENROUTER_API_KEY: this Hermes installation is managed by haven.`, `PUT /api/config` → 409, `hermes plugins enable`도 막힌다. `hermes gateway install`도 막는다(코드 확인: `hermes_cli/gateway.py:5040`). 막지 않는 것: `hermes profile create`, `hermes pm install chromium`, Haven이 설정 파일에 직접 쓰는 것, Attach.
 - **잠긴 상태에서도 `hermes haven uninstall`은 끝까지 된다**(확인됨, `scripts/e2e-setup.sh`): 프로필 4개를 지우고 설정 파일을 설치 전 바이트로 되돌린다. 루트의 `.managed`는 남는다. 그 표식은 `hermes haven setup`이 아니라 준비 스크립트(`hermes-lock.sh`)가 쓴 것이고, 다음 준비 실행이 먼저 지운다.
-- **바뀌는 문장**: PRD §2.2 Path A. ① 표식은 플러그인·프로필 설치 **뒤에** 쓴다. ② 온보딩의 LLM 키와 모델은 Hermes의 설정 화면·명령으로 저장할 수 없으므로 Haven이 Hermes의 보관 자리에 직접 쓴다. (반영함. ②는 오너 확인 필요: 표식을 쓰지 않는 대안도 있다.)
+- **구독 경로 실측**. 새로 잠근 설치에서 제어 소켓의 `native-http` 티켓만으로 `GET /api/providers/oauth`와 실제 ChatGPT 기기 코드 시작이 모두 200이었다. 대기 중 취소는 200, 이후 같은 세션 조회는 404였다. 루트 티켓으로 다른 프로필을 조회하면 403이며 해당 프로필 티켓으로 조회하면 200이다. 별도 세션 토큰은 필요 없었다. 고정판 소스에서 `save_config`는 잠금 시 저장 전에 반환한다.
+- **재현 범위**. `scripts/e2e-signin.sh`는 새 설치의 `MINIMAX_PORTAL_BASE_URL`에 로컬 인증 서버를 연결한다. 실제 Hermes의 취소·만료·오류·승인, 재기동 뒤 루트와 네 프로필의 모델 및 로그인 상속, 끊기·키 전환·제거를 확인했다. 거부는 Node 대역에서 확인했다. 실제 계정 승인과 답변은 미검증이며 Anthropic 호환 주소의 도구 호출은 미검증: 실키 필요. 저장·제거 계약은 [부록 A](haven-mvp-prd-contracts.md)에 있다.
 
 ### 5.2 `HERMES_HOME` 밖에 쓰이는 경로
 

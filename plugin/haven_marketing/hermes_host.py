@@ -374,3 +374,33 @@ def tool_refusal(result: object) -> str | None:
     if body.get("error"):
         return str(body["error"])
     return None if body.get("ok") else f"성공 표시가 없는 결과: {str(result)[:200]}"
+
+
+def disconnect_provider(root: Path, provider: str) -> None:
+    """내부: 대시보드 DELETE와 같은 경로. 프로필에서 부른 CLI도 루트에서만 끊는다."""
+    from hermes_cli.auth import clear_provider_auth
+    from hermes_constants import get_hermes_home
+
+    if Path(get_hermes_home()).resolve() != root.resolve():
+        raise RuntimeError("전용 Hermes 루트에서 계정 연결을 끊어야 한다")
+    clear_provider_auth(provider)
+
+
+def check_subscription(provider: str, model: str) -> str:
+    """내부: 명시한 공급자의 어댑터만 사용한다. 자동 대체나 대화·도구·프로젝트 문맥은 없다."""
+    from agent.auxiliary_client import resolve_provider_client
+
+    # 고정판 보조 클라이언트에는 MiniMax 구독 전용 라우터가 없다.
+    if provider == "minimax-oauth":
+        from hermes_cli.auth import get_minimax_oauth_auth_status
+
+        if get_minimax_oauth_auth_status().get("logged_in"):
+            return "status"
+        raise RuntimeError("로그인 필요")
+    client, resolved = resolve_provider_client(provider, model)
+    if client and resolved:
+        reply = client.chat.completions.create(
+            model=resolved, messages=[{"role": "user", "content": "ping"}], timeout=30)
+        if reply.choices and reply.choices[0].message.content:
+            return "call"
+    raise RuntimeError("시험 호출 실패")

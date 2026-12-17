@@ -75,7 +75,7 @@ v2.0의 포크 조건 두 가지는 해소됐다. 메모리 내 운영자 자격
 **Path A — 신규 마케터 (기본)**
 - [릴리스 페이지](https://github.com/mark2rocket/haven/releases/latest)에서 Apple Silicon용 DMG(서명·공증 없음)를 받아 설치한다.
 - 첫 실행 시 앱이 **고정 버전(v1.0.2)의 Hermes 공식 설치기**를 `HERMES_HOME=~/.haven/runtime`으로 실행하고 Haven 플러그인·스킬·프로필을 설치한다. 그 **뒤에** `.managed` 표식으로 Hermes 자가 업데이트를 막는다. 표식은 Hermes의 설정 쓰기도 전부 막으므로 순서를 바꿀 수 없고, 프로필 경로의 업데이트까지 막으려면 루트와 프로필 폴더마다 써야 한다(M0 확인됨).
-- 온보딩 화면에서 LLM 키를 넣고 샘플 프로젝트로 시작한다. 터미널 입력은 없다. `.managed`가 있으면 Hermes의 설정 화면·명령이 키와 모델 저장을 거부하므로(M0 확인됨) Path A에서는 Haven이 Hermes의 보관 자리(`~/.haven/runtime`의 설정 파일. 형식과 한계는 부록 A)에 직접 쓴다.
+- 온보딩에서 구독 로그인(기본) 또는 API 키로 AI 계정을 연결하고 샘플 프로젝트로 시작한다. Claude는 API 키로만 연결한다. 터미널 입력은 없다. 잠긴 설치의 모델 설정과 자격 증명 관리는 [부록 A](haven-mvp-prd-contracts.md)에 따른다.
 - 알려진 한계: 네트워크 필요, 첫 실행 약 8분·3.2GB. 홈 이동을 따르지 않는 경로가 있다(M0 확인됨): 셸 설정 파일(`~/.zshrc`, `~/.zprofile`)의 PATH 줄, `~/.local/share/uv`, 계정에 하나뿐인 게이트웨이 기록(`~/.local/state/hermes/gateway-locks/`). `~/.local/bin` 런처는 설치 때 끄므로 생기지 않는다. 기존 Hermes와 게이트웨이를 같이 띄울 수는 있으나 그 기록은 먼저 뜬 쪽만 가리킨다([m0-findings.md](m0-findings.md) §5.2).
 
 **Path B — 기존 Hermes 사용자**
@@ -86,7 +86,7 @@ v2.0의 포크 조건 두 가지는 해소됐다. 메모리 내 운영자 자격
 - `hermes haven doctor`가 Hermes 최소 버전, 플러그인 로드, 기본 에이전트 누락, 프로필, 연동 상태를 점검한다. `update`는 플러그인·스킬·프로필을 갱신하고, `uninstall`은 Haven이 쓴 것만 되돌린다.
 - Path A에서 고정된 Hermes 커밋은 Haven 앱 릴리스로만 올린다.
 
-**비밀 값**: LLM 키는 Hermes가 보관하는 자리에 그대로 두고 Haven은 복사하지 않는다. Post-MVP의 매체 토큰은 macOS 키체인에 둔다. 로그에는 가려서 남긴다.
+**비밀 값**: AI 계정 정보의 보관 범위는 부록 A에 따른다. Post-MVP의 매체 토큰은 macOS 키체인에 둔다. 비밀 값은 로그에 남기지 않는다.
 
 ---
 

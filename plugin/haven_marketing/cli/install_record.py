@@ -37,6 +37,7 @@ class ConfigWrites:
 
     list_adds: dict[str, list[str]] = field(default_factory=dict)  # 목록에 없으면 더한다
     sets: dict[str, Any] = field(default_factory=dict)  # 값을 정한다
+    deletes: tuple[str, ...] = ()  # 모델 변경 전용. 지운 비밀 값은 복원 기록에 싣지 않는다.
 
 
 def sha256(data: bytes) -> str:
@@ -140,7 +141,14 @@ def plan_writes(path: Path, writes: ConfigWrites) -> tuple[bytes | None, dict]:
         parent[leaf] = _as_yaml_value(value)
         applied["sets"][dotted] = {"value": value, "had_previous": had_previous, "previous": previous}
 
-    if not (applied["list_adds"] or applied["sets"]):
+    removed = False
+    for dotted in writes.deletes:
+        found = _find(document, dotted)
+        if found and found[1] in found[0]:
+            del found[0][found[1]]
+            removed = True
+
+    if not (applied["list_adds"] or applied["sets"] or removed):
         applied["containers_created"] = []
         return None, applied
     return _dump(path, document), applied
@@ -162,6 +170,10 @@ def apply_writes(path: Path, writes: ConfigWrites) -> dict:
 def _verify_written(path: Path, writes: ConfigWrites) -> None:
     """쓴 뒤 다시 읽어 값이 실제로 들어갔는지 확인한다."""
     document = _load(path.read_bytes())
+    for dotted in writes.deletes:
+        found = _find(document, dotted)
+        if found and found[1] in found[0]:
+            raise ConfigConflict(f"`{dotted}` 값이 남았다")
     for dotted, items in writes.list_adds.items():
         found = _find(document, dotted)
         current = found[0].get(found[1]) if found else None

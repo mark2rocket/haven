@@ -1,0 +1,141 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { signInService } = require('../src/signin')
+
+const id = 'openai-codex'
+const url = 'https://auth.openai.com/codex/device'
+const secret = 'private@example.org'
+const catalog = ['other', 'anthropic', 'claude-code', 'minimax-oauth', 'nous', id, 'xai-oauth']
+  .map(id => ({ id, name: secret, flow: id === 'xai-oauth' ? 'external' : 'device_code',
+    status: { logged_in: true, token_preview: secret } }))
+
+function fixture({ results = [], link = url, ttl = 10, request, run, ...rest } = {}) {
+  const calls = [], opened = []
+  const service = signInService({
+    home: '/test', scriptsDir: 'scripts', openExternal: async value => opened.push(value),
+    request: async (_, { path, method }) => {
+      calls.push([method, path])
+      const reply = json => ({ status: 200, json })
+      if (request) return request(path, method)
+      if (method === 'DELETE') return reply({ ok: true })
+      if (path.endsWith('/oauth')) return reply({ providers: catalog })
+      if (path.endsWith('/start')) return reply({ session_id: 'session', user_code: 'FAKE-TEST',
+        verification_url: link, expires_in: ttl, poll_interval: 1 })
+      if (path.includes('/poll/')) {
+        if (!results.length) throw new Error(secret)
+        return reply({ status: results.shift(), account_email: secret, error_message: secret })
+      }
+      if (path.endsWith('/options')) return reply({ providers: [{ slug: id, models: ['a/b', secret, '<script>'] }] })
+      return reply({ provider: id, model: 'a/b' })
+    },
+    run: run || (async (_, args, { env, onLine }) => {
+      assert.equal(onLine, undefined)
+      calls.push([args[0], env.HAVEN_MODEL_PROVIDER])
+      return [JSON.stringify({ method: 'subscription', provider: id, model: 'a/b', verified: 'call', token: secret })]
+    }),
+    restartGateway: async () => { calls.push(['restart']); return 'ready' },
+    ...rest,
+  })
+  return { service, calls, opened }
+}
+
+test('로그인은 지원하는 기기 코드만 고정 순서로, 모델은 해당 공급자의 이름만 보인다', async () => {
+  const { service } = fixture()
+  const list = await service.accounts()
+  assert.deepEqual(list.map(p => p.name), ['ChatGPT 구독', 'Nous Portal', 'MiniMax'])
+  assert.equal(list[0].recommended, true)
+  assert.equal(list[2].collapsed, true)
+  assert.ok(!JSON.stringify(list).includes(secret))
+  for (const bad of ['anthropic', 'claude-code', 'other', 'xai-oauth']) await assert.rejects(service.signIn(bad))
+  assert.deepEqual(await service.models(id), ['a/b'])
+  assert.equal(await service.recommended(id), 'a/b')
+  await assert.rejects(service.choose('anthropic', 'a/b'))
+})
+
+for (const verdict of ['approved', 'denied', 'expired', 'error', 'unknown', null]) {
+  test('대기 뒤 ' + verdict, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { service, opened } = fixture({ results: verdict ? ['pending', verdict] : ['pending'] })
+    const first = service.signIn(id)
+    await assert.rejects(service.signIn(id))
+    const session = await first
+    await service.openVerification()
+    assert.deepEqual(opened, [url])
+    for (let i = 0; i < 2; i++) {
+      t.mock.timers.tick(1000)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    assert.equal(await session.done, verdict && verdict !== 'unknown' ? verdict : 'error')
+    await assert.rejects(service.openVerification())
+    if (verdict === 'approved') {
+      const info = await service.status()
+      assert.equal(info.account, 'p•••@example.org')
+      assert.ok(!JSON.stringify(info).includes(secret))
+    }
+  })
+}
+
+test('취소는 멱등이고 타이머 만료도 남은 세션을 지운다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { service, calls } = fixture({ ttl: 1 })
+  const first = await service.signIn(id)
+  await Promise.all([first.cancel(), first.cancel()])
+  assert.equal(await first.done, 'cancelled')
+  const next = await service.signIn(id)
+  t.mock.timers.tick(1000)
+  assert.equal(await next.done, 'expired')
+  assert.equal(calls.filter(([verb]) => verb === 'DELETE').length, 2)
+})
+
+test('신뢰하지 않는 인증 주소를 열지 않고 취소한다', async () => {
+  for (const link of ['http://auth.openai.com', 'https://auth.openai.com.bad', 'https://evil@auth.openai.com',
+    'https://auth.openai.com:8080', 'https://auth.x.ai', 'file:///tmp', secret]) {
+    const { service, opened, calls } = fixture({ link })
+    await assert.rejects(service.signIn(id), /시작하지 못했습니다/)
+    await assert.rejects(service.openVerification())
+    assert.deepEqual(opened, [])
+    assert.equal(calls.at(-1)[0], 'DELETE')
+  }
+})
+
+test('선택과 끊기는 전용 설정 변경 뒤 재시작한다. 실패한 시험은 성공으로 보이지 않는다', async () => {
+  const { service, calls } = fixture()
+  assert.deepEqual(await service.choose(id, 'a/b'), { identity: 'ready', verified: 'call' })
+  assert.deepEqual(calls.slice(-2), [['subscribe', id], ['restart']])
+  await service.disconnect()
+  assert.deepEqual(calls.slice(-3), [['DELETE', '/api/providers/oauth/' + id], ['disconnect', undefined], ['restart']])
+  const bad = fixture({ run: async () => { throw new Error(secret) } })
+  await assert.rejects(bad.service.choose(id, 'a/b'), error => !error.message.includes(secret))
+  assert.ok(!bad.calls.some(([action]) => action === 'restart'))
+})
+
+test('키 카드는 고정 주소만 쓰고 목록 실패 시 직접 입력한다. 키는 스크립트 환경에만 준다', async () => {
+  const seen = []
+  const { service } = fixture({
+    fetchModels: async (target, options) => {
+      assert.equal(options.redirect, 'error')
+      assert.equal(options.headers.Authorization, 'Bearer ' + secret)
+      seen.push(target)
+      if (target.includes('localhost')) throw new Error(secret)
+      return { ok: true, json: async () => ({ data: [{ id: 'model' }, { id: secret }, { id: 'model' }] }) }
+    },
+    run: async (_, args, options) => {
+      assert.deepEqual(args, [])
+      assert.equal(options.onLine, undefined)
+      assert.equal(options.env.HAVEN_MODEL_API_KEY, secret)
+      assert.equal(options.env.HAVEN_MODEL_NO_CHECK, '')
+      assert.equal(options.env.HAVEN_MODEL_BASE_URL + '/models', seen.at(-1))
+    },
+  })
+  assert.deepEqual(service.keyPresets.map(p => p.id), ['anthropic', 'openai', 'openrouter', 'gemini', 'xai', 'custom'])
+  for (const card of service.keyPresets) {
+    const form = { preset: card.id, baseUrl: 'http://localhost:1234/v1/', key: secret, model: 'model' }
+    assert.deepEqual(await service.keyModels(form), card.id === 'custom' ? [] : ['model'])
+    assert.equal(seen.at(-1), (card.baseUrl || 'http://localhost:1234/v1') + '/models')
+    await service.saveModel(form)
+  }
+  await assert.rejects(service.saveModel({ preset: 'unknown' }))
+  assert.deepEqual(await service.keyModels({ key: secret, baseUrl: 'https://user@localhost/' }), [])
+  assert.equal(seen.length, 6)
+})
