@@ -3,7 +3,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { app } = require('electron')
+const { app, Menu } = require('electron')
 
 const autostart = require('./autostart')
 
@@ -108,4 +108,27 @@ async function visitScreen(window, { name, steps, expect }, e2eOut) {
   return { ok: shown, ...(shown ? {} : { missing: expect }), text: text.slice(0, 1500) }
 }
 
-module.exports = { recordE2e }
+// 검증 실행에서는 GitHub와 브라우저에 닿지 않는다. 지정한 로컬 서버에만 요청하고
+// 네이티브 대화 상자에 넘긴 값과 메뉴 표시, 브라우저에 넘길 주소를 기록한다.
+function updateProbe(out) {
+  const port = Number(process.env.HAVEN_DESKTOP_E2E_UPDATE_PORT)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null
+  const result = { dialogs: [], opened: [] }
+  return {
+    request: (url, options) => fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, options),
+    show: async options => {
+      result.dialogs.push(options)
+      return { response: Number(process.env.HAVEN_DESKTOP_E2E_UPDATE_RESPONSE || 0) }
+    },
+    open: url => result.opened.push(url),
+    async record(updates) {
+      await updates.start()
+      if (process.env.HAVEN_DESKTOP_E2E_UPDATE_MANUAL) await updates.items()[0].click()
+      result.label = Menu.getApplicationMenu().getMenuItemById('updates').label
+      fs.mkdirSync(out, { recursive: true })
+      fs.writeFileSync(path.join(out, 'updates.json'), JSON.stringify(result))
+    },
+  }
+}
+
+module.exports = { recordE2e, updateProbe }

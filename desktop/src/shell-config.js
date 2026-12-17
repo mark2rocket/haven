@@ -10,31 +10,55 @@ function file(paths) {
   return path.join(paths.appData, 'shell.json')
 }
 
-function read(paths) {
+function load(paths) {
   try {
-    const saved = JSON.parse(fs.readFileSync(file(paths), 'utf8'))
-    if (saved.mode === 'managed') return {
-      mode: 'managed', modelLater: saved.modelLater === true,
-      ...(saved.teamPending === true && { teamPending: true }),
-    }
-    if (saved.mode === 'attach' && typeof saved.hermesHome === 'string' && path.isAbsolute(saved.hermesHome)) {
-      return { mode: 'attach', hermesHome: saved.hermesHome }
-    }
+    return JSON.parse(fs.readFileSync(file(paths), 'utf8')) || {}
   } catch {
-    // 없거나 읽을 수 없으면 처음 실행으로 본다
+    return {}
+  }
+}
+
+function read(paths) {
+  const saved = load(paths)
+  if (saved.mode === 'managed') return {
+    mode: 'managed', modelLater: saved.modelLater === true,
+    ...(saved.teamPending === true && { teamPending: true }),
+  }
+  if (saved.mode === 'attach' && typeof saved.hermesHome === 'string' && path.isAbsolute(saved.hermesHome)) {
+    return { mode: 'attach', hermesHome: saved.hermesHome }
   }
   return null
 }
 
-function write(paths, choice) {
+function save(paths, choice) {
   fs.mkdirSync(paths.appData, { recursive: true })
   const draft = `${file(paths)}.haven-tmp`
   fs.writeFileSync(draft, `${JSON.stringify(choice, null, 2)}\n`)
   fs.renameSync(draft, file(paths))
 }
 
+// 연결을 바꾸거나 잊어도 업데이트 설정은 유지한다. 두 선택은 서로 다른 시점에 바뀐다.
+function write(paths, choice) {
+  save(paths, { ...choice, updates: load(paths).updates })
+}
+
 function forget(paths) {
-  fs.rmSync(file(paths), { force: true })
+  const { updates } = load(paths)
+  if (updates) save(paths, { updates })
+  else fs.rmSync(file(paths), { force: true })
+}
+
+function readUpdates(paths) {
+  const { enabled, lastCheckedAt, skippedVersion } = load(paths).updates || {}
+  return {
+    enabled: enabled !== false,
+    lastCheckedAt: Number.isSafeInteger(lastCheckedAt) ? lastCheckedAt : 0,
+    skippedVersion: typeof skippedVersion === 'string' ? skippedVersion : undefined,
+  }
+}
+
+function writeUpdates(paths, updates) {
+  save(paths, { ...load(paths), updates })
 }
 
 // 이 계정에 사용자의 Hermes가 있는가(기본 자리의 설정 파일). 있으면 처음 실행 때 "기존 Hermes에 연결"을 함께 보인다.
@@ -43,4 +67,4 @@ function existingHermes(home) {
   return fs.existsSync(path.join(hermesHome, 'config.yaml')) ? hermesHome : null
 }
 
-module.exports = { existingHermes, forget, read, write }
+module.exports = { existingHermes, forget, read, readUpdates, write, writeUpdates }
