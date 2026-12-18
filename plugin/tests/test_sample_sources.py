@@ -12,15 +12,31 @@ from haven_marketing.state.workspace import Workspace
 
 ASSUMPTION = "가정 · 확실성 낮음"
 
+# 한글 수사는 단위나 분수 등과 묶어 읽는다. 단독 '일', '이', '한' 등은 일반 문구에도 흔하다.
+_DIGITS = r"\d+(?:[,，]\d{3})*(?:[.．]\d+)?(?:[천만억조]+)?"
+_SINO = r"[영공일이삼사오육칠팔구십백천만억조]+"
+_ONES = r"한|두|세|네|다섯|여섯|일곱|여덟|아홉"
+_NATIVE = rf"(?:(?:열|스물|서른|마흔|쉰|예순|일흔|여든|아흔)(?:{_ONES})?|스무|{_ONES})"
+_CARDINAL = rf"(?:{_SINO}(?: *점 *{_SINO})?|{_NATIVE})"
+_UNIT = r"(?:[%％]|퍼센트|프로|할|배|명|건|회|번|개(?:월)?|가지|원|세|대|년|월|달|주일|주|일|시간|분|초)"
+_FRACTION = rf"(?:{_SINO} *분의 *{_SINO}|{_NATIVE}에 *{_NATIVE})"
+# '이 프로젝트'의 '프로'처럼 단위가 다른 단어의 첫 부분일 때는 제외한다.
+_AFTER_UNIT = r"(?=[^가-힣]|$|[은는이가을를의에도만와과로다씩당간중여짜]|부터|까지|으로|미만|초과|였다|입니다)"
+# '구분' 등은 하나의 낱말로 본다. 수량으로 쓸 때는 '구 분', '세 대'처럼 띄운다.
+_KOREAN = (
+    rf"(?<![가-힣])(?:{_FRACTION}|(?!구분|이번|이달|세대){_CARDINAL} *{_UNIT}{_AFTER_UNIT}"
+    rf"|[일이삼사오육칠팔구]?[십백천만억](?:{_SINO})?(?=이다|입니다|이상|이하|\W|$)"
+    rf"|절반|반수|과반|하루|이틀|사흘|나흘)"
+)
+_AMOUNT = rf"(?:{_DIGITS}(?: *{_UNIT})?|{_KOREAN})"
+_RANGE = rf"{_AMOUNT}(?: *(?:[-–—~～]|중) *{_AMOUNT})?"
 
-# 샘플에서 표시 하나에 대응하는 수량 하나만 걷어 낸다. 날짜 구간과 연령별 비율은 각각 한 주장이다.
-_QUANTITY = r"\d+(?:[.．]\d+)?(?:[-–~]\d+)?"
-_KOREAN = r"절반|반수|과반|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:명|건|배|회|개|가지)"
+# 표시 하나가 제외하는 범위는 수량 하나다. 날짜 구간과 연령별 비율은 각각 한 주장이다.
 _MARKED = re.compile(
     rf"(?:\d{{4}}-\d{{2}}-\d{{2}}부터 \d{{4}}-\d{{2}}-\d{{2}}까지"
-    rf"|\d+대 직장인의 비율은 {_QUANTITY}%"
-    rf"|{_QUANTITY}(?:[%％]|대 직장인|천만 원)?"
-    rf"|(?:{_KOREAN})(?: 이상)?)(?:입니다|이다|다)?[ \t]*\({re.escape(ASSUMPTION)}\)"
+    rf"|{_AMOUNT} 직장인의 비율은 {_AMOUNT}"
+    rf"|{_RANGE}(?: 직장인)?)(?: 이상| 이하| 미만| 초과)?"
+    rf"(?:입니다|이다|다)?[ \t]*\({re.escape(ASSUMPTION)}\)"
 )
 
 
@@ -35,7 +51,7 @@ def _numbers(value, path=()):
         for index, child in enumerate(value):
             yield from _numbers(child, (*path, index))
     elif isinstance(value, str):
-        rest = _MARKED.sub("", value)
+        rest = _MARKED.sub(" ", value)
         if recalc.has_number(rest) or re.search(_KOREAN, rest):
             yield path, value
     elif type(value) in (int, float):
@@ -134,3 +150,20 @@ def test_an_assumption_cannot_cover_another_claim(text):
 
 def test_each_quantity_can_have_its_own_label():
     assert not list(_numbers(f"30대 직장인입니다 ({ASSUMPTION}), 재구매율 28.5% ({ASSUMPTION})"))
+
+
+@pytest.mark.parametrize("quantity", [
+    "삼십 퍼센트", "삼분의 일", "두 달", "이십오 점 오 퍼센트", "사분의 삼", "열두 달", "스물세 명",
+    "삼십대", "열에 아홉", "삼십", "한 달", "일주일", "두 배", "백이십 명", "십만 원", "열 명 중 세 명",
+    "120명", "1,200건", "25.5–38.5%", "２５．５％～３８．５％", "2.5개월", "3만 원",
+])
+def test_only_the_labeled_quantity_is_exempt(quantity):
+    assert list(_numbers(f"30대 직장인 ({ASSUMPTION}). 예상 {quantity}이다."))
+    assert not list(_numbers(f"{quantity} ({ASSUMPTION})"))
+    assert list(_numbers(f"가입자 10명, 예상 {quantity} ({ASSUMPTION})"))
+
+
+def test_non_numeric_korean_words_do_not_require_a_label():
+    text = ("일정 변경, 일반 구매자, 주문 수집, 이익, 구매 이유, 구독 기간, 첫 주문, "
+            "이번 달, 이달의 차, 고객 구분, 세대별 비교, 조사 대상, 이 프로젝트, 이 주제, 한 주기를")
+    assert not list(_numbers(text))
