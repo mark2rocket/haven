@@ -5,81 +5,250 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
 <title>Haven 준비</title>
 <style>
-  :root { color-scheme: light dark; --ink: #1c1b19; --dim: #6b675f; --line: #d9d5cc; --paper: #faf8f4; --accent: #1f5f4a; --bad: #a3271b; }
-  @media (prefers-color-scheme: dark) {
-    :root { --ink: #ece9e2; --dim: #a39f96; --line: #3a3833; --paper: #1b1a18; --accent: #7fc8ad; --bad: #f0907f; }
-  }
-  body { margin: 0; font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--ink); background: var(--paper); }
-  main { max-width: 34rem; margin: 0 auto; padding: 3rem 1.5rem; }
-  h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
-  p { margin: .5rem 0; }
-  .dim { color: var(--dim); }
-  .bad { color: var(--bad); }
-  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
-  button { font: inherit; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: .4rem; background: transparent; color: inherit; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--paper); }
-  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  label { display: block; margin-top: .9rem; }
-  input[type=text], input[type=url], input[type=password] { display: block; width: 100%; box-sizing: border-box; margin-top: .25rem; padding: .5rem; font: inherit;
-    border: 1px solid var(--line); border-radius: .4rem; background: transparent; color: inherit; }
-  details { margin-top: 1.25rem; }
-  pre { max-height: 14rem; overflow: auto; padding: .75rem; border: 1px solid var(--line); border-radius: .4rem; font-size: .8rem; white-space: pre-wrap; }
-  [hidden] { display: none !important; }
+:root {
+  --hv-bg: #ffffff;
+  --hv-side: #f6f6f4;
+  --hv-raise: #efeeea;
+  --hv-line: #e3e2de;
+  --hv-ink: #1a1a18;
+  --hv-body: #33322e;
+  --hv-muted: #6b6a64;
+  --hv-accent: #0f6b5c;
+  --hv-attention: #9a4a06;
+  --hv-ok: #1f7a4d;
+  --hv-danger: #b42318;
+  --hv-info: #2f5bd0;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --hv-bg: #0e0f0e;
+  --hv-side: #151614;
+  --hv-raise: #1d1e1b;
+  --hv-line: #2a2b28;
+  --hv-ink: #f2f1ec;
+  --hv-body: #d9d8d2;
+  --hv-muted: #9c9b94;
+  --hv-accent: #5fd0b9;
+  --hv-attention: #f0b45a;
+  --hv-ok: #7fd6a4;
+  --hv-danger: #f08a8a;
+  --hv-info: #9db4ff;
+}
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  color-scheme: light dark;
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--hv-bg);
+  color: var(--hv-body);
+  font: 13px/1.6 'Apple SD Gothic Neo', system-ui, sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+main { width: min(480px, 100% - 48px); margin: auto; padding: 24px 0 }
+header { display: flex; gap: 4px; align-items: center; margin-bottom: 32px }
+header i { background: var(--hv-line); height: 3px; width: 22px; border-radius: 2px }
+header .on, #bar div { background: var(--hv-accent) }
+header span { margin-left: auto }
+h1 { font-size: 20px; line-height: 1.35; margin: 4px 0 10px; letter-spacing: -.01em }
+h1, strong, button, dd { color: var(--hv-ink) }
+p { margin: 4px 0 }
+small, .muted, .link, summary, dt, footer, header { font-size: 12px; color: var(--hv-muted) }
+small { display: block }
+footer {
+  display: flex; gap: 9px; background: var(--hv-side); padding: 11px 13px;
+  margin-top: 24px; border-radius: 6px;
+}
+footer::before { content: '🔒' / ''; font-size: 11px }
+button, input, select {
+  font: inherit; border-radius: 6px; border: 1px solid var(--hv-line); padding: 7px 14px;
+  background: transparent; max-width: 100%; transition: background-color 160ms;
+}
+button, summary { cursor: pointer }
+button:where(:not(.primary)):hover, input, select { background: var(--hv-raise) }
+input, select { color: var(--hv-ink); width: 100%; min-width: 0 }
+input::placeholder { color: var(--hv-muted) }
+.primary, b { color: var(--hv-bg); background: var(--hv-accent); border-color: var(--hv-accent); font-weight: 600 }
+b { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-left: 6px }
+button:disabled { color: var(--hv-muted); background: var(--hv-side); cursor: wait }
+:is(button, summary, input, select, pre):focus-visible { outline: 2px solid var(--hv-accent); outline-offset: 3px }
+.link, summary { text-decoration: underline; text-underline-offset: 3px }
+.link { border: 0; padding: 3px 0 }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px }
+ul, ol { list-style: none; padding: 0; margin-top: 20px }
+li { display: flex; align-items: baseline; gap: 10px; padding: 9px 0 }
+li::before { color: var(--hv-accent); content: '✓' / ''; text-align: center; flex: 0 0 18px; border: 1px solid; border-radius: 50%; line-height: 16px; font-size: 11px }
+ul, ul li { border-bottom: 1px solid var(--hv-line) }
+ul { border-top: 1px solid var(--hv-line); border-bottom: 0 }
+ol .now { font-weight: bold }
+ol .now::before { content: '›' / '' }
+ol .next { color: var(--hv-muted) }
+ol .next::before { content: '○' / ''; color: inherit; border-color: transparent }
+#bar { background: var(--hv-line); margin: 16px 0 28px }
+#bar div { height: 3px; transition: width 160ms }
+pre { max-height: 145px; overflow: auto; white-space: pre-wrap; font-size: 12px }
+.bad { color: var(--hv-danger) }
+.failure { padding: 16px; background: var(--hv-side); border-left: 3px solid var(--hv-danger) }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+#providers, #presets, dl { margin-top: 18px }
+#others { margin-top: 20px }
+.card { display: flex; align-items: center; gap: 12px; width: 100%; border-radius: 8px; padding: 12px 14px; text-align: left; margin-top: 8px }
+.featured, .card[aria-pressed=true] { border-color: var(--hv-accent); background: color-mix(in srgb, var(--hv-accent) 7%, var(--hv-bg)) }
+.logo, .code span {
+  display: grid; place-items: center; font: 600 11px ui-monospace, monospace; color: var(--hv-muted);
+  background: var(--hv-raise); border: 1px solid var(--hv-line); border-radius: 6px; width: 30px; height: 30px; flex: none;
+}
+.chevron { margin-left: auto }
+.code { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.code span { width: 36px; height: 46px; color: var(--hv-ink); font-size: 20px }
+#login, #providers-view { min-height: 320px; display: flex; flex-direction: column }
+#login .actions:last-child, #providers-view .actions { margin-top: auto; padding-top: 12px }
+#verified { color: var(--hv-ok); font-weight: bold }
+dl { border: 1px solid var(--hv-line); border-radius: 8px; margin-bottom: 8px }
+dl div { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 12px; gap: 12px }
+dl div + div { border-top: 1px solid var(--hv-line) }
+dt { flex: none }
+dd { margin: 0; min-width: 0; text-align: right }
+.roles span { font-size: 11px; padding: 2px 6px; border: 1px solid var(--hv-line); border-radius: 4px }
+#presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); gap: 8px }
+#presets button { margin: 0; padding: 8px 12px; justify-content: space-between }
+#presets [aria-pressed=true]::after { content: '✓'; color: var(--hv-accent) }
+form label { display: block; margin-top: 10px }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="title">Haven</h1>
-  <p id="line" role="status" aria-live="polite"></p>
-
+  <header hidden><i></i><i></i><i></i><i></i><span id="step"></span></header>
   <section id="choose" hidden>
-    <p>Haven이 쓸 전용 Hermes를 이 컴퓨터에 설치합니다. 네트워크가 필요하고 처음에는 몇 분 걸립니다.</p>
-    <p id="existing" class="dim" hidden></p>
+    <small>Haven</small>
+    <h1>마케팅 일을 맡길 팀을<br>이 컴퓨터에 준비합니다</h1>
+    <p class="muted">처음에는 8분쯤 걸립니다. 그동안 이 창을 열어 두기만 하면 됩니다.</p>
+    <ul>
+      <li><div><strong>결정은 항상 내가 합니다</strong><br>예산·게시·발송처럼 밖으로 나가는 일은 승인 전에는 실행되지 않습니다.</div></li>
+      <li><div><strong>숫자의 근거를 확인할 수 있습니다</strong><br>미디어 플랜에서 성과 예측에 쓴 가정의 출처를 확인할 수 있습니다.</div></li>
+      <li><div><strong>자료는 이 컴퓨터에 남습니다</strong><br>프로젝트와 기록은 내 컴퓨터에 저장되고, 앱을 지워도 그대로 남습니다.</div></li>
+    </ul>
     <div class="actions">
-      <button class="primary" id="start-managed">준비하기</button>
-      <button id="start-attach" hidden>기존 Hermes에 연결</button>
+      <button class="primary" id="start-managed">준비 시작</button>
+      <button id="start-attach" hidden>이미 쓰는 Hermes에 연결</button>
     </div>
   </section>
-
-  <section id="failed" hidden>
-    <p class="bad" id="reason"></p>
+  <section id="working" hidden>
+    <h1 id="working-title">팀을 준비하는 중입니다</h1>
+    <p id="line" class="muted"></p>
+    <div id="checklist">
+      <ol>
+        <li>작업 엔진 설치</li>
+        <li>팀원 4명 구성 <small>CMO · 리서처 · 퍼포먼스 · 콘텐츠</small></li>
+        <li id="sample-step">샘플 프로젝트 넣기</li>
+        <li>연결 점검</li>
+      </ol>
+      <div id="bar" role="progressbar" aria-label="준비 단계" aria-valuemax="4"><div></div></div>
+    </div>
+  </section>
+  <section class="failure" id="failed" hidden>
+    <h1>준비하지 못했습니다</h1>
+    <p id="reason"></p>
     <div class="actions">
       <button class="primary" id="retry">다시 시도</button>
       <button id="back">연결 방식 다시 고르기</button>
     </div>
   </section>
-
-  <section id="model" hidden>
-    <p>에이전트가 쓸 AI 모델을 연결합니다. OpenAI 호환 주소와 모델 이름, 키를 넣으면 한 번 시험 호출로 확인한 뒤 저장합니다.</p>
-    <form id="model-form">
-      <label>주소 <input type="url" id="model-url" required placeholder="https://openrouter.ai/api/v1"></label>
-      <label>모델 이름 <input type="text" id="model-name" required autocomplete="off"></label>
-      <label>키 <input type="password" id="model-key" required autocomplete="off"></label>
-      <p class="bad" id="model-error" role="alert"></p>
-      <div class="actions">
-        <button class="primary" id="model-save">확인하고 저장</button>
-        <button type="button" id="model-later">나중에</button>
-      </div>
-    </form>
-    <p class="dim">키는 이 컴퓨터의 Haven 전용 Hermes 설정에만 저장합니다. 나중에 메뉴의 “AI 모델 연결”에서 바꿀 수 있습니다.</p>
-  </section>
-
-  <section id="sample" hidden>
-    <p class="bad" id="sample-error" role="alert"></p>
-    <p>Haven은 샘플 없이도 쓸 수 있습니다. “계속”을 누르면 다음에 Haven을 켤 때 한 번 더 넣어 봅니다.</p>
+  <section class="failure" id="sample" hidden>
+    <h1>샘플 프로젝트를 넣지 못했습니다.</h1>
+    <p id="sample-error"></p>
+    <p>Haven은 샘플 없이도 쓸 수 있습니다. “계속”을 누르면 다음에 켤 때 한 번 더 넣어 봅니다.</p>
     <div class="actions">
       <button class="primary" id="sample-later">계속</button>
-      <button id="sample-skip">샘플 없이 계속 (다시 넣어 보지 않음)</button>
+      <button id="sample-skip">샘플 없이 계속</button>
     </div>
   </section>
-
-  <label id="autostart-row" hidden><input type="checkbox" id="autostart"> 로그인할 때 Haven 시작 (다음 로그인부터)</label>
-
+  <section id="providers-view" hidden>
+    <h1>팀이 쓸 AI 계정을 연결하세요</h1>
+    <p class="muted" id="intro"></p>
+    <div id="providers"></div>
+    <details id="others" hidden><summary>다른 로그인 방법</summary><div id="extra"></div></details>
+    <div class="actions">
+      <button class="link" id="use-key">API 키가 있어요</button> ·
+      <button class="link" id="model-later">나중에 고르기</button>
+    </div>
+  </section>
+  <section id="login" hidden>
+    <div><button class="link" id="cancel">‹ 다른 계정 고르기</button></div>
+    <h1 id="login-title"></h1>
+    <p id="instructions"></p>
+    <div class="actions">
+      <div role="img" class="code" id="code"></div>
+      <button id="copy">복사</button>
+    </div>
+    <p class="muted" role="status">승인을 기다리는 중입니다. 승인하면 이 화면이 자동으로 넘어갑니다.</p>
+    <div class="actions">
+      <button class="link" id="reopen">인증 페이지 다시 열기</button> ·
+      <button class="link" id="login-key">API 키로 연결</button>
+    </div>
+  </section>
+  <section id="login-error" class="failure" hidden>
+    <h1 id="login-reason"></h1>
+    <p id="hint"></p>
+    <div class="actions">
+      <button id="again" class="primary">다시 시도</button>
+      <button id="other">다른 계정 고르기</button>
+      <button id="error-key">API 키로 연결</button>
+    </div>
+  </section>
+  <section id="connected" hidden>
+    <p id="verified">● 연결됨</p>
+    <h1 id="connected-title"></h1>
+    <p class="muted" id="proof"></p>
+    <dl>
+      <div><dt>계정</dt><dd id="account"></dd></div>
+      <div><dt>기본 모델</dt><dd><span id="model"></span> <button class="link" id="change">변경</button></dd></div>
+      <div><dt>이 계정을 쓰는 팀원</dt><dd>4명 모두</dd></div>
+    </dl>
+    <p class="roles"><span>CMO</span> <span>리서처</span> <span>퍼포먼스</span> <span>콘텐츠</span></p>
+    <div class="actions" id="connected-actions">
+      <button id="continue" class="primary">계속</button>
+      <button id="switch">다른 계정으로 바꾸기</button>
+      <button id="disconnect">연결 끊기</button>
+    </div>
+    <div id="confirm" hidden>
+      <p>팀원 모두의 AI 계정 연결을 끊을까요?</p>
+      <button id="keep">취소</button>
+      <button id="remove" class="bad">연결 끊기 확인</button>
+    </div>
+  </section>
+  <section id="pick" hidden>
+    <h1>기본 모델 고르기</h1>
+    <select id="choices" aria-label="기본 모델"></select>
+    <div class="actions">
+      <button class="primary" id="apply">확인하고 연결</button>
+      <button id="return">돌아가기</button>
+    </div>
+  </section>
+  <section id="keys" hidden>
+    <button class="link" id="subscriptions">‹ 구독 로그인으로 돌아가기</button>
+    <h1>API 키로 연결</h1>
+    <div id="presets"></div>
+    <form id="model-form" autocomplete="off">
+      <label id="address" hidden>주소<input id="model-url" type="url" placeholder="https://…" disabled required></label>
+      <label id="manual" hidden>모델 이름<input id="model-name" disabled required></label>
+      <label>API 키 붙여넣기<input type="password" id="model-key" required autocomplete="off"></label>
+      <button type="button" class="link" id="issue">키 발급받는 곳 열기</button>
+      <label id="listed" hidden>모델 고르기<select id="key-models" disabled required></select></label>
+      <div class="actions"><button class="primary" id="model-save">모델 목록 불러오기</button></div>
+    </form>
+  </section>
   <details id="log-box" hidden>
-    <summary>세부 로그</summary>
+    <summary>자세히 보기</summary>
     <pre id="log" tabindex="0"></pre>
   </details>
+  <p role="status" aria-live="polite" id="status"></p>
+  <footer id="notice" hidden></footer>
 </main>
+<script src="setup-accounts-page.js"></script>
 <script src="setup-page.js"></script>
 </body>
 </html>

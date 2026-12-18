@@ -1,0 +1,100 @@
+.hv-first {
+  width: min(480px, 100% - 48px);
+  margin: auto;
+  padding: clamp(24px, 9vh, 96px) 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.hv-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--hv-xs);
+  margin-bottom: 32px;
+  color: var(--hv-muted);
+  font-size: var(--hv-small);
+}
+.hv-steps i {
+  width: 22px;
+  height: 3px;
+  background: var(--hv-line);
+  border-radius: 2px;
+}
+.hv-steps i[data-on='true'], .hv-first b {
+  background: var(--hv-accent);
+  color: var(--hv-bg);
+}
+.hv-steps span {
+  margin-left: auto;
+}
+.hv-app .hv-first .hv-sheet, .hv-app .hv-first fieldset {
+  border: none;
+  padding: 0;
+}
+.hv-first h1 {
+  font-size: 20px;
+}
+.hv-first .hv-meta, .hv-first small, .hv-first dt, .hv-notice {
+  font-size: var(--hv-small);
+  font-weight: 400;
+  color: var(--hv-muted);
+}
+.hv-first fieldset .hv-check, .hv-first dl {
+  border: 1px solid var(--hv-line);
+  border-radius: 8px;
+  margin-top: var(--hv-xs);
+}
+.hv-first fieldset .hv-check {
+  cursor: pointer;
+  font-size: var(--hv-text);
+  padding: var(--hv-md);
+}
+.hv-first fieldset label:has(:checked) {
+  border-color: var(--hv-accent);
+  background: color-mix(in srgb, var(--hv-accent) 7%, var(--hv-bg));
+}
+.hv-first small {
+  display: block;
+  margin-top: var(--hv-xs);
+}
+.hv-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hv-xs);
+  margin-top: var(--hv-sm);
+}
+.hv-roles span, .hv-first b {
+  border-radius: var(--hv-pill);
+  font-size: var(--hv-badge);
+  padding: 1px 6px;
+}
+.hv-roles span {
+  border: 1px solid var(--hv-line);
+}
+.hv-notice {
+  display: flex;
+  gap: var(--hv-sm);
+  background: var(--hv-side);
+  border-radius: var(--hv-radius);
+  padding: var(--hv-md);
+}
+.hv-notice::before {
+  content: '🔒' / '';
+}
+.hv-first dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--hv-md);
+  padding: 10px 12px;
+}
+.hv-first dl div + div {
+  border-top: 1px solid var(--hv-line);
+}
+.hv-first dd {
+  text-align: right;
+}
+.hv-first .hv-actions {
+  margin: var(--hv-md) 0;
+}
+@media (max-height: 820px) {
+  .hv-first { padding: var(--hv-xl) 0 }
+}

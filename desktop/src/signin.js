@@ -16,15 +16,15 @@ const PROVIDERS = [
 
 const KEY_PRESETS = [
   // https://platform.claude.com/docs/en/api/openai-sdk
-  { id: 'anthropic', name: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com/v1' },
+  { id: 'anthropic', issueUrl: 'https://platform.claude.com/settings/keys', name: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com/v1' },
   // https://platform.openai.com/docs/api-reference/models/list
-  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+  { id: 'openai', issueUrl: 'https://platform.openai.com/api-keys', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
   // https://openrouter.ai/docs/quickstart
-  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  { id: 'openrouter', issueUrl: 'https://openrouter.ai/settings/keys', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
   // https://ai.google.dev/gemini-api/docs/openai
-  { id: 'gemini', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+  { id: 'gemini', issueUrl: 'https://aistudio.google.com/apikey', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
   // https://docs.x.ai/developers/quickstart
-  { id: 'xai', name: 'xAI', baseUrl: 'https://api.x.ai/v1' },
+  { id: 'xai', issueUrl: 'https://console.x.ai/', name: 'xAI', baseUrl: 'https://api.x.ai/v1' },
   { id: 'custom', name: '직접 입력', baseUrl: '' },
 ]
 

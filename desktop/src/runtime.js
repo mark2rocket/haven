@@ -62,7 +62,7 @@ function pluginStale(bundledPlugin, paths) {
 }
 
 // 인증 오류에는 공급자가 되돌린 입력값도 들어간다. 설치 단계만 로그에 전달한다.
-const STAGE = /^haven: 설치 단계 (prerequisites|repository|venv|python-deps|config|products|setup|gateway|complete)$/
+const STAGE = /^haven: 설치 단계 (prerequisites|repository|venv|python-deps|config|products|setup|gateway|complete|profiles)$/
 
 function runScript(script, args, { env, onLine }) {
   return new Promise((resolve, reject) => {

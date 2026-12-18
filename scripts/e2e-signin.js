@@ -59,7 +59,7 @@ const server = http.createServer(async (request, response) => {
   response.writeHead(400).end()
 })
 
-function checkFiles({ signedIn = false, keyed = false } = {}) {
+function checkFiles(stage, { signedIn = false, keyed = false } = {}) {
   let auth = 0, configs = 0
   function scan(folder) {
     for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -73,7 +73,12 @@ function checkFiles({ signedIn = false, keyed = false } = {}) {
         auth++
       }
       if (contents.includes(key)) {
-        assert.ok(keyed && /\/config.yaml(\.|$)/.test(file))
+        if (!keyed || !/\/config\.yaml(\.|$)/.test(file)) {
+          let relative = path.relative(home, file)
+          for (const secret of [key, token, code, email]) relative = relative.replaceAll(secret, '***')
+          console.error('허용되지 않은 키 보관 위치', stage, relative)
+          assert.fail('키 보관 위치 확인 실패')
+        }
         if (item.name === 'config.yaml') configs++
       }
       assert.ok(!contents.includes(code), '사용자 코드가 기록에 남았다')
@@ -99,7 +104,7 @@ async function main() {
     assert.ok(session.code === code)
     if (mode === 'cancelled') await session.cancel()
     assert.equal(await session.done, result)
-    if (result === 'error') checkFiles()
+    if (result === 'error') checkFiles('로그인 오류')
     console.log('기기 코드', provider, result)
   }
   for (const result of ['cancelled', 'expired', 'error', 'approved']) await login(result)
@@ -117,25 +122,25 @@ async function main() {
     const status = list.json?.providers.find(p => p.id === id)?.status
     assert.ok(status?.logged_in && !!status.inherited === !!name)
   }
-  checkFiles({ signedIn: true })
+  checkFiles('첫 구독', { signedIn: true })
   console.log('재기동 뒤 루트와 프로필 4개 설정·로그인 상속 확인')
   await service.disconnect()
-  checkFiles()
+  checkFiles('구독 끊기')
   await login('approved', 'nous')
   assert.ok(fs.existsSync(shared))
   await service.disconnect()
   assert.ok(!fs.existsSync(shared))
-  checkFiles()
+  checkFiles('Nous 끊기')
   const form = { baseUrl: base + '/v1', key, model: 'local' }
   assert.deepEqual(await service.keyModels(form), ['local'])
   await service.saveModel(form)
   assert.equal(probes, 1)
-  checkFiles({ keyed: true })
+  checkFiles('키 연결', { keyed: true })
   await login('approved')
   await service.choose(id, 'local-test')
-  checkFiles({ signedIn: true })
+  checkFiles('키에서 구독 전환', { signedIn: true })
   await service.saveModel(form)
-  checkFiles({ keyed: true })
+  checkFiles('구독에서 키 전환', { keyed: true })
   // Hermes가 저장했지만 앱은 아직 첫 폴링 전인 순간에 취소한다.
   const slow = signInService({ ...options, request: async (root, request) => {
     const reply = await apiRequest(root, request)
@@ -148,11 +153,11 @@ async function main() {
   assert.ok(await connected() && fs.existsSync(shared))
   assert.equal(await attempt.cancel(), 'cancelled')
   assert.ok(!await connected() && !fs.existsSync(shared))
-  checkFiles({ keyed: true })
+  checkFiles('승인 취소', { keyed: true })
   await login('approved', 'nous') // 승인 직후 모델 선택 전 제거도 키와 구독을 모두 정리한다.
   assert.ok(fs.existsSync(shared))
   await runScript(path.join(scriptsDir, 'haven-uninstall.sh'), [], { env })
-  checkFiles()
+  checkFiles('앱 제거')
   assert.ok(!fs.existsSync(shared))
   console.log('끊기·키 전환·앱 제거 뒤 자격 증명 없음')
 }

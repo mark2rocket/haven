@@ -78,7 +78,7 @@ function setAutostart(on) {
   else autostart.disable(home)
 }
 
-const openSetup = () => setupUi({ home, e2eOut, canAutostart, setAutostart, log })
+const openSetup = (options) => setupUi({ home, e2eOut, log, ...options })
 
 // 창을 여러 번 열어도 진행 중인 인증은 메인 프로세스에 하나만 둔다.
 const accounts = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
@@ -135,6 +135,29 @@ function createWindow(connection, choice) {
       throw new Error('Haven 페이지에서만 요청할 수 있습니다.')
     }
   }
+  let completing = false
+  ipcMain.handle('haven:summary', async event => {
+    requirePage(event)
+    if (!completing) throw Error()
+    const status = await accounts.status()
+    let sample = false
+    try {
+      sample = JSON.parse(fs.readFileSync(path.join(paths.sampleProject, 'project.json'), 'utf8')).sample === true
+    } catch { /* 샘플을 건너뛰었거나 읽을 수 없다. */ }
+    return {
+      account: status.method === 'none' ? null : status.name.replace(/ 구독$/, '') + (status.method === 'key' ? ' API 키' : ''),
+      sample, autostart: canAutostart ? autostart.enabled(home) : null,
+    }
+  })
+  ipcMain.handle('haven:begin', (event, on) => {
+    requirePage(event)
+    if (!completing || typeof on !== 'boolean') throw Error()
+    if (canAutostart && on !== autostart.enabled(home)) {
+      setAutostart(on)
+      Menu.getApplicationMenu().getMenuItemById('autostart').checked = on
+    }
+    completing = false
+  })
   ipcMain.handle('haven:team-pending', (event) => {
     requirePage(event)
     return choice.mode === 'managed' && shellConfig.read(paths)?.teamPending === true
@@ -154,6 +177,7 @@ function createWindow(connection, choice) {
     if (choice.mode === 'managed' && requestPath === '/settings' && method === 'PUT' && body?.team_mode) {
       const saved = shellConfig.read(paths)
       if (saved?.teamPending) {
+        completing = true
         delete saved.teamPending
         shellConfig.write(paths, saved)
       }
@@ -177,6 +201,8 @@ function createWindow(connection, choice) {
   window.on('closed', () => {
     stop()
     ipcMain.removeListener('haven:subscribe', replay)
+    ipcMain.removeHandler('haven:summary')
+    ipcMain.removeHandler('haven:begin')
     ipcMain.removeHandler('haven:team-pending')
     ipcMain.removeHandler('haven:chat')
     ipcMain.removeHandler('haven:request')
@@ -185,8 +211,10 @@ function createWindow(connection, choice) {
   return window.loadURL(origin + PAGE_PATH).then(() => window)
 }
 
+let accountWindow
 function installMenu(choice, updates) {
   const again = () => {
+    if (e2eOut) return
     app.relaunch()
     app.exit(0)
   }
@@ -194,21 +222,33 @@ function installMenu(choice, updates) {
     ...updates.items(),
     { type: 'separator' },
     choice.mode === 'managed' && {
-      label: 'AI 모델 연결…',
-      click: () => {
-        shellConfig.write(paths, { mode: 'managed' }) // "나중에"를 지운다: 다음 실행이 연결을 다시 묻는다
-        void (async () => {
-          const ui = openSetup()
+      id: 'account',
+      label: 'AI 계정',
+      click: async () => {
+        if (accountWindow) return
+        const ui = accountWindow = openSetup({ menu: true })
+        try {
           await ui.open()
-          const runtime = managedRuntime(ui)
-          const restarted = await connectModel({ ui, ...runtime,
-            modelLater: () => shellConfig.write(paths, { mode: 'managed', modelLater: true }) })
+          const restarted = await connectModel({ ui, ...managedRuntime(ui), modelLater: () => {} })
+          if (restarted) {
+            const saved = shellConfig.read(paths)
+            if (saved?.mode === 'managed') {
+              saved.modelLater = (await accounts.status()).method === 'none'
+              shellConfig.write(paths, saved)
+            }
+            again()
+          }
+        } catch {
+          if (e2eOut) throw Error('계정 변경 실패')
+          dialog.showErrorBox('AI 계정', '변경 결과를 확인하지 못했습니다. Haven을 다시 열어 주세요.')
+        } finally {
           ui.close()
-          if (restarted) again() // 게이트웨이의 주소가 바뀌었다
-        })()
+          accountWindow = null
+        }
       },
     },
     canAutostart && {
+      id: 'autostart',
       label: '로그인할 때 Haven 시작',
       type: 'checkbox',
       checked: autostart.enabled(home),

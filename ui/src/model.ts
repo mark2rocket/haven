@@ -88,6 +88,8 @@ export interface Contract {
   versions: { project: number | null; global: number | null }
 }
 export interface Host {
+  setupSummary?(): Promise<{ account: string | null; sample: boolean; autostart: boolean | null }>
+  begin?(on: boolean): Promise<void>
   teamPending?(): Promise<boolean>
   chat?(turn: { profile: string; project: string; text: string; session?: string }): Promise<string>
   request<T>(path: string, method?: string, body?: unknown, file?: boolean): Promise<T>

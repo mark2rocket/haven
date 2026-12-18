@@ -1,5 +1,5 @@
 'use strict'
-// 첫 화면까지의 순서(flow.md §1·§2): 어느 Hermes에 붙을지 고른다 → 설치·기동·연결 → (전용 설치면) 샘플 넣기 → AI 모델 연결.
+// 첫 화면까지의 순서(flow.md §1·§2): 어느 Hermes에 붙을지 고른다 → 설치·기동·연결 → (전용 설치면) 샘플 넣기 → AI 계정 연결.
 // 화면(ui)과 실제 일(connectWith, samplePending, makeSample, skipSample, modelStatus, saveModel, restart)은 밖에서 받는다.
 // 여기는 순서와 실패 뒤의 갈래만 안다.
 //
@@ -7,7 +7,7 @@
 //   choose(existingHermes)  → 'managed' | 'attach'     처음 실행 때만 묻는다
 //   working(line), progress(line)                       진행 한 줄과 세부 로그
 //   failed(message)         → 'retry' | 'back'          원인 한 문장과 다시 시도
-//   model(error, accounts)  → { provider, model }(구독) | { baseUrl 또는 preset, model, key } | null(나중에)
+//   model(error, accounts)  → { identity }(이미 저장함) | { provider, model }(구독) | { baseUrl 또는 preset, model, key } | null(나중에)
 //   sampleFailed(reason)    → 'later' | 'skip'           샘플을 넣지 못했다. 어느 쪽이든 앱은 연다
 
 const shell = require('./shell-config')
@@ -40,7 +40,7 @@ function refusal(error, general = '모델 연결을 저장하지 못했습니다
 // 다음에 켤 때 한 번 더 해 본다. 사람이 "샘플 없이 계속"을 고르면 더 해 보지 않게 적는다. 게이트웨이는 건드리지 않는다.
 async function putSample({ ui, samplePending, makeSample, skipSample }) {
   if (!samplePending()) return
-  ui.working('샘플 프로젝트를 넣는 중')
+  ui.working('샘플 프로젝트를 넣는 중', 2)
   try {
     await makeSample()
   } catch (failed) {
@@ -55,6 +55,7 @@ async function connectModel({ ui, accounts, saveModel, restart, modelLater }) {
   let error = ''
   for (;;) {
     const entered = await ui.model(error, accounts)
+    if (entered?.identity) return entered.identity // 화면에서 확인하고 재기동한 연결
     if (!entered) {
       modelLater()
       return null
@@ -83,7 +84,8 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePendi
       const mode = await ui.choose(existing)
       choice = mode === 'attach' && existing ? { mode: 'attach', hermesHome: existing } : { mode: 'managed' }
     }
-    ui.working(choice.mode === 'attach' ? '기존 Hermes에 연결하는 중' : 'Haven을 준비하는 중')
+    const attach = choice.mode === 'attach'
+    ui.working(attach ? '기존 Hermes에 연결하는 중' : 'Haven을 준비하는 중', undefined, attach)
     try {
       connection = await connectWith(choice)
       break
@@ -102,6 +104,7 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePendi
   // 사용자의 Hermes(Path B)에는 넣지 않는다: 그쪽은 사용자가 돌리는 `hermes haven setup` 이 넣는다.
   if (choice.mode === 'managed') await putSample({ ui, samplePending, makeSample, skipSample })
   if (choice.mode === 'managed' && !choice.modelLater) {
+    if (choice.teamPending) ui.working('AI 계정 연결 상태를 점검하는 중', 3)
     const status = await modelStatus()
     if (status.has_key || ['key', 'subscription'].includes(status.method)) return { connection, choice }
     const restarted = await connectModel({ ui, accounts, saveModel, restart, modelLater: () => shell.write(paths, { ...choice, modelLater: true }) })
