@@ -88,12 +88,12 @@ export interface Contract {
   versions: { project: number | null; global: number | null }
 }
 export interface Host {
-  setupSummary?(): Promise<{ account: string | null; sample: boolean; autostart: boolean | null }>
+  setupSummary?(): Promise<{ account: string | null; unconfirmed?: boolean; sample: boolean; autostart: boolean | null }>
   begin?(on: boolean): Promise<void>
   teamPending?(): Promise<boolean>
   chat?(turn: { profile: string; project: string; text: string; session?: string }): Promise<string>
   request<T>(path: string, method?: string, body?: unknown, file?: boolean): Promise<T>
-  subscribe: (event: () => void, connected: (ok: boolean) => void) => () => void
+  subscribe: (event: () => void, connected: (ok: boolean) => void, account?: (unconfirmed: boolean) => void) => () => void
   gatewayRunning?(signal: AbortSignal): Promise<boolean>
   embedded: boolean
   mode?: string

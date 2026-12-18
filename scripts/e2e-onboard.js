@@ -33,9 +33,11 @@ const setup = require('./setup-window')
 const records = require('./e2e-record')
 const out = process.env.HAVEN_DESKTOP_E2E_OUT
 const scenario = process.env.HAVEN_DESKTOP_E2E_CASE
+const unconfirmed = scenario === 'unconfirmed' || scenario === 'reopen'
 const home = process.env.HOME
 assert(app.isPackaged && /\/hv-\w{6}$/.test(home) && out === home + '/out')
 fs.mkdirSync(out)
+if (scenario === 'reopen') require('./shell-config').write(runtime.havenPaths(home), { mode: 'managed' })
 nativeTheme.themeSource = process.env.HAVEN_DESKTOP_E2E_THEME
 const errors = ['expired', 'denied', 'offline', 'error']
 let finish, current = { method: 'none' }, mode = 'team', attempts = 0, menu = 0
@@ -79,6 +81,18 @@ require('./gateway-attach').apiRequest = async (_, { path: route, body }) => {
 }
 const create = signin.signInService
 signin.signInService = opts => {
+  if (unconfirmed) return create({
+    ...opts,
+    run: async () => [JSON.stringify({ method: 'subscription', provider: 'nous', model: 'local' })],
+    request: async () => {
+      if (menu === 2) return { status: 200, json: { providers: [
+        { id: 'nous', flow: 'device_code', status: { logged_in: true } },
+      ] } }
+      if (scenario === 'reopen') return { status: 200, json: { providers: [] } }
+      if (nativeTheme.shouldUseDarkColors) await delay(31000)
+      return { status: 503 }
+    },
+  })
   const { keyPresets, accounts } = create({ ...opts, request: async () => ({ status: 200,
     json: { providers: ['openai-codex', 'nous', 'xai-oauth', 'minimax-oauth'].map(id => ({ id, flow: 'device_code' })) },
   }) })
@@ -99,6 +113,11 @@ signin.signInService = opts => {
     keyModels: async () => ['demo-model'],
     saveModel: async ({ preset, model, key }) => {
       assert(preset === 'anthropic' && model === 'demo-model' && key === 'demo')
+      if (scenario === 'key-errors' && attempts < 2) {
+        const error = new runtime.RuntimeError('script_failed', '시험 실패')
+        error.kind = attempts++ === 0 ? 'auth' : 'network'
+        throw error
+      }
       current = { method: 'key', model, name: keyPresets[0].name }
     },
     restart: async () => identity,
@@ -174,9 +193,9 @@ async function drive(phase, web) {
   }
   if (phase === 'complete') {
     const text = await read('document.body.innerText')
-    const expected = { login: 'ChatGPT · 연결됨', key: 'Anthropic (Claude) API 키 · 연결됨',
+    const expected = { unconfirmed: 'Nous Portal · 로그인 확인 불가', login: 'ChatGPT · 연결됨', key: 'Anthropic (Claude) API 키 · 연결됨',
       fail: '연결 안 됨 · 메뉴의 AI 계정에서 연결' }
-    assert(text.includes(expected[scenario]))
+    assert(text.includes(expected[scenario === 'key-errors' ? 'key' : scenario]))
     assert(text.includes(scenario === 'fail' ? '준비되지 않음' : '준비됨'))
     await tabTo("document.activeElement.type === 'checkbox'")
     await key('Space')
@@ -201,6 +220,18 @@ async function drive(phase, web) {
     await snap('E-prepare')
     return press(attempts === 1 ? 'back' : 'retry')
   }
+  if (unconfirmed && menu) {
+    await visible('recheck')
+    assert(!/연결됨|로그인이 확인됐습니다/.test(await read('document.body.innerText')))
+    await snap('unconfirmed')
+    menu = 2
+    await press('recheck')
+    await visible('disconnect')
+    assert((await read('document.body.innerText')).includes('로그인이 확인됐습니다'))
+    await press('continue')
+    menu = 3
+    return
+  }
   if (menu) {
     await visible('disconnect')
     if (menu === 2) {
@@ -215,12 +246,21 @@ async function drive(phase, web) {
     finish('approved')
     return press('continue')
   }
-  await visible('openai-codex')
-  await snap('3-account')
-  if (scenario === 'fail') return press('model-later')
-  if (scenario === 'key') {
-    await press('use-key')
-    await snap('3b-api-key')
+  if (scenario === 'key-errors' && attempts) {
+    const hint = attempts === 1 ? 'API 키' : '네트워크'
+    await until(`document.getElementById('status').textContent.includes('${hint}')`)
+    assert(await read("document.getElementById('model-key').value === ''"))
+    await snap(attempts === 1 ? 'key-refused' : 'key-network')
+  } else {
+    await visible('openai-codex')
+    await snap('3-account')
+    if (scenario === 'fail') return press('model-later')
+    if (scenario === 'key' || scenario === 'key-errors') {
+      await press('use-key')
+      await snap('3b-api-key')
+    }
+  }
+  if (scenario === 'key' || scenario === 'key-errors') {
     await tabTo("document.activeElement.id === 'model-key'")
     await web.insertText('demo')
     await press('model-save')
@@ -269,6 +309,20 @@ setup.setupUi = opts => setupUi({ ...opts, drive })
 const record = records.recordE2e
 records.recordE2e = async opts => {
   const ok = await record({ ...opts, drive })
+  if (unconfirmed) {
+    const status = () => opts.window.webContents.executeJavaScript("document.querySelector('.hv-status').textContent")
+    assert.match(await status(), /로그인 확인 불가/)
+    assert.doesNotMatch(await status(), /연결됨/)
+    menu = 1
+    const windows = BrowserWindow.getAllWindows().length
+    Menu.getApplicationMenu().getMenuItemById('account').click()
+    for (let n = 0; n < 250 && BrowserWindow.getAllWindows().length > windows; n++) await delay(40)
+    assert.equal(menu, 3)
+    assert.equal(BrowserWindow.getAllWindows().length, windows)
+    assert.match(await status(), /^연결됨/)
+    fs.writeFileSync(path.join(out, 'passed'), '')
+    return true
+  }
   assert(ok)
   if (scenario === 'attach') assert(!Menu.getApplicationMenu().getMenuItemById('account'))
   if (scenario === 'login') {
@@ -285,6 +339,7 @@ records.recordE2e = async opts => {
     }
   }
   if (scenario === 'key') assert.equal(current.method, 'key')
+  if (scenario === 'key-errors') assert.equal(attempts, 2)
   if (scenario === 'fail') assert.equal(fs.existsSync(path.join(home, 'skipped')), process.env.HAVEN_DESKTOP_E2E_SAMPLE === 'skip')
   fs.writeFileSync(path.join(out, 'passed'), '')
   return ok

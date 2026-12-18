@@ -166,7 +166,7 @@ function setupUi({ home, e2eOut, log, drive, menu = false }) {
       if (closed) return session.result()
       const presets = accounts.keyPresets.map(({ id, name }) => ({ id, name }))
       show({ phase: 'model', menu, modelError: error, presets, current })
-      if (e2eOut && error) throw new Error(error)
+      if (e2eOut && error && !drive) throw new Error(error)
       const waiting = asked()
       if (drive) await drive('model', window.webContents)
       else if (e2eOut) {

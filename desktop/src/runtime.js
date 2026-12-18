@@ -11,6 +11,7 @@ const path = require('node:path')
 const { createInterface } = require('node:readline')
 const { spawn } = require('node:child_process')
 
+const { scriptFailure, gatewayTimeout } = require('./diagnostics')
 const { AttachError, identify } = require('./gateway-attach')
 
 const GATEWAY_WAIT_MS = 60_000
@@ -61,35 +62,40 @@ function pluginStale(bundledPlugin, paths) {
   return bundled !== null && bundled !== mark(paths.plugin)
 }
 
-// 인증 오류에는 공급자가 되돌린 입력값도 들어간다. 설치 단계만 로그에 전달한다.
-const STAGE = /^haven: 설치 단계 (prerequisites|repository|venv|python-deps|config|products|setup|gateway|complete|profiles)$/
-
 function runScript(script, args, { env, onLine }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [script, ...args], { env, stdio: ['ignore', 'pipe', 'ignore'] })
-    const failed = () => reject(new RuntimeError('script_failed', '준비 스크립트를 실행하지 못했습니다.'))
+    const failure = scriptFailure(env.HOME && havenPaths(env.HOME).hermesHome, script, args)
+    const child = spawn('bash', [script, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let last
     createInterface({ input: child.stdout }).on('line', line => {
       if (line.trim()) last = line
-      if (onLine && STAGE.test(line)) onLine(line)
+      if (failure.inspect(line)) onLine?.(line)
     })
-    child.on('error', failed)
+    createInterface({ input: child.stderr }).on('line', failure.inspect)
+    // 생성 실패도 error 뒤 close가 온다. 두 스트림을 모두 읽은 뒤 한 번만 기록한다.
+    let launchError
+    child.on('error', error => { launchError = error })
     child.on('close', code => {
-      if (code === 0) resolve(last ? [last] : [])
-      else failed()
+      if (!launchError && code === 0) return resolve(last ? [last] : [])
+      const error = new RuntimeError('script_failed', '준비 스크립트를 실행하지 못했습니다.')
+      error.kind = failure.record(launchError ? null : code)
+      reject(error)
     })
   })
 }
 
 async function waitForGateway(hermesHome, { identifyGateway, timeoutMs, sleep }) {
   const deadline = Date.now() + timeoutMs
+  let cause
   while (Date.now() < deadline) {
     try {
       return await identifyGateway(hermesHome)
-    } catch {
+    } catch (error) {
+      cause = error?.code
       await sleep(POLL_MS)
     }
   }
+  gatewayTimeout(hermesHome, cause)
   throw new RuntimeError('gateway_timeout', '게이트웨이가 준비되지 않았습니다.')
 }
 

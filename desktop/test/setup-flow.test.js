@@ -350,3 +350,45 @@ test('대기 응답을 보낸 직후 취소해도 그 로그인 결과를 돌려
   await request('start', 'nous')
   assert.deepEqual(await request('cancel'), { value: 'cancelled' })
 })
+
+for (const first of [true, false]) {
+  for (const fault of ['요청 실패', '빈 목록', '30초 초과']) {
+    test(`구독 ${first ? '첫 실행' : '재실행'} · ${fault}에도 창을 열고 다시 확인한다`, async t => {
+      const { signInService } = require('../src/signin')
+      const { home, options } = host(t, { ui: fakeUi({ choose: first ? ['managed'] : [] }) })
+      if (!first) shell.write(options.paths, { mode: 'managed' })
+      t.mock.timers.enable({ apis: ['setTimeout'] })
+      let recovered = false
+      const accounts = signInService({
+        home, scriptsDir: home,
+        run: async () => [JSON.stringify({ method: 'subscription', provider: 'nous', model: 'local' })],
+        request: async (_, { path }) => {
+          assert.equal(path, '/api/providers/oauth')
+          if (!recovered) {
+            if (fault === '요청 실패') return { status: 503 }
+            if (fault === '빈 목록') return { status: 200, json: { providers: [] } }
+            await new Promise(resolve => setTimeout(resolve, 31000))
+            throw Error('timeout')
+          }
+          return { status: 200, json: { providers: [{ id: 'nous', flow: 'device_code', status: { logged_in: true } }] } }
+        },
+      })
+      let status
+      const ready = prepare({ ...options, modelStatus: async () => (status = await accounts.status()) })
+      const result = assert.doesNotReject(ready)
+      await new Promise(resolve => setImmediate(resolve))
+      t.mock.timers.tick(3000)
+      await new Promise(resolve => setImmediate(resolve))
+      const onTime = Boolean(status)
+      t.mock.timers.tick(28000)
+      await result
+      assert.ok(onTime, '상태 조회가 3초 안에 끝나야 한다')
+      assert.equal((await ready).connection.identity, IDENTITY)
+      assert.equal(Boolean(shell.read(options.paths).teamPending), first)
+      assert.equal(status.verified, 'unconfirmed')
+      assert.equal(status.account, null)
+      recovered = true
+      assert.equal((await accounts.status()).verified, 'status')
+    })
+  }
+}

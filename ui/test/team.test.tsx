@@ -229,3 +229,26 @@ it.each([true, false])('완료에서 실제 계정과 샘플을 요약하고 선
   expect(starts).toEqual([true, true])
   expect(el.querySelector('header')).toBeTruthy()
 })
+
+it('로그인 확인이 안 돼도 완료에서 홈으로 들어가고 재확인하면 경고가 사라진다', async () => {
+  let notify!: (unknown: boolean) => void
+  const { el, click } = await workspace(accessData(false), {
+    embedded: false, teamPending: async () => true,
+    setupSummary: async () => ({ account: 'ChatGPT', unconfirmed: true, sample: false, autostart: null }),
+    subscribe: (_, __, account) => {
+      notify = account!
+      notify(true)
+      return () => {}
+    }
+  })
+  await click('계속')
+  expect(el.textContent).toContain('ChatGPT · 로그인 확인 불가')
+  expect(el.textContent).not.toContain('연결됨')
+  await click('Haven 시작')
+  const status = el.querySelector('.hv-status')!
+  expect(status.textContent).toContain('로그인 확인 불가')
+  expect(status.textContent).toContain('AI 계정')
+  expect(status.textContent).not.toContain('연결됨')
+  await act(async () => notify(false))
+  expect(status.textContent).toContain('연결됨')
+})

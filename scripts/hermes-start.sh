@@ -32,7 +32,17 @@ output="$home/logs/haven-gateway.out"
 if [ -f "$home/.managed" ] && [ "$(cat "$home/.managed")" = haven ]; then
     output=/dev/null
 fi
+# --no-wait이면 앱이 종료 코드와 제어 소켓 시간 초과를 기록한다.
+gateway_failed() {
+    if [ "$wait" = 1 ] && [ "$output" = /dev/null ]; then
+        HERMES_HOME="$home" node "$HAVEN_REPO_ROOT/desktop/src/diagnostics.js" "$1" >/dev/null 2>&1 || true
+    fi
+    echo "haven: 게이트웨이 기동 실패 ($1)" >&2
+}
+[ -f "$HERMES_BIN" ] || { gateway_failed 127; exit 127; }
+[ -x "$HERMES_BIN" ] || { gateway_failed 126; exit 126; }
 HERMES_HOME="$home" nohup "$HERMES_BIN" gateway run >>"$output" 2>&1 &
+pid=$!
 [ "$wait" = 1 ] || exit 0
 
 for _ in $(seq 1 60); do
@@ -41,7 +51,13 @@ for _ in $(seq 1 60); do
         echo "$identity"
         exit 0
     fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+        code=0
+        wait "$pid" || code=$?
+        gateway_failed "$code"
+        exit 1
+    fi
     sleep 1
 done
-echo "haven: 게이트웨이가 60초 안에 준비되지 않았다." >&2
+gateway_failed timeout
 exit 1

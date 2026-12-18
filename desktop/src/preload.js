@@ -10,9 +10,11 @@ contextBridge.exposeInMainWorld('havenShell', {
   mode: process.argv.includes('--haven-attached') ? 'Attached' : 'Managed',
   chat: (turn) => ipcRenderer.invoke('haven:chat', turn),
   request: (path, method, body, file) => ipcRenderer.invoke('haven:request', path, method, body, file),
-  subscribe: (changed, connected) => {
+  subscribe: (changed, connected, account) => {
     const receive = (_event, state) => {
-      if (state === 'change') {
+      if (state === 'account-unconfirmed' || state === 'account-checked') {
+        account?.(state === 'account-unconfirmed')
+      } else if (state === 'change') {
         connected(true)
         changed()
       } else connected(state === 'open')

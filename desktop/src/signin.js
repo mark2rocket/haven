@@ -2,7 +2,7 @@
 
 const path = require('node:path')
 const { apiRequest } = require('./gateway-attach')
-const { havenPaths, restart, runScript } = require('./runtime')
+const { havenPaths, restart, runScript, RuntimeError } = require('./runtime')
 
 const OAUTH = '/api/providers/oauth'
 // 고정판 hermes_cli/web_routers/oauth.py, auth_constants.py 및 MiniMax 인증 응답 예시.
@@ -74,7 +74,8 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     try {
       const lines = await run(script, action ? [action] : [], { env: { ...env, HOME: home, ...extra } })
       if (action === 'status' || action === 'subscribe') return JSON.parse(lines.at(-1))
-    } catch {
+    } catch (error) {
+      if (!action && error instanceof RuntimeError) throw error
       throw new Error('AI 연결을 확인하지 못했습니다. 계정과 모델을 확인하세요.')
     }
   }
@@ -87,19 +88,19 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     throw new Error('Hermes에서 로그인 정보를 확인하지 못했습니다.')
   }
 
-  async function catalog() {
+  async function catalog(checkId) {
     const { providers } = await api(OAUTH)
     if (!Array.isArray(providers)) throw new Error('로그인 목록을 읽을 수 없습니다.')
     return PROVIDERS.flatMap(({ hosts, ...card }) => {
       const row = providers.find(p => p?.id === card.id && p.flow === 'device_code')
-      if (!row) return []
+      if (!row || (checkId === card.id && typeof row.status?.logged_in !== 'boolean')) return []
       return [{ ...card, connected: row.status?.logged_in === true, account: masked(row.status?.account_email) }]
     })
   }
 
-  async function account(id) {
+  async function account(id, checkStatus = false) {
     provider(id)
-    const card = (await catalog()).find(p => p.id === id)
+    const card = (await catalog(checkStatus ? id : undefined)).find(p => p.id === id)
     if (!card) throw new Error('사용할 수 없는 로그인입니다.')
     return card
   }
@@ -204,9 +205,21 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     const current = await command('status')
     const model = modelName(current.model) ? current.model : null
     if (current.method === 'subscription') {
-      const { id, name, connected, account: email } = await account(current.provider)
-      if (connected) return { method: 'subscription', provider: id, name, model,
-        account: email || (approved?.id === id ? approved.account : null), verified: 'status' }
+      const { id, name } = provider(current.provider)
+      // 시작과 메뉴의 읽기만 짧게 기다린다. 로그인·취소·해제는 원래 응답을 끝까지 확인한다.
+      let timer
+      try {
+        const card = await Promise.race([
+          account(id, true),
+          new Promise((_, reject) => { timer = setTimeout(reject, 3000) }),
+        ])
+        if (card.connected) return { method: 'subscription', provider: id, name, model,
+          account: card.account || (approved?.id === id ? approved.account : null), verified: 'status' }
+      } catch {
+        return { method: 'subscription', provider: id, name, model, account: null, verified: 'unconfirmed' }
+      } finally {
+        clearTimeout(timer)
+      }
     }
     if (current.has_key) {
       const card = KEY_PRESETS.find(p => p.baseUrl === current.base_url) || KEY_PRESETS.at(-1)

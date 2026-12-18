@@ -30,8 +30,18 @@ function explain(error) {
   return safeReason(String(error?.message || '').split('\n')[0], 'Haven을 준비하지 못했습니다. 다시 시도하세요.')
 }
 
-// 스크립트가 남긴 줄 가운데 사유(✗ 로 시작하는 마지막 줄). 없으면 일반 문장.
+// 키 시험은 화면이 아는 오류 종류만 넘긴다. 샘플 실패에는 고정 안내 문장을 쓴다.
 function refusal(error, general = '모델 연결을 저장하지 못했습니다. 주소·모델 이름·키를 확인하세요.') {
+  if (error?.code === 'script_failed') {
+    switch (error.kind) {
+      case 'auth':
+      case 'network':
+      case 'http': return error.kind
+      case 'validation': return '샘플 자료가 검사를 통과하지 못했습니다.'
+      case 'conflict': return '샘플 준비 폴더에 기존 파일이 있어 중단했습니다.'
+      default: return general
+    }
+  }
   const lines = String(error?.message || '').split('\n').filter((line) => line.startsWith('✗'))
   return safeReason(lines.at(-1)?.replace(/^✗\s*/, '') || '', general)
 }

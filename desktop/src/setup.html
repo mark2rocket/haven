@@ -107,6 +107,7 @@ pre { max-height: 145px; overflow: auto; white-space: pre-wrap; font-size: 12px 
 #login, #providers-view { min-height: 320px; display: flex; flex-direction: column }
 #login .actions:last-child, #providers-view .actions { margin-top: auto; padding-top: 12px }
 #verified { color: var(--hv-ok); font-weight: bold }
+#verified.unknown { color: var(--hv-attention) }
 dl { border: 1px solid var(--hv-line); border-radius: 8px; margin-bottom: 8px }
 dl div { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 12px; gap: 12px }
 dl div + div { border-top: 1px solid var(--hv-line) }
@@ -211,6 +212,7 @@ form label { display: block; margin-top: 10px }
     <p class="roles"><span>CMO</span> <span>리서처</span> <span>퍼포먼스</span> <span>콘텐츠</span></p>
     <div class="actions" id="connected-actions">
       <button id="continue" class="primary">계속</button>
+      <button id="recheck" hidden>다시 확인</button>
       <button id="switch">다른 계정으로 바꾸기</button>
       <button id="disconnect">연결 끊기</button>
     </div>

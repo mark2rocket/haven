@@ -211,3 +211,17 @@ test('취소 정리 중에는 다시 시작할 수 없고 해제가 실패하면
   assert.equal(await closing, 'approved')
   assert.equal((await service.accounts())[0].connected, true)
 })
+
+test('로그인 정보 누락과 확인된 로그아웃을 구분하며 변경 작업의 조회 실패는 무시하지 않는다', async () => {
+  let status
+  const { service } = fixture({
+    request: () => ({ status: 200, json: { providers: [{ id, flow: 'device_code', status }] } }),
+  })
+  assert.equal((await service.status()).verified, 'unconfirmed')
+  status = { logged_in: false }
+  assert.equal((await service.status()).method, 'none')
+  const failed = fixture({ request: () => ({ status: 503 }) })
+  await assert.rejects(failed.service.disconnect())
+  await assert.rejects(failed.service.choose(id, 'local'))
+  assert.ok(!failed.calls.some(([action]) => ['disconnect', 'subscribe'].includes(action)))
+})
