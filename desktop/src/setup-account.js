@@ -10,6 +10,8 @@ function accountSession(service, openExternal, offline) {
   }
   async function command(action, data) {
     switch (action) {
+      case 'status':
+        return service.status()
       case 'list':
         return service.accounts()
       case 'issue': {
@@ -54,6 +56,7 @@ function accountSession(service, openExternal, offline) {
         const result = await service.choose(data.id, data.model)
         identity = result.identity
         const current = await service.status().catch(() => null)
+        if (current?.verified === 'unconfirmed') return { verified: current.verified, account: null }
         return { verified: result.verified, account: current?.provider === data.id ? current.account : null }
       }
       case 'disconnect':

@@ -36,7 +36,7 @@ app=("$work"/desktop/dist/mac*/Haven.app/Contents/MacOS/Haven)
 captures=docs/captures/onboard
 mkdir -p "$captures"
 for theme in light dark; do
-    for scenario in login key fail attach; do
+    for scenario in login key fail attach unconfirmed reopen key-errors; do
         sandbox=$(scripts/new-home.sh)
         out="$sandbox/out"
         mkdir "$sandbox/.hermes"
@@ -51,10 +51,16 @@ for theme in light dark; do
         python3 - "$out/result.json" "$scenario" <<'PY'
 import json, sys
 result = json.load(open(sys.argv[1], encoding='utf-8'))
+if sys.argv[2] in ('unconfirmed', 'reopen'):
+    assert result['packaged'] and result['page']['ready'] and result['page']['state'] == 'error'
+    assert '로그인 확인 불가' in result['page']['status']
+    assert ('complete' in result['setup_phases']) == (sys.argv[2] == 'unconfirmed')
+    sys.exit(0)
 assert result['packaged'] and result['page']['state'] == 'ok'
 phases = {
     'login': ['choose', 'working', 'model', 'team', 'complete'],
     'key': ['choose', 'working', 'model', 'working', 'team', 'complete'],
+    'key-errors': ['choose', 'working', 'model', 'working', 'team', 'complete'],
     'attach': ['choose', 'working'],
     'fail': ['choose', 'working', 'failed', 'choose', 'working', 'failed', 'working', 'sample', 'working', 'model', 'team', 'complete'],
 }
@@ -63,6 +69,13 @@ if sys.argv[2] != 'attach':
     assert result['autostart']['enabled']
 PY
         case $scenario in
+          key-errors)
+            cp "$out/key-refused.png" "$captures/key-refused-$theme.png"
+            cp "$out/key-network.png" "$captures/key-network-$theme.png" ;;
+          unconfirmed)
+            cp "$out/complete.png" "$captures/unconfirmed-summary-$theme.png"
+            cp "$out/page.png" "$captures/unconfirmed-home-$theme.png"
+            cp "$out/unconfirmed.png" "$captures/unconfirmed-menu-$theme.png" ;;
           login)
             for name in 1-start 3-account 4-login 5-connected E-expired E-denied E-offline E-error; do
                 cp "$out/$name.png" "$captures/$name-$theme.png"

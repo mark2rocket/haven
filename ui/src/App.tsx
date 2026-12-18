@@ -14,6 +14,7 @@ export function App({ host }: { host: Host }) {
     host.teamPending?.().then(setPending, (e) => report(e.message))
   }, [host])
   useEffect(checkSetup, [checkSetup])
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [tick, setTick] = useState(0),
     [live, setLive] = useState(false)
   const refresh = useCallback(() => setTick((n) => n + 1), [])
@@ -37,7 +38,7 @@ export function App({ host }: { host: Host }) {
     const stop = host.subscribe(changed, (ok) => {
       setLive(ok)
       if (ok) changed()
-    })
+    }, setUnconfirmed)
     return () => {
       stop()
       clearTimeout(timer)
@@ -55,6 +56,7 @@ export function App({ host }: { host: Host }) {
         {pending === undefined ? <Wait resource={{ error: setupError, retry: checkSetup }} /> : pending ? (
           <FirstRun finish={() => setPending(false)} />
         ) : <Bootstrap
+          unconfirmed={unconfirmed}
           live={live}
           theme={theme}
           toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -64,6 +66,7 @@ export function App({ host }: { host: Host }) {
   )
 }
 interface Theme {
+  unconfirmed: boolean
   theme: string
   toggle: () => void
   live: boolean
@@ -91,10 +94,10 @@ function Bootstrap(props: Theme) {
       <header className={service.host.embedded ? 'hv-toolbar' : 'hv-bar'}>
         <strong className="hv-title">Haven</strong>
         {!service.host.embedded && (
-          <span className="hv-status" data-state={health.data.ok ? 'ok' : 'error'}>
-            {health.data.ok
-              ? '연결됨 · Haven ' + health.data.version + ' · Hermes ' + health.data.hermes.version
-              : health.data.problems.join(' · ')}
+          <span className="hv-status" role="status" data-state={health.data.ok && !props.unconfirmed ? 'ok' : 'error'}>
+            {props.unconfirmed && '로그인 확인 불가 · 메뉴의 AI 계정에서 다시 확인'}
+            {!health.data.ok && (props.unconfirmed ? ' · ' : '') + health.data.problems.join(' · ')}
+            {health.data.ok && !props.unconfirmed && '연결됨 · Haven ' + health.data.version + ' · Hermes ' + health.data.hermes.version}
           </span>
         )}
         {service.host.gatewayRunning && <GatewayStatus read={service.host.gatewayRunning} />}

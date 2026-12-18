@@ -81,7 +81,19 @@ function setAutostart(on) {
 const openSetup = (options) => setupUi({ home, e2eOut, log, ...options })
 
 // 창을 여러 번 열어도 진행 중인 인증은 메인 프로세스에 하나만 둔다.
-const accounts = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
+const service = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
+
+let unconfirmed = false
+let notifyAccount
+const accounts = {
+  ...service,
+  async status() {
+    const status = await service.status()
+    unconfirmed = status.verified === 'unconfirmed'
+    notifyAccount?.()
+    return status
+  },
+}
 
 function managedRuntime(ui) {
   const script = (name) => path.join(scriptsDir(), name)
@@ -146,7 +158,7 @@ function createWindow(connection, choice) {
     } catch { /* 샘플을 건너뛰었거나 읽을 수 없다. */ }
     return {
       account: status.method === 'none' ? null : status.name.replace(/ 구독$/, '') + (status.method === 'key' ? ' API 키' : ''),
-      sample, autostart: canAutostart ? autostart.enabled(home) : null,
+      unconfirmed, sample, autostart: canAutostart ? autostart.enabled(home) : null,
     }
   })
   ipcMain.handle('haven:begin', (event, on) => {
@@ -194,11 +206,15 @@ function createWindow(connection, choice) {
     if (state !== 'change') lastState = state
     sendState(state)
   })
+  notifyAccount = () => sendState(unconfirmed ? 'account-unconfirmed' : 'account-checked')
   const replay = (event) => {
-    if (event.senderFrame === window.webContents.mainFrame) sendState(lastState)
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    sendState(lastState)
+    notifyAccount()
   }
   ipcMain.on('haven:subscribe', replay)
   window.on('closed', () => {
+    notifyAccount = null
     stop()
     ipcMain.removeListener('haven:subscribe', replay)
     ipcMain.removeHandler('haven:summary')

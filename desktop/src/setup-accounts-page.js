@@ -5,8 +5,12 @@ function showAccounts({ current, presets, modelError, menu }) {
     el('model-key').value = ''
     el('model-key').focus()
     for (const button of el('keys').querySelectorAll('button')) button.disabled = false
-    statusLine('연결하지 못했습니다. 키와 모델을 확인한 뒤 다시 시도하세요.')
-    return
+    switch (modelError) {
+      case 'auth': return statusLine('인증이 거부됐습니다. API 키와 사용 권한을 확인하세요.')
+      case 'network': return statusLine('서비스 응답을 확인하지 못했습니다. 주소와 네트워크 연결을 확인하세요.')
+      case 'http': return statusLine('서비스에서 요청을 거절했습니다. 주소와 모델 이름을 확인한 뒤 다시 시도하세요.')
+      default: return statusLine('연결하지 못했습니다. 키와 모델을 확인한 뒤 다시 시도하세요.')
+    }
   }
   const note = '나중에 메뉴의 “AI 계정”에서 바꾸거나 연결을 끊을 수 있습니다.'
   const names = { 'openai-codex': 'GPT', nous: 'N', 'xai-oauth': 'xAI', 'minimax-oauth': 'M' }
@@ -168,14 +172,18 @@ function showAccounts({ current, presets, modelError, menu }) {
   function summary() {
     const { name, provider, method, account, verified, model } = connected
     card = { name, id: provider }
-    el('connected-title').textContent = name.replace(/ 구독$/, '') + (method === 'key' ? ' 키가 연결됐습니다' : ' 계정이 연결됐습니다')
+    const unknown = verified === 'unconfirmed'
+    el('verified').classList.toggle('unknown', unknown)
+    el('verified').textContent = unknown ? '로그인 확인 불가' : '● 연결됨'
+    el('connected-title').textContent = unknown ? name + ' 로그인을 확인하지 못했습니다' : name.replace(/ 구독$/, '') + (method === 'key' ? ' 키가 연결됐습니다' : ' 계정이 연결됐습니다')
     el('account').textContent = account || (method === 'key' ? 'API 키' : name)
-    el('proof').textContent = verified === 'call' ? '시험 호출로 확인했습니다.' : method === 'key' ? '' : '로그인이 확인됐습니다.'
+    el('proof').textContent = unknown ? '저장한 설정은 그대로입니다. 잠시 후 다시 확인하세요.' : verified === 'call' ? '시험 호출로 확인했습니다.' : method === 'key' ? '' : '로그인이 확인됐습니다.'
     el('model').textContent = model || '이름 확인 불가'
-    el('change').hidden = method === 'key'
+    el('change').hidden = method === 'key' || unknown
+    el('recheck').hidden = !unknown
     el('switch').textContent = menu ? '바꾸기' : '다른 계정으로 바꾸기'
     el('continue').textContent = menu ? '닫기' : '계속'
-    el('disconnect').hidden = !menu
+    el('disconnect').hidden = !menu || unknown
     el('connected-actions').hidden = false
     el('confirm').hidden = true
     screen('connected', note)
@@ -188,6 +196,16 @@ function showAccounts({ current, presets, modelError, menu }) {
       await navigator.clipboard.writeText(code)
       statusLine('인증 코드를 복사했습니다.')
     } catch { statusLine('복사하지 못했습니다. 코드를 직접 입력하세요.') }
+  }
+  el('recheck').onclick = async () => {
+    busy('로그인을 확인하고 있습니다.')
+    const status = await request('status').catch(() => null)
+    busy('')
+    if (!status || status.verified === 'unconfirmed') return statusLine('로그인을 확인하지 못했습니다. 잠시 후 다시 확인하세요.')
+    connected = status.method === 'none' ? null : status
+    if (!connected) return providers()
+    summary()
+    el('continue').focus()
   }
   el('continue').onclick = bridge.finish
   el('switch').onclick = el('other').onclick = el('subscriptions').onclick = providers

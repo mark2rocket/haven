@@ -180,3 +180,31 @@ it('연결을 미뤘다가 메뉴에서 처음 로그인하면 닫기와 연결 
   expect(el('continue').textContent).toBe('닫기')
   expect(el('disconnect').hidden).toBe(false)
 })
+
+it.each([['auth', 'API 키'], ['network', '네트워크'], ['http', '서비스에서 요청']])(
+  '키 시험 오류 %s는 정해진 안내만 표시한다', async (kind, expected) => {
+    const { start, click, el, show } = setup()
+    await start()
+    await click('use-key')
+    show('model', { modelError: kind })
+    expect(el('status').textContent).toContain(expected)
+    if (kind !== 'auth') expect(el('status').textContent).not.toContain('키')
+    show('model', { modelError: kind + ' 사용자 입력' })
+    expect(el('status').textContent).not.toContain('사용자 입력')
+  }
+)
+
+it('메뉴에서 로그인 재확인이 실패하면 설정을 유지하고 다시 확인할 수 있다', async () => {
+  const { el, show, click, account } = setup()
+  const current = { method: 'subscription', name: 'Nous Portal', provider: 'nous', model: 'first', verified: 'unconfirmed' }
+  show('model', { menu: true, current })
+  expect(el('disconnect').hidden).toBe(true)
+  account.mockResolvedValueOnce({ value: current })
+  await click('recheck')
+  expect(el('status').textContent).toContain('확인하지 못했습니다')
+  expect(el('verified').textContent).not.toContain('연결됨')
+  account.mockResolvedValueOnce({ value: { ...current, verified: 'status' } })
+  await click('recheck')
+  expect(el('verified').textContent).toContain('연결됨')
+  expect(el('disconnect').hidden).toBe(false)
+})
