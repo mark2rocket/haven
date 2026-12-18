@@ -103,6 +103,31 @@ it('산출물 10개 중 과거 버전에서 한 번에 위임 대화, 두 번에
   expect(el.querySelector('img,script')).toBeNull()
   expect(el.textContent?.split(unsafe).length).toBeGreaterThanOrEqual(4)
 })
+it('샘플에 동봉된 글은 인용구와 대조 등급만 표시하고 가상 주소를 열지 않는다', async () => {
+  const bundled = {
+    ...ev, project_id: 'sample', source_type: 'web_url', via: null,
+    source_uri: 'https://damso.example/sample/buyer-survey'
+  }
+  const { click, el } = await open({ '/evidence/ev1': bundled })
+  await click('출처 1 · 원문 대조')
+  const panel = el.querySelector('.hv-panel')!
+  expect(panel.textContent).toContain('인용구가 동봉한 샘플 글과 일치')
+  expect(panel.textContent).toContain('● 원문 대조')
+  expect(panel.textContent).not.toMatch(/외부 페이지|원문 열기|damso\.example/)
+  expect(panel.querySelector('a')).toBeNull()
+  expect(panel.querySelector('mark')?.textContent).toBe(quote)
+})
+
+it('샘플 프로젝트에서 브라우저로 수집한 글은 외부 주소와 원문 링크를 유지한다', async () => {
+  const { click, el } = await open({
+    '/evidence/ev1': { ...ev, project_id: 'sample', source_type: 'web_url' }
+  })
+  await click('출처 1 · 원문 대조')
+  const panel = el.querySelector('.hv-panel')!
+  expect(panel.textContent).toContain('외부 페이지에서 수집한 글')
+  expect(panel.querySelector('a')?.href).toBe(new URL(ev.source_uri).href)
+})
+
 it('수치 사실 앞에 딸려 온 원문의 제목 줄은 문장과 떼어 흐리게 보인다(글은 바꾸지 않는다)', async () => {
   const { el } = await open({
     '/artifacts/a9/versions/1': {
