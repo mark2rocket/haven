@@ -161,10 +161,12 @@ def _write(profiles: Profiles, roster: Roster, writes: ConfigWrites, keep: str |
                 path = home / "config.yaml"
                 if path.is_symlink() or not path.is_file():
                     raise StateError("설정 파일을 확인할 수 없다")
-                _scrub_backups(home)
                 originals[path] = path.read_bytes()
                 apply_writes(path, writes)
                 path.chmod(0o600)
+            # Hermes는 설정을 읽을 때도 원본을 복사한다. 교체 직전에 생긴 사본까지 정리한다.
+            for home in homes:
+                _scrub_backups(home)
         except Exception:
             for path, data in originals.items():
                 atomic_write(path, data)

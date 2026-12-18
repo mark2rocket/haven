@@ -15,6 +15,9 @@ const { hermesHome } = havenPaths(home)
 const scriptsDir = __dirname
 const id = 'minimax-oauth'
 const profiles = ['haven-cmo', 'haven-content', 'haven-performance', 'haven-researcher']
+const homes = [hermesHome, ...profiles.map(name => path.join(hermesHome, 'profiles', name))]
+const configFiles = new Set(homes.map(dir => path.join(dir, 'config.yaml')))
+const backupDirs = new Set(homes.map(dir => path.join(dir, 'backups/config')))
 const token = randomUUID()
 const key = randomUUID()
 const code = randomUUID().slice(0, 8)
@@ -59,34 +62,36 @@ const server = http.createServer(async (request, response) => {
   response.writeHead(400).end()
 })
 
-function checkFiles(stage, { signedIn = false, keyed = false } = {}) {
-  let auth = 0, configs = 0
+function checkFiles(stage, { signedIn = false, keyed = false, nous = false } = {}) {
+  const expected = new Set()
+  if (signedIn || nous) expected.add(path.join(hermesHome, 'auth.json'))
+  if (nous) expected.add(shared)
+  const missing = new Set(keyed ? configFiles : [])
+  function fail(reason, file) {
+    let relative = path.relative(home, file)
+    for (const secret of [key, token, code, email]) relative = relative.replaceAll(secret, '***')
+    console.error('파일 검사 실패', stage, reason, relative)
+    assert.fail('자격 증명 보관 위치 확인 실패')
+  }
   function scan(folder) {
     for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
       const file = path.join(folder, item.name)
-      if (item.isDirectory() && !['hermes-agent', 'tools'].includes(item.name)) scan(file)
+      if (item.isDirectory() && !(folder === hermesHome && ['hermes-agent', 'tools'].includes(item.name))) scan(file)
       if (!item.isFile()) continue
       const contents = fs.readFileSync(file)
-      assert.ok(!contents.includes(email), '인증 오류 원문이 남았다')
-      if (contents.includes(token)) {
-        assert.ok(file === path.join(hermesHome, 'auth.json'))
-        auth++
-      }
+      if (contents.includes(email)) fail('인증 오류 원문', file)
+      if (contents.includes(token) && !expected.delete(file)) fail('토큰 잔류', file)
       if (contents.includes(key)) {
-        if (!keyed || !/\/config\.yaml(\.|$)/.test(file)) {
-          let relative = path.relative(home, file)
-          for (const secret of [key, token, code, email]) relative = relative.replaceAll(secret, '***')
-          console.error('허용되지 않은 키 보관 위치', stage, relative)
-          assert.fail('키 보관 위치 확인 실패')
-        }
-        if (item.name === 'config.yaml') configs++
+        const backup = backupDirs.has(folder) && item.name.startsWith('config.yaml.')
+        if (!keyed || !(missing.delete(file) || backup)) fail('키 잔류', file)
+        if ((fs.statSync(file).mode & 0o777) !== 0o600) fail('키 파일 권한', file)
       }
-      assert.ok(!contents.includes(code), '사용자 코드가 기록에 남았다')
+      if (contents.includes(code)) fail('사용자 코드 잔류', file)
     }
   }
   scan(path.join(home, '.haven'))
-  assert.equal(auth, signedIn ? 1 : 0)
-  assert.equal(configs, keyed ? 5 : 0)
+  for (const file of expected) fail('토큰 누락', file)
+  for (const file of missing) fail('키 누락', file)
 }
 
 async function main() {
@@ -104,7 +109,7 @@ async function main() {
     assert.ok(session.code === code)
     if (mode === 'cancelled') await session.cancel()
     assert.equal(await session.done, result)
-    if (result === 'error') checkFiles('로그인 오류')
+    if (result !== 'approved') checkFiles(result)
     console.log('기기 코드', provider, result)
   }
   for (const result of ['cancelled', 'expired', 'error', 'approved']) await login(result)
@@ -128,6 +133,7 @@ async function main() {
   checkFiles('구독 끊기')
   await login('approved', 'nous')
   assert.ok(fs.existsSync(shared))
+  checkFiles('Nous 승인', { nous: true })
   await service.disconnect()
   assert.ok(!fs.existsSync(shared))
   checkFiles('Nous 끊기')
@@ -137,10 +143,13 @@ async function main() {
   assert.equal(probes, 1)
   checkFiles('키 연결', { keyed: true })
   await login('approved')
+  checkFiles('MiniMax 재승인 직후', { keyed: true, signedIn: true })
   await service.choose(id, 'local-test')
   checkFiles('키에서 구독 전환', { signedIn: true })
   await service.saveModel(form)
   checkFiles('구독에서 키 전환', { keyed: true })
+  await service.restart()
+  checkFiles('키 재기동', { keyed: true })
   // Hermes가 저장했지만 앱은 아직 첫 폴링 전인 순간에 취소한다.
   const slow = signInService({ ...options, request: async (root, request) => {
     const reply = await apiRequest(root, request)
@@ -156,6 +165,7 @@ async function main() {
   checkFiles('승인 취소', { keyed: true })
   await login('approved', 'nous') // 승인 직후 모델 선택 전 제거도 키와 구독을 모두 정리한다.
   assert.ok(fs.existsSync(shared))
+  checkFiles('제거 직전', { keyed: true, nous: true })
   await runScript(path.join(scriptsDir, 'haven-uninstall.sh'), [], { env })
   checkFiles('앱 제거')
   assert.ok(!fs.existsSync(shared))

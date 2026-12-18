@@ -1,5 +1,7 @@
 """전용 설치의 구독·키 수명. 실제 로그인 대신 Hermes 경계에서 확인한다."""
 import json
+import os
+import shutil
 
 import pytest
 
@@ -53,6 +55,38 @@ def test_switch_both_ways_and_disconnect(installation, provider):
     for home in homes:
         assert not read_yaml(home / "config.yaml").get("model")
     assert model.status(profiles)["method"] == "none"
+
+
+@pytest.mark.parametrize("action", ["subscribe", "replace_key", "disconnect", "uninstall"])
+def test_backup_taken_just_before_config_replacement(installation, monkeypatch, action):
+    profiles, roster, _ = installation
+    _key(profiles, roster)
+    root = profiles.root()
+    homes = {root, *(profiles.profile_dir(name) for name in roster.profile_names())}
+    copied = set()
+    replace = os.replace
+
+    def replace_during_read(src, dst):
+        # Hermes는 설정을 읽기만 해도 교체 직전 원본을 good 사본으로 복사할 수 있다.
+        if dst.name == "config.yaml" and dst.parent in homes and b"dummy-key" in dst.read_bytes():
+            folder = dst.parent / "backups/config"
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dst, folder / "config.yaml.good.20261218-120000")
+            copied.add(dst.parent)
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace_during_read)
+    if action == "subscribe":
+        model.begin(profiles, "minimax-oauth")
+        model.subscribe(profiles, roster, "minimax-oauth", "local-test")
+    elif action == "replace_key":
+        model.connect(profiles, roster, base_url="https://example.org/v1", api_key="replacement", model="local", check=False)
+    elif action == "disconnect":
+        model.disconnect(profiles)
+    else:
+        provision.uninstall(profiles)
+    assert copied == homes
+    assert all(b"dummy-key" not in path.read_bytes() for path in root.rglob("config.yaml*") if path.is_file())
 
 
 def test_uninstall_handles_approval_before_choice_and_preserves_unrelated_data(installation):
