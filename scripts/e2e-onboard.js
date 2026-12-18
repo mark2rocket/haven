@@ -37,7 +37,19 @@ const unconfirmed = scenario === 'unconfirmed' || scenario === 'reopen'
 const home = process.env.HOME
 assert(app.isPackaged && /\/hv-\w{6}$/.test(home) && out === home + '/out')
 fs.mkdirSync(out)
-if (scenario === 'reopen') require('./shell-config').write(runtime.havenPaths(home), { mode: 'managed' })
+// 홈이 먼저 그려지고 계정 알림이 늦게 오는 순서를 재현한다.
+let deliverAccount, updateText
+if (scenario === 'reopen') {
+  require('./shell-config').write(runtime.havenPaths(home), { mode: 'managed' })
+  app.on('web-contents-created', (_, web) => {
+    const send = web.send.bind(web)
+    web.send = (channel, ...args) => {
+      if (channel === 'haven:events' && args[0] === 'account-unconfirmed' && !menu) {
+        deliverAccount = () => send(channel, ...args)
+      } else send(channel, ...args)
+    }
+  })
+}
 nativeTheme.themeSource = process.env.HAVEN_DESKTOP_E2E_THEME
 const errors = ['expired', 'denied', 'offline', 'error']
 let finish, current = { method: 'none' }, mode = 'team', attempts = 0, menu = 0
@@ -53,7 +65,16 @@ const server = http.createServer((req, res) => {
 server.listen(0, '127.0.0.1', () => { identity.api_origin = 'http://127.0.0.1:' + server.address().port })
 runtime.connect = async ({ onProgress, attachTo }) => {
   if (scenario === 'fail' && attempts++ < 2) throw Object.assign(Error(), { code: 'script_failed' })
-  if (!attachTo) {
+  if (scenario === 'reopen') {
+    onProgress('Haven을 새 버전에 맞추는 중')
+    onProgress('haven: 설치 단계 profiles')
+    const web = BrowserWindow.getAllWindows()[0].webContents
+    for (let n = 0; n < 100; n++) {
+      updateText = await web.executeJavaScript('document.body.innerText')
+      if (updateText.includes('새 버전')) break
+      await delay(40)
+    }
+  } else if (!attachTo) {
     onProgress('haven: 설치 단계 repository')
     onProgress('haven: 설치 단계 profiles')
     await delay(550)
@@ -222,7 +243,7 @@ async function drive(phase, web) {
   }
   if (unconfirmed && menu) {
     await visible('recheck')
-    assert(!/연결됨|로그인이 확인됐습니다/.test(await read('document.body.innerText')))
+    assert(!/연결됨|로그인이 확인됐습니다|연결을 끊을 수/.test(await read('document.body.innerText')))
     await snap('unconfirmed')
     menu = 2
     await press('recheck')
@@ -308,6 +329,14 @@ const setupUi = setup.setupUi
 setup.setupUi = opts => setupUi({ ...opts, drive })
 const record = records.recordE2e
 records.recordE2e = async opts => {
+  if (scenario === 'reopen') {
+    const status = () => opts.window.webContents.executeJavaScript("document.querySelector('.hv-status')?.textContent")
+    for (let n = 0; n < 100 && (!deliverAccount || !await status()); n++) await delay(40)
+    assert.match(updateText, /새 버전/)
+    assert.doesNotMatch(updateText, /1 \/ 4|작업 엔진 설치|준비 시작/)
+    assert.match(await status(), /확인 중/)
+    deliverAccount()
+  }
   const ok = await record({ ...opts, drive })
   if (unconfirmed) {
     const status = () => opts.window.webContents.executeJavaScript("document.querySelector('.hv-status').textContent")

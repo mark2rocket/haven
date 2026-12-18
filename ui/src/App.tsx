@@ -14,7 +14,7 @@ export function App({ host }: { host: Host }) {
     host.teamPending?.().then(setPending, (e) => report(e.message))
   }, [host])
   useEffect(checkSetup, [checkSetup])
-  const [unconfirmed, setUnconfirmed] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState<boolean | undefined>(host.mode === 'Managed' ? undefined : false)
   const [tick, setTick] = useState(0),
     [live, setLive] = useState(false)
   const refresh = useCallback(() => setTick((n) => n + 1), [])
@@ -66,7 +66,7 @@ export function App({ host }: { host: Host }) {
   )
 }
 interface Theme {
-  unconfirmed: boolean
+  unconfirmed: boolean | undefined
   theme: string
   toggle: () => void
   live: boolean
@@ -94,10 +94,11 @@ function Bootstrap(props: Theme) {
       <header className={service.host.embedded ? 'hv-toolbar' : 'hv-bar'}>
         <strong className="hv-title">Haven</strong>
         {!service.host.embedded && (
-          <span className="hv-status" role="status" data-state={health.data.ok && !props.unconfirmed ? 'ok' : 'error'}>
+          <span className="hv-status" role="status" data-state={!health.data.ok || props.unconfirmed ? 'error' : props.unconfirmed === undefined ? undefined : 'ok'}>
+            {health.data.ok && props.unconfirmed === undefined && 'AI 계정 확인 중'}
             {props.unconfirmed && '로그인 확인 불가 · 메뉴의 AI 계정에서 다시 확인'}
             {!health.data.ok && (props.unconfirmed ? ' · ' : '') + health.data.problems.join(' · ')}
-            {health.data.ok && !props.unconfirmed && '연결됨 · Haven ' + health.data.version + ' · Hermes ' + health.data.hermes.version}
+            {health.data.ok && props.unconfirmed === false && '연결됨 · Haven ' + health.data.version + ' · Hermes ' + health.data.hermes.version}
           </span>
         )}
         {service.host.gatewayRunning && <GatewayStatus read={service.host.gatewayRunning} />}

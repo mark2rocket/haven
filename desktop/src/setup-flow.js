@@ -116,7 +116,7 @@ async function prepare({ home, paths, forcedAttach, ui, connectWith, samplePendi
   if (choice.mode === 'managed' && !choice.modelLater) {
     if (choice.teamPending) ui.working('AI 계정 연결 상태를 점검하는 중', 3)
     const status = await modelStatus()
-    if (status.has_key || ['key', 'subscription'].includes(status.method)) return { connection, choice }
+    if (status.verified === 'unconfirmed' || status.has_key || ['key', 'subscription'].includes(status.method)) return { connection, choice }
     const restarted = await connectModel({ ui, accounts, saveModel, restart, modelLater: () => shell.write(paths, { ...choice, modelLater: true }) })
     if (restarted) connection = { ...connection, identity: restarted }
   }
