@@ -112,14 +112,19 @@ function setupUi({ home, e2eOut, log, drive, menu = false }) {
       window = null
     },
     working(line, stage, attach = false) {
-      show({ phase: 'working', line, stage, attach })
+      show({ phase: 'working', line, stage, attach, updating: false })
       void capture()
     },
     progress(line) {
       line = line.replaceAll(home, '~')
       log(line)
       state.log = [...state.log, line].slice(-LOG_LINES)
-      if (line === 'Hermes를 설치하는 중' || line.startsWith('haven: 설치 단계 ')) {
+      if (line === 'Haven을 새 버전에 맞추는 중') {
+        state.updating = true
+        state.line = '전용 작업 엔진을 다시 시작합니다.'
+      } else if (state.updating) {
+        if (line === 'Haven 플러그인을 바꾸는 중' || line === 'Hermes를 시작하는 중') state.line = line
+      } else if (line === 'Hermes를 설치하는 중' || line.startsWith('haven: 설치 단계 ')) {
         state.stage = line.endsWith(' profiles') ? 1 : 0
       }
       push()

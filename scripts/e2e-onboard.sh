@@ -33,10 +33,11 @@ scripts/build-plugin.sh "$work/desktop/dist/haven-plugin"
         -c.extraMetadata.main=src/fixture.js -c.electronDist="$PWD/node_modules/electron/dist"
 )
 app=("$work"/desktop/dist/mac*/Haven.app/Contents/MacOS/Haven)
-captures=docs/captures/onboard
-mkdir -p "$captures"
+# 명시적으로 요청할 때만 캡처를 보관한다. 기본 실행은 저장소를 바꾸지 않는다.
+captures=${HAVEN_ONBOARD_CAPTURES:-}
+if [ -n "$captures" ]; then mkdir -p "$captures"; fi
 for theme in light dark; do
-    for scenario in login key fail attach unconfirmed reopen key-errors; do
+    for scenario in reopen login key fail attach unconfirmed key-errors; do
         sandbox=$(scripts/new-home.sh)
         out="$sandbox/out"
         mkdir "$sandbox/.hermes"
@@ -68,26 +69,28 @@ assert result['setup_phases'] == phases[sys.argv[2]], result['setup_phases']
 if sys.argv[2] != 'attach':
     assert result['autostart']['enabled']
 PY
-        case $scenario in
-          key-errors)
-            cp "$out/key-refused.png" "$captures/key-refused-$theme.png"
-            cp "$out/key-network.png" "$captures/key-network-$theme.png" ;;
-          unconfirmed)
-            cp "$out/complete.png" "$captures/unconfirmed-summary-$theme.png"
-            cp "$out/page.png" "$captures/unconfirmed-home-$theme.png"
-            cp "$out/unconfirmed.png" "$captures/unconfirmed-menu-$theme.png" ;;
-          login)
-            for name in 1-start 3-account 4-login 5-connected E-expired E-denied E-offline E-error; do
-                cp "$out/$name.png" "$captures/$name-$theme.png"
-            done
-            cp "$out/setup.png" "$captures/2-prepare-$theme.png"
-            cp "$out/team.png" "$captures/6-team-$theme.png"
-            cp "$out/complete.png" "$captures/7-complete-$theme.png" ;;
-          key) cp "$out/3b-api-key.png" "$captures/3b-api-key-$theme.png" ;;
-          fail)
-            cp "$out/E-prepare.png" "$captures/E-prepare-$theme.png"
-            cp "$out/sample-failed.png" "$captures/E-sample-$theme.png" ;;
-        esac
+        if [ -n "$captures" ]; then
+            case $scenario in
+              key-errors)
+                cp "$out/key-refused.png" "$captures/key-refused-$theme.png"
+                cp "$out/key-network.png" "$captures/key-network-$theme.png" ;;
+              unconfirmed)
+                cp "$out/complete.png" "$captures/unconfirmed-summary-$theme.png"
+                cp "$out/page.png" "$captures/unconfirmed-home-$theme.png"
+                cp "$out/unconfirmed.png" "$captures/unconfirmed-menu-$theme.png" ;;
+              login)
+                for name in 1-start 3-account 4-login 5-connected E-expired E-denied E-offline E-error; do
+                    cp "$out/$name.png" "$captures/$name-$theme.png"
+                done
+                cp "$out/setup.png" "$captures/2-prepare-$theme.png"
+                cp "$out/team.png" "$captures/6-team-$theme.png"
+                cp "$out/complete.png" "$captures/7-complete-$theme.png" ;;
+              key) cp "$out/3b-api-key.png" "$captures/3b-api-key-$theme.png" ;;
+              fail)
+                cp "$out/E-prepare.png" "$captures/E-prepare-$theme.png"
+                cp "$out/sample-failed.png" "$captures/E-sample-$theme.png" ;;
+            esac
+        fi
         scripts/remove-temp.sh "$sandbox"
         sandbox=""
     done

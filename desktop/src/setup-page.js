@@ -36,11 +36,13 @@ function render(state) {
   el('start-attach').hidden = !state.existingHermes
   el('reason').textContent = state.error || ''
   el('sample-error').textContent = state.sampleError || ''
-  screen(phase, state.attach ? '이미 쓰는 Hermes에 연결합니다. 계정은 Hermes에서 관리합니다.'
+  const starting = phase === 'working' && stage === undefined && !state.attach
+  screen(phase, starting ? '' : state.attach ? '이미 쓰는 Hermes에 연결합니다. 계정은 Hermes에서 관리합니다.'
     : phase === 'sample' ? '샘플 없이 계속하면 다음 실행부터 샘플을 다시 넣지 않습니다.'
     : '작업 엔진은 Haven 전용 폴더에 설치합니다. 설치 과정에서 터미널의 경로 설정도 바뀔 수 있습니다.', 1)
   if (phase === 'working') {
-    el('working-title').textContent = state.attach ? '기존 Hermes에 연결합니다' : '팀을 준비하는 중입니다'
+    if (starting) document.querySelector('header').hidden = true
+    el('working-title').textContent = state.updating ? 'Haven을 새 버전에 맞추고 있습니다' : state.attach ? '기존 Hermes에 연결합니다' : '팀을 준비하는 중입니다'
     const current = stage === undefined ? line : stages[stage]
     el('line').textContent = current
     el('line').setAttribute('aria-live', 'polite')

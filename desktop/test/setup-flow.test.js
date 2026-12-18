@@ -352,7 +352,7 @@ test('대기 응답을 보낸 직후 취소해도 그 로그인 결과를 돌려
 })
 
 for (const first of [true, false]) {
-  for (const fault of ['요청 실패', '빈 목록', '30초 초과']) {
+  for (const fault of ['상태 명령 실패', '잘못된 상태 응답', '알 수 없는 공급자', '요청 실패', '빈 목록', '30초 초과']) {
     test(`구독 ${first ? '첫 실행' : '재실행'} · ${fault}에도 창을 열고 다시 확인한다`, async t => {
       const { signInService } = require('../src/signin')
       const { home, options } = host(t, { ui: fakeUi({ choose: first ? ['managed'] : [] }) })
@@ -361,7 +361,12 @@ for (const first of [true, false]) {
       let recovered = false
       const accounts = signInService({
         home, scriptsDir: home,
-        run: async () => [JSON.stringify({ method: 'subscription', provider: 'nous', model: 'local' })],
+        run: async () => {
+          if (!recovered && fault === '상태 명령 실패') throw Error('script failed')
+          if (!recovered && fault === '잘못된 상태 응답') return ['{}']
+          const provider = !recovered && fault === '알 수 없는 공급자' ? 'obsolete' : 'nous'
+          return [JSON.stringify({ method: 'subscription', provider, model: 'local' })]
+        },
         request: async (_, { path }) => {
           assert.equal(path, '/api/providers/oauth')
           if (!recovered) {

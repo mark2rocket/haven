@@ -202,10 +202,17 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
   }
 
   async function status() {
-    const current = await command('status')
+    let current, subscription
+    try {
+      current = await command('status')
+      if (current.method === 'subscription') subscription = provider(current.provider)
+      else if (typeof current.has_key !== 'boolean' && current.method !== 'none') throw Error()
+    } catch {
+      return { method: null, provider: null, name: 'AI 계정', model: null, account: null, verified: 'unconfirmed' }
+    }
     const model = modelName(current.model) ? current.model : null
-    if (current.method === 'subscription') {
-      const { id, name } = provider(current.provider)
+    if (subscription) {
+      const { id, name } = subscription
       // 시작과 메뉴의 읽기만 짧게 기다린다. 로그인·취소·해제는 원래 응답을 끝까지 확인한다.
       let timer
       try {

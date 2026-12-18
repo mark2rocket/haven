@@ -186,7 +186,7 @@ function showAccounts({ current, presets, modelError, menu }) {
     el('disconnect').hidden = !menu || unknown
     el('connected-actions').hidden = false
     el('confirm').hidden = true
-    screen('connected', note)
+    screen('connected', unknown ? '다시 확인하거나 다른 계정으로 바꿀 수 있습니다.' : note)
   }
   el('cancel').onclick = () => cancel(providers)
   el('login-key').onclick = () => cancel(keys)
