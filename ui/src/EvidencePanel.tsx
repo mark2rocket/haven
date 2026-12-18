@@ -128,7 +128,9 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
   const path = '/evidence/' + encodeURIComponent(source.id)
   const result = useResource<Snapshot>(source.calculation ? null : path),
     e = result.data
-  const link = e && external(e.meta.final_url || e.source_uri)
+  // 설치 때 동봉한 글만 수집 브라우저가 없다(부록 A). 샘플 안에서도 이후에 웹을 읽을 수 있다.
+  const bundled = e?.project_id === 'sample' && e.source_type === 'web_url' && e.via === null
+  const link = e && !bundled && external(e.meta.final_url || e.source_uri)
   return (
     <aside
       role="region"
@@ -164,9 +166,9 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
               </>
             ) : <>
               <h3>{e.title || '제목 없음'}</h3>
-              <span>{e.source_uri}</span>
+              {!bundled && <span>{e.source_uri}</span>}
               <p className="hv-meta">
-                {e.via && browsers[e.via]} · {new Date(e.captured_at).toLocaleString('ko-KR')}
+                {e.via && `${browsers[e.via]} · `}{new Date(e.captured_at).toLocaleString('ko-KR')}
               </p>
               {e.meta.fallback && <p>대체 브라우저 사용 · {fallbackReason(e.meta.fallback)}</p>}
               {e.sensitive && <strong>민감 자료 · 로그인 세션 사용</strong>}
@@ -179,7 +181,9 @@ export function EvidencePanel({ source, close }: { source: Source; close: () => 
                   {labels[e.level]}
                 </strong>
               )}
-              <p className="hv-meta">외부 페이지에서 수집한 글입니다. 출처와 문맥을 확인하세요.</p>
+              <p className="hv-meta">{bundled
+                ? '원문 대조는 인용구가 동봉한 샘플 글과 일치한다는 뜻입니다. 수치와 설문 응답은 가정이며 확실성이 낮습니다.'
+                : '외부 페이지에서 수집한 글입니다. 출처와 문맥을 확인하세요.'}</p>
               {e.text ? (
                 <Excerpt text={e.text} quote={source.quote || e.cited_by[0]?.quote || ''} />
               ) : (

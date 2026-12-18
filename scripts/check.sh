@@ -15,7 +15,9 @@ export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
 home="$("$root/scripts/new-home.sh")"
 trap '"$root/scripts/remove-temp.sh" "$home"' EXIT
 
-echo "== 플러그인 단위 테스트 (pytest)"
+echo "== 플러그인 단위 테스트와 샘플 수치 근거 검사 (pytest)"
+# 아래 디렉터리 수집에서 샘플 검사가 파일째 빠져도 통과하지 않게 한다.
+test -s "$root/plugin/tests/test_sample_sources.py"
 HOME="$home" uv run --no-project --python 3.14 --with-requirements "$root/plugin/tests/requirements.txt" \
     pytest "$root/plugin/tests" -q -p no:cacheprovider
 
