@@ -78,7 +78,7 @@ function setAutostart(on) {
   else autostart.disable(home)
 }
 
-const openSetup = () => setupUi({ home, e2eOut, log })
+const openSetup = (options) => setupUi({ home, e2eOut, log, ...options })
 
 // 창을 여러 번 열어도 진행 중인 인증은 메인 프로세스에 하나만 둔다.
 const accounts = signInService({ home, scriptsDir: scriptsDir(), env: scriptEnv(), openExternal: url => desktop.openExternal(url) })
@@ -226,7 +226,7 @@ function installMenu(choice, updates) {
       label: 'AI 계정',
       click: async () => {
         if (accountWindow) return
-        const ui = accountWindow = openSetup()
+        const ui = accountWindow = openSetup({ menu: true })
         try {
           await ui.open()
           const restarted = await connectModel({ ui, ...managedRuntime(ui), modelLater: () => {} })

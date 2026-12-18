@@ -2,10 +2,11 @@
 
 // 세션·재기동 결과는 메인 프로세스에서만 보관한다. 화면은 코드와 표시용 계정 정보만 받는다.
 function accountSession(service, openExternal, offline) {
-  let pending, identity, starting, changing, closed = false
+  let pending, lastVerdict, identity, starting, changing, closed = false
   async function cancel() {
     if (starting) await starting.catch(() => {})
-    return pending?.cancel()
+    // 대기 응답이 화면으로 가는 동안 취소를 눌렀다면 이미 확정된 결과를 따른다.
+    return pending ? pending.cancel() : lastVerdict
   }
   async function command(action, data) {
     switch (action) {
@@ -21,6 +22,7 @@ function accountSession(service, openExternal, offline) {
         return service.keyModels(data)
       case 'start': {
         if (starting || pending || closed) throw Error()
+        lastVerdict = undefined
         const task = service.signIn(data)
         starting = task
         try {
@@ -37,7 +39,8 @@ function accountSession(service, openExternal, offline) {
       case 'wait': {
         const verdict = await pending.done
         pending = null
-        return verdict === 'error' && offline() ? 'offline' : verdict
+        lastVerdict = verdict === 'error' && offline() ? 'offline' : verdict
+        return lastVerdict
       }
       case 'cancel':
         return cancel()

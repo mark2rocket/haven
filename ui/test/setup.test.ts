@@ -133,3 +133,50 @@ it('키 목록이 비면 이름을 직접 받고 실패 뒤 키를 지운 채 �
   expect(el('issue').hidden).toBe(true)
   expect(el('address').hidden).toBe(false)
 })
+
+it('시작에서 실제로 출처를 표시하는 미디어 플랜의 성과 예측 가정을 안내한다', () => {
+  const { el, show } = setup()
+  show('choose')
+  expect(el('choose').textContent).toContain('미디어 플랜에서 성과 예측에 쓴 가정의 출처를 확인할 수 있습니다.')
+  expect(el('choose').textContent).not.toContain('모든 수치와 주장')
+})
+
+it.each(['cancel', 'login-key'])('승인 응답보다 %s 클릭이 먼저 처리돼도 한 번만 연결한다', async action => {
+  const { el, start, click, account, approve } = setup()
+  await start()
+  await click('openai-codex')
+  account.mockResolvedValueOnce({ value: 'approved' })
+  await click(action)
+  approve()
+  await vi.waitFor(() => expect(el('connected').hidden).toBe(false))
+  expect(el('code').textContent).toBe('')
+  expect(account.mock.calls.filter(([name]) => name === 'choose')).toHaveLength(1)
+})
+
+it.each([false, true])('모델을 고르다가 돌아가면 원래 연결 화면을 유지한다 (메뉴 %s)', async menu => {
+  const { el, show, start, click, approve } = setup()
+  if (menu) {
+    show('model', { menu, current: { method: 'subscription', name: 'ChatGPT 구독', provider: 'openai-codex', model: 'first' } })
+  } else {
+    await start()
+    await click('openai-codex')
+    approve()
+    await vi.waitFor(() => expect(el('connected').hidden).toBe(false))
+  }
+  await click('change')
+  await click('return')
+  expect(el('continue').textContent).toBe(menu ? '닫기' : '계속')
+  expect(el('switch').textContent).toBe(menu ? '바꾸기' : '다른 계정으로 바꾸기')
+  expect(el('disconnect').hidden).toBe(!menu)
+})
+
+it('연결을 미뤘다가 메뉴에서 처음 로그인하면 닫기와 연결 끊기를 보인다', async () => {
+  const { el, show, click, approve } = setup()
+  show('model', { menu: true, current: { method: 'none' } })
+  await vi.waitFor(() => expect(el('openai-codex')).toBeTruthy())
+  await click('openai-codex')
+  approve()
+  await vi.waitFor(() => expect(el('connected').hidden).toBe(false))
+  expect(el('continue').textContent).toBe('닫기')
+  expect(el('disconnect').hidden).toBe(false)
+})

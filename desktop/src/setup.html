@@ -68,7 +68,7 @@ button, input, select {
   background: transparent; max-width: 100%; transition: background-color 160ms;
 }
 button, summary { cursor: pointer }
-button:hover, input, select { background: var(--hv-raise) }
+button:where(:not(.primary)):hover, input, select { background: var(--hv-raise) }
 input, select { color: var(--hv-ink); width: 100%; min-width: 0 }
 input::placeholder { color: var(--hv-muted) }
 .primary, b { color: var(--hv-bg); background: var(--hv-accent); border-color: var(--hv-accent); font-weight: 600 }
@@ -128,7 +128,7 @@ form label { display: block; margin-top: 10px }
     <p class="muted">처음에는 8분쯤 걸립니다. 그동안 이 창을 열어 두기만 하면 됩니다.</p>
     <ul>
       <li><div><strong>결정은 항상 내가 합니다</strong><br>예산·게시·발송처럼 밖으로 나가는 일은 승인 전에는 실행되지 않습니다.</div></li>
-      <li><div><strong>숫자에는 근거가 붙습니다</strong><br>모든 수치와 주장에 출처와 확실한 정도가 함께 표시됩니다.</div></li>
+      <li><div><strong>숫자의 근거를 확인할 수 있습니다</strong><br>미디어 플랜에서 성과 예측에 쓴 가정의 출처를 확인할 수 있습니다.</div></li>
       <li><div><strong>자료는 이 컴퓨터에 남습니다</strong><br>프로젝트와 기록은 내 컴퓨터에 저장되고, 앱을 지워도 그대로 남습니다.</div></li>
     </ul>
     <div class="actions">

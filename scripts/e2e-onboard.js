@@ -5,9 +5,30 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
-const { app, Menu, nativeTheme } = require('electron')
+const { app, BrowserWindow, Menu, nativeTheme } = require('electron')
 const runtime = require('./runtime')
 const signin = require('./signin')
+const accountsBridge = require('./setup-account')
+const createSession = accountsBridge.accountSession
+// 메인에서 승인을 확인한 직후, 화면에 그 응답이 도착하기 전에 취소를 누른다.
+let holdApproval = false, releaseApproval
+accountsBridge.accountSession = (...args) => {
+  const session = createSession(...args)
+  const request = session.request
+  session.request = async (action, data) => {
+    const reply = await request(action, data)
+    if (action === 'wait' && reply.value === 'approved' && holdApproval) {
+      holdApproval = false
+      await new Promise(resolve => { releaseApproval = resolve })
+    }
+    if (action === 'cancel' && releaseApproval) {
+      releaseApproval()
+      releaseApproval = null
+    }
+    return reply
+  }
+  return session
+}
 const setup = require('./setup-window')
 const records = require('./e2e-record')
 const out = process.env.HAVEN_DESKTOP_E2E_OUT
@@ -111,13 +132,44 @@ async function drive(phase, web) {
     console.error('키보드로 도달하지 못했습니다', condition)
     throw Error()
   }
+  async function checkPrimaryContrast() {
+    const point = await read(`(() => {
+      const el = document.activeElement
+      if (!el.matches('.primary, .hv-primary')) return null
+      const box = el.getBoundingClientRect()
+      return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+    })()`)
+    if (!point) return
+    function luminance(rgb) {
+      const [r, g, b] = rgb.match(/\d+/g).map(value => {
+        const n = Number(value) / 255
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4
+      })
+      return r * 0.2126 + g * 0.7152 + b * 0.0722
+    }
+    web.sendInputEvent({ type: 'mouseMove', ...point })
+    await until("document.activeElement.matches(':hover')")
+    await delay(220)
+    const [label, fg, bg] = await read(`(() => {
+      const el = document.activeElement
+      const style = getComputedStyle(el)
+      return [el.textContent, style.color, style.backgroundColor]
+    })()`)
+    web.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+    const [lo, hi] = [fg, bg].map(luminance).sort((a, b) => a - b)
+    const ratio = (hi + 0.05) / (lo + 0.05)
+    console.log('마우스 올림 대비', label, ratio.toFixed(3))
+    assert(ratio >= 4.5)
+  }
   async function press(id) {
     await visible(id)
     await tabTo(`document.activeElement.id === '${id}'`)
+    await checkPrimaryContrast()
     await key('Space')
   }
   if (phase === 'team') {
     await tabTo("document.activeElement.textContent === '계속'")
+    await checkPrimaryContrast()
     return key('Space')
   }
   if (phase === 'complete') {
@@ -129,6 +181,7 @@ async function drive(phase, web) {
     await tabTo("document.activeElement.type === 'checkbox'")
     await key('Space')
     await tabTo("document.activeElement.textContent === 'Haven 시작'")
+    await checkPrimaryContrast()
     return key('Space')
   }
   async function snap(name) {
@@ -190,6 +243,18 @@ async function drive(phase, web) {
   finish('approved')
   await visible('continue')
   await snap('5-connected')
+  await press('switch')
+  await press('openai-codex')
+  await visible('copy')
+  holdApproval = true
+  finish('approved')
+  for (let n = 0; n < 100 && !releaseApproval; n++) await delay(20)
+  assert(releaseApproval)
+  await press('cancel')
+  await visible('continue')
+  await press('change')
+  await press('return')
+  assert(await read("document.getElementById('continue').textContent === '계속' && document.getElementById('disconnect').hidden"))
   await press('change')
   await visible('choices')
   await tabTo("document.activeElement.id === 'choices'")
@@ -211,9 +276,10 @@ records.recordE2e = async opts => {
     const item = Menu.getApplicationMenu().getMenuItemById('account')
     assert.equal(item.label, 'AI 계정')
     for (menu = 1; menu <= 2; menu++) {
+      const windows = BrowserWindow.getAllWindows().length
       item.click()
-      for (let n = 0; n < 100 && (menu === 1 ? current.provider !== 'nous' : current.method !== 'none'); n++) await delay(50)
-      await delay(300)
+      for (let n = 0; n < 150 && BrowserWindow.getAllWindows().length > windows; n++) await delay(50)
+      assert.equal(BrowserWindow.getAllWindows().length, windows)
       assert.equal(current.method, menu === 1 ? 'subscription' : 'none')
       if (menu === 1) assert.equal(current.provider, 'nous')
     }

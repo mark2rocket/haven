@@ -337,3 +337,16 @@ test('시작 중 창을 닫으면 인증 페이지를 열지 않고 로그인 �
   await closing
   assert.deepEqual(events, ['cancel', 'closed'])
 })
+
+test('대기 응답을 보낸 직후 취소해도 그 로그인 결과를 돌려준다', async () => {
+  const { accountSession } = require('../src/setup-account')
+  const { request } = accountSession({
+    signIn: async () => ({ code: 'DEMO', done: Promise.resolve('approved'), cancel: async () => 'cancelled' }),
+    openVerification: async () => {},
+  }, null, () => false)
+  await request('start', 'nous')
+  assert.deepEqual(await request('wait'), { value: 'approved' })
+  assert.deepEqual(await request('cancel'), { value: 'approved' })
+  await request('start', 'nous')
+  assert.deepEqual(await request('cancel'), { value: 'cancelled' })
+})

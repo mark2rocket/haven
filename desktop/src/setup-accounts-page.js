@@ -1,6 +1,6 @@
 'use strict'
 
-function showAccounts({ current, presets, modelError }) {
+function showAccounts({ current, presets, modelError, menu }) {
   if (modelError) {
     el('model-key').value = ''
     el('model-key').focus()
@@ -160,12 +160,12 @@ function showAccounts({ current, presets, modelError }) {
       const result = await request('choose', { id: card.id, model })
       connected = { ...result, method: 'subscription', name: card.name, provider: card.id, model }
       busy('')
-      summary(false)
+      summary()
     } catch {
       fail('model', () => loadModels(false))
     }
   }
-  function summary(menu) {
+  function summary() {
     const { name, provider, method, account, verified, model } = connected
     card = { name, id: provider }
     el('connected-title').textContent = name.replace(/ 구독$/, '') + (method === 'key' ? ' 키가 연결됐습니다' : ' 계정이 연결됐습니다')
@@ -193,13 +193,13 @@ function showAccounts({ current, presets, modelError }) {
   el('switch').onclick = el('other').onclick = el('subscriptions').onclick = providers
   el('change').onclick = () => loadModels(false)
   el('apply').onclick = () => choose(el('choices').value)
-  el('return').onclick = () => connected ? summary(true) : providers()
+  el('return').onclick = () => connected ? summary() : providers()
   el('disconnect').onclick = () => {
     el('connected-actions').hidden = true
     el('confirm').hidden = false
     el('keep').focus()
   }
-  el('keep').onclick = () => { summary(true); el('disconnect').focus() }
+  el('keep').onclick = () => { summary(); el('disconnect').focus() }
   el('remove').onclick = async () => {
     busy('연결을 끊고 있습니다.')
     try {
@@ -259,6 +259,6 @@ function showAccounts({ current, presets, modelError }) {
     bridge.model({ preset, model, key, baseUrl: el('model-url').value })
     el('model-key').value = ''
   }
-  if (connected) summary(true)
+  if (connected) summary()
   else providers()
 }

@@ -10,7 +10,7 @@ const { accountSession } = require('./setup-account')
 
 const LOG_LINES = 400
 
-function setupUi({ home, e2eOut, log, drive }) {
+function setupUi({ home, e2eOut, log, drive, menu = false }) {
   const state = { phase: 'working', line: '', log: [] }
   const phases = []
   let window = null
@@ -165,7 +165,7 @@ function setupUi({ home, e2eOut, log, drive }) {
       const current = await accounts.status().catch(() => null)
       if (closed) return session.result()
       const presets = accounts.keyPresets.map(({ id, name }) => ({ id, name }))
-      show({ phase: 'model', modelError: error, presets, current })
+      show({ phase: 'model', menu, modelError: error, presets, current })
       if (e2eOut && error) throw new Error(error)
       const waiting = asked()
       if (drive) await drive('model', window.webContents)
