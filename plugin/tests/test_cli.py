@@ -13,6 +13,8 @@ from conftest import FakeProfiles
 
 
 def _run(command: str, **extra) -> int:
+    if command == "model":
+        extra = {"assign": None, "key_models": False, **extra}
     args = argparse.Namespace(**{"haven_command": command, "skills_dir": None, "dispatch_interval": None, "json": False, "reindex": False, **extra})
     try:
         cli.dispatch(args)

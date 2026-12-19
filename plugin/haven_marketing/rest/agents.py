@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import Body
 
-from .. import agents, hermes_host
+from .. import agents, hermes_host, team_models
 from ..cli import install_record, provision
 from ..connectors import access
 from ..roster import Agent, load_roster, packaged_ids
@@ -60,3 +60,20 @@ def disable_agent(name: str):
 @router.post("/agents/{name}/enable")
 def enable_agent(name: str):
     return _one(agents.set_disabled(agents.find(name).id, False, hermes_host.ProfileHost()))
+
+
+@router.get("/model-options")
+def model_options(provider: str):
+    return {"models": team_models.subscription_models(hermes_host.ProfileHost(), provider)}
+
+
+@router.get("/team-models")
+def team_models_view():
+    return team_models.read(hermes_host.ProfileHost())
+
+
+@router.put("/team-models")
+def assign_models(body: dict = Body(...)):
+    if set(body) != {"assignments"}:
+        raise BadRequest("assignments만 받습니다.")
+    return team_models.assign(hermes_host.ProfileHost(), body["assignments"])

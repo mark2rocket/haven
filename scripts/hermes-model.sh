@@ -10,6 +10,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
 
 case "${1:-}" in
+    key-models) exec "$HERMES_BIN" haven model --key-models ;;
     status) exec "$HERMES_BIN" haven model --status ;;
     begin) exec "$HERMES_BIN" haven model --begin "${HAVEN_MODEL_PROVIDER:?}" ;;
     cancel) exec "$HERMES_BIN" haven model --cancel-login "${HAVEN_MODEL_PROVIDER:?}" ;;

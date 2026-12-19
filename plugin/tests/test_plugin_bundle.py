@@ -24,6 +24,7 @@ def test_the_bundle_carries_profiles_skills_and_samples_and_stands_alone(tmp_pat
     assert sorted(path.name for path in (bundle / "skills").iterdir()) == sorted(path.name for path in (REPO / "skills").iterdir())
     assert len(list((bundle / "skills").iterdir())) == 11
     assert (bundle / "plugin.yaml").is_file() and (bundle / "dashboard" / "dist" / "haven.js").is_file()
+    assert (bundle / "key-presets.json").read_bytes() == (REPO / "desktop/src/key-presets.json").read_bytes()
     assert not (bundle / "tests").exists() and not list(bundle.rglob("__pycache__"))
 
     # 저장소 밖에서(옆에 skills/·samples/ 가 없다) 묶음만으로 돈다.

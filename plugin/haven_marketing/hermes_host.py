@@ -480,17 +480,42 @@ def disconnect_provider(root: Path, provider: str) -> None:
             raise RuntimeError("Nous 공유 인증을 지우지 못했다")
 
 
-def check_subscription(provider: str, model: str) -> str:
-    """내부: 명시한 공급자의 어댑터만 사용한다. 자동 대체나 대화·도구·프로젝트 문맥은 없다."""
-    from agent.auxiliary_client import resolve_provider_client
+def subscription_models(provider: str) -> list[str]:
+    """내부: GET /api/model/options와 같은 생성기. 추천 기본값은 이용 권한의 증거가 아니다."""
+    from hermes_cli.inventory import build_model_options_payload, load_picker_context
 
+    payload = build_model_options_payload(load_picker_context())
+    for row in payload["providers"]:
+        if row.get("slug") == provider and row.get("authenticated") is not False:
+            if row.get("free_tier_pending") or not isinstance(row.get("models"), list):
+                return []
+            unavailable = row.get("unavailable_models") or []
+            return [name for name in row["models"] if name not in unavailable]
+    return []
+
+
+def check_subscription(provider: str, model: str, *, require_call: bool = False) -> str:
+    """내부: 명시한 공급자의 어댑터만 사용한다. 자동 대체나 대화·도구·프로젝트 문맥은 없다."""
     # 고정판 보조 클라이언트에는 MiniMax 구독 전용 라우터가 없다.
     if provider == "minimax-oauth":
+        if require_call:
+            from agent.anthropic_adapter import build_anthropic_client
+            from hermes_cli.auth_minimax import resolve_minimax_oauth_runtime_credentials
+
+            runtime = resolve_minimax_oauth_runtime_credentials()
+            client = build_anthropic_client(runtime["api_key"], runtime["base_url"], timeout=30, provider=provider)
+            reply = client.messages.create(model=model, max_tokens=64, messages=[{"role": "user", "content": "ping"}])
+            if reply.content:
+                return "call"
+            raise RuntimeError("시험 호출 실패")
         from hermes_cli.auth import get_minimax_oauth_auth_status
 
         if get_minimax_oauth_auth_status().get("logged_in"):
             return "status"
         raise RuntimeError("로그인 필요")
+
+    from agent.auxiliary_client import resolve_provider_client
+
     client, resolved = resolve_provider_client(provider, model)
     if client and resolved:
         reply = client.chat.completions.create(

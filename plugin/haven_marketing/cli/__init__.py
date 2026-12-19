@@ -27,6 +27,8 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     model.add_argument("--model", help="모델 이름")
     model.add_argument("--no-check", action="store_true", help="시험 호출 없이 쓴다")
     mode = model.add_mutually_exclusive_group()
+    mode.add_argument("--assign", help="팀원 ID별 모델 이름 JSON")
+    mode.add_argument("--key-models", action="store_true", help="연결 전 키로 조회한 모델 이름 목록")
     mode.add_argument("--provider", help="승인한 구독의 공급자 ID")
     mode.add_argument("--cancel-login", help="중단한 로그인의 공급자 ID")
     mode.add_argument("--begin", help="로그인을 시작할 공급자 ID")
@@ -121,6 +123,18 @@ def _run(args: argparse.Namespace) -> int:
 
         from . import model
 
+        if args.assign is not None:
+            from .. import team_models
+
+            if args.base_url is not None or args.model is not None or args.no_check:
+                raise ValueError("팀원별 변경은 --assign만 받습니다.")
+            print(json.dumps(team_models.assign(profiles, json.loads(args.assign)), ensure_ascii=False))
+            return 0
+        if args.key_models:
+            model.installation(profiles)
+            print(json.dumps(model.key_models(os.environ.get("HAVEN_MODEL_BASE_URL", ""),
+                                              os.environ.get(model.KEY_ENV, "").strip())))
+            return 0
         if args.status:
             print(json.dumps(model.status(profiles), ensure_ascii=False))
             return 0

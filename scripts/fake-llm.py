@@ -241,6 +241,8 @@ def stream_chunks(full: dict) -> list[dict]:
 class Handler(BaseHTTPRequestHandler):
     log_path: str = ""
     key: str = ""
+    models = [MODEL]
+    reject_model = None
 
     def log_message(self, *_args) -> None:  # 표준 오류에 접근 로그를 찍지 않는다
         return
@@ -255,7 +257,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path.rstrip("/").endswith("/models"):
-            self._send_json(200, {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "haven"}]})
+            self._send_json(200, {"object": "list", "data": [{"id": m, "object": "model", "owned_by": "haven"}
+                                                               for m in self.models]})
         else:
             self._send_json(404, {"error": {"message": "not found"}})
 
@@ -269,6 +272,9 @@ class Handler(BaseHTTPRequestHandler):
         with open(self.log_path, "a", encoding="utf-8") as log:
             entry = {"path": self.path, "request": body, "decision": decision, **({"key_ok": key_ok} if self.key else {})}
             log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if self.reject_model and body.get("model") == self.reject_model:
+            self._send_json(403, {"error": {"message": "model refused"}})
+            return
         if not key_ok:
             self._send_json(401, {"error": {"message": "invalid api key"}})
             return
@@ -310,7 +316,11 @@ def main() -> None:
     parser.add_argument("--skip-flag", default="")
     parser.add_argument("--hang-flag", default="")
     parser.add_argument("--key", default="")
+    parser.add_argument("--model", action="append", help="목록에 넣을 이름. 여러 번 줄 수 있다")
+    parser.add_argument("--reject-model", help="목록에는 있지만 시험 호출이 거부되는 모델")
     options = parser.parse_args()
+    Handler.models = options.model or [MODEL]
+    Handler.reject_model = options.reject_model
     FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag)
     Handler.log_path = options.log
     Handler.key = options.key
