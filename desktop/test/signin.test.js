@@ -26,7 +26,8 @@ function fixture({ results = [], link = url, ttl = 10, request, run, ...rest } =
         if (!results.length) throw new Error(secret)
         return reply({ status: results.shift(), account_email: secret, error_message: secret })
       }
-      if (path.endsWith('/options')) return reply({ providers: [{ slug: id, models: ['a/b', secret, '<script>'] }] })
+      if (path === '/api/plugins/haven-marketing/model-options?provider=' + id)
+        return reply({ models: ['a/b', secret, '<script>'] })
       return reply({ provider: id, model: 'a/b' })
     },
     run: run || (async (_, args, { env, onLine }) => {
@@ -113,14 +114,14 @@ test('선택과 끊기는 전용 설정 변경 뒤 재시작한다. 실패한 �
 test('키 카드는 고정 주소만 쓰고 목록 실패 시 직접 입력한다. 키는 스크립트 환경에만 준다', async () => {
   const seen = []
   const { service } = fixture({
-    fetchModels: async (target, options) => {
-      assert.equal(options.redirect, 'error')
-      assert.equal(options.headers.Authorization, 'Bearer ' + secret)
-      seen.push(target)
-      if (target.includes('localhost')) throw new Error(secret)
-      return { ok: true, json: async () => ({ data: [{ id: 'model' }, { id: secret }, { id: 'model' }] }) }
-    },
     run: async (_, args, options) => {
+      if (args[0] === 'key-models') {
+        assert.equal(options.env.HAVEN_MODEL_API_KEY, secret)
+        const target = options.env.HAVEN_MODEL_BASE_URL + '/models'
+        seen.push(target)
+        if (target.includes('localhost')) throw new Error(secret)
+        return [JSON.stringify(['model', secret])]
+      }
       assert.deepEqual(args, [])
       assert.equal(options.onLine, undefined)
       assert.equal(options.env.HAVEN_MODEL_API_KEY, secret)

@@ -1,0 +1,270 @@
+{
+  "initial": {
+    "method": "key",
+    "provider": "openai",
+    "default_model": "gpt-5.6-sol",
+    "editable": true,
+    "reason": null,
+    "models": [
+      "gpt-5.6-sol",
+      "gpt-5.6-luna",
+      "gpt-5.6-terra"
+    ],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-sol",
+      "content": "gpt-5.6-sol"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-sol",
+          "content": "gpt-5.6-sol"
+        },
+        "reason": null
+      },
+      "balanced": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      },
+      "economy": {
+        "assignments": {
+          "cmo": "gpt-5.6-luna",
+          "researcher": "gpt-5.6-luna",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      }
+    },
+    "selected": "quality",
+    "has_overrides": false
+  },
+  "balanced": {
+    "method": "key",
+    "provider": "openai",
+    "default_model": "gpt-5.6-sol",
+    "editable": true,
+    "reason": null,
+    "models": [
+      "gpt-5.6-sol",
+      "gpt-5.6-luna",
+      "gpt-5.6-terra"
+    ],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-luna",
+      "content": "gpt-5.6-luna"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-sol",
+          "content": "gpt-5.6-sol"
+        },
+        "reason": null
+      },
+      "balanced": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      },
+      "economy": {
+        "assignments": {
+          "cmo": "gpt-5.6-luna",
+          "researcher": "gpt-5.6-luna",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      }
+    },
+    "selected": "balanced",
+    "has_overrides": true
+  },
+  "manual": {
+    "method": "key",
+    "provider": "openai",
+    "default_model": "gpt-5.6-sol",
+    "editable": true,
+    "reason": null,
+    "models": [
+      "gpt-5.6-sol",
+      "gpt-5.6-luna",
+      "gpt-5.6-terra"
+    ],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-sol",
+      "content": "gpt-5.6-luna"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-sol",
+          "content": "gpt-5.6-sol"
+        },
+        "reason": null
+      },
+      "balanced": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      },
+      "economy": {
+        "assignments": {
+          "cmo": "gpt-5.6-luna",
+          "researcher": "gpt-5.6-luna",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      }
+    },
+    "selected": null,
+    "has_overrides": true
+  },
+  "reset": {
+    "method": "key",
+    "provider": "openai",
+    "default_model": "gpt-5.6-sol",
+    "editable": true,
+    "reason": null,
+    "models": [
+      "gpt-5.6-sol",
+      "gpt-5.6-luna",
+      "gpt-5.6-terra"
+    ],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-sol",
+      "content": "gpt-5.6-sol"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-sol",
+          "content": "gpt-5.6-sol"
+        },
+        "reason": null
+      },
+      "balanced": {
+        "assignments": {
+          "cmo": "gpt-5.6-sol",
+          "researcher": "gpt-5.6-sol",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      },
+      "economy": {
+        "assignments": {
+          "cmo": "gpt-5.6-luna",
+          "researcher": "gpt-5.6-luna",
+          "performance": "gpt-5.6-luna",
+          "content": "gpt-5.6-luna"
+        },
+        "reason": null
+      }
+    },
+    "selected": "quality",
+    "has_overrides": false
+  },
+  "custom": {
+    "method": "key",
+    "provider": "custom",
+    "default_model": "gpt-5.6-sol",
+    "editable": true,
+    "reason": null,
+    "models": [
+      "gpt-5.6-sol",
+      "gpt-5.6-luna",
+      "gpt-5.6-terra"
+    ],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-sol",
+      "content": "gpt-5.6-sol",
+      "analyst": "gpt-5.6-sol"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": null,
+        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+      },
+      "balanced": {
+        "assignments": null,
+        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+      },
+      "economy": {
+        "assignments": null,
+        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+      }
+    },
+    "selected": null,
+    "has_overrides": false
+  },
+  "readonly": {
+    "method": "none",
+    "provider": null,
+    "default_model": null,
+    "editable": false,
+    "reason": "이 설치에서는 바꿀 수 없습니다.",
+    "models": [],
+    "assignments": {
+      "cmo": "gpt-5.6-sol",
+      "researcher": "gpt-5.6-sol",
+      "performance": "gpt-5.6-sol",
+      "content": "gpt-5.6-sol",
+      "analyst": "gpt-5.6-sol"
+    },
+    "bundles": {
+      "quality": {
+        "assignments": null,
+        "reason": "이 설치에서는 바꿀 수 없습니다."
+      },
+      "balanced": {
+        "assignments": null,
+        "reason": "이 설치에서는 바꿀 수 없습니다."
+      },
+      "economy": {
+        "assignments": null,
+        "reason": "이 설치에서는 바꿀 수 없습니다."
+      }
+    },
+    "selected": null,
+    "has_overrides": false
+  },
+  "failure": {
+    "status": 409,
+    "body": {
+      "error": "모델 연결을 확인하지 못했다: HTTP 403. 주소·모델 이름·키를 확인한다"
+    }
+  }
+}

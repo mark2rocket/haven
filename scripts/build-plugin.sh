@@ -18,6 +18,7 @@ fi
 rm -rf "${out:?}"
 mkdir -p "$out"
 (cd "$root/plugin" && tar -cf - --exclude ./tests --exclude __pycache__ --exclude '*.pyc' --exclude .DS_Store .) | (cd "$out" && tar -xf -)
+cp "$root/desktop/src/key-presets.json" "$out/"
 for part in profiles skills samples; do
     (cd "$root" && tar -cf - --exclude .DS_Store "$part") | (cd "$out" && tar -xf -)
 done

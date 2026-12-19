@@ -113,6 +113,8 @@ async function main() {
     console.log('기기 코드', provider, result)
   }
   for (const result of ['cancelled', 'expired', 'error', 'approved']) await login(result)
+  const optionsBeforeChoice = await service.models(id)
+  assert.ok(optionsBeforeChoice.length > 0)
   const before = await identify(hermesHome)
   const chosen = await service.choose(id, 'local-test')
   assert.equal(chosen.verified, 'status')
@@ -127,6 +129,11 @@ async function main() {
     const status = list.json?.providers.find(p => p.id === id)?.status
     assert.ok(status?.logged_in && !!status.inherited === !!name)
   }
+  const team = await apiRequest(hermesHome, { path: '/api/plugins/haven-marketing/team-models' })
+  assert.equal(team.status, 200)
+  assert.deepEqual(team.json.models, await service.models(id))
+  assert.ok(team.json.models.length > 0)
+  assert.ok(Object.values(team.json.bundles).every(bundle => bundle.reason && !bundle.assignments))
   checkFiles('첫 구독', { signedIn: true })
   console.log('재기동 뒤 루트와 프로필 4개 설정·로그인 상속 확인')
   await service.disconnect()

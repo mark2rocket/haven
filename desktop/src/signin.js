@@ -14,19 +14,7 @@ const PROVIDERS = [
     hosts: ['api.minimax.io', 'minimax.io', 'www.minimax.io', 'portal.minimax.io'] },
 ]
 
-const KEY_PRESETS = [
-  // https://platform.claude.com/docs/en/api/openai-sdk
-  { id: 'anthropic', issueUrl: 'https://platform.claude.com/settings/keys', name: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com/v1' },
-  // https://platform.openai.com/docs/api-reference/models/list
-  { id: 'openai', issueUrl: 'https://platform.openai.com/api-keys', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
-  // https://openrouter.ai/docs/quickstart
-  { id: 'openrouter', issueUrl: 'https://openrouter.ai/settings/keys', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
-  // https://ai.google.dev/gemini-api/docs/openai
-  { id: 'gemini', issueUrl: 'https://aistudio.google.com/apikey', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
-  // https://docs.x.ai/developers/quickstart
-  { id: 'xai', issueUrl: 'https://console.x.ai/', name: 'xAI', baseUrl: 'https://api.x.ai/v1' },
-  { id: 'custom', name: '직접 입력', baseUrl: '' },
-]
+const KEY_PRESETS = require('./key-presets.json')
 
 function endpoint({ preset = 'custom', baseUrl }) {
   const card = KEY_PRESETS.find(p => p.id === preset)
@@ -64,7 +52,7 @@ function modelName(value) {
 }
 
 function signInService({ home, scriptsDir, env, openExternal, request = apiRequest, run = runScript,
-  restartGateway = restart, fetchModels = fetch }) {
+  restartGateway = restart }) {
   const { hermesHome } = havenPaths(home)
   const script = path.join(scriptsDir, 'hermes-model.sh')
   let active, approved, changing = false
@@ -73,7 +61,7 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
   async function command(action, extra = {}) {
     try {
       const lines = await run(script, action ? [action] : [], { env: { ...env, HOME: home, ...extra } })
-      if (action === 'status' || action === 'subscribe') return JSON.parse(lines.at(-1))
+      if (['status', 'subscribe', 'key-models'].includes(action)) return JSON.parse(lines.at(-1))
     } catch (error) {
       if (!action && error instanceof RuntimeError) throw error
       throw new Error('AI 연결을 확인하지 못했습니다. 계정과 모델을 확인하세요.')
@@ -189,16 +177,14 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
 
   async function models(id) {
     provider(id)
-    const { providers } = await api('/api/model/options')
-    if (!Array.isArray(providers)) return []
-    const row = providers.find(p => p?.slug === id)
-    return Array.isArray(row?.models) ? row.models.filter(modelName) : []
+    const { models } = await api('/api/plugins/haven-marketing/model-options?provider=' + id)
+    return Array.isArray(models) ? models.filter(modelName) : []
   }
 
   async function recommended(id) {
     provider(id)
     const row = await api('/api/model/recommended-default?provider=' + id)
-    return row.provider === id && modelName(row.model) ? row.model : null
+    return row.provider === id && modelName(row.model) && !/claude/i.test(row.model) ? row.model : null
   }
 
   async function status() {
@@ -280,12 +266,8 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     try {
       const key = form.key.trim()
       if (!key) return []
-      const reply = await fetchModels(endpoint(form) + '/models', {
-        headers: { Authorization: 'Bearer ' + key }, redirect: 'error', signal: AbortSignal.timeout(10000),
-      })
-      if (!reply.ok) return []
-      const { data } = await reply.json()
-      return [...new Set(data.map(row => row?.id).filter(id => modelName(id) && !id.includes(key)))]
+      const names = await command('key-models', { HAVEN_MODEL_BASE_URL: endpoint(form), HAVEN_MODEL_API_KEY: key })
+      return names.filter(id => modelName(id) && !id.includes(key))
     } catch {
       return [] // 목록을 못 받으면 직접 입력
     }
