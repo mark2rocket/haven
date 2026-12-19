@@ -393,6 +393,9 @@
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--hv-md);
 }
+.hv-bundles > .hv-sheet {
+  align-content: start;
+}
 .hv-bundles > [data-on] {
   border-color: var(--hv-accent);
   box-shadow: inset 0 0 0 1px var(--hv-accent);

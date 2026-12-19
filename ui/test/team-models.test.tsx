@@ -12,10 +12,11 @@ const roster = [
   ['analyst', '분석가', 'Haven 퍼포먼스. 미디어믹스, 증분 설계·분석과 네이밍·UTM 표를 맡는다.']
 ].map(([id, name, description]) => ({ ...agent, id, name, description, profile: 'haven-' + id, model: 'gpt-5.6-sol' }))
 
-async function open(responses: Record<string, unknown>, agents = roster) {
+async function open(responses: Record<string, unknown>, agents = roster, editing = true) {
   const page = await workspace({ '/agents': { agents }, ...responses })
   await page.click('설정')
   await page.click('AI 계정')
+  if (editing) await page.click('수정')
   const rows = () => [...page.el.querySelectorAll<HTMLSelectElement>('.hv-model-row select')]
   const card = (title: string) => page.el.querySelector<HTMLElement>(`[aria-label="${title}"]`)!
   const puts = () => page.request.mock.calls.filter(([, method]) => method === 'PUT')
@@ -127,7 +128,9 @@ it('직접 입력 주소는 묶음 대신 이유와 팀원별 고르기만 보�
   const { el, rows, card } = await open({ '/team-models': views.custom })
   expect(el.querySelector('[aria-label="모델 묶음"]')).toBeNull()
   expect(card('균형')).toBeNull()
-  expect(el.textContent).toContain(views.custom.bundles.balanced.reason)
+  // 사유는 추천 자리에 한 번만 쓰고, 수정에서는 팀원별 고르기만 펼친다.
+  expect(el.querySelector('[aria-labelledby="hv-models-recommend"]')?.textContent).toContain(views.custom.bundles.balanced.reason)
+  expect(el.textContent.split(views.custom.bundles.balanced.reason)).toHaveLength(2)
   expect(el.textContent).toContain('연결: 직접 입력한 주소의 API 키')
   expect(rows()).toHaveLength(5)
   expect(rows().every((s) => !s.disabled)).toBe(true)
@@ -136,14 +139,14 @@ it('직접 입력 주소는 묶음 대신 이유와 팀원별 고르기만 보�
 })
 
 it('바꿀 수 없는 설치는 읽기 전용과 이유를 보이고 고를 수 없다', async () => {
-  const { el, rows, puts } = await open({ '/team-models': views.readonly })
+  const { el, rows, puts } = await open({ '/team-models': views.readonly }, roster, false)
   expect(el.querySelector('[role=note]')?.textContent).toBe('읽기 전용 ' + views.readonly.reason)
+  expect([...el.querySelectorAll('button')].some((b) => b.textContent === '수정')).toBe(false)
+  expect(el.querySelector('[aria-labelledby="hv-models-now"]')?.textContent).toContain('분석가 · gpt-5.6-sol')
   // 기존 Hermes에 얹은 설치는 연결을 읽지 않는다. 연결 안 됨이라고 단정하지 않는다.
   expect(el.textContent).not.toMatch(/연결:|연결 안 됨|직접 고름/)
-  expect(rows().map((s) => [s.disabled, s.value])).toEqual(
-    Object.values(views.readonly.assignments).map((m) => [true, m])
-  )
-  expect(el.querySelectorAll('.hv-bundles button')).toHaveLength(0)
+  expect(rows()).toHaveLength(0)
+  expect(el.textContent).not.toContain('추천대로 바꾸기')
   expect(puts()).toEqual([])
 })
 
@@ -170,4 +173,34 @@ it('관리의 팀원 카드는 모델을 그대로 보이고 바꾸기가 이 �
   await click('퍼포먼스 모델 바꾸기')
   expect(el.querySelector('#hv-models-title')).toBeTruthy()
   expect(el.querySelector('[aria-label="설정 항목"] [aria-current=page]')?.textContent).toBe('AI 계정')
+})
+
+it('처음에는 지금 배정과 Haven 추천(균형)만 보이고, 수정을 눌러야 묶음과 팀원별 고르기가 펼쳐진다', async () => {
+  const { el, click, rows, puts, button } = await open({ '/team-models': views.initial }, roster, false)
+  expect(el.querySelector('[aria-label="모델 묶음"]')).toBeNull()
+  expect(rows()).toHaveLength(0)
+  expect(el.querySelector('[aria-labelledby="hv-models-now"]')?.textContent).toContain('퍼포먼스 · gpt-5.6-sol')
+  const recommend = el.querySelector('[aria-labelledby="hv-models-recommend"]')!
+  expect(recommend.textContent).toContain('퍼포먼스 · gpt-5.6-luna')
+  expect(el.textContent).not.toContain('품질 미보증')
+  expect(button('수정').getAttribute('aria-expanded')).toBe('false')
+  // 자동으로 바꾸지 않는다. 누르면 같은 확인 단계를 거친다.
+  await click('추천대로 바꾸기')
+  expect(puts()).toEqual([])
+  expect(document.activeElement?.id).toBe('hv-models-confirm')
+  expect(el.textContent).toContain('퍼포먼스: gpt-5.6-sol → gpt-5.6-luna')
+  await click('취소')
+  await click('수정')
+  expect(button('수정').getAttribute('aria-expanded')).toBe('true')
+  expect(el.querySelector('[aria-label="모델 묶음"]')).toBeTruthy()
+  expect(rows()).toHaveLength(4)
+  await click('수정')
+  expect(rows()).toHaveLength(0)
+})
+
+it('지금 배정이 추천과 같으면 바꾸기 대신 추천 배정과 같음을 보인다', async () => {
+  const { el } = await open({ '/team-models': views.balanced }, roster, false)
+  const recommend = el.querySelector('[aria-labelledby="hv-models-recommend"]')!
+  expect(recommend.textContent).toContain('추천 배정과 같음')
+  expect(el.textContent).not.toContain('추천대로 바꾸기')
 })

@@ -44,6 +44,7 @@ export function TeamModels() {
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<Result>()
   const [reread, setReread] = useState<TeamModelsView>()
+  const [editing, edit] = useState(false)
   const confirmRef = useRef<HTMLHeadingElement>(null),
     resultRef = useRef<HTMLDivElement>(null)
   useEffect(() => confirmRef.current?.focus(), [confirming])
@@ -64,7 +65,8 @@ export function TeamModels() {
     const values = data.bundles[key]?.assignments
     return values && same(values, shown)
   })
-  const reasons = [...new Set(bundles.map(([key]) => data.bundles[key]?.reason).filter(Boolean))]
+  // Haven 추천은 균형 묶음이다. 자동으로 적용하지 않고 사용자가 눌러 확인해야 바뀐다.
+  const recommended = data.bundles.balanced?.assignments
 
   function choose(values: Assignments) {
     setResult(undefined)
@@ -115,41 +117,98 @@ export function TeamModels() {
           <strong>읽기 전용</strong> {data.reason}
         </p>
       )}
-      {available.length ? (
-        <div className="hv-bundles" role="group" aria-label="모델 묶음">
-          {bundles.map(([key, title, description]) => {
-            const row = data.bundles[key]
-            const values = row?.assignments
-            const now = !draft && data.selected === key
-            return (
-              <section key={key} className="hv-sheet" aria-label={title} data-on={values && same(values, shown) ? '' : undefined}>
-                <h3>
-                  {title} {key === 'balanced' && <span className="hv-chip">추천</span>}
-                </h3>
-                <p>{description}</p>
-                {values ? (
-                  <ul className="hv-meta">
-                    {Object.entries(values).map(([id, model]) => (
-                      <li key={id}>
-                        {name(id)} · {model}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="hv-meta">{row?.reason}</p>
-                )}
-                {now && <strong>지금 배정과 같음</strong>}
-                <div>
-                  <button disabled={!values || !editable || same(values, shown)} onClick={() => values && choose(values)}>
-                    {title} 적용
-                  </button>
-                </div>
-              </section>
-            )
-          })}
+      <div className="hv-bundles">
+        <div className="hv-sheet" aria-labelledby="hv-models-now">
+          <h3 id="hv-models-now">지금 팀원별 모델</h3>
+          <ul className="hv-meta">
+            {members.map((id) => (
+              <li key={id}>
+                {name(id)} · {current[id]}
+              </li>
+            ))}
+          </ul>
         </div>
-      ) : (
-        data.editable && reasons.map((reason) => <p key={reason}>{reason}</p>)
+        <div className="hv-sheet" aria-labelledby="hv-models-recommend" data-on={recommended && same(recommended, current) ? '' : undefined}>
+          <h3 id="hv-models-recommend">
+            Haven 추천 {recommended && <span className="hv-chip">균형</span>}
+          </h3>
+          {recommended ? (
+            <>
+              <p>{bundles[1][2]}</p>
+              <ul className="hv-meta">
+                {Object.entries(recommended).map(([id, model]) => (
+                  <li key={id}>
+                    {name(id)} · {model}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="hv-meta">{data.bundles.balanced?.reason}</p>
+          )}
+          <div className="hv-actions">
+            {recommended &&
+              (same(recommended, current) ? (
+                <strong>추천 배정과 같음</strong>
+              ) : (
+                <button className="hv-primary" disabled={!editable} onClick={() => choose(recommended)}>
+                  추천대로 바꾸기
+                </button>
+              ))}
+            {data.editable && (
+              <button
+                aria-expanded={editing}
+                aria-controls="hv-models-edit"
+                disabled={saving}
+                onClick={() => {
+                  if (editing) {
+                    setDraft(undefined)
+                    confirm(undefined)
+                  }
+                  edit(!editing)
+                }}
+              >
+                수정
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      {editing && (
+        <div id="hv-models-edit" className="hv-section">
+          {available.length > 0 && (
+            <div className="hv-bundles" role="group" aria-label="모델 묶음">
+              {bundles.map(([key, title, description]) => {
+                const row = data.bundles[key]
+                const values = row?.assignments
+                const now = !draft && data.selected === key
+                return (
+                  <section key={key} className="hv-sheet" aria-label={title} data-on={values && same(values, shown) ? '' : undefined}>
+                    <h3>
+                      {title} {key === 'balanced' && <span className="hv-chip">추천</span>}
+                    </h3>
+                    <p>{description}</p>
+                    {values ? (
+                      <ul className="hv-meta">
+                        {Object.entries(values).map(([id, model]) => (
+                          <li key={id}>
+                            {name(id)} · {model}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="hv-meta">{row?.reason}</p>
+                    )}
+                    {now && <strong>지금 배정과 같음</strong>}
+                    <div>
+                      <button disabled={!values || !editable || same(values, shown)} onClick={() => values && choose(values)}>
+                        {title} 적용
+                      </button>
+                    </div>
+                  </section>
+                )
+              })}
+        </div>
       )}
       <div className="hv-sheet">
         <div className="hv-between">
@@ -195,6 +254,8 @@ export function TeamModels() {
           </div>
         )}
       </div>
+      </div>
+      )}
       {confirming && (
         <div className="hv-sheet" role="region" aria-labelledby="hv-models-confirm">
           <h3 id="hv-models-confirm" tabIndex={-1} ref={confirmRef}>
