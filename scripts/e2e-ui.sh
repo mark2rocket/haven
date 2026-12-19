@@ -10,6 +10,16 @@ if pgrep -fl hermes | awk -v runtime="$HERMES_HOME/" '
 '; then
     fail "다른 Hermes 실행을 확인한다"
 fi
+# 운영자가 이미 열어 둔 데스크톱 앱만 전후 동일할 수 있다. 새 작업이나 기존 작업의 변경은 실패한다.
+launchd_state() {
+    if command -v launchctl >/dev/null; then
+        launchctl list | awk 'tolower($0) ~ /hermes|haven/'
+    fi
+}
+launchd_before="$(launchd_state)"
+if printf '%s\n' "$launchd_before" | grep -Ev '^[[:space:]]*$|[[:space:]]application[.]com[.]haven[.]desktop[.][0-9]+[.][0-9]+$' >/dev/null; then
+    fail "기존 Hermes 또는 Haven 작업을 확인한다"
+fi
 link="$HERMES_HOME/plugins/haven-marketing"
 prior="$(readlink "$link" || true)"
 scratch="$(mktemp -d "$HOME/ui-XXXXXX")"
@@ -77,5 +87,6 @@ require_gateway
 TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-dashboard.mjs "$port" "$scratch" "$HERMES_BIN"
 cleanup
 trap - EXIT
-if command -v launchctl >/dev/null && launchctl list | grep -i -E "hermes|haven"; then fail "launchctl에 남은 작업이 있습니다"; fi
+launchd_after="$(launchd_state)"
+[ "$launchd_after" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었습니다"
 echo 'e2e-ui: 팀 M1~M4와 1인 콘텐츠 기획까지 통과'

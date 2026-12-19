@@ -68,8 +68,11 @@ function FactText({ number, text }: { number: number; text: string }) {
 export function VersionSources({ id, n }: { id: string; n: number }) {
   const version = useResource<Detail>(versionPath(id, n))
   if (!version.data) return <Wait resource={version} />
-  if (version.data.type !== 'research') return null
-  const data = version.data.data as unknown as Report
+  return <ResearchSources detail={version.data} />
+}
+export function ResearchSources({ detail }: { detail: Detail }) {
+  if (detail.type !== 'research') return null
+  const data = detail.data as unknown as Report
   const items = [...data.facts, ...data.open_questions].flatMap(citations)
   const unique = items.filter((s, i) => items.findIndex((x) => x.id === s.id) === i)
   return unique.length ? <Chips items={unique} /> : <p>인용한 증거가 없습니다.</p>

@@ -97,6 +97,7 @@ it('리서치 시작 거부 사유를 표시하고 같은 폼에서 허용 후 �
     '/projects/p/artifacts': { artifacts: [{ artifact_id: 'b', type: 'brief', effective_version: 1, versions: [] }] },
     'POST /runs': Error('1인 모드에서는 CMO에게 웹 읽기 권한이 필요하다. cmo 에게는 ego 브라우저 읽기 권한이 없다.')
   })
+  await click('홈')
   await click('리서치 시작')
   await change(el.querySelector('textarea[name=request]')!, '시장 조사')
   await click('실행 시작')
@@ -141,6 +142,7 @@ it.each(['team', 'solo'])('%s의 새 실행 담당과 이미 시작한 일의 �
     },
     '/projects/p/board': { cards: [{ run_id: 'a', agent: 'cmo', playbook_id: 'mix.plan', status: 'succeeded', artifacts: [], updated_at: '2026-12-01' }] }
   })
+  await click('홈')
   for (const [button, playbook, name] of books) {
     await click(button)
     expect(el.textContent).toContain('예정 담당 · ' + (team_mode === 'solo' ? 'CMO' : name))
@@ -230,7 +232,7 @@ it.each([true, false])('완료에서 실제 계정과 샘플을 요약하고 선
   expect(el.querySelector('header')).toBeTruthy()
 })
 
-it('로그인 확인이 안 돼도 완료에서 홈으로 들어가고 재확인하면 경고가 사라진다', async () => {
+it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확인하면 경고가 사라진다', async () => {
   let notify!: (unknown: boolean) => void
   const { el, click } = await workspace(accessData(false), {
     embedded: false, teamPending: async () => true,

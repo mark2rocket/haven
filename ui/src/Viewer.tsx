@@ -141,12 +141,14 @@ export function Viewer({
   open,
   close,
   converse,
+  expand,
   wide = false
 }: {
   project: string
   home: () => void
   track: (asset: Asset) => void
   converse: () => void
+  expand?: () => void
   wide?: boolean
   id: string
   n: number
@@ -211,6 +213,7 @@ export function Viewer({
           <h2 ref={heading} tabIndex={-1}>
             산출물 상세
           </h2>
+          {expand && <button onClick={expand}>넓게 보기</button>}
           <button onClick={close}>닫기</button>
         </div>
         {!detail ? (

@@ -103,7 +103,7 @@
 - **에이전트 관리** (M2, PRD §4.2, AC13). 에이전트의 원본은 로스터다. 배포된 `profiles/roster.yaml`이 기본 4개이고, 사용자가 더하거나 끄면 `config/roster.yaml`에 적으며 그 파일이 있으면 그것이 원본이다. 한 줄은 `{ id, profile, name, description, disabled? }`.
   - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 모델 이름과 설명만 옮긴다. 연동 권한은 모두 `none`이며 `skills.inline_shell`을 끈다. 남의 프로필과 같은 이름이면 409다. 로스터에 없는 프로필은 자동으로 인수하지 않는다. 새 프로필을 만든 뒤 구성에 실패하면 설치 기록에 실패한 폴더의 식별자를 남긴다. 재시도는 실패 기록과 폴더가 일치할 때만 정리하고, 정상·기존·불명 프로필이나 교체된 폴더는 보존하고 409로 거부한다.
   - **Haven 프로필의 판정은 호출마다 한다**: 로스터의 프로필과 `state.json`에 Haven이 만들었다고 적힌 프로필이다. 이미 떠 있는 게이트웨이와 작업자도 나중에 더한 에이전트에 F절의 도구 정책(기본 거부)을 건다. 로스터에 없고 기록에만 남은 프로필은 꺼진 것으로 본다. 파일을 읽지 못하면 닫힌 쪽으로 판정한다: 마지막으로 읽은 값에 배포된 기본 4개와 읽히는 파일에서 나온 프로필을 더하고, 그래도 모르는 프로필은 이름이 `haven-`으로 시작하면 꺼진 것으로 본다(판정 함수는 예외를 내지 않는다).
-  - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 운용 방식에 따라 그 에이전트가 배정될 실행은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 맡겨진 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 맡길 수 없고 브리프를 만들 수 없다).
+  - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 운용 방식에 따라 그 에이전트가 배정될 실행은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 위임된 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 위임할 수 없고 브리프를 만들 수 없다).
   - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
   - 에이전트 변경은 로그 줄을 남기지 않는다(전역 로그가 없다. 원본은 로스터와 `state.json`이다).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
@@ -248,7 +248,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 ### C.5 플레이북 목록과 선행 조건
 
-새 실행은 H절의 운용 방식에 따라 담당을 한 번 정한다. 팀 모드와 설치 샘플은 아래 표를 따르고 1인 모드는 모두 CMO가 맡는다. 단계, 칸반 카드, 작업자 확인, 재개·복구와 수정 요청은 저장된 `Run.agent`를 따른다. 꺼져 있거나 로스터에 없는 담당에게는 새 실행을 맡기지 않는다.
+새 실행은 H절의 운용 방식에 따라 담당을 한 번 정한다. 팀 모드와 설치 샘플은 아래 표를 따르고 1인 모드는 모두 CMO가 맡는다. 단계, 칸반 카드, 작업자 확인, 재개·복구와 수정 요청은 저장된 `Run.agent`를 따른다. 꺼져 있거나 로스터에 없는 담당에게는 새 실행을 위임하지 않는다.
 
 저장된 담당이 로스터에서 빠진 경우 실행 상세 조회와 재개 시 빠진 ID를 알린다. 승인·그대로 승인·수정 요청은 해당 카드를 기다리는 모든 실행의 담당을 저장 전에 확인한다. 승인 대기 중 끊긴 실행도 포함하고 취소 등으로 끝난 실행은 제외한다. 하나라도 빠졌으면 선택한 묶음을 포함해 결정을 저장하지 않는다. 결정을 저장한 뒤 통지가 끊기고 그 사이 담당이 사라졌다면, 복구 때 이미 저장한 결정은 유지하고 담당이 필요한 후속 단계는 입력 필요(`error`)로 알린다. 끊김 판정과 취소는 담당 없이도 가능하며 같은 프로젝트의 다른 실행은 계속 복구한다.
 
@@ -510,14 +510,14 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다.
 
 - 칸반은 `/api/plugins/kanban/board`의 `columns[].tasks[]`를 `id`와 Haven의 `kanban_task_id`로 연결한다. 태그와 실행 상태를 먼저 보고 카드가 있으면 Hermes의 `status`와 `block_kind`로 C.1의 열을 구분한다. 개별 카드는 `/api/plugins/kanban/tasks/{id}`에서 읽을 수 있다.
-- 버전별 대화는 그 버전의 `run_id`에 연결된 세션과 `artifact_id`·`version`이 일치하는 연결을 함께 찾는다. Hermes 기록은 `GET /api/sessions/{session_id}/messages?profile={프로필 이름}&inline_images=false`의 `messages[]`다. 데스크톱은 게이트웨이가 보고한 해당 프로필로 티켓을 받는다.
+- 버전별 대화는 그 버전의 `run_id`에 연결된 세션과 `artifact_id`·`version`이 일치하는 연결을 함께 찾는다. Hermes 기록은 `GET /api/sessions/{session_id}/messages?profile={프로필 이름}&inline_images=false`의 `messages[]`다. 최근 대화의 첫 요청을 따로 확인할 때만 같은 경로 뒤에 `&order=oldest&limit=8`을 붙인다. 데스크톱은 게이트웨이가 보고한 해당 프로필로 티켓을 받는다.
 - 채팅은 `/api/ws`(JSON-RPC, `interactive` 티켓)다. 화면은 프로젝트 안에서 세션을 만들면 첫 메시지를 보내기 전에 `POST /projects/{id}/threads`로 그 세션을 프로젝트에 잇는다(B절의 프로젝트 축, 답변 형식의 프로젝트 설정이 그 세션에 적용된다).
 
 **에이전트 도구** (플러그인이 등록, 프로필별로 허용)
 
 | 도구 | 쓰는 에이전트 | 하는 일 |
 |---|---|---|
-| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 맡기는 길은 이것 하나다 |
+| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 위임하는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
 | `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다. 결과를 적기 전에 쓰기 잠금 안에서 단계와 시도 수를 다시 본다: 겹쳐 들어온 결과 가운데 늦은 것은 받지 않는다(반려 하나가 시도 하나다) |
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록. 증거는 `{ evidence_id, level, source_uri, via, sensitive, captured_at, intact, error, content }`이고 `content`는 K절의 신뢰할 수 없는 데이터 포장이다. `intact`가 false인 증거(파일이 저장 뒤 바뀜)는 사실의 근거로 쓸 수 없다 |
@@ -532,18 +532,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 조건부 허용: Haven 실행이 실리지 않은 카드의 작업자 | `kanban_complete`, `kanban_block`, `kanban_schedule`, `kanban_request_review`, `kanban_request_changes` | 실제로 맡은 카드에서만 허용한다. 다른 카드나 별도 보드를 지정하면 거부한다. Haven 실행이 실린 카드의 작업자가 부르면 거부한다(Haven이 대신 부른다, C.1) |
 | 잠금 (권한 화면에서도 켤 수 없다, PRD §3.2) | 도구셋 `terminal`, `code_execution`, `file`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다 |
 | 거부: 도구가 전부 막히는 도구셋 | 도구셋 `delegation`, `cronjob`, `memory`, `project`, `catalog`, `browser`, `connections`, `web`, `search`, `vision`, `tts`, `image_gen`, `computer_use`, `video`, `video_gen`, `x_search`의 도구 전부 | `agent.disabled_toolsets`에서도 끈다(모델에게 보이지 않는다). `connections`(`manage_connections`)는 MCP 서버 설치 = 임의 명령 실행이고, `browser`의 `browser_exec`는 호스트에서 임의 코드를 돌리며 `browser_vault`는 저장된 로그인을 채운다. `web`·`search`는 Haven 리서치 도구 밖의 외부 읽기다 |
-| 거부: 그 밖 전부 | `skill_manage`, `kanban_create`, `kanban_unblock`, `kanban_link`, `kanban_attach`, `kanban_attach_url`, `kanban_attachments`, 도구셋 `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구, 이름을 적지 않은 모든 도구 | `skills`·`kanban` 도구셋은 허용하는 도구가 함께 있어 끄지 않는다. `desktop_ui`는 Hermes가 앱 채팅 세션(`source=gui`)에 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 맡기는 길이다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
+| 거부: 그 밖 전부 | `skill_manage`, `kanban_create`, `kanban_unblock`, `kanban_link`, `kanban_attach`, `kanban_attach_url`, `kanban_attachments`, 도구셋 `desktop_ui`(`read_terminal`, `close_terminal`, 미리보기·창 제어 등)의 도구, 이름을 적지 않은 모든 도구 | `skills`·`kanban` 도구셋은 허용하는 도구가 함께 있어 끄지 않는다. `desktop_ui`는 Hermes가 앱 채팅 세션(`source=gui`)에 프로필 설정과 무관하게 넣으므로 끌 수 없다: 모델에게 보이지만 호출은 훅이 거부한다. `kanban_create`는 작업자가 아무 프로필(잠금이 없는 사용자의 프로필 포함)에게 카드를 위임하는 길이다. Haven은 카드를 Hermes 칸반 저장소에 직접 만든다 |
 
 **훅이 비는 창** (Hermes 1.0.2. 재적재 중에 훅이 비는 것은 Hermes 코어의 순서라 Haven이 없애지 못한다): Hermes는 한 프로필의 플러그인을 강제로 다시 실을 때 전부 내린 뒤 다시 싣는다. 그 사이 그 프로필에서 나간 도구 호출에는 `pre_tool_call` 훅이 불리지 않는다. 다시 싣는 계기는 `reload-plugins` 제어 동사(그 프로필에 플러그인을 설치·켜기·갱신하면 Hermes가 보낸다)와 Hermes가 스스로 하는 플러그인 갱신이다. 길이는 격리 설치에서 한 번에 0.19초였다(실제 Hermes에서 다섯 번 잰 중앙값, 재적재 전체는 0.26초. 재적재를 붙잡아 두고 `skill_manage`를 부르면 훅 수 0, 차단 없음으로 재현된다). 새 프로필은 만든 직후 이 재적재를 서너 번 겪는다: Hermes가 기본 플러그인을 뒤에서 마저 깔며(약 16초) 하나 깔 때마다 떠 있는 게이트웨이에 다시 싣게 한다.
 
 - 이 창에서도 막히는 것: `agent.disabled_toolsets`로 끈 도구셋(위 표의 잠금 줄과 "도구가 전부 막히는 도구셋" 줄)의 도구. 모델에게 보이지 않고 훅과 무관하다.
 - 이 창에서 막히지 않는 것: 위 표의 "거부: 그 밖 전부" 가운데 모델에게 보이는 도구(`skill_view`, `skill_manage`, `kanban_create`·`kanban_unblock`·`kanban_link`·`kanban_attach`·`kanban_attach_url`·`kanban_attachments`, 앱 채팅 세션의 `desktop_ui`, 그 프로필에 켜진 다른 플러그인·MCP의 도구), 자기 카드 밖의 `kanban_comment`, 꺼진 에이전트의 허용 도구. Haven 도구는 같은 재적재로 함께 내려가 있어 부를 수 없다.
-- Haven이 하는 일: 차단 훅이 실린 것을 확인하지 못한 프로필을 설치 기록(`state.json`의 `guard_pending`, 프로필 이름 목록. 비면 키가 없다)에 적고, 거기 있는 동안 꺼진 것으로 다룬다(일을 맡기지 않고, 훅이 도는 동안에는 도구가 전부 막히고, `GET /agents`는 `disabled: true`로 보인다). 사용자가 끄는 것(로스터의 `disabled`)과는 따로다. 로스터에 없는 에이전트에게도 일을 맡기지 않는다.
+- Haven이 하는 일: 차단 훅이 실린 것을 확인하지 못한 프로필을 설치 기록(`state.json`의 `guard_pending`, 프로필 이름 목록. 비면 키가 없다)에 적고, 거기 있는 동안 꺼진 것으로 다룬다(일을 위임하지 않고, 훅이 도는 동안에는 도구가 전부 막히고, `GET /agents`는 `disabled: true`로 보인다). 사용자가 끄는 것(로스터의 `disabled`)과는 따로다. 로스터에 없는 에이전트에게도 일을 위임하지 않는다.
   - 설치·갱신·제거와 에이전트 추가·켜기는 설치 기록을 읽기 전부터 변경을 저장하거나 기록을 지울 때까지 같은 Haven 잠금을 잡는다. 추가·복제는 로스터에 이름을 올리기 전에, `hermes haven setup`은 새 프로필을 만들기 전에 보류 목록에 적는다. 보류 기록을 쓰지 못하면 새 에이전트를 등록하지 않는다.
   - 두 경로 모두 프로필을 만들어 플러그인 연결과 금지 도구셋을 쓴 다음, Hermes의 기본 플러그인 설치가 끝나기를 기다리고(한도 300초, Haven 잠금 밖), Haven 잠금을 다시 잡아 기록을 다시 읽은 뒤 보류 목록에 남아 있는 프로필만 확인하고 뺀다. 기다리는 동안 켜기가 먼저 확인한 프로필은 다시 싣지 않는다. 설치가 제거되어 기록이 사라졌으면 실패한다(더하기는 `409`).
   - 프로필을 확인하는 조건은 세 가지다. 프로필이 Haven이 만든 그 폴더다(기록의 폴더 식별자), 잠금이 다 쓰였다(플러그인 연결, 플러그인 켜짐, 금지 도구셋 꺼짐), 떠 있는 게이트웨이가 그 프로필의 플러그인을 한 번 다시 싣고 Haven의 `pre_tool_call` 훅이 실렸다고 답했다. 게이트웨이는 프로필 폴더가 생기자마자 그때의 설정으로 플러그인을 싣기 때문에, 이 재적재가 없으면 Haven이 뒤에 쓴 플러그인 연결이 그 게이트웨이에 반영되지 않을 수 있다. 떠 있는 게이트웨이가 없으면 앞의 둘만 본다(다음에 뜰 때 프로필 설정대로 싣는다).
   - 확인하지 못하면 기록에 남는다. 더하기는 `409`, `setup`은 실패로 끝나고, 다시 돌린 `setup`과 켜기가 남은 프로필만 다시 확인한다. 확인이 끝나도 사용자가 그새 꺼 둔 에이전트는 켜지 않는다. 켜기는 꺼져 있거나 기록에 남은 에이전트에만 확인을 한다: 이미 켜진 에이전트는 그대로 답한다(확인이 곧 재적재 한 번이고 그동안 훅이 비기 때문이다). 확인과 켜기는 Haven 잠금 안에서 하므로 동시에 온 켜기 둘에 재적재는 한 번이고, 그 사이에 온 끄기는 뒤에 적용된다.
-- 남는 노출: (1) 이미 켜진 에이전트의 프로필이 나중에 다시 실릴 때마다 같은 길이의 창이 열린다. 그 순간에 나간 호출만 위 "막히지 않는 것"에 닿는다. (2) 프로필을 만드는 동안(게이트웨이가 새 폴더를 싣기 시작한 때부터 Haven이 설정을 쓸 때까지. 격리 설치의 두 실행에서 11초와 12초였다. Hermes의 프로필 생성이 기본 플러그인 일부를 기다리는 시간이다)에는 금지 도구셋도 아직 꺼지지 않았고 Haven 플러그인도 연결되지 않았다. 이 동안 Haven은 그 에이전트에게 일을 맡기지 않지만(`guard_pending`에 있다), 사용자가 `hermes -p <프로필>`로 직접 연 세션은 막지 못한다.
+- 남는 노출: (1) 이미 켜진 에이전트의 프로필이 나중에 다시 실릴 때마다 같은 길이의 창이 열린다. 그 순간에 나간 호출만 위 "막히지 않는 것"에 닿는다. (2) 프로필을 만드는 동안(게이트웨이가 새 폴더를 싣기 시작한 때부터 Haven이 설정을 쓸 때까지. 격리 설치의 두 실행에서 11초와 12초였다. Hermes의 프로필 생성이 기본 플러그인 일부를 기다리는 시간이다)에는 금지 도구셋도 아직 꺼지지 않았고 Haven 플러그인도 연결되지 않았다. 이 동안 Haven은 그 에이전트에게 일을 위임하지 않지만(`guard_pending`에 있다), 사용자가 `hermes -p <프로필>`로 직접 연 세션은 막지 못한다.
 - 검토한 대안: 새 프로필에서 Hermes의 지연 설치(`security.allow_lazy_installs`)를 꺼서 만든 직후의 재적재를 없애는 것. 실행으로 확인하지 않았고 모델 제공자를 포함한 기본 플러그인이 깔리지 않게 되므로 쓰지 않는다.
 
 외부로 나가는 읽기는 Haven 리서치 도구(`haven_research_open`, K절) 하나이고 연동 권한표(§4.4)를 거친다. Hermes의 브라우저·웹 도구는 권한표로 켤 수 없다.

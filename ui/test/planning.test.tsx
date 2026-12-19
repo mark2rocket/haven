@@ -150,6 +150,7 @@ it('전략 경고와 메시지·가설·참고 리서치 출처를 확인하고 
     '/artifacts/research/versions/1': { type: 'research', data: { facts: [{ evidence_ids: ['src'] }], open_questions: [] } },
     '/projects/p/evidence': { evidence: [{ id: 'src', level: 'L2' }] }
   })
+  await w.click('홈')
   await w.click('열기')
   for (const phrase of ['계산기로 검증하지', '출처 1 · 원문 대조', '메시지 매트릭스', '가설', '최저 비용', '기준선이 없습니다.'])
     expect(w.el.textContent).toContain(phrase)
@@ -197,6 +198,7 @@ it('지역 증분 구간과 미측정 건수를 보고 경고 확인 후에만 �
 
 it('설계 화면에서 표본 기준을 바꾸면 이전 입력은 제외하고 직접 넣은 수만 보낸다', async () => {
   const { el, click, change, request } = await workspace({ ...base, 'POST /runs': { run_id: 'd' } })
+  await click('홈')
   await click('홀드아웃 설계')
   const fill = (name: string, text: string) => change(el.querySelector('[name="' + name + '"]')!, text)
   await fill('media_plan_id', 'media_plan')
@@ -219,6 +221,7 @@ it('설계 화면에서 표본 기준을 바꾸면 이전 입력은 제외하고
 
 it('플랜 시작에 직접 입력한 비중·제약·벤치마크만 싣고 비운 가정은 보내지 않는다', async () => {
   const { el, click, change, request } = await workspace({ ...base, 'POST /runs': { run_id: 'm' } })
+  await click('홈')
   await click('미디어 플랜 만들기')
   const fill = (name: string, text: string) => change(el.querySelector('[name="' + name + '"]')!, text)
   await fill('total_budget', '1500.75')
@@ -246,6 +249,7 @@ it('증분 실행에는 성과 파일을 고를 수 없고 잘못된 선택에 �
       { kind: 'lift_two_group', file_name: '실험.csv', evidence_id: 'b' }]
     }
   })
+  await click('홈')
   await click('증분 분석 시작')
   expect(el.textContent).not.toContain('성과.csv')
   const fill = (name: string, text: string) => change(el.querySelector('[name="' + name + '"]')!, text)
@@ -333,6 +337,7 @@ it('미디어 플랜의 승인 카드에서 추정 경고와 이전 버전의 �
       ]
     }
   })
+  await w.click('홈')
   await w.click('v1와 비교')
   expect(w.el.textContent).toContain('추정 1건')
   expect(w.el.textContent).toContain('CTR 0.123456 (직접 입력)')
@@ -353,4 +358,28 @@ it('모델 추정값을 바꾸었다가 원래 값으로 복귀하면 출처가 
   expect(el.textContent).toContain('소수 자릿수')
   await click('편집 취소')
   expect(input('Meta CVR').value).toBe('0.1')
+})
+
+it('채팅에서 플랜 상세와 근거를 차례로 열고 닫으면 포커스가 역순으로 돌아온다', async () => {
+  const direct = { session_id: 's', project_id: 'p', agent: 'haven-cmo', run_id: null, artifact_id: null }
+  const { click, el, button } = await workspace({
+    ...base,
+    '/agents': { agents: [{ id: 'cmo', name: 'CMO', profile: direct.agent, installed: true }] },
+    '/threads?project=p': { threads: [direct, { ...direct, artifact_id: 'media_plan', version: 1 }] },
+    '/api/sessions/s/messages?profile=haven-cmo&inline_images=false': { messages: [] }
+  }, { embedded: false })
+  const open = button('옆에서 열기')
+  open.focus()
+  await click('옆에서 열기')
+  const viewer = el.querySelector('.hv-detail-host')!
+  const chip = button('Meta CPM 가져옴 근거', viewer)
+  chip.focus()
+  await click('Meta CPM 가져옴 근거', viewer)
+  expect(viewer.hasAttribute('hidden')).toBe(true)
+  expect(document.activeElement?.textContent).toBe('증거 상세')
+  await click('증거 닫기')
+  expect(viewer.hasAttribute('hidden')).toBe(false)
+  expect(document.activeElement).toBe(chip)
+  await click('닫기', viewer)
+  expect(document.activeElement).toBe(open)
 })

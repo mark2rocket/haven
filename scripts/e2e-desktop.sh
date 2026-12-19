@@ -93,6 +93,7 @@ fi
 launch second "$electron" "$desktop"
 expect second attached false
 grep -q '"sidebar": true' "$out/second/result.json" || fail "데스크톱 사이드바가 없다"
+grep -q '"chatHome": true' "$out/second/result.json" || fail "첫 화면이 CMO 채팅이 아니다"
 mkdir -p "$HAVEN_REPO_ROOT/docs/captures/m2"
 cp "$out/second/page.png" "$HAVEN_REPO_ROOT/docs/captures/m2/desktop.png"
 
@@ -121,7 +122,7 @@ rm -f "${HERMES_HOME:?}/plugins/haven-marketing"
 # 설정을 다시 하면 샘플 프로젝트가 있다(없으면 setup 이 만든다). 그 산출물로 M3·M4 화면을 앱 안에서 연다.
 sample="샘플 · 담소 티 봄 정기배송"
 visits='[
- {"name": "m3-strategy", "steps": [{"select": "'"$sample"'"}, {"click": "산출물"}, {"click": "전략 · 봄 정기배송 신규 가입을 늘린다"}], "expect": "받아 본 그 차를, 내 주기대로"},
+ {"name": "m3-strategy", "steps": [{"select": "'"$sample"'"}, {"click": "프로젝트"}, {"click": "산출물"}, {"click": "전략 · 봄 정기배송 신규 가입을 늘린다"}], "expect": "받아 본 그 차를, 내 주기대로"},
  {"name": "m3-media-plan", "steps": [{"click": "닫기"}, {"click": "미디어 플랜 · 2027-03-01~2027-04-30"}], "expect": "예상 결과"},
  {"name": "m4-content-plan", "steps": [{"click": "닫기"}, {"click": "콘텐츠 기획v1"}], "expect": "구성안"},
  {"name": "m4-asset-hub", "steps": [{"click": "닫기"}, {"click": "소재 허브"}], "expect": "소재 허브 · "}
@@ -130,7 +131,9 @@ HAVEN_DESKTOP_E2E_VISITS="$visits" launch packaged "$bundle/Contents/MacOS/Haven
 expect packaged installed true
 python3 - "$out/packaged/result.json" <<'PY' || fail "묶인 앱 안에서 M3·M4 화면이 열리지 않았다"
 import json, sys
-visits = json.load(open(sys.argv[1], encoding="utf-8"))["visits"]
+result = json.load(open(sys.argv[1], encoding="utf-8"))
+assert result["page"]["chatHome"], "묶인 앱의 첫 화면이 채팅이 아니다"
+visits = result["visits"]
 assert [visit["name"] for visit in visits] == ["m3-strategy", "m3-media-plan", "m4-content-plan", "m4-asset-hub"], visits
 for visit in visits:
     assert visit["ok"], (visit["name"], visit.get("missing"), visit["text"][:300])

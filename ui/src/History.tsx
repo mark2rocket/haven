@@ -1,18 +1,11 @@
-import { useContext } from 'react'
+import { useContext, useEffect } from 'react'
 import { useResource, Wait } from './state'
 import { Chip, Sources } from './Research'
 import { names, type Run } from './model'
 
-interface Message {
-  role: string
-  content: string | null
-  tool_calls?: { function?: { name: string; arguments: string } }[]
-}
-interface Thread {
-  agent: string
-  session_id: string
-  run_id: string | null
-}
+import { moveCard } from './Inbox'
+import { firstRequest, historyPath, threadKey, type Messages, type Message, type Thread } from './Threads'
+import type { ChatEvent } from './ChatEvents'
 
 function submissions(m: Message) {
   return (m.tool_calls || []).flatMap((call) => {
@@ -48,21 +41,29 @@ function Text({ text }: { text: string }) {
     </p>
   )
 }
-export function History({ thread, name }: { thread: Thread; name: string }) {
-  const path =
-    '/api/sessions/' +
-    encodeURIComponent(thread.session_id) +
-    '/messages?profile=' +
-    encodeURIComponent(thread.agent) +
-    '&inline_images=false'
-  const history = useResource<{ messages: Message[]; pagination?: { has_more: boolean } }>(path)
+function timestamp(value?: string | number) {
+  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value
+  return Date.parse(value || '')
+}
+
+export function History({ thread, name, events, onTitle }: {
+  thread: Thread
+  name: string
+  events: ChatEvent[]
+  onTitle: (key: string, title?: string) => void
+}) {
+  const history = useResource<Messages>(historyPath(thread))
+  const key = threadKey(thread)
+  useEffect(() => {
+    if (!history.data) return
+    onTitle(key, history.data.pagination?.has_more ? undefined : firstRequest(history.data))
+  }, [history.data, key, onTitle])
   const worker = history.data?.messages.some(
     (m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('# Kanban task ')
   )
   const run = useResource<Run>(worker && thread.run_id ? '/runs/' + thread.run_id : null)
-  if (!history.data) return <Wait resource={history} />
-  if (worker && thread.run_id && !run.data) return <Wait resource={run} />
-  const rows = history.data.messages.flatMap((m) => {
+  const waiting = !history.data ? history : worker && thread.run_id && !run.data ? run : null
+  const rows = (waiting ? [] : history.data!.messages).flatMap((m) => {
     if (!['user', 'assistant'].includes(m.role)) return []
     let content = typeof m.content === 'string' ? m.content.trim() : ''
     // 칸반 작업자의 첫 메시지는 경로·다른 카드 기록이 든 자동 지시문이다.
@@ -75,18 +76,32 @@ export function History({ thread, name }: { thread: Thread; name: string }) {
     }
     const messages: string[] = m.role === 'assistant' ? submissions(m) : []
     if (content) messages.push(content)
-    return messages.map((text) => ({ role: m.role, content: text }))
+    return messages.map((text) => ({ role: m.role, content: text, time: timestamp(m.timestamp) }))
+  })
+  // 메시지의 원래 순서는 보존한다. 비교할 시각이 없는 카드는 세션 끝에 둔다.
+  const timeline = rows.map((m, i) => (
+    <div key={'message:' + i} className={m.role === 'assistant' ? 'hv-reply' : 'hv-request'}>
+      {m.role === 'assistant' && <span aria-hidden="true" className="hv-initial">{name.slice(0, 1)}</span>}
+      <div className="hv-bubble">
+        {m.role === 'assistant' && <strong className="hv-meta">{name}</strong>}
+        <Text text={m.content} />
+      </div>
+    </div>
+  ))
+  const ordered = events.map(e => {
+    const at = timestamp(e.time)
+    return { ...e, at: Number.isFinite(at) ? at : Infinity }
+  }).sort((a, b) => a.at - b.at)
+  ordered.forEach(({ at, card }, i) => {
+    const next = rows.findIndex(m => m.time > at)
+    timeline.splice(next < 0 ? timeline.length : next + i, 0, card)
   })
   return (
-    <div className="hv-stack" aria-label="대화 내용">
-      {history.data.pagination?.has_more && <p>최근 메시지 500개 범위의 대화입니다.</p>}
-      {rows.map((m, i) => (
-        <div key={i} className="hv-sheet">
-          <strong>{m.role === 'assistant' ? name : '요청'}</strong>
-          <Text text={m.content} />
-        </div>
-      ))}
-      {!rows.length && <p>표시할 대화 내용이 없습니다.</p>}
+    <div className="hv-history" role="group" aria-label="대화 내용" onKeyDown={moveCard}>
+      {waiting && <Wait resource={waiting} />}
+      {history.data?.pagination?.has_more && <p>최근 메시지 500개 범위의 대화입니다.</p>}
+      {timeline}
+      {!waiting && !timeline.length && <p>표시할 대화 내용이 없습니다.</p>}
     </div>
   )
 }

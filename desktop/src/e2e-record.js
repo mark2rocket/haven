@@ -14,7 +14,7 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
   const wanted = process.env.HAVEN_DESKTOP_E2E_AUTOSTART
   if (choice.teamPending) {
     const solo = process.env.HAVEN_DESKTOP_E2E_TEAM_MODE === 'solo'
-    const first = await visitScreen(window, { name: 'team', steps: [], expect: '일을 어떻게 맡길까요?' }, e2eOut)
+    const first = await visitScreen(window, { name: 'team', steps: [], expect: '일을 어떻게 위임할까요?' }, e2eOut)
     if (!first.ok || !await window.webContents.executeJavaScript(
       "document.querySelector('input[type=radio]:checked')?.closest('label').innerText.startsWith('4인 팀')"
     )) throw Error('처음 준비에서 팀이 선택되지 않았습니다.')
@@ -45,6 +45,8 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
       title: document.querySelector('.hv-title') && document.querySelector('.hv-title').textContent,
       status: document.querySelector('.hv-status') && document.querySelector('.hv-status').textContent,
       sidebar: !!document.querySelector('.hv-sidebar nav') && !document.querySelector('.hv-tabs'),
+      chatHome: document.querySelector('.hv-switch button[aria-current=page]')?.textContent === '채팅'
+        && !!document.querySelector('.hv-recent') && !!document.querySelector('.hv-composer textarea'),
       project: (document.querySelector('header select option:checked') || {}).textContent || null,
       text: (document.querySelector('.hv-content') || {}).innerText || '',
       ready: !!document.querySelector('.hv-content, .hv-onboard') &&
@@ -97,8 +99,10 @@ async function visitScreen(window, { name, steps, expect }, e2eOut) {
       select.dispatchEvent(new Event('change', { bubbles: true }))
       return true
     }
-    const button = Array.from(document.querySelectorAll('.hv-app button')).find(
-      (item) => item.textContent.trim().includes(wanted) && !item.disabled && item.getClientRects().length)
+    const buttons = Array.from(document.querySelectorAll('.hv-app button')).filter(
+      (item) => !item.disabled && item.getClientRects().length)
+    const button = buttons.find(item => item.textContent.trim() === wanted)
+      || buttons.find(item => item.textContent.trim().includes(wanted))
     if (!button) return false
     button.click()
     return true

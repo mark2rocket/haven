@@ -90,6 +90,7 @@ function inbox(items: Approval[]) {
 }
 it('브리프 검토 중 R은 필수 코멘트를 열고, 취소 후 A로 승인한다', async () => {
   await draw(<App host={host} />)
+  await click('홈')
   const card = container.querySelector('article')!
   await act(async () => card.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })))
   expect(button('수정 요청 보내기').disabled).toBe(true)
@@ -106,6 +107,7 @@ it('누르는 순간 근거가 바뀌면 이전·현재 값을 보이고 명시�
     run: null
   }
   await draw(<App host={host} />)
+  await click('홈')
   db['/approvals/ap1'] = {
     ...approval,
     status: 'drifted',
@@ -150,6 +152,7 @@ it('입력 필요 카드는 서버가 허용한 동작과 등록되지 않은 �
     ]
   }
   await draw(<App host={host} />)
+  await click('홈')
   expect(container.textContent).not.toContain('건너뛰기')
   expect(container.textContent).toContain('1행 · 토큰 · 채널')
   expect(container.textContent).toContain('네이밍 규칙')
@@ -180,6 +183,7 @@ it('완료·안 읽음은 비게이트의 검사 통과 버전만 열고 읽음 
   db['/artifacts/r1/versions/1'] = done
   db['POST /artifacts/r1/versions/1/read'] = { artifact_id: 'r1', version: 1, read_at: '2026-12-01', events: [] }
   await draw(<App host={host} />)
+  await click('홈')
   await click('● 시장 검토 · v1')
   expect(request).toHaveBeenCalledWith('/artifacts/r1/versions/1/read', 'POST')
   expect(request).not.toHaveBeenCalledWith('/artifacts/brief-1/versions/1/read', 'POST')
@@ -187,6 +191,7 @@ it('완료·안 읽음은 비게이트의 검사 통과 버전만 열고 읽음 
 it('API 오류 문장과 다시 시도 후 빈 상태를 표시한다', async () => {
   db['/inbox?project=fall'] = new Error('프로젝트를 읽을 수 없습니다')
   await draw(<App host={host} />)
+  await click('홈')
   expect(container.querySelector('[role=alert]')?.textContent).toContain('프로젝트를 읽을 수 없습니다')
   db['/inbox?project=fall'] = { items: [] }
   await click('다시 시도')
@@ -200,6 +205,7 @@ it('추적 실행은 승인된 브리프와 단계의 토큰·UTM 입력을 보�
   db['/contracts/naming_rules?project=fall'] = { effective: { levels: { ad_set: ['brand', 'channel'] } } }
   db['POST /runs'] = { run_id: 'run2', status: 'queued', project: 'fall', step: null, reason: null }
   await draw(<App host={host} />)
+  await click('홈')
   await click('추적 표 만들기')
   for (const [name, value] of Object.entries({
     '0-token-brand': 'haven',

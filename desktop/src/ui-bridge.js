@@ -9,7 +9,7 @@ function apiPath(path, method) {
     method === 'GET' &&
     typeof path === 'string' &&
     (path === '/api/plugins/kanban/board' ||
-      /^\/api\/sessions\/[\w-]+\/messages\?profile=haven-[a-z0-9-]+&inline_images=false$/.test(path))
+      /^\/api\/sessions\/[\w-]+\/messages\?profile=haven-[a-z0-9-]+&inline_images=false(?:&order=oldest&limit=8)?$/.test(path))
   )
     return path
   if (

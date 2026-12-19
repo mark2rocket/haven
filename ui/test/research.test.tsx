@@ -184,7 +184,7 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
   expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
     '콘텐츠 기획 · 홈에서 시작'
   )
-  await click('CMO에게 시키기')
+  await click('CMO에게 위임하기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
   await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
