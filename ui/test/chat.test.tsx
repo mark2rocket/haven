@@ -245,3 +245,27 @@ it.each([false, true])('직접 등록한 대화는 두 실행의 카드를 보�
   await click('보내기')
   expect(chat).toHaveBeenCalledWith({ project: 'p', profile: cmo.profile, session: 'latest', text: '이어서 알려 줘' })
 })
+
+it('팀원 화면에서 채팅으로 돌아와도 최근 대화 선택 표시는 한 번도 이전 대화에 남지 않는다', async () => {
+  const { el, click } = await workspace({
+    ...conversation,
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': { messages: [] }
+  }, desktop)
+  const side = el.querySelector('.hv-sidebar')!
+  await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="최근 대화"] button')!.click())
+  expect(el.textContent).toContain('위임 대화 · 읽기 전용')
+  await click('팀원', side)
+  // 잠깐 붙었다 사라진 표시는 최종 DOM에 없으므로 이전 값이 'page'였던 변경을 모두 모은다.
+  const seen: Element[] = []
+  const collect = (records: MutationRecord[]) =>
+    records.forEach(r => r.oldValue === 'page' && seen.push(r.target as Element))
+  const observer = new MutationObserver(collect)
+  observer.observe(side, { subtree: true, attributeFilter: ['aria-current'], attributeOldValue: true })
+  await click('채팅', side)
+  collect(observer.takeRecords())
+  observer.disconnect()
+  const selected = side.querySelector('.hv-recent [aria-current="page"]')
+  expect(selected?.textContent).toContain('CMO')
+  expect(el.querySelector('textarea')?.placeholder).toContain('CMO에게 말하기')
+  expect(seen.filter(e => e.closest('.hv-recent') && e !== selected)).toEqual([])
+})

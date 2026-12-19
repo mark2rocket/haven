@@ -1,6 +1,6 @@
 import { handoffs, type Page } from './TeamEvents'
 import { Composer } from './Composer'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useState } from 'react'
 import { Service, useResource, Wait } from './state'
 import { type Artifact, type Project, type Approval, type Input } from './model'
 import type { Agent } from './Connectors'
@@ -65,7 +65,11 @@ export function Chat({ project, projects, list, start, items, open, links: proje
   const active = draft !== undefined ? undefined : home ? latest :
     selected ? threads.find(t => key(t) === selected) : threads[0]
   const activeKey = active && key(active)
-  useEffect(() => onActive(activeKey), [onActive, activeKey])
+  // 옆 목록의 선택 표시는 보낼 대화와 같은 커밋에 맞추고, 채팅을 떠나면 비워 돌아올 때 이전 대화가 남지 않게 한다.
+  useLayoutEffect(() => {
+    onActive(activeKey)
+    return () => onActive(undefined)
+  }, [onActive, activeKey])
   // 최신 대화는 진입할 때만 고른다. 새 연결 알림이 작성 중인 대화 상대를 바꾸면 안 된다.
   useEffect(() => {
     if (!home || draft !== undefined || !roster.data || !links.data) return
