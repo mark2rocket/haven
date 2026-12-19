@@ -13,10 +13,10 @@ import sqlite3
 from typing import Callable
 
 from .. import enums
-from . import layout, lock, log, transitions
+from . import layout, lock, log, team_flow, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -112,6 +112,7 @@ CREATE TABLE run (
     playbook_id TEXT NOT NULL,
     playbook_version TEXT NOT NULL,
     args_json TEXT NOT NULL,
+    request_origin TEXT,
     origin TEXT NOT NULL,
     agent TEXT,
     status TEXT NOT NULL,
@@ -148,7 +149,7 @@ CREATE TABLE task_extra (
     stall_retry_done INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project_id, kanban_task_id)
 );
-"""
+""" + team_flow.SCHEMA
 
 
 class RejectedLine(Exception):
@@ -161,7 +162,7 @@ def _enum(name: str, value: object) -> None:
 
 
 _PROJECT_TABLES = ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run", "step_result",
-                   "task_extra", "log_cursor")
+                   "task_extra", "team_event", "log_cursor")
 
 
 def _dump(value: object) -> str:
@@ -438,10 +439,10 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
     if current is None:
         _enum("origin", line["origin"])
         connection.execute(
-            "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, agent, status,"
-            " current_step, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, request_origin, agent, status,"
+            " current_step, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (project_id, run_id, detail["playbook_id"], detail["playbook_version"], _dump(detail["args"]), line["origin"],
-             detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"]),
+             _dump(detail.get("origin")), detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"]),
         )
         return
     connection.execute(
@@ -529,6 +530,7 @@ def apply(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     reducer = REDUCERS.get(line["action"])
     if reducer is not None:
         reducer(connection, project_id, line)
+        team_flow.apply(connection, project_id, line)
     if line.get("run_id"):  # 그 실행의 기척(부록 C.1의 정체 판정)
         connection.execute("UPDATE run SET active_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, line["run_id"]))
 

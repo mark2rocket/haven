@@ -21,6 +21,7 @@ from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
+from .delegation import card_body, request_origin
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
@@ -40,7 +41,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
     return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=caller.ctx(run),
-                       outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
+                       request_origin=run["request_origin"], outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 
 def _input_hash(playbook: Playbook, step: Step, context: StepContext) -> str:
@@ -83,18 +84,8 @@ def unmet_requirements(project: str, playbook: Playbook) -> list[str]:
     return problems
 
 
-def card_body(run_id: str, playbook: Playbook) -> str:
-    return (
-        f"Haven 실행 {run_id} ({playbook.title}) 의 작업 카드다.\n"
-        "1. `haven_next` 를 불러 현재 단계의 지시를 받는다.\n"
-        "2. 지시가 judge 단계면 지시대로 결과를 만들어 `haven_submit` 으로 낸다. 반려되면 위반 내용을 고쳐 다시 낸다.\n"
-        "3. 응답의 status 가 running 이 아니면(waiting_human, succeeded 등) 더 부르지 말고 한 줄로 알린 뒤 끝낸다.\n"
-        "카드 상태는 Haven이 바꾼다. kanban_complete / kanban_block 을 직접 부르지 않는다."
-    )
-
-
 def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, origin: str = "user",
-          board: Board | None = None) -> dict:
+          board: Board | None = None, session_id: str | None = None) -> dict:
     """실행을 만든다. 칸반 카드를 쓰는 실행은 `queued` 로 돌려주고(작업자가 몬다), 아니면 이 프로세스에서 돌린다.
 
     칸반 카드는 사람이 시킨 실행(`origin=user`)과 judge 단계가 있는 플레이북에 만든다.
@@ -116,6 +107,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
     run_id = new_id("run")
     run = {"id": run_id, "origin": origin, "status": None}
+    original = request_origin(caller, origin, session_id, args)
     # 비활성화 쪽도 같은 잠금 안에서 진행 중인 실행을 센다. 설정 → 프로젝트 순서로 잠근다.
     with lock.locked(layout.config_dir()):
         try:
@@ -127,12 +119,12 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         with Workspace(project).write(caller.ctx(run)) as tx:
             check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
-                     args=args, agent=owner.id)
+                     args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title)
     uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))
     if not uses_card:
         return drive(project, run_id, caller, None)
     try:
-        task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
+        task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook, original),
                                     assignee=owner.profile, idempotency_key=run_id)
     except Exception as error:
         with Workspace(project).write(caller.ctx(run)) as tx:
@@ -311,7 +303,8 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
             mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1)
         row = {"attempt": 1, "error": None}
     return run_reply(
-        run, type="judge", title=step.title, instruction=_prompt(step), input=step.inputs(context) if step.inputs else {},
+        run, type="judge", title=step.title, request_origin=run["request_origin"], instruction=_prompt(step),
+        input=step.inputs(context) if step.inputs else {},
         schema=step.schema(context) if step.schema else {"type": "object"}, attempt=row["attempt"],
         attempts_left=RETRY_BUDGET["judge"] + 2 - row["attempt"], feedback=row["error"],
         how="지시와 입력으로 schema 에 맞는 결과를 만들어 haven_submit 의 result 로 낸다. feedback 이 있으면 그것부터 고친다.",

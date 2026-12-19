@@ -10,7 +10,8 @@ from .. import agents, playbooks
 from ..state import layout
 from ..state.transitions import ENDED_RUN
 from ..state.workspace import StateError, Workspace, new_id
-from .engine import card_body, drive, settle_card
+from .delegation import card_body
+from .engine import drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
     USER, Board, Caller, RunError, check_revision_target, get, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
@@ -74,7 +75,7 @@ def _kick(project: str, run_id: str, caller: Caller, board: Board | None, *, rec
     # 카드가 닫혔거나 없어졌다(또는 처음부터 없었다): 같은 실행에 새 카드를 건다.
     playbook = playbooks.find(run["playbook_id"])
     # 칸반의 담당은 프로필 이름이다(에이전트 ID 가 아니다): 그 프로필의 작업자가 카드를 집는다.
-    new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook),
+    new_task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook, run["request_origin"]),
                                  assignee=agents.find(run["agent"]).profile,
                                  idempotency_key=f"{run_id}-{new_id('card')}")
     with Workspace(project).write(caller.ctx(run)) as tx:

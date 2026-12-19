@@ -1,6 +1,7 @@
 """`brief.create` (부록 C.5): CMO가 초안을 쓰고, 코드가 계약 검사를 통과한 것만 저장하고, 사람이 승인한다."""
 from __future__ import annotations
 
+from ..calc.brief import differences
 from ..contracts import artifact_types
 from ..runner.playbook import StepContext
 from ..state import projects, versions
@@ -56,7 +57,8 @@ def _save(context: StepContext) -> dict:
     # 수정 요청으로 다시 도는 저장은 이 실행이 앞서 만든 산출물의 새 버전이다.
     artifact_id = context.args.get("artifact_id") or (context.previous or {}).get("artifact_id")
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type="brief", title=title,
-                                artifact_id=artifact_id, data=_data(context, draft))
+                                artifact_id=artifact_id, data=_data(context, draft),
+                                differences=differences(context.request_origin, draft))
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
     return {"artifact_id": saved["artifact_id"], "version": saved["version"]}
 

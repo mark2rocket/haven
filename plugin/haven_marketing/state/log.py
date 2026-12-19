@@ -50,6 +50,8 @@ def _mask_url(match: re.Match) -> str:
     if parts.username or parts.password:
         netloc = f"{MASK}@{parts.hostname or ''}{port}"
     pairs = parse_qsl(parts.query, keep_blank_values=True)
+    if netloc == parts.netloc and not any(secret_param(key) for key, _ in pairs):
+        return text  # 비밀값이 없는 원문의 공백 인코딩·쿼리 순서를 그대로 보존한다
     if not pairs:
         query = parts.query
     else:

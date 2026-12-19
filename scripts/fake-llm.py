@@ -159,6 +159,20 @@ def decide(body: dict) -> dict:
 
     if last.get("role") == "user":
         text = _text(last)
+        if "haven_next" in tools:
+            if _flag("idle"):
+                return {"text": "생각해 보겠습니다."}
+            if _flag("skip") and "kanban_complete" in tools:
+                return {"tool": ("kanban_complete", {"summary": "다 했다고 치고 닫는다"})}
+            if "프로젝트의 가을 신제품 브리프를 써 주세요" not in text and "HAVEN_START tracking.build" not in text:
+                return {"tool": ("haven_next", {})}
+            reply = "추적 표를 요청하셨군요. 네이밍과 UTM을 만들겠습니다." if "HAVEN_START tracking.build" in text else (
+                "할인 문구 없이 가을 신제품을 소개하는 요청으로 이해했습니다. 브리프를 작성하겠습니다.")
+            return {"text": reply, "tool": ("haven_next", {})}
+        brief = re.search(r"(e2e[0-9]+) 프로젝트의 가을 신제품 브리프를 써 주세요", text)
+        if brief:
+            return {"tool": ("haven_start", {"playbook": "brief.create", "project": brief[1],
+                                             "args": {"request": "가을 신제품 전환 캠페인, 할인 문구 금지"}})}
         start = re.search(r"HAVEN_START (\S+) (\S+) (\{.*\})", text, flags=re.DOTALL)
         if start:
             return {"tool": ("haven_start", {"playbook": start.group(1), "project": start.group(2),
@@ -169,12 +183,6 @@ def decide(body: dict) -> dict:
         say = re.search(r"HAVEN_SAY (.+)", text, flags=re.DOTALL)
         if say:
             return {"text": say.group(1).strip()}
-        if "haven_next" in tools:
-            if _flag("idle"):
-                return {"text": "생각해 보겠습니다."}
-            if _flag("skip") and "kanban_complete" in tools:
-                return {"tool": ("kanban_complete", {"summary": "다 했다고 치고 닫는다"})}
-            return {"tool": ("haven_next", {})}
     return {"text": "확인."}
 
 

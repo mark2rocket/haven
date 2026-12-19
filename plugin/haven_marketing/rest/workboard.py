@@ -1,10 +1,10 @@
 """REST: 칸반 뷰의 실행 목록과 채팅 3축의 스레드 목록(부록 F의 M2 표, C.1)."""
 from __future__ import annotations
 
-from .. import rest
+from .. import playbooks, rest
 from ..runner import engine, inbox, threads
 from ..runner.reconcile import reconcile
-from ..state import projects, versions
+from ..state import layout, projects, team_flow, versions
 from ..state.workspace import Workspace
 
 router = rest.new_router()
@@ -28,6 +28,26 @@ def get_board(project_id: str):
          "tag": tags.get(run["id"]), "kanban_task_id": run["kanban_task_id"], "artifacts": made.get(run["id"], []),
          "started_at": run["started_at"], "updated_at": run["updated_at"], "ended_at": run["ended_at"]}
         for run in engine.list_runs(project_id)]}
+
+
+@router.get("/projects/{project_id}/team-flow")
+def get_team_flow(project_id: str, agent: str | None = None, artifact_id: str | None = None,
+                  run_id: str | None = None, limit: int = 50, cursor: str | None = None):
+    projects.load(project_id)
+    if not 1 <= limit <= 100:
+        raise ValueError("limit은 1~100이다")
+    for value, name in ((agent, "담당 ID"), (artifact_id, "산출물 ID"), (run_id, "실행 ID")):
+        if value is not None:
+            layout.check_id(value, name)
+    with Workspace(project_id).read() as db:
+        db.execute("BEGIN")
+        result = team_flow.page(db, project_id, agent=agent, artifact_id=artifact_id, run_id=run_id,
+                                limit=limit, cursor=cursor)
+    for item in result["items"]:
+        if item["kind"] == "delegation" and not item["title"]:
+            book = playbooks.find(item["playbook_id"])
+            item["title"] = book.title if book else None
+    return result
 
 
 @router.get("/threads")

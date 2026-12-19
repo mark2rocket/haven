@@ -50,6 +50,37 @@ def active_profile() -> str:
     return get_active_profile_name()
 
 
+def session_message(session_id: str | None, role: str) -> dict | None:
+    """Hermes 1.0.2의 공개 읽기 인터페이스. 현재 프로필·세션 밖의 메시지는 읽지 않는다."""
+    if not session_id:
+        return None
+    try:
+        from persistence.conversation.messages import TranscriptRead, TranscriptView
+        from persistence_assembly import open_persistence_reader, profile_scope
+
+        latest = role == "user"
+        with open_persistence_reader(profile_scope().profile_dir) as store:
+            offset = 0
+            while True:
+                page = TranscriptRead(view=TranscriptView.DISPLAY, latest=latest, limit=16, offset=offset)
+                rows = store.messages.read_transcript(session_id, page)
+                for row in reversed(rows) if latest else rows:
+                    if row.role != role or row.compressed_summary:
+                        continue
+                    # 도구만 부른 첫 응답이나 읽을 수 없는 원문을 다른 글로 대신하지 않는다.
+                    if not isinstance(row.content, str) or not row.content.strip():
+                        return None
+                    ts = (datetime.fromtimestamp(row.timestamp, timezone.utc).isoformat(timespec="milliseconds")
+                          if row.timestamp is not None else None)
+                    return {"text": row.content, "ts": ts}
+                if len(rows) < page.limit:
+                    return None
+                offset += len(rows)
+    except Exception:
+        # 세션 저장소 장애로 실행을 막거나 예외에 담긴 대화 내용을 기록하지 않는다.
+        return None
+
+
 def tool_names(toolsets: tuple[str, ...]) -> frozenset[str]:
     """도구셋 이름을 그 안의 도구 이름으로 푼다. 내부: tools.toolsets."""
     from tools.toolsets import resolve_toolset

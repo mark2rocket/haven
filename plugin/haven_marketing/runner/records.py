@@ -55,6 +55,7 @@ USER = Caller(actor="user")
 def as_run(row: sqlite3.Row) -> dict:
     run = dict(row)
     run["args"] = json.loads(run.pop("args_json"))
+    run["request_origin"] = json.loads(run["request_origin"] or "null")
     run["reason"] = json.loads(run["reason"]) if run["reason"] else None
     return run
 

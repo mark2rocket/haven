@@ -25,7 +25,8 @@ def session_started(project: str, session_id: str | None) -> str | None:
     return min(started, first_seen(project, session_id) or started)
 
 
-def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | None = None, version: int | None = None) -> list[dict]:
+def link(project: str, session_id: str | None, ctx: Ctx, *, reply: dict | None = None,
+         artifact_id: str | None = None, version: int | None = None) -> list[dict]:
     """세션을 프로젝트(와 산출물 버전, ctx 의 실행)에 잇는다. 같은 연결이 이미 있으면 아무것도 쓰지 않는다."""
     if not session_id:
         return []
@@ -38,7 +39,8 @@ def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | N
         direct = index.direct_thread(ctx.actor, ctx.agent, artifact_id, version, ctx.run_id)
         if same is None or (direct and not same["direct"]):
             tx.emit("thread.linked", {"kind": "thread", "id": session_id},
-                    detail={"agent": ctx.agent, "artifact_id": artifact_id, "version": version})
+                    detail={"agent": ctx.agent, "artifact_id": artifact_id, "version": version,
+                            **({"reply": reply} if reply else {})})
     return tx.lines
 
 

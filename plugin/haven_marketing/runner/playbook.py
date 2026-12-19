@@ -34,6 +34,7 @@ class StepContext:
     feedback: dict | None = None  # judge: 지난 시도의 위반 내용이나 검토자의 코멘트
     previous: dict | None = None  # 이 단계가 이 실행에서 앞서 낸 출력(다시 도는 단계가 같은 산출물을 잇는 데 쓴다)
 
+    request_origin: dict | None = None
     _reader: Tx | None = None
 
     def in_tx(self, tx: Tx) -> StepContext:

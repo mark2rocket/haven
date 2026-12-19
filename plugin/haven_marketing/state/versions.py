@@ -74,6 +74,7 @@ def save_draft(
     expected_version: int | None = None,
     fixed: tuple[str, ...] = (),
     recheck: Callable[[Tx], None] | None = None,
+    differences: list[dict] | None = None,
     _tx=None,  # 소재 묶음 전체를 한 잠금과 로그 쓰기로 확정한다
 ) -> dict:
     """새 버전을 초안으로 저장한다. artifact_id 가 없거나 처음 보는 ID 면 새 산출물의 v1 이다.
@@ -152,7 +153,7 @@ def save_draft(
             "artifact.version_created", {"kind": "artifact", "id": artifact_id, "version": version},
             hashes={"content_hash": content_hash, "deps_hash_map": deps_hash_map},
             detail={"type": artifact_type, "title": title, "origin_kind": origin_kind, "vocab_refs": vocab_refs,
-                    "number_scales": number_scales},
+                    "number_scales": number_scales, **({"differences": differences} if differences else {})},
         )
         if changed:
             machine.set_stale(tx, artifact_id, version, [f"upstream:{key}" for key in changed])
