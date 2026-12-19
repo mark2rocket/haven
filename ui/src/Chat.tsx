@@ -1,5 +1,7 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { Service, useAction, useResource, Wait } from './state'
+import { handoffs, type Page } from './TeamEvents'
+import { Composer } from './Composer'
+import { useContext, useEffect, useState } from 'react'
+import { Service, useResource, Wait } from './state'
 import { type Artifact, type Project, type Approval, type Input } from './model'
 import type { Agent } from './Connectors'
 import { chatEvents } from './ChatEvents'
@@ -20,69 +22,11 @@ interface Props {
   items: (Approval | Input)[]
   open: (id: string, n: number) => void
 }
-function Composer({
-  name,
-  examples,
-  brief,
-  profile,
-  project,
-  session,
-  initial,
-  sent
-}: {
-  examples: boolean
-  name: string
-  brief: () => void
-  profile: string
-  project: string
-  session?: string
-  initial?: string
-  sent: (id: string) => void
-}) {
-  const { host } = useContext(Service),
-    a = useAction()
-  const [text, set] = useState(initial || '')
-  const field = useRef<HTMLTextAreaElement>(null)
-  function suggest(question: string) {
-    set(question)
-    field.current?.focus()
-  }
-  return (
-    <>
-      {examples && !a.busy && <div className="hv-starters">
-        <h3>어떤 캠페인을 준비하고 계세요?</h3>
-        <div className="hv-actions">
-          <button onClick={brief}>브리프 만들기</button>
-          <button disabled={!!text} onClick={() => suggest('캠페인 목표를 구체화하고 싶어요. 어떤 것부터 정하면 될까요?')}>목표 정리하기</button>
-          <button disabled={!!text} onClick={() => suggest('우리 제품의 핵심 고객을 정하고 싶어요. 필요한 정보를 질문해 주세요.')}>핵심 고객 찾기</button>
-        </div>
-      </div>}
-      <form className="hv-composer"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!text.trim()) return
-          void a.act(async () => {
-            if (!host.chat) throw Error('채팅에 연결할 수 없습니다.')
-            const id = await host.chat({ project, profile, session, text: text.trim() })
-            set('')
-            sent(id)
-          })
-        }}
-      >
-        <div className="hv-row">
-          <textarea ref={field} aria-label="메시지" placeholder={name + '에게 말하기…'} rows={1} required value={text} disabled={a.busy} onChange={(e) => set(e.target.value)} />
-          <button type="button" onClick={brief}>브리프 시작</button>
-          <button className="hv-primary" disabled={a.busy || !text.trim()}>보내기</button>
-        </div>
-        {a.busy && <p role="status">답변을 기다리고 있습니다…</p>}
-        {a.feedback}
-      </form>
-    </>
-  )
-}
 export function Chat({ project, projects, list, start, items, open, links: projectLinks, roster, onActive, onTitle, brief }: Props) {
   const sources = useContext(Sources)
   const { dismiss } = sources
+  const { host, runs, labels, runStatuses } = useContext(Service)
+  const [finding, find] = useState(host.embedded || !!start.run || !!start.id)
   const [axis, choose] = useState(start.id ? '산출물' : '프로젝트')
   const [profile, setProfile] = useState(''),
     [filter, setFilter] = useState(true)
@@ -91,7 +35,6 @@ export function Chat({ project, projects, list, start, items, open, links: proje
   const [selected, select] = useState(start.thread),
     [run, setRun] = useState(start.run)
   const [draft, compose] = useState<string | undefined>(start.prompt)
-  const { host, runs, labels } = useContext(Service)
   const agents = roster.data?.agents || []
   const recipient = profile || agents.find((a) => a.id === 'cmo')?.profile || agents[0]?.profile || ''
   const current = list.find((a) => a.artifact_id === artifact) || list[0]
@@ -136,6 +79,10 @@ export function Chat({ project, projects, list, start, items, open, links: proje
   const agentName = (p: string) => agents.find((a) => a.profile === p)?.name || '에이전트'
   const related = active ? all.filter((t) => key(t) === key(active)) : []
   const delegated = active && !related.some(directLink)
+  const linkedRuns = new Set(related.map(t => t.run_id).filter(Boolean))
+  const flow = useResource<Page>(!delegated && !otherProject && linkedRuns.size
+    ? '/projects/' + project.id + '/team-flow' : null)
+  const entries = flow.data?.items.filter(e => e.run_id && linkedRuns.has(e.run_id) && (!target || e.run_id === target)) || []
   const destination = active?.agent || (home ? cmo?.profile || '' : recipient)
   const isNew = !active && (draft !== undefined || (home && !!links.data))
   const canSend = agents.some((a) => a.profile === destination && !a.disabled && a.installed)
@@ -153,8 +100,9 @@ export function Chat({ project, projects, list, start, items, open, links: proje
   }
   return (
     <div className="hv-chat">
-      <details className="hv-find" open={host.embedded || !!start.run || !!start.id}>
-        <summary>대화 찾기</summary>
+      <div className="hv-find">
+        <button aria-expanded={finding} onClick={() => find(!finding)}>대화 목록</button>
+        <div hidden={!finding}>
         <div className="hv-section">
           <div className="hv-actions">
             {['프로젝트', '에이전트', '산출물'].map((t) => (
@@ -272,7 +220,8 @@ export function Chat({ project, projects, list, start, items, open, links: proje
             <p className="hv-empty">연결된 대화가 없습니다.</p>
           )}
         </div>
-      </details>
+        </div>
+      </div>
       <section className="hv-conversation">
         {!host.embedded && !roster.data && <Wait resource={roster} />}
         {active && (
@@ -290,12 +239,12 @@ export function Chat({ project, projects, list, start, items, open, links: proje
                 value={otherEvidence.data ? { ...sources, list: otherEvidence.data.evidence } : sources}
               >
                 <History onTitle={onTitle} thread={active} name={agentName(active.agent)}
-                  events={otherProject ? [] : chatEvents({
-                    project, list, items, related, agents, runs, open, delegation: labels.delegation,
+                  events={otherProject ? [] : [...handoffs(entries, agents, runStatuses || []), ...chatEvents({
+                    project, list, items, related, agents, runs: runs?.filter(r => !entries.some(e => e.kind === 'delegation' && e.run_id === r.id)), open, delegation: labels.delegation,
                     version: axis === '산출물' && current && version
                       ? { id: current.artifact_id, n: version.version } : undefined,
                     run
-                  })} />
+                  })]} />
               </Sources.Provider>
             )}
           </>
@@ -313,8 +262,14 @@ export function Chat({ project, projects, list, start, items, open, links: proje
                 profile={destination}
                 session={active?.session_id}
                 initial={draft}
-                sent={(id) => {
-                  select([project.id, destination, id].join(':'))
+                links={projectLinks.data?.threads || []}
+                sent={(id, target) => {
+                  if (target !== destination) {
+                    reset()
+                    choose('프로젝트')
+                    setProfile(target)
+                  }
+                  select([project.id, target, id].join(':'))
                   compose(undefined)
                 }}
               />

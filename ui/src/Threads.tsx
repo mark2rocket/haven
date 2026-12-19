@@ -69,7 +69,8 @@ function when(t: Thread) {
 
 export const projectTabs = ['홈', '칸반', '산출물']
 
-export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember }: {
+export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members }: {
+  members?: React.ReactNode
   titles: Record<string, string | undefined>
   remember: (key: string, title: string) => void
   tab: string
@@ -129,6 +130,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
     <aside className="hv-sidebar">
       <nav className="hv-nav" aria-label="작업 공간">
         <button className={count ? 'hv-attention' : ''} onClick={() => go('홈')}>● 내 차례 {count ?? '…'}</button>
+        {members || <>
         <h2>최근 대화</h2>
         <div ref={recent} className="hv-recent" aria-label="최근 대화" role="group">
           {!links.data ? <Wait resource={links} /> : threads.map(t => {
@@ -145,12 +147,13 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
           })}
         </div>
         <button onClick={() => converse({ prompt: '' })}>＋ 새 대화</button>
+        </>}
         <div className="hv-switch">
           {page('설정', '설정 · AI 계정')}
           <div>
             {page('채팅')}
             {page('홈', '프로젝트', projectTabs.includes(tab))}
-            {page('에이전트·연동', '팀원')}
+            {page('팀원')}
           </div>
         </div>
       </nav>

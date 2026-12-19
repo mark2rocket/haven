@@ -8,7 +8,8 @@ import type { Agent } from './Connectors'
 
 type Open = (id: string, n: number) => void
 export interface ChatEvent {
-  time?: string
+  time?: string | number
+  seq?: number
   card: ReactElement
 }
 

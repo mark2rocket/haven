@@ -84,6 +84,7 @@ function Bootstrap(props: Theme) {
     hermes: { version: string }
     problems: string[]
   }>('/health', !service.host.embedded)
+  const [openTeam, setTeam] = useState(false)
   const [selected, select] = useState(''),
     [creating, create] = useState(false)
   const project = projects.data?.projects.find((p) => p.id === selected) || projects.data?.projects[0]
@@ -108,6 +109,7 @@ function Bootstrap(props: Theme) {
           <select
             value={project?.id || ''}
             onChange={(e) => {
+              setTeam(false)
               select(e.target.value)
               create(false)
             }}
@@ -127,12 +129,15 @@ function Bootstrap(props: Theme) {
         <CreateProject
           cancel={project ? () => create(false) : undefined}
           created={(p) => {
+            setTeam(false)
             select(p.id)
             create(false)
           }}
         />
       ) : (
         <Workspace
+          openTeam={openTeam}
+          changeProject={(id, team) => { setTeam(team); select(id) }}
           projects={projects.data.projects}
           key={project.id}
           project={project}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HOME=/private/tmp/hv-xxxxxx bash scripts/e2e-ui.sh
+# HOME=$(scripts/new-home.sh) bash scripts/e2e-ui.sh --team-video /absolute/output/directory
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -41,6 +41,11 @@ cleanup() {
     "$E2E_SCRIPTS/remove-temp.sh" "$scratch"
 }
 trap cleanup EXIT
+case "${1:-}" in
+    --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|"") ;;
+    *) fail "지원하지 않는 인자입니다" ;;
+esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
 cd "$HAVEN_REPO_ROOT/ui"
 npm ci --no-fund --no-audit
@@ -79,6 +84,14 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
+if [ -n "${1:-}" ]; then
+    TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-team-flow.mjs "$HERMES_BIN" "${2:-}"
+    cleanup
+    trap - EXIT
+    [ "$(launchd_state)" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었습니다"
+    echo 'e2e-ui: 팀 흐름과 걸러 보기 통과'
+    exit 0
+fi
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 "${runner[@]}" "$HERMES_BIN" dashboard --no-open --skip-build --host 127.0.0.1 --port "$port" >"$scratch/dashboard.log" 2>&1 &
 dashboard_pid=$!

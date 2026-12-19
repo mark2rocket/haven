@@ -4,6 +4,7 @@ import { App } from './App'
 import type { Host } from './model'
 import './haven.css'
 import './workspace.css'
+import './team.css'
 import './planning.css'
 import './assets.css'
 

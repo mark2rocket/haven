@@ -1,0 +1,23 @@
+{
+  "items": [
+    {
+      "seq": 3,
+      "kind": "delegation",
+      "ts": "2026-12-19T08:01:00.289+00:00",
+      "agent": "cmo",
+      "run_id": "run_77e3ddaaa2ea",
+      "artifact_id": null,
+      "version": null,
+      "from": "haven-cmo",
+      "origin": null,
+      "playbook_id": "brief.create",
+      "request": "봄 캠페인",
+      "session_id": null,
+      "status": "queued",
+      "title": "브리프 만들기",
+      "to": "cmo",
+      "artifacts": []
+    }
+  ],
+  "next_cursor": null
+}

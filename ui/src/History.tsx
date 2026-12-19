@@ -24,7 +24,7 @@ function submissions(m: Message) {
 }
 
 // 일부 모델은 도구 결과를 설명 뒤에 그대로 붙인다. 잘린 결과나 내부 필드는 말풍선에 옮기지 않는다.
-function recordedReply(text: string, statuses: readonly string[]) {
+export function recordedReply(text: string, statuses: readonly string[]) {
   if (!/"(?:run_id|session_id|kanban_task_id|assignee|agent|profile(?:_id|_name)?|playbook(?:_id)?)"\s*:/.test(text)) return text
   try {
     const result = JSON.parse(text.slice(text.indexOf('{')))
@@ -36,7 +36,7 @@ function recordedReply(text: string, statuses: readonly string[]) {
   return ''
 }
 
-function Text({ text }: { text: string }) {
+export function Text({ text }: { text: string }) {
   const { list } = useContext(Sources)
   return (
     <p className="hv-prose">
@@ -54,7 +54,7 @@ function Text({ text }: { text: string }) {
     </p>
   )
 }
-function timestamp(value?: string | number) {
+export function timestamp(value?: string | number) {
   if (typeof value === 'number') return value < 1e12 ? value * 1000 : value
   return Date.parse(value || '')
 }
@@ -103,7 +103,7 @@ export function History({ thread, name, events, onTitle }: {
   const ordered = events.map(e => {
     const at = timestamp(e.time)
     return { ...e, at: Number.isFinite(at) ? at : Infinity }
-  }).sort((a, b) => a.at - b.at)
+  }).sort((a, b) => a.at - b.at || (a.seq || 0) - (b.seq || 0))
   ordered.forEach(({ at, card }, i) => {
     const next = rows.findIndex(m => m.time > at)
     timeline.splice(next < 0 ? timeline.length : next + i, 0, card)
