@@ -50,6 +50,40 @@ def active_profile() -> str:
     return get_active_profile_name()
 
 
+def last_message_times(profile: str, sessions: set[str]) -> dict[str, float]:
+    """Hermes 1.0.2 내부. 세션 목록의 last_active에는 메시지가 없는 활동도 들어간다.
+    프로필마다 한 번, 직접 연결된 세션의 표시 기록에서 본문 없이 시각만 읽는다.
+    """
+    import re
+    import sqlite3
+    from contextlib import closing
+
+    if not sessions or not re.fullmatch(r"haven-[a-z0-9-]+", profile):
+        return {}
+    try:
+        from persistence_assembly import profile_scope, store_location
+
+        scope = profile_scope(profile)
+        if scope.name != profile:
+            return {}
+        path = store_location(scope)
+        if path is None or not path.is_file() or path.is_symlink():
+            return {}
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            # 고정 버전의 persistence.core.conventions와 같은 유효 시각 범위만 집계한다.
+            rows = db.execute(
+                "SELECT ids.value, (SELECT MAX(timestamp) FROM messages WHERE session_id=ids.value"
+                " AND (active=1 OR compacted=1) AND role IN ('user','assistant')"
+                " AND typeof(timestamp) IN ('integer','real') AND timestamp BETWEEN 0 AND ?)"
+                " FROM json_each(?) ids",
+                (4_200_000_000, json.dumps(list(sessions))),
+            )
+            return {sid: stamp for sid, stamp in rows if stamp is not None}
+    except (ImportError, OSError, sqlite3.Error, ValueError):
+        # 저장소가 없거나 호환되지 않아도 연결 목록은 그대로 읽는다.
+        return {}
+
+
 def session_message(session_id: str | None, role: str) -> dict | None:
     """Hermes 1.0.2의 공개 읽기 인터페이스. 현재 프로필·세션 밖의 메시지는 읽지 않는다."""
     if not session_id:

@@ -46,6 +46,8 @@ it('앱은 빈 CMO 대화로 열리고 세 전환과 내 차례로 기존 화면
   await click('브리프 시작')
   expect(el.textContent).toContain('브리프 제목')
   await click('팀원', side)
+  expect(el.querySelector('h1')?.textContent).toBe('팀 전체')
+  await click('관리', side)
   expect(el.querySelector('h1')?.textContent).toBe('에이전트·연동')
   await click('설정 · AI 계정', side)
   expect(el.querySelector('[aria-label="설정 항목"]')).toBeTruthy()
@@ -63,7 +65,7 @@ it('앱은 빈 CMO 대화로 열리고 세 전환과 내 차례로 기존 화면
 it('Hermes 상단은 채팅이 첫 탭이자 기본 탭이다', async () => {
   const { el } = await workspace(base)
   const tabs = el.querySelector('.hv-tabs')!
-  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','칸반','산출물','에이전트·연동','설정'])
+  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','칸반','산출물','팀원','에이전트·연동','설정'])
   expect(tabs.firstElementChild?.getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('.hv-sidebar')).toBeNull()
 })

@@ -1,3 +1,4 @@
+import { TeamFlow, Chips, Members, allTeam, type Filters } from './TeamFlow'
 import { AssetHub, type Asset } from './Assets'
 import { Trust } from './Lift'
 import { Imports } from './Imports'
@@ -20,14 +21,17 @@ import { contentBooks } from './ContentForm'
 import { RunForm } from './RunForm'
 import { Settings } from './Settings'
 
-const tabs = ['채팅', ...projectTabs, '에이전트·연동', '설정']
+const tabs = ['채팅', ...projectTabs, '팀원', '에이전트·연동', '설정']
 export function Workspace({
   project,
+  openTeam, changeProject,
   projects,
   nonGate,
   live
 }: {
   project: Project
+  openTeam: boolean
+  changeProject: (id: string, team: boolean) => void
   projects: Project[]
   nonGate: Enums['artifact_type'][]
   live: boolean
@@ -36,9 +40,10 @@ export function Workspace({
   const roster = useResource<{ agents: Agent[] }>('/agents')
   const { host, refresh } = service,
     a = useAction()
-  const [tab, setTab] = useState('채팅'),
+  const [tab, setTab] = useState(openTeam ? '팀원' : '채팅'),
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
+  const [expandedFrom, expandFrom] = useState('')
   const [center, showCenter] = useState(false)
   const [hub, showHub] = useState(false)
   const [review, showReview] = useState(false)
@@ -49,6 +54,15 @@ export function Workspace({
     setForm(book)
   }
   const track = (asset: Asset) => start('tracking.build', asset)
+  const [filters, filter] = useState(allTeam)
+  const [talking, talk] = useState<string>()
+  const team = tab === '팀원'
+  function apply(next: Filters) {
+    if (!team) go('팀원')
+    filter(next)
+  }
+  const members = team && <Members selected={filters.agent} choose={agent => apply({ ...filters, agent })}
+    talking={talking} manage={() => go('에이전트·연동')} />
   const [chat, setChat] = useState<Destination>({})
   const [chatVisit, setChatVisit] = useState(0)
   const [titles, setTitles] = useState<Record<string, string | undefined>>({})
@@ -77,6 +91,12 @@ export function Workspace({
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const go = (t: string) => {
+    if (t === '팀원') {
+      filter(allTeam)
+      // 다른 창에서 기존 방에 이어 쓴 경우 연결 이벤트가 없다.
+      links.retry()
+    }
+    expandFrom('')
     setTab(t)
     showCenter(false)
     showHub(false)
@@ -91,12 +111,16 @@ export function Workspace({
   }
   const open = (id: string, n: number) => {
     const type = list.find(x => x.artifact_id === id)?.type
-    if (tab !== '채팅' && type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
+    if (!team && tab !== '채팅' && type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
     opener.current = document.activeElement as HTMLElement
     show(undefined)
     setDetail({ id, n })
   }
   const close = () => {
+    if (expandedFrom) {
+      setTab(expandedFrom)
+      expandFrom('')
+    }
     show(undefined)
     setDetail(null)
     opener.current?.focus()
@@ -131,7 +155,7 @@ export function Workspace({
     return () => document.removeEventListener('keydown', key)
   }, [])
   return (
-    <Service.Provider value={{ ...service, agents: roster.data?.agents, runs: runs.data?.runs }}>
+    <Service.Provider value={{ ...service, agents: roster.data?.agents, runs: runs.data?.runs, talk }}>
     <Sources.Provider
       value={{ list: evidence.data?.evidence || [], show: showSource, dismiss: () => show(undefined) }}
     >
@@ -143,12 +167,12 @@ export function Workspace({
         )}
         <div className="hv-layout">
           {!host.embedded && (
-            <Sidebar titles={titles} remember={remember} tab={tab} go={go} links={links} list={list} count={count} active={active} converse={converse} />
+            <Sidebar members={members} titles={titles} remember={remember} tab={tab} go={go} links={links} list={list} count={count} active={active} converse={converse} />
           )}
           <main className="hv-work">
             <div className="hv-content">
               <div className="hv-between">
-                <h1>{tab === '홈' || tab === '채팅' ? project.name : tab}</h1>
+                <h1>{team ? (roster.data?.agents.find(a => a.id === filters.agent)?.name || '팀 전체') : tab === '홈' || tab === '채팅' ? project.name : tab}</h1>
                 <span className="hv-meta">
                   {live ? '이벤트 수신 중' : '주기적 새로고침'}
                   {connectors.data &&
@@ -289,6 +313,14 @@ export function Workspace({
                 />
               )}
               {evidence.error && (detail || tab === '채팅') && <Wait resource={evidence} />}
+              {host.embedded && members}
+              {(team || tab === '채팅') &&
+                <Chips filters={team ? filters : allTeam} apply={apply} project={project.id}
+                  projects={projects} change={id => changeProject(id, team)} list={list} />}
+              {team && (roster.data && inbox.data && artifacts.data && links.data ?
+                <TeamFlow filters={filters} project={project} list={list} items={inbox.data.items}
+                  links={links.data.threads} open={open} brief={() => start('brief.create')} /> :
+                <Wait resource={!roster.data ? roster : !inbox.data ? inbox : !artifacts.data ? artifacts : links} />)}
               {tab === '채팅' &&
                 (inbox.data && artifacts.data ? (
                   <Chat
@@ -344,7 +376,7 @@ export function Workspace({
               <Viewer
                 project={project.id} home={() => go('홈')} track={track}
                 open={open}
-                expand={() => setTab('산출물')}
+                expand={() => { if (team) expandFrom(tab); setTab('산출물') }}
                 key={detail.id}
                 id={detail.id}
                 n={detail.n}

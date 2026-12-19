@@ -11,6 +11,7 @@ export interface Thread {
   version: number | null
   run_id: string | null
   created_at: string | null
+  last_message_at?: number
 }
 export interface Message {
   timestamp?: number | string
@@ -30,7 +31,7 @@ export function historyPath(thread: Thread) {
 
 export function firstRequest(data: Messages) {
   const content = data.messages.find(m => m.role === 'user')?.content
-  if (typeof content !== 'string' || content.trimStart().startsWith('# Kanban task ')) return ''
+  if (typeof content !== 'string') return ''
   return Array.from(content.trim().replace(/\s+/g, ' ')).slice(0, 48).join('')
 }
 
@@ -46,14 +47,23 @@ export const threadKey = (t: Thread) => [t.project_id, t.agent, t.session_id].jo
 export const directLink = (t: Thread) => t.direct === true
 
 export function conversations(links: Thread[]) {
-  const seen = new Set<string>()
-  return [...links].sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0))
-    .filter(t => {
-      const key = threadKey(t)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
+  const latest = new Map<string, Thread>()
+  for (const link of links) {
+    const key = threadKey(link)
+    const prior = latest.get(key)
+    // 실행 연결이 뒤에 추가되어도 직접 세션의 메시지 시각을 우선한다.
+    if (!prior || link.last_message_at != null ||
+        (prior.last_message_at == null && created(link) > created(prior))) latest.set(key, link)
+  }
+  return [...latest.values()].sort((a, b) => recent(b) - recent(a) || created(b) - created(a))
+}
+
+function created(t: Thread) {
+  return Date.parse(t.created_at || '') || 0
+}
+
+function recent(t: Thread) {
+  return t.last_message_at == null ? created(t) : t.last_message_at * 1000
 }
 
 export function threadLabel(t: Thread, list: Artifact[]) {
@@ -63,13 +73,14 @@ export function threadLabel(t: Thread, list: Artifact[]) {
 }
 
 function when(t: Thread) {
-  if (!t.created_at || !Number.isFinite(Date.parse(t.created_at))) return ''
-  return new Date(t.created_at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
+  if (!recent(t)) return ''
+  return new Date(recent(t)).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 export const projectTabs = ['홈', '칸반', '산출물']
 
-export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember }: {
+export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members }: {
+  members?: React.ReactNode
   titles: Record<string, string | undefined>
   remember: (key: string, title: string) => void
   tab: string
@@ -129,6 +140,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
     <aside className="hv-sidebar">
       <nav className="hv-nav" aria-label="작업 공간">
         <button className={count ? 'hv-attention' : ''} onClick={() => go('홈')}>● 내 차례 {count ?? '…'}</button>
+        {members || <>
         <h2>최근 대화</h2>
         <div ref={recent} className="hv-recent" aria-label="최근 대화" role="group">
           {!links.data ? <Wait resource={links} /> : threads.map(t => {
@@ -145,12 +157,13 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
           })}
         </div>
         <button onClick={() => converse({ prompt: '' })}>＋ 새 대화</button>
+        </>}
         <div className="hv-switch">
           {page('설정', '설정 · AI 계정')}
           <div>
             {page('채팅')}
             {page('홈', '프로젝트', projectTabs.includes(tab))}
-            {page('에이전트·연동', '팀원')}
+            {page('팀원')}
           </div>
         </div>
       </nav>

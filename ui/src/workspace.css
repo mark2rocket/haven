@@ -159,11 +159,6 @@
   gap: var(--hv-md);
   min-width: 0;
 }
-.hv-find summary {
-  color: var(--hv-muted);
-  font-size: var(--hv-small);
-  width: fit-content;
-}
 .hv-find > div {
   background: var(--hv-side);
   padding: var(--hv-md);

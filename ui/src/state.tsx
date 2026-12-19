@@ -7,6 +7,7 @@ export const Service = createContext<{
   labels: Labels
   tick: number
   refresh: () => void
+  talk?: (profile?: string) => void
   agents?: Agent[]
   runs?: Run[]
   runStatuses?: Run['status'][]

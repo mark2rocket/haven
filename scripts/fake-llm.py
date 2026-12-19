@@ -144,6 +144,8 @@ def decide(body: dict) -> dict:
 
     if last.get("role") == "tool":
         result = _tool_result(last)
+        if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
+            return {"text": "퍼포먼스에게 네이밍과 UTM 표를 맡겼습니다."}
         instruction, opened, tried = _pending_judge(messages)
         if result.get("status") == "running" and result.get("type") == "judge":
             return _work(result, {}, set())
@@ -159,6 +161,16 @@ def decide(body: dict) -> dict:
 
     if last.get("role") == "user":
         text = _text(last)
+        if "가을 신제품 광고의 추적 표" in text:
+            if "haven_next" in tools:
+                return {"text": "구매 전환을 기준으로 네이밍과 UTM 표를 만들겠습니다.", "tool": ("haven_next", {})}
+            item = {"level": "campaign", "tokens": {"brand": "haven", "channel": "naver",
+                    "objective": "conv", "date": "261215"}, "landing_url": "https://haven.example/launch",
+                    "utm_source": "naver", "utm_medium": "cpc"}
+            return {"tool": ("haven_start", {"project": "autumn", "playbook": "tracking.build",
+                                             "args": {"items": [item]}})}
+        if "어떤 기준으로 이름을 지었나요" in text:
+            return {"text": "브랜드, 채널, 목표, 날짜 순으로 캠페인 이름을 정했습니다."}
         if "haven_next" in tools:
             if _flag("idle"):
                 return {"text": "생각해 보겠습니다."}
