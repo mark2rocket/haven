@@ -361,11 +361,11 @@ it('모델 추정값을 바꾸었다가 원래 값으로 복귀하면 출처가 
 })
 
 it('채팅에서 플랜 상세와 근거를 차례로 열고 닫으면 포커스가 역순으로 돌아온다', async () => {
-  const direct = { session_id: 's', project_id: 'p', agent: 'haven-cmo', run_id: null, artifact_id: null }
+  const direct = { direct: true, session_id: 's', project_id: 'p', agent: 'haven-cmo', run_id: null, artifact_id: null }
   const { click, el, button } = await workspace({
     ...base,
     '/agents': { agents: [{ id: 'cmo', name: 'CMO', profile: direct.agent, installed: true }] },
-    '/threads?project=p': { threads: [direct, { ...direct, artifact_id: 'media_plan', version: 1 }] },
+    '/threads?project=p': { threads: [direct, { ...direct, direct: false, artifact_id: 'media_plan', version: 1 }] },
     '/api/sessions/s/messages?profile=haven-cmo&inline_images=false': { messages: [] }
   }, { embedded: false })
   const open = button('옆에서 열기')

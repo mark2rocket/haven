@@ -4,8 +4,8 @@ import { agent, workspace } from './workspace'
 
 const cmo = { ...agent, id: 'cmo', name: 'CMO', profile: 'haven-cmo' }
 const at = '2026-12-01T10:00:00Z'
-const direct = { project_id: 'p', agent: cmo.profile, session_id: 'latest', created_at: at, run_id: null, artifact_id: null }
-const worker = { ...direct, agent: agent.profile, session_id: 'worker', run_id: 'run', created_at: '2026-12-02' }
+const direct = { direct: true, version: null, project_id: 'p', agent: cmo.profile, session_id: 'latest', created_at: at, run_id: null, artifact_id: null }
+const worker = { ...direct, direct: false, agent: agent.profile, session_id: 'worker', run_id: 'run', created_at: '2026-12-02' }
 const path = '/api/sessions/latest/messages?profile=haven-cmo&inline_images=false'
 const base = {
   '/agents': { agents: [agent, cmo] },
@@ -21,7 +21,12 @@ const approval = {
 }
 const conversation = {
   ...base,
-  '/threads?project=p': { threads: [worker, { ...direct, run_id: 'run' }, direct, { ...direct, session_id: 'older', created_at: '2026-11-30' }] },
+  '/threads?project=p': { threads: [
+    worker,
+    { ...direct, direct: false, run_id: 'run', created_at: '2026-12-01T10:00:01Z' },
+    direct,
+    { ...direct, session_id: 'older', created_at: '2026-11-30' }
+  ] },
   [path]: { messages: [
     { role: 'user', content: '출시 목표', timestamp: Date.parse(at) / 1000 - 1 },
     { role: 'assistant', content: '다음 질문', timestamp: Date.parse(at) / 1000 + 1 }
@@ -203,4 +208,38 @@ it('위임만 있는 프로젝트에서는 빈 CMO 입력을 열고 실제 연�
   expect(el.textContent).not.toContain('위임 · 진행 중')
   await click('핵심 고객 찾기')
   expect(el.querySelector('textarea')?.value).toContain('핵심 고객')
+})
+
+it.each([false, true])('직접 등록한 대화는 두 실행의 카드를 보존하고 조회만 한 세션은 읽기 전용이다 (embedded=%s)', async embedded => {
+  const chat = vi.fn(async () => 'latest')
+  const read = { ...direct, session_id: 'read', created_at: '2026-12-05', direct: false }
+  const second = { ...version, run_id: 'another', status: 'approved' }
+  const campaign = { ...brief, artifact_id: 'campaign', title: '봄 기획', versions: [second] }
+  const { el, click, change } = await workspace({
+    ...conversation,
+    '/threads?project=p': { threads: [
+      read,
+      { ...read, session_id: 'latest', agent: agent.profile, created_at: '2026-12-04' },
+      { ...read, session_id: 'latest', run_id: 'another', created_at: '2026-12-03' },
+      ...conversation['/threads?project=p'].threads
+    ] },
+    '/api/sessions/read/messages?profile=haven-cmo&inline_images=false': { messages: [] },
+    '/api/sessions/latest/messages?profile=haven-researcher&inline_images=false': { messages: [] },
+    '/projects/p/artifacts': { artifacts: [brief, campaign] },
+    '/artifacts/campaign/versions/1': { ...campaign, ...second, data: { goal: '구매 전환' } }
+  }, { embedded, chat })
+  const history = () => el.querySelector('[aria-label="대화 내용"]')?.textContent
+  expect(history()).toContain('출시 준비 · v1')
+  expect(history()).toContain('봄 기획 · v1')
+  const threads = el.querySelectorAll<HTMLButtonElement>('.hv-find button[aria-pressed]')
+  for (const item of [threads[0], threads[1]]) {
+    await act(async () => item.click())
+    expect(el.textContent).toContain('읽기 전용')
+    expect(el.querySelector('textarea')).toBeNull()
+  }
+  await click('채팅', el.querySelector(embedded ? '.hv-tabs' : '.hv-switch')!)
+  expect(history()).toContain('출시 준비 · v1')
+  await change(el.querySelector('textarea')!, '이어서 알려 줘')
+  await click('보내기')
+  expect(chat).toHaveBeenCalledWith({ project: 'p', profile: cmo.profile, session: 'latest', text: '이어서 알려 줘' })
 })

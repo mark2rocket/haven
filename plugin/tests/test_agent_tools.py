@@ -154,3 +154,53 @@ def test_a_worker_that_starts_before_its_card_is_linked_waits_for_the_link(tools
     calls.clear()
     monkeypatch.setattr(engine, "find_by_task", lambda task_id: calls.append(task_id))
     assert "잠시 뒤 haven_next 를 다시 부른다" in tools("haven_next")["error"] and len(calls) == 4
+
+
+def test_direct_session_keeps_both_runs_and_cards_when_replaying_old_links(api, tools, hermes, acme):
+    from haven_marketing.state import index
+
+    created = api.post("/projects/acme/threads", {"session_id": "talk", "agent": "haven-cmo"})
+    runs = set()
+    for i in range(2):
+        hermes.profile, hermes.worker_task = "haven-cmo", None
+        started = tools("haven_start", {"project": "acme", "playbook": "brief.create",
+                                       "args": {"request": f"캠페인 {i}"}}, session="talk")
+        runs.add(started["run_id"])
+        tools.as_worker("haven-cmo", started["kanban_task_id"])
+        session = f"worker-{i}"
+        tools("haven_next", session=session)
+        assert tools("haven_submit", {"result": DRAFT}, session=session)["status"] == "waiting_human"
+        tools("haven_read", {"project": "acme"}, session=session)
+
+    def snapshot():
+        links = api.get("/projects/acme/threads")["threads"]
+        views = api.get("/threads", project="acme")["threads"]
+        assert all({"project_id": "acme", **row} in views for row in links)
+        assert len(links) == len(views)
+        talk = [row for row in links if row["session_id"] == "talk"]
+        assert {row["run_id"] for row in talk} == {None, *runs}
+        assert [row["created_at"] for row in talk if row["direct"]] == [created["events"][0]["ts"]]
+        assert all(not row["direct"] for row in links if row["session_id"].startswith("worker-"))
+        assert {row["run_id"] for row in api.get("/inbox", project="acme")["items"]} == runs
+        return links
+
+    before = snapshot()
+    # 이전 인덱스에서 사라진 연결도 기존 로그를 읽으면 복구된다.
+    with acme.read() as db:
+        db.execute("DELETE FROM thread_link WHERE session_id='talk' AND run_id IS NULL")
+        db.execute("PRAGMA user_version=8")
+    assert snapshot() == before
+    index.reindex()
+    assert snapshot() == before
+
+
+def test_only_the_profile_registered_by_the_user_can_resume(api, tools, hermes, acme):
+    for profile in ("haven-researcher", "haven-cmo"):
+        hermes.profile = profile
+        tools("haven_read", {"project": "acme"}, session="same")
+    assert not any(row["direct"] for row in threads.list_links("acme"))
+    body = {"session_id": "same", "agent": "haven-cmo"}
+    assert api.post("/projects/acme/threads", body)["events"]
+    assert api.post("/projects/acme/threads", body)["events"] == []
+    api.post("/projects/acme/threads", {"session_id": "unknown"})
+    assert [row["agent"] for row in threads.list_links("acme") if row["direct"]] == ["haven-cmo"]

@@ -93,7 +93,7 @@
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `decided_by`(결정한 줄의 actor: 사람은 user, 샘플을 만든 설치 절차는 system. 결정 전이거나 코어가 닫은 카드는 null), `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
-- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`, `created_at`(그 연결이 처음 생긴 때). 한 세션이 여러 산출물 버전에 연결될 수 있다(같은 연결은 한 행).
+- **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`, `created_at`(그 연결이 처음 생긴 때), `direct`(사용자가 직접 시작한 연결 여부). 프로젝트·세션·프로필·산출물·버전·실행이 같으면 한 행이다. 실행별 연결은 직접 시작한 연결과 별도로 남는다.
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
   - Connector와 AgentAccess는 프로젝트에 속하지 않는다. 인덱스 표가 아니라 `config/connectors.json`과 `config/access.json`이 원본이다(M2). MVP에서 연동 `id`는 `provider`와 같다. 연동 목록은 Haven이 배포하는 고정 목록이고 `meta_ads`·`google_ads`는 "준비 중"으로 목록에만 보인다(연결·권한 부여를 거부한다). 처음 상태는 내장 브라우저가 `needs_setup`(첫 사용 때 내려받는다), 나머지는 `disconnected`다.
@@ -107,6 +107,8 @@
   - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
   - 에이전트 변경은 로그 줄을 남기지 않는다(전역 로그가 없다. 원본은 로스터와 `state.json`이다).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
+
+직접 대화는 같은 프로젝트·세션·프로필에 사용자가 시작한 연결이 있을 때만 이어 쓴다. 프로필이 있고 `actor=user`이며 산출물·버전·실행이 없는 `thread.linked`가 근거다. 먼저 조회한 에이전트의 같은 연결이 있으면 처음 시각을 유지하면서 직접 시작 사실을 기록한다. 작업자의 조회나 실행만으로는 직접 대화가 되지 않는다. 기존 로그도 같은 규칙으로 다시 읽는다. 프로필이나 직접 시작 기록이 없으면 추정하지 않는다.
 
 채팅 3축: 에이전트 축은 Hermes 세션의 `profile_name`(M0 확인됨). 프로젝트 축과 산출물 축은 `ThreadLink`다(M1 확정). Hermes 세션의 `project_id`는 쓰지 않는다: 작업자·채팅 세션 모두 비어 있었고, Hermes의 project는 프로필별 폴더 묶음이라 Haven 프로젝트와 다른 개념이다(M0). 연결은 Haven이 `thread.linked` 줄로 남긴다: ① 화면이 프로젝트 안에서 채팅 세션을 만들 때(`POST /projects/{id}/threads`), ② 에이전트가 그 세션에서 Haven 도구를 부를 때(`haven_start`는 실행을, `haven_read`는 읽은 산출물 버전을, 작업자의 `haven_next`·`haven_submit`은 맡은 실행을 잇는다). 도구 처리 함수가 받는 `session_id`와 활성 프로필 이름은 앱 채팅(`/api/ws`)·CLI 채팅·칸반 작업자에서 모두 맞는 값이다(M1 확인됨). 어느 프로젝트에도 이어지지 않은 세션은 프로젝트 축에 나타나지 않는다.
 
@@ -407,7 +409,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
 | `GET /projects/{id}` | — | `Project` |
 | `PATCH /projects/{id}` | `{ name?, status?, market?, currency?, timezone?, settings? }`. `settings.response_format`은 H절의 키 일부(프로젝트 덮어쓰기), `settings.research_browser`는 K절의 브라우저 선택 | `Project` |
-| `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id, created_at }] }` |
+| `GET /projects/{id}/threads` | — | `{ threads[{ session_id, agent, artifact_id, version, run_id, created_at, direct }] }` |
 | `POST /projects/{id}/threads` | `{ session_id, agent?, artifact_id?, version? }`. `agent`는 로스터의 에이전트 ID 또는 프로필 이름, `artifact_id`·`version`은 그 프로젝트에 있는 버전이어야 한다(`version`이 없으면 유효 버전) | `{ session_id, project_id, events[] }` |
 | `GET /projects/{id}/artifacts` | — | `{ artifacts[{ artifact_id, type, title, archived, origin_kind, effective_version, versions[{ version, status, effective, stale, stale_reason[], run_id, approved_by, read_at, created_at }] }] }` |
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
@@ -469,7 +471,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
 | `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미측정·추정 건수 `{ count, llm_guess, not_measured, plans }`다(L절): `llm_guess`는 추정 가정치 수, `not_measured`는 측정값이 아닌 증분 계수 수, `count`는 둘의 합, `plans`는 센 유효 미디어 플랜 수. 유효 미디어 플랜이 없으면 null이다(0건과 다르다) |
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
-| `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
+| `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
 **M3 경로와 페이로드** (M3가 더한 것. 위 두 표와 같은 규칙이다. 경로는 `test_rest_api.py`가, 페이로드는 `test_imports.py`와 `test_mix_plan.py`가 이 표와 대조한다)
 

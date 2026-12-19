@@ -1,7 +1,7 @@
 import { exerciseTeam } from './real-team.mjs'
 import { exerciseM4 } from './real-content.mjs'
 import { exerciseM3 } from './real-planning.mjs'
-import { exerciseM2 } from './real-workspace.mjs'
+import { exerciseDirectChat, exerciseM2 } from './real-workspace.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -272,6 +272,7 @@ sys.stdout.buffer.write(url.group())
   await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM4({ root, page, slug, api, scratch, button, waitFor })
   await exerciseTeam({ root, page, slug, api, scratch, button, waitFor })
+  await exerciseDirectChat({ root, api, button, waitFor })
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
   const { pid } = JSON.parse(await readFile(process.env.HERMES_HOME + '/gateway.pid', 'utf8'))
   assert.ok(Number.isSafeInteger(pid) && pid > 1)

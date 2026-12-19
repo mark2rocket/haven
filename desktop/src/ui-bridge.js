@@ -73,7 +73,7 @@ async function chat(home, turn) {
     throw new Error('켜진 에이전트를 선택하세요.')
   if (session) {
     const { threads } = await request('/projects/' + project + '/threads')
-    if (!threads.some((t) => t.agent === profile && t.session_id === session && !t.run_id))
+    if (!threads.some((t) => t.agent === profile && t.session_id === session && t.direct === true))
       throw new Error('직접 시작한 대화만 이어갈 수 있습니다.')
   }
   const { sendTurn } = await import('./chat.mjs')

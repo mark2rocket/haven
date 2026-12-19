@@ -5,7 +5,7 @@ Hermes 세션에는 Haven 프로젝트가 없다(Hermes의 project 는 다른 �
 """
 from __future__ import annotations
 
-from ..state import layout, log, projects
+from ..state import index, layout, log, projects
 from ..state.workspace import Ctx, Workspace
 
 # Hermes 1.0.2는 on_session_end를 매 턴에 보낸다. 재개 가능한 세션의 시각은 프로세스가 끝날 때까지 지킨다.
@@ -31,10 +31,12 @@ def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | N
         return []
     with Workspace(project).write(ctx) as tx:
         same = tx.db.execute(
-            "SELECT 1 FROM thread_link WHERE project_id=? AND session_id=? AND artifact_id IS ? AND version IS ? AND run_id IS ?",
-            (project, session_id, artifact_id, version, ctx.run_id),
+            "SELECT direct FROM thread_link WHERE project_id=? AND session_id=? AND agent IS ?"
+            " AND artifact_id IS ? AND version IS ? AND run_id IS ?",
+            (project, session_id, ctx.agent, artifact_id, version, ctx.run_id),
         ).fetchone()
-        if same is None:
+        direct = index.direct_thread(ctx.actor, ctx.agent, artifact_id, version, ctx.run_id)
+        if same is None or (direct and not same["direct"]):
             tx.emit("thread.linked", {"kind": "thread", "id": session_id},
                     detail={"agent": ctx.agent, "artifact_id": artifact_id, "version": version})
     return tx.lines
@@ -43,10 +45,10 @@ def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | N
 def list_links(project: str) -> list[dict]:
     with Workspace(project).read() as db:
         rows = db.execute(
-            "SELECT session_id, agent, artifact_id, version, run_id, created_at FROM thread_link WHERE project_id=? ORDER BY rowid",
+            "SELECT session_id, agent, artifact_id, version, run_id, created_at, direct FROM thread_link WHERE project_id=? ORDER BY rowid",
             (project,)
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [dict(row, direct=bool(row["direct"])) for row in rows]
 
 
 def first_seen(project: str, session_id: str | None) -> str | None:

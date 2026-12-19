@@ -1,5 +1,5 @@
 import { useContext, useEffect } from 'react'
-import { useResource, Wait } from './state'
+import { Service, useResource, Wait } from './state'
 import { Chip, Sources } from './Research'
 import { names, type Run } from './model'
 
@@ -21,6 +21,19 @@ function submissions(m: Message) {
     }
     return []
   })
+}
+
+// 일부 모델은 도구 결과를 설명 뒤에 그대로 붙인다. 잘린 결과나 내부 필드는 말풍선에 옮기지 않는다.
+function recordedReply(text: string, statuses: readonly string[]) {
+  if (!/"(?:run_id|session_id|kanban_task_id|assignee|agent|profile(?:_id|_name)?|playbook(?:_id)?)"\s*:/.test(text)) return text
+  try {
+    const result = JSON.parse(text.slice(text.indexOf('{')))
+    if (typeof result.run_id === 'string' && statuses.includes(result.status))
+      return '기록 당시 · ' + names[result.status]
+  } catch {
+    // 응답이 잘렸으면 실행의 현재 상태로 빈 부분을 채우지 않는다.
+  }
+  return ''
 }
 
 function Text({ text }: { text: string }) {
@@ -52,6 +65,7 @@ export function History({ thread, name, events, onTitle }: {
   events: ChatEvent[]
   onTitle: (key: string, title?: string) => void
 }) {
+  const { runStatuses = [] } = useContext(Service)
   const history = useResource<Messages>(historyPath(thread))
   const key = threadKey(thread)
   useEffect(() => {
@@ -71,11 +85,9 @@ export function History({ thread, name, events, onTitle }: {
       const request = run.data?.args.request
       content = typeof request === 'string' ? request : names[run.data?.playbook_id || ''] || '위임한 작업'
     }
-    if (m.role === 'assistant' && /[{]\s*"run_id"\s*:/.test(content)) {
-      content = run.data ? '실행 상태 · ' + names[run.data.status] : '도구 호출을 마쳤습니다.'
-    }
-    const messages: string[] = m.role === 'assistant' ? submissions(m) : []
-    if (content) messages.push(content)
+    const messages: string[] = m.role === 'assistant'
+      ? [...submissions(m), content].map(text => recordedReply(text, runStatuses)).filter(Boolean)
+      : [content].filter(Boolean)
     return messages.map((text) => ({ role: m.role, content: text, time: timestamp(m.timestamp) }))
   })
   // 메시지의 원래 순서는 보존한다. 비교할 시각이 없는 카드는 세션 끝에 둔다.

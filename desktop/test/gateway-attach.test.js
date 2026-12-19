@@ -188,3 +188,40 @@ test('모델과 로그인 상속 확인은 프로필 티켓을 받고 무응답�
     { code: 'http_failed' })
   assert.deepEqual(requests.filter(r => r.verb === 'session-ticket').map(r => r.params.profile_id), ['cmo', 'cmo'])
 })
+
+test('사용자가 등록한 프로필의 대화만 실행 연결 후에도 같은 세션으로 이어 보낸다', async t => {
+  const { chat } = require('../src/ui-bridge')
+  const home = tempHome(t)
+  const profile = 'haven-cmo'
+  const turn = { profile, project: 'acme', session: 'talk', text: '계속' }
+  const original = { session_id: 'talk', agent: profile, run_id: null, direct: true }
+  const threads = [
+    original,
+    { ...original, run_id: 'run', direct: false },
+    { ...original, session_id: 'worker', direct: false },
+    { ...original, session_id: 'other', agent: 'haven-researcher' }
+  ]
+  const api = await apiServer(t, (req, res) => {
+    res.end(JSON.stringify(req.url.endsWith('/agents') ? { agents: [{ profile, installed: true }] } : { threads }))
+  })
+  const served = { profile_id: 'cm', home: path.join(home, 'profiles', profile) }
+  await controlSocket(t, path.join(home, 'gateway.sock'), gateway(home, api.origin, { served_profiles: [served] }))
+  const calls = []
+  const socket = globalThis.WebSocket
+  t.after(() => { globalThis.WebSocket = socket })
+  globalThis.WebSocket = class {
+    constructor() { queueMicrotask(() => this.receive({ method: 'gateway.ready' })) }
+    receive(msg) { this.onmessage({ data: JSON.stringify(msg) }) }
+    close() {}
+    send(line) {
+      const { id, method, params } = JSON.parse(line)
+      calls.push([method, params.session_id])
+      this.receive({ id, result: {} })
+      if (method === 'prompt.submit') this.receive({ method: 'message.complete', params: { session_id: params.session_id } })
+    }
+  }
+  assert.equal(await chat(home, turn), 'talk')
+  for (const session of ['worker', 'other'])
+    await assert.rejects(chat(home, { ...turn, session }), /직접 시작한 대화/)
+  assert.deepEqual(calls, [['session.resume', 'talk'], ['prompt.submit', 'talk']])
+})

@@ -73,7 +73,7 @@ interface Theme {
 }
 function Bootstrap(props: Theme) {
   const service = useContext(Service)
-  const enums = useResource<{ enums: { non_gate_artifact_type: Enums['artifact_type'][] }; labels: Labels }>(
+  const enums = useResource<{ enums: { non_gate_artifact_type: Enums['artifact_type'][]; run_status: Enums['run_status'][] }; labels: Labels }>(
     '/enums',
     false
   )
@@ -90,7 +90,7 @@ function Bootstrap(props: Theme) {
   if (!enums.data || !projects.data || !health.data)
     return <Wait resource={!enums.data ? enums : !projects.data ? projects : health} />
   return (
-    <Service.Provider value={{ ...service, labels: enums.data.labels }}>
+    <Service.Provider value={{ ...service, labels: enums.data.labels, runStatuses: enums.data.enums.run_status }}>
       <header className={service.host.embedded ? 'hv-toolbar' : 'hv-bar'}>
         <strong className="hv-title">Haven</strong>
         {!service.host.embedded && (

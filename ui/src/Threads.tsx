@@ -5,6 +5,7 @@ import type { Artifact } from './model'
 export interface Thread {
   project_id: string
   session_id: string
+  direct: boolean
   agent: string
   artifact_id: string | null
   version: number | null
@@ -42,7 +43,7 @@ export interface Destination {
 }
 
 export const threadKey = (t: Thread) => [t.project_id, t.agent, t.session_id].join(':')
-export const directLink = (t: Thread) => !t.run_id && !t.artifact_id
+export const directLink = (t: Thread) => t.direct === true
 
 export function conversations(links: Thread[]) {
   const seen = new Set<string>()
