@@ -25,7 +25,8 @@ function submissions(m: Message) {
 
 // 일부 모델은 도구 결과를 설명 뒤에 그대로 붙인다. 잘린 결과나 내부 필드는 말풍선에 옮기지 않는다.
 export function recordedReply(text: string, statuses: readonly string[]) {
-  if (/Available tools:|Tool ['"][\w.-]+['"] does not exist|\bhaven_[a-z_]+\b/i.test(text)) return ''
+  // 캠페인명이나 문구에도 도구 이름과 같은 접두어가 쓰인다. Hermes의 오류 문장으로 구분한다.
+  if (/\bTool ['"][\w.-]+['"] does not exist(?: in this session)?\./i.test(text)) return ''
   if (!/"(?:run_id|session_id|kanban_task_id|assignee|agent|profile(?:_id|_name)?|playbook(?:_id)?|error)"\s*:/.test(text)) return text
   try {
     const result = JSON.parse(text.slice(text.indexOf('{')))

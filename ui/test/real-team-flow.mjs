@@ -191,6 +191,7 @@ try {
     await video.saveAs(resolve(videoDir, 'team.webm'))
   } else {
     await exerciseDirectHistory()
+    await exerciseCampaignReplies()
   }
 } finally {
   stop?.()
@@ -271,4 +272,37 @@ async function exerciseDirectHistory() {
   assert.equal((await stored()).filter(m => m.role === 'user').at(-1).content, '같은 대화에 이어서 질문합니다')
   assert.equal((await links()).length, 123)
   console.log('사용자 원문·도구 오류 숨김·직접 대화 123개 중 첫 방 재개와 지목 확인')
+}
+
+// 사용자 글에도 같은 문자열이 들어가므로 답변 말풍선만 세션 기록과 대조한다.
+async function exerciseCampaignReplies() {
+  const history = root.locator('[aria-label="대화 내용"]')
+  const replies = ['haven_summer', 'summer_haven'].map(name =>
+    `이번 광고의 utm_campaign 값은 ${name} 입니다. 보고서에서는 이 이름으로 검색하세요.`)
+  replies.push('영문 안내 제목은 “Available tools:”로 정했습니다.')
+  await button('채팅').press('Enter')
+  await field.fill('@')
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  for (const reply of replies) {
+    const prompt = 'HAVEN_SAY ' + reply
+    await field.fill(prompt)
+    await button('보내기').press('Enter')
+    await history.locator('.hv-request').getByText(prompt, { exact: true }).waitFor()
+  }
+  const links = (await api(project + '/threads')).threads.filter(t => t.direct && t.agent === 'haven-researcher')
+  assert.equal(links.length, 1)
+  const session = await api('/api/sessions/' + links[0].session_id + '/messages?profile=haven-researcher&inline_images=false')
+  const recorded = session.messages.filter(m => m.role === 'assistant').map(m => m.content)
+  assert.deepEqual(recorded, replies)
+  const verify = async section => {
+    const answers = section.locator('.hv-reply')
+    for (const text of recorded) await answers.getByText(text, { exact: true }).waitFor()
+  }
+  await verify(history)
+  await button('팀원').press('Enter')
+  await verify(flow)
+  await button('리서처').press('Enter')
+  await verify(flow)
+  console.log('리서처 답변의 캠페인명과 영문 제목을 채팅·팀 전체·개인 대화에서 세션과 대조했습니다.')
 }

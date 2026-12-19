@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { recordedReply } from '../src/History'
 import { Sources } from '../src/Research'
 import { handoffs, type Page } from '../src/TeamEvents'
 import { workspace } from './workspace'
@@ -9,6 +10,12 @@ import legacy from './team-legacy.json'
 import responses from './team-responses.json'
 
 const path = '/projects/acme/team-flow'
+
+// 실제 @리서처 세션의 두 assistant 응답을 공통 답변 처리 경로에 그대로 통과시킨다.
+it.each(['haven_summer', 'summer_haven'])('캠페인명 %s가 들어간 답변을 보존한다', campaign => {
+  const answer = `이번 광고의 utm_campaign 값은 ${campaign} 입니다. 보고서에서는 이 이름으로 검색하세요.`
+  expect(recordedReply(answer, [])).toBe(answer)
+})
 
 // team-core가 보관한 단일 응답은 위임 말풍선만 렌더한다. 다른 프로젝트의 실행이나 인박스를 섞지 않는다.
 it('Hermes에서 받은 위임과 대답의 방향, 긴 원문과 지시를 구분한다', () => {
