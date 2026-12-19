@@ -247,15 +247,15 @@
     "bundles": {
       "quality": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 설치에서는 바꿀 수 없습니다."
       },
       "balanced": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 설치에서는 바꿀 수 없습니다."
       },
       "economy": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 설치에서는 바꿀 수 없습니다."
       }
     },
     "selected": null,

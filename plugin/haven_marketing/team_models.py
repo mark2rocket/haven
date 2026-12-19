@@ -121,7 +121,7 @@ def _view(profiles: Profiles, account: dict, available: list[str], reason: str |
         provider = next((row["id"] for row in presets if row["baseUrl"] == account["base_url"]), "custom")
     if not assignments and not reason:
         reason = "선택할 수 있는 팀원이 없습니다."
-    bundles = recommend(provider, available, list(assignments))
+    bundles = recommend(provider, available, list(assignments), unavailable_reason=reason)
     selected = next((key for key, row in bundles.items() if row["assignments"] == assignments), None)
     return {"method": method, "provider": provider, "default_model": default, "editable": reason is None,
             "reason": reason, "models": available, "assignments": assignments, "bundles": bundles,
@@ -136,7 +136,8 @@ _OPENAI = (("gpt-6.2-astra", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-sol"), ("gpt-6
 _TIERS = {"openai-codex": _OPENAI, "openai": _OPENAI}
 
 
-def recommend(provider: str | None, models: list[str], members: list[str]) -> dict:
+def recommend(provider: str | None, models: list[str], members: list[str], *,
+              unavailable_reason: str | None = None) -> dict:
     """실제 후보와 켜진 팀원만으로 세 묶음을 계산한다."""
     available = set(models)
     high, light = (next((m for m in tier if m in available), None)
@@ -150,7 +151,7 @@ def recommend(provider: str | None, models: list[str], members: list[str]) -> di
         reason = "선택할 수 있는 팀원이 없습니다."
 
     def bundle(values: dict, problem: str | None = None) -> dict:
-        why = reason or problem
+        why = unavailable_reason or reason or problem
         if not why and None in values.values():
             why = "목록에서 필요한 등급의 모델을 확인할 수 없습니다."
         return {"assignments": None if why else values, "reason": why}

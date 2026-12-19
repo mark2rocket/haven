@@ -1,6 +1,7 @@
 """팀원별 선택은 설치된 계정과 프로필을 벗어나지 않는다."""
 import argparse
 import json
+import os
 
 import pytest
 
@@ -73,6 +74,31 @@ def test_batch_failure_is_atomic_and_does_not_echo_provider_errors(team, api, mo
     assert "403" in response["error"] if failure == "probe" else "저장" in response["error"]
     assert len(writes) == (0 if failure == "probe" else 2)
     assert original == snapshot(profiles)
+
+
+def test_read_only_second_profile_does_not_report_failed_recovery(team, api, monkeypatch):
+    profiles, _ = team
+    original = snapshot(profiles)
+    folder = profiles.profile_dir("haven-content")
+    mode = folder.stat().st_mode
+    folder.chmod(0o555)
+    try:
+        if os.access(folder, os.W_OK):  # root 등 권한 비트를 우회할 수 있는 테스트 환경
+            from haven_marketing.state import atomic
+
+            write = atomic.write_durable
+
+            def deny(path, data):
+                if path.parent == folder:
+                    raise PermissionError
+                write(path, data)
+
+            monkeypatch.setattr(atomic, "write_durable", deny)
+        response = api.put("/team-models", {"assignments": {"cmo": "second", "content": "third"}}, status=409)
+    finally:
+        folder.chmod(mode)
+    assert snapshot(profiles) == original
+    assert "저장" in response["error"] and "복구" not in response["error"]
 
 
 def test_refuse_unlisted_offline_and_foreign_accounts(team, api):
@@ -192,6 +218,7 @@ def test_path_b_read_only_and_no_account(profiles, monkeypatch, api):
         view = api.get("/team-models")
         assert not view["editable"] and ("계정" if managed else "이 설치") in view["reason"]
         assert len(view["assignments"]) == 4
+        assert all(row == {"assignments": None, "reason": view["reason"]} for row in view["bundles"].values())
         api.put("/team-models", {"assignments": {"cmo": "next"}}, status=409)
         assert before == snapshot(profiles)
 

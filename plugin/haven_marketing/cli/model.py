@@ -201,7 +201,9 @@ def write_configs(changes: dict[Path, ConfigWrites], *, scrub: bool = False) -> 
         failed = False
         for path, data in originals.items():
             try:
-                atomic_write(path, data)
+                # 쓰기 자체가 거부된 파일은 이미 원본일 수 있다.
+                if not path.is_file() or path.read_bytes() != data:
+                    atomic_write(path, data)
             except OSError:
                 failed = True
         if failed:
