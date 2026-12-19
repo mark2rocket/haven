@@ -55,6 +55,7 @@ sys.stdout.buffer.write(url.group())
   await root.getByText('게이트웨이 실행 중', { exact: true }).waitFor()
   await root.getByRole('heading', { name: '샘플 · 담소 티 봄 정기배송', exact: true }).waitFor()
 
+  await root.getByRole('button', { name: '홈', exact: true }).click()
   const before = await api('/inbox?project=sample')
   const waiting = before.items.filter((item) => item.tag === 'approval')
   assert.deepEqual(waiting.map((item) => item.type), ['media_plan'])

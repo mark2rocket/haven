@@ -73,6 +73,7 @@ export interface Violation {
   vocab: string | null
 }
 export interface Run {
+  started_at?: string
   agent: string
   id: string
   status: Enums['run_status']

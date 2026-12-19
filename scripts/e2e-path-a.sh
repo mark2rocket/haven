@@ -66,6 +66,7 @@ model_url="http://127.0.0.1:$(cat "$out/model.port")/v1"
 
 say "처음 실행: 준비 화면 → Hermes 설치·기동 → 모델 연결 → 1인 선택(권한 보류) → 샘플 프로젝트 화면"
 HAVEN_DESKTOP_E2E_TEAM_MODE=solo HAVEN_DESKTOP_E2E_MODEL_URL="$model_url" HAVEN_DESKTOP_E2E_MODEL_NAME=haven-fake HAVEN_MODEL_API_KEY="$model_key" \
+    HAVEN_DESKTOP_E2E_VISITS='[{"name":"sample-home","steps":[{"click":"프로젝트"}],"expect":"미디어 플랜"}]' \
     HAVEN_DESKTOP_E2E_AUTOSTART=on launch first "$app/Contents/MacOS/Haven"
 expect first installed true
 python3 - "$out/first/result.json" "$HOME" <<'PY' || fail "처음 실행의 결과가 기대와 다르다"
@@ -75,7 +76,9 @@ assert result["choice"] == "managed" and result["setup_phases"] == ["choose", "w
 assert result["hermes_home"] == home + "/.haven/runtime"
 page = result["page"]
 assert page["project"] == "샘플 · 담소 티 봄 정기배송", page["project"]
-assert "미디어 플랜" in page["text"] and "승인" in page["text"], page["text"][:400]
+assert page["chatHome"], "샘플의 첫 화면이 채팅이 아니다"
+sample = result["visits"][0]
+assert sample["ok"] and "미디어 플랜" in sample["text"] and "승인" in sample["text"], sample["text"][:400]
 assert result["autostart"] == {"file": home + "/Library/LaunchAgents/com.haven.desktop.login.plist", "enabled": True}
 print(f"앱 시작부터 샘플 프로젝트 화면까지: {result['elapsed_ms'] / 1000:.0f}초")
 PY
@@ -87,7 +90,7 @@ api GET /access | node -e '
 const grants = JSON.parse(require("fs").readFileSync(0)).body.grants.filter(g => g.agent === "cmo")
 if (!grants.length || grants.some(g => g.level !== "none")) process.exit(1)
 ' || fail "동의 없이 CMO에게 권한을 주었다"
-cp "$out/first/page.png" "$captures/path-a-sample.png"
+cp "$out/first/sample-home.png" "$captures/path-a-sample.png"
 cp "$out/first/setup.png" "$captures/path-a-setup.png"
 
 say "설치 결과: 고정 커밋, 잠금, 복사한 플러그인, 스킬 11개, 모델 연결, 샘플의 내 차례·완료"
@@ -151,7 +154,7 @@ grep -q "<string>$app</string>" "$agent" || fail "자동 시작 파일이 이 �
 [ "$(launchctl list | grep -i -E "hermes|haven" || true)" = "$launchd_before" ] || fail "launchctl 목록이 바뀌었다"
 
 say "다시 실행: 묻지 않고 연결만 한다. 자동 시작을 끄면 파일이 없어진다"
-HAVEN_DESKTOP_E2E_VISITS='[{"name": "sample-approvals", "steps": [{"click": "산출물"}], "expect": "승인 · 샘플(설치가 넣음)"}]' \
+HAVEN_DESKTOP_E2E_VISITS='[{"name": "sample-approvals", "steps": [{"click": "프로젝트"}, {"click": "산출물"}], "expect": "승인 · 샘플(설치가 넣음)"}]' \
     HAVEN_DESKTOP_E2E_AUTOSTART=off launch second "$app/Contents/MacOS/Haven"
 expect second attached true
 python3 - "$out/second/result.json" <<'PY' || fail "산출물 목록이 샘플의 승인을 설치가 넣은 것으로 보이지 않는다"

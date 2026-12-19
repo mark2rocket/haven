@@ -1,7 +1,7 @@
 import { exerciseTeam } from './real-team.mjs'
 import { exerciseM4 } from './real-content.mjs'
 import { exerciseM3 } from './real-planning.mjs'
-import { exerciseM2 } from './real-workspace.mjs'
+import { exerciseDirectChat, exerciseM2 } from './real-workspace.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -100,6 +100,10 @@ sys.stdout.buffer.write(url.group())
   await root.getByLabel('프로젝트 코드').fill(slug)
   await button('프로젝트 만들기').click()
   await heading('가을 신제품 캠페인').waitFor()
+  const firstTab = root.locator('.hv-tabs button').first()
+  assert.equal(await firstTab.innerText(), '채팅')
+  assert.equal(await firstTab.getAttribute('aria-current'), 'page')
+  await root.getByPlaceholder('CMO에게 말하기…').waitFor()
   await button('브리프 시작').click()
   await root.getByLabel('브리프 제목').fill('가을 신제품 출시')
   await root.getByLabel('목표·기간·예산·제약').fill('구매 전환, 12월 15일~1월 15일, 3천만 원, 할인 문구 금지')
@@ -261,20 +265,26 @@ sys.stdout.buffer.write(url.group())
   await root.getByText('저장했습니다. 새 세션부터 적용됩니다.').waitFor()
   assert.equal((await api('/projects/' + slug)).settings.response_format.conclusion_first, false)
   await capture('settings')
+  await button('다크 모드').click()
+  await capture('dark')
+  await button('라이트 모드').click()
   await exerciseM2({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
   await exerciseM4({ root, page, slug, api, scratch, button, waitFor })
   await exerciseTeam({ root, page, slug, api, scratch, button, waitFor })
-  await button('다크 모드').click()
-  await capture('dark')
+  await exerciseDirectChat({ root, api, button, waitFor })
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
   const { pid } = JSON.parse(await readFile(process.env.HERMES_HOME + '/gateway.pid', 'utf8'))
   assert.ok(Number.isSafeInteger(pid) && pid > 1)
   process.kill(pid, 'SIGTERM')
   await root.getByText('게이트웨이 중단', { exact: true }).waitFor({ timeout: 30000 })
   assert.doesNotMatch(await root.locator('.hv-toolbar').innerText(), /연결됨/)
-  await cp(scratch + '/team', new URL('../../docs/captures/team/', import.meta.url), { recursive: true })
-  await cp(scratch + '/m4', new URL('../../docs/captures/m4/', import.meta.url), { recursive: true })
+  for (const name of ['home', 'settings', 'dark', 'tracking']) {
+    await cp(captureDir + '/' + name + '.png', new URL('../../docs/captures/m1/' + name + '.png', import.meta.url))
+  }
+  for (const dir of ['m2', 'm3', 'm4', 'team']) {
+    await cp(scratch + '/' + dir, new URL('../../docs/captures/' + dir + '/', import.meta.url), { recursive: true })
+  }
   console.log(receivedEvents ? '대시보드 이벤트 수신 ' + receivedEvents + '건' : '대시보드 주기적 재조회')
   console.log(
     '실제 대시보드 · 브리프 수정·승인 · 루틴 표 두 장 근거 변경·승인 · CSV 바이트 · 계약 추론·적용 · 설정 저장 확인'

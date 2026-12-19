@@ -340,7 +340,7 @@ def test_a_chat_session_made_inside_a_project_is_linked_to_it(api, acme):
     assert api.post("/projects/acme/threads", {"session_id": "sess-1", "agent": "haven-cmo", "artifact_id": brief, "version": 1})["events"] == []
     assert api.get("/projects/acme/threads")["threads"] == [
         {"session_id": "sess-1", "agent": "haven-cmo", "artifact_id": brief, "version": 1, "run_id": None,
-         "created_at": linked["events"][0]["ts"]}]
+         "created_at": linked["events"][0]["ts"], "direct": False}]
     assert api.post("/projects/acme/threads", {"agent": "haven-cmo"}, status=400)["error"]
 
 
@@ -481,7 +481,7 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     assert set(card["artifact"]) == version_keys
     same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
     same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")
-    assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id", "created_at"}
+    assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id", "created_at", "direct"}
     listed = artifacts["artifacts"][0]
     assert set(listed) == {"artifact_id", "type", "title", "archived", "origin_kind", "effective_version", "versions"}
     assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at"}

@@ -46,7 +46,8 @@ function ReviewNotes({ card, open }: { card: Review; open: Open }) {
   </>
 }
 
-export function AssetBatch({ items, project, open, onConflict }: {
+export function AssetBatch({ items, project, open, onConflict, inline }: {
+  inline?: boolean
   items: Approval[]; project: Project; open: Open; onConflict: (message: string) => void
 }) {
   const { host, tick, refresh, labels } = useContext(Service)
@@ -159,7 +160,7 @@ export function AssetBatch({ items, project, open, onConflict }: {
               </form>}
             </>}
           <div className="hv-actions">
-            <button onClick={() => open(item.artifact_id, item.version)}>열기</button>
+            <button onClick={() => open(item.artifact_id, item.version)}>{inline ? '옆에서 열기' : '열기'}</button>
             {versions.length > 1 && <button onClick={() => show(compare === id ? '' : id)}>
               {compare === id ? '비교 닫기' : '버전 비교'}
             </button>}

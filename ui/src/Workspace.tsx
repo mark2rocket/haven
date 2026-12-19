@@ -3,12 +3,14 @@ import { Trust } from './Lift'
 import { Imports } from './Imports'
 import { Board } from './Board'
 import { Management } from './Management'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Service, useResource, useAction, Wait } from './state'
 import { names, versionPath } from './model'
 import type { Project, Approval, Artifact, Input, Run } from './model'
 import type { Enums } from './enums'
-import { Chat, type Destination } from './Chat'
+import { Chat } from './Chat'
+import { Sidebar, projectTabs, type Destination, type Thread } from './Threads'
 import { Sources, type Source, type Evidence } from './Research'
 import { EvidencePanel } from './EvidencePanel'
 import type { Agent, Connector } from './Connectors'
@@ -18,7 +20,7 @@ import { contentBooks } from './ContentForm'
 import { RunForm } from './RunForm'
 import { Settings } from './Settings'
 
-const tabs = ['홈', '칸반', '채팅', '산출물', '에이전트·연동', '설정']
+const tabs = ['채팅', ...projectTabs, '에이전트·연동', '설정']
 export function Workspace({
   project,
   projects,
@@ -34,7 +36,7 @@ export function Workspace({
   const roster = useResource<{ agents: Agent[] }>('/agents')
   const { host, refresh } = service,
     a = useAction()
-  const [tab, setTab] = useState('홈'),
+  const [tab, setTab] = useState('채팅'),
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
   const [center, showCenter] = useState(false)
@@ -48,13 +50,20 @@ export function Workspace({
   }
   const track = (asset: Asset) => start('tracking.build', asset)
   const [chat, setChat] = useState<Destination>({})
+  const [chatVisit, setChatVisit] = useState(0)
+  const [titles, setTitles] = useState<Record<string, string | undefined>>({})
+  const remember = useCallback((key: string, title?: string) => {
+    setTitles(old => key in old && (title === undefined || old[key] === title) ? old : { ...old, [key]: title })
+  }, [])
+  const [active, setActive] = useState<string>()
+  const links = useResource<{ threads: Thread[] }>('/threads?project=' + encodeURIComponent(project.id))
   const [source, show] = useState<Source>()
   const fromChip = useRef<HTMLElement | null>(null)
   const connectors = useResource<{ connectors: Connector[] }>('/connectors')
   const evidence = useResource<{ evidence: Evidence[] }>('/projects/' + project.id + '/evidence')
   function showSource(s: Source) {
     const focused = document.activeElement as HTMLElement
-    if (!focused?.closest('.hv-panel')) fromChip.current = focused
+    if (!source || !focused?.closest('.hv-panel')) fromChip.current = focused
     show(s)
   }
   function converse(start: Destination) {
@@ -73,6 +82,7 @@ export function Workspace({
     showHub(false)
     showReview(false)
     setLink(undefined)
+    if (t === '채팅') setChatVisit(n => n + 1)
     setChat({})
     show(undefined)
     setDetail(null)
@@ -81,7 +91,7 @@ export function Workspace({
   }
   const open = (id: string, n: number) => {
     const type = list.find(x => x.artifact_id === id)?.type
-    if (type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
+    if (tab !== '채팅' && type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
     opener.current = document.activeElement as HTMLElement
     show(undefined)
     setDetail({ id, n })
@@ -97,11 +107,12 @@ export function Workspace({
     .flatMap((x) => x.versions.filter((v) => v.status === 'checked' && !v.read_at).map((v) => ({ x, v })))
   const batches = inbox.data?.items.filter(i => i.tag === 'approval' && i.type === 'asset')
   const count = inbox.data?.items.length
-  const nav = tabs.map((t) => (
+  const navButton = (t: string) => (
     <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
       {t}
     </button>
-  ))
+  )
+  const nav = tabs.map(navButton)
   const processing = runs.data?.runs.filter((r) => ['running', 'queued'].includes(r.status)).length
   // 정체는 로그가 멈춘 뒤 실행·인박스를 다시 읽을 때 판정된다.
   useEffect(() => {
@@ -132,20 +143,12 @@ export function Workspace({
         )}
         <div className="hv-layout">
           {!host.embedded && (
-            <aside className="hv-sidebar">
-              <nav className="hv-nav" aria-label="작업 공간">
-                <button className="hv-attention" onClick={() => go('홈')}>
-                  ● 내 차례 {count ?? '…'}
-                </button>
-                {nav}
-                <button onClick={() => palette.current?.showModal()}>빠른 이동 ⌘K</button>
-              </nav>
-            </aside>
+            <Sidebar titles={titles} remember={remember} tab={tab} go={go} links={links} list={list} count={count} active={active} converse={converse} />
           )}
           <main className="hv-work">
             <div className="hv-content">
               <div className="hv-between">
-                <h1>{tab === '홈' ? project.name : tab}</h1>
+                <h1>{tab === '홈' || tab === '채팅' ? project.name : tab}</h1>
                 <span className="hv-meta">
                   {live ? '이벤트 수신 중' : '주기적 새로고침'}
                   {connectors.data &&
@@ -155,7 +158,10 @@ export function Workspace({
                   {processing !== undefined && ' · 실행 ' + processing + '건'}
                   {count !== undefined && ' · 내 차례 ' + count + '건'}
                 </span>
+                {!host.embedded && <button onClick={() => palette.current?.showModal()}>빠른 이동 ⌘K</button>}
               </div>
+              {!host.embedded && projectTabs.includes(tab) &&
+                <nav className="hv-actions" aria-label="프로젝트">{projectTabs.map(navButton)}</nav>}
               {tab === '홈' && (
                 <>
                   <section className="hv-section">
@@ -286,11 +292,16 @@ export function Workspace({
               {tab === '채팅' &&
                 (inbox.data && artifacts.data ? (
                   <Chat
-                    key={JSON.stringify(chat)}
+                    key={chatVisit}
                     projects={projects}
                     project={project}
                     list={list}
                     start={chat}
+                    links={links}
+                    roster={roster}
+                    onTitle={remember}
+                    onActive={setActive}
+                    brief={() => start('brief.create')}
                     items={inbox.data.items}
                     open={open}
                   />
@@ -322,7 +333,8 @@ export function Workspace({
               key={source.id}
               source={source}
               close={() => {
-                show(undefined)
+                // 숨겼던 상세가 다시 보인 다음 그 안의 근거 버튼에 초점을 돌린다.
+                flushSync(() => show(undefined))
                 fromChip.current?.focus()
               }}
             />
@@ -332,6 +344,7 @@ export function Workspace({
               <Viewer
                 project={project.id} home={() => go('홈')} track={track}
                 open={open}
+                expand={() => setTab('산출물')}
                 key={detail.id}
                 id={detail.id}
                 n={detail.n}

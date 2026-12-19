@@ -44,8 +44,8 @@ export function FirstRun({ finish }: { finish: () => void }) {
       {!mode ? <TeamMode finish={next => host.setupSummary ? setMode(next) : finish()} />
         : !summary ? <Wait resource={{ error, retry: () => retry(n => n + 1) }} />
         : <section className="hv-sheet">
-          <h1>맡길 준비가 끝났습니다</h1>
-          <p className="hv-meta">{summary.sample ? '샘플 프로젝트에서 팀이 일하는 모습을 먼저 볼 수 있습니다.' : '새 프로젝트를 만들어 일을 맡길 수 있습니다.'}</p>
+          <h1>일을 위임할 준비가 끝났습니다</h1>
+          <p className="hv-meta">{summary.sample ? '샘플 프로젝트에서 팀이 일하는 모습을 먼저 볼 수 있습니다.' : '새 프로젝트를 만들어 일을 위임할 수 있습니다.'}</p>
           <dl>
             <div><dt>AI 계정</dt><dd>{summary.account ? summary.account + (summary.unconfirmed ? ' · 로그인 확인 불가' : ' · 연결됨') : '연결 안 됨 · 메뉴의 AI 계정에서 연결'}</dd></div>
             <div><dt>운용 방식</dt><dd>{mode === 'team' ? '4인 팀' : 'CMO 1인'}</dd></div>

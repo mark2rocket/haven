@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -100,9 +100,12 @@ CREATE TABLE thread_link (
     artifact_id TEXT,
     version INTEGER,
     run_id TEXT,
-    created_at TEXT
+    created_at TEXT,
+    direct INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX thread_link_once ON thread_link (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0));
+CREATE UNIQUE INDEX thread_link_once ON thread_link (
+    project_id, session_id, COALESCE(agent, ''), COALESCE(artifact_id, ''), COALESCE(version, 0), COALESCE(run_id, '')
+);
 CREATE TABLE run (
     project_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -403,15 +406,19 @@ def _approval_resolved(connection: sqlite3.Connection, project_id: str, line: di
         )
 
 
+def direct_thread(actor: str, agent: str | None, artifact_id: str | None, version: int | None, run_id: str | None) -> bool:
+    return actor == "user" and bool(agent) and artifact_id is None and version is None and run_id is None
+
+
 def _thread_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
     detail = line["detail"]
+    agent, artifact, version = detail.get("agent"), detail.get("artifact_id"), detail.get("version")
+    direct = direct_thread(line["actor"], agent, artifact, version, line["run_id"])
     connection.execute(
-        "INSERT INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)"
-        " ON CONFLICT (project_id, session_id, COALESCE(artifact_id, ''), COALESCE(version, 0))"
-        " DO UPDATE SET agent=excluded.agent, run_id=excluded.run_id",  # created_at 은 처음 이어진 때 그대로다
-        (project_id, line["target"]["id"], detail.get("agent"), detail.get("artifact_id"), detail.get("version"),
-         line["run_id"], line["ts"]),
+        "INSERT INTO thread_link (project_id, session_id, agent, artifact_id, version, run_id, created_at, direct)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT DO UPDATE SET direct=MAX(thread_link.direct, excluded.direct)",
+        (project_id, line["target"]["id"], agent, artifact, version, line["run_id"], line["ts"], direct),
     )
 
 

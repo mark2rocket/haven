@@ -78,6 +78,7 @@ const fixtures = {
 }
 it('다섯 열에서 두 번째 게이트와 정체가 우선하고 사유 없는 막힘도 내 차례다', async () => {
   const { el, click, request, button } = await workspace(fixtures)
+  await click('홈')
   expect(el.textContent).toContain('300초')
   await click('칸반')
   expect([...el.querySelectorAll('.hv-board h2')].map((x) => x.textContent)).toEqual([

@@ -125,7 +125,9 @@ const approval = {
   type: 'asset', project_id: 'p', since: time, title: '소재', origin: 'user', status: 'pending'
 }
 async function review(extra = {}) {
-  return workspace({ ...fixtures, '/inbox?project=p': { items: [approval] }, '/approvals/one': card, ...extra })
+  const app = await workspace({ ...fixtures, '/inbox?project=p': { items: [approval] }, '/approvals/one': card, ...extra })
+  await app.click('홈')
+  return app
 }
 
 it('선택 승인에는 같은 묶음에서 고른 ID만 보낸다', async () => {

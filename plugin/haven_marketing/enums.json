@@ -72,6 +72,7 @@
     "in_review": "검토 중",
     "approved": "승인",
     "superseded": "대체됨",
+    "delegation": "위임",
     "stale": "근거 낡음",
     "drifted": "근거 변경",
     "approval": "승인 대기",

@@ -9,6 +9,7 @@ export const Service = createContext<{
   refresh: () => void
   agents?: Agent[]
   runs?: Run[]
+  runStatuses?: Run['status'][]
 }>(null!)
 export function useResource<T>(path: string | null, live = true) {
   const { host, tick } = useContext(Service)

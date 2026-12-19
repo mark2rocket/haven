@@ -1,5 +1,5 @@
 import { AssetBatch } from './AssetBatch'
-import { useContext, useRef, useState } from 'react'
+import { useContext, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import { display, fieldLabel, names, versionPath } from './model'
@@ -28,7 +28,7 @@ export interface CardDetail {
   } | null
 }
 type Open = (id: string, n: number) => void
-function summary(detail: Detail) {
+export function summary(detail: Detail) {
   if (detail.type === 'brief')
     return [display(detail.data.goal), display(detail.data.period), display(detail.data.budget)]
   if (detail.type === 'strategy')
@@ -87,7 +87,7 @@ function basis(value: Value, key: string) {
     return (value as Dict[]).map(row => row.text || row.message).join(' · ') || '없음'
   return display(value, key)
 }
-function Card({ item, project, open }: { item: Approval; project: Project; open: Open }) {
+function Card({ item, project, open, inline }: { item: Approval; project: Project; open: Open; inline: boolean }) {
   const { host, labels } = useContext(Service),
     a = useAction(),
     [editing, edit] = useState(false),
@@ -137,15 +137,17 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
         <h3>
           {item.title} · v{item.version}
         </h3>
-        <span className="hv-meta">
+        {!inline && <span className="hv-meta">
           {project.name} · {names[item.type] || '산출물'} · {new Date(item.since).toLocaleString('ko-KR')}
-        </span>
+        </span>}
       </div>
       {!card.data ? (
         <Wait resource={card} />
       ) : (
         <>
-          {current.data ? (
+          {current.data && inline ? (
+            <p>{summary(current.data).join(' · ')}</p>
+          ) : current.data ? (
             <ul>
               {summary(current.data).map((v, i) => (
                 <li key={i}>{v}</li>
@@ -217,7 +219,7 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
                 </button>
               </>
             )}
-            <button onClick={() => open(item.artifact_id, item.version)}>열기</button>
+            <button onClick={() => open(item.artifact_id, item.version)}>{inline ? '옆에서 열기' : '열기'}</button>
             {item.version > 1 && (
               <button aria-expanded={compare} onClick={() => setCompare(!compare)}>
                 v{item.version - 1}와 비교
@@ -273,13 +275,14 @@ function Card({ item, project, open }: { item: Approval; project: Project; open:
 export function Inbox({
   items,
   project,
-  open
+  open,
+  inline = false
 }: {
   items: (Approval | Input)[]
   project: Project
   open: Open
+  inline?: boolean
 }) {
-  const ref = useRef<HTMLDivElement>(null)
   const approvals = items.filter((i): i is Approval => i.tag === 'approval')
   const batches = new Map<string, Approval[]>()
   for (const item of approvals) {
@@ -290,33 +293,26 @@ export function Inbox({
   }
   const [conflict, warn] = useState('')
   return (
-    <div
-      ref={ref}
-      className="hv-section"
-      onKeyDown={(e) => {
-        if (
-          !['j', 'k'].includes(e.key.toLowerCase()) ||
-          (e.target as HTMLElement).matches('input,textarea,select') ||
-          e.ctrlKey ||
-          e.metaKey ||
-          e.altKey
-        )
-          return
-        const cards = Array.from(ref.current!.querySelectorAll('article'))
-        const i = cards.indexOf((e.target as HTMLElement).closest('article')!)
-        e.preventDefault()
-        cards[(i + (e.key.toLowerCase() === 'j' ? 1 : -1) + cards.length) % cards.length]?.focus()
-      }}
-    >
+    <div className="hv-section" onKeyDown={inline ? undefined : moveCard}>
       {conflict && <div role="alert">{conflict} <button onClick={() => warn('')}>안내 닫기</button></div>}
       {!items.length && <p className="hv-empty">지금 결정할 일이 없습니다.</p>}
       {items.map((item) => {
         if (item.tag !== 'approval') return <InputCard key={item.ref.id} item={item} project={project} />
         const group = item.batch_id && batches.get(item.batch_id)
-        if (!group) return <Card key={item.ref.id} item={item} project={project} open={open} />
+        if (!group) return <Card inline={inline} key={item.ref.id} item={item} project={project} open={open} />
         if (group[0] !== item) return null
-        return <AssetBatch onConflict={warn} key={item.batch_id} items={group} project={project} open={open} />
+        return <AssetBatch inline={inline} onConflict={warn} key={item.batch_id} items={group} project={project} open={open} />
       })}
     </div>
   )
+}
+
+export function moveCard(e: KeyboardEvent<HTMLElement>) {
+  if (!['j', 'k'].includes(e.key.toLowerCase()) ||
+    (e.target as HTMLElement).matches('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return
+  const cards = Array.from(e.currentTarget.querySelectorAll('article'))
+  const i = cards.indexOf((e.target as HTMLElement).closest('article')!)
+  if (i < 0) return
+  e.preventDefault()
+  cards[(i + (e.key.toLowerCase() === 'j' ? 1 : -1) + cards.length) % cards.length].focus()
 }

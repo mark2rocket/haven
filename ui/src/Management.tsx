@@ -182,7 +182,7 @@ export function Management({ project, ask, center }: { project: Project; center:
                 <div className="hv-between">
                   <p>{description}</p>
                   {supported && (
-                    <button onClick={() => ask(title + ' 작업을 부탁합니다. ')}>CMO에게 시키기</button>
+                    <button onClick={() => ask(title + ' 작업을 부탁합니다. ')}>CMO에게 위임하기</button>
                   )}
                 </div>
               </details>

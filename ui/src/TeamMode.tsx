@@ -25,7 +25,7 @@ export function TeamMode({ project, finish, openCenter }: Props) {
   return (
     <section className="hv-sheet" aria-label="운용 방식">
       {finish ? <>
-        <h1>일을 어떻게 맡길까요?</h1>
+        <h1>일을 어떻게 위임할까요?</h1>
         <p className="hv-meta">나중에 설정에서 언제든 바꿀 수 있습니다. 진행 중인 일은 바뀌지 않습니다.</p>
       </> : <h2>운용 방식</h2>}
       <fieldset disabled={busy}>
@@ -87,7 +87,7 @@ export function WebRead({ browser, action }: { browser?: string; action: ReturnT
       <h3>CMO · {target.title} · {allowed ? '읽기 허용됨' : '읽기 권한 없음'}</h3>
       {target.login_session && <p>로그인 세션을 사용합니다. 로그인한 페이지의 내용도 읽고 민감한 자료로 저장합니다.</p>}
       {!allowed && <>
-        <p>1인 모드에서 리서치를 하려면 CMO에게 웹 읽기 권한이 필요합니다. 허용하지 않아도 다른 일은 맡길 수 있습니다.</p>
+        <p>1인 모드에서 리서치를 하려면 CMO에게 웹 읽기 권한이 필요합니다. 허용하지 않아도 다른 일은 위임할 수 있습니다.</p>
         <p className="hv-meta">허용하면 새 세션부터 모든 프로젝트에서 이 브라우저로 페이지를 열고 내용을 읽을 수 있습니다.</p>
         <div>
           <button type="button" disabled={action.busy} onClick={() => void action.act(

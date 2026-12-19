@@ -53,6 +53,7 @@ it('키트를 저장하기 전 합성을 막고 프로젝트에만 일곱 필드
   const { click, button, el, change, request } = await workspace({
     ...db, [path]: { effective: kit, versions: { project: null } }, ['PUT ' + path]: { version: 1 }
   })
+  await click('홈')
   await click('소재 합성')
   expect(button('실행 시작').disabled).toBe(true)
   expect(el.textContent).toContain('브랜드 키트를 먼저')
@@ -116,6 +117,7 @@ it('이전 로고 경로를 열지 않고 지원 글꼴과 기존 금지어, 버
 
 it('폴더에서 고른 원본 수와 크기를 검사하고 파일 이름을 텍스트로 표시한다', async () => {
   const { el, click, request } = await workspace()
+  await click('홈')
   await click('소재 가져오기')
   await act(async () => el.querySelector<HTMLInputElement>('form input[type=checkbox]')!.click())
   const input = el.querySelector<HTMLInputElement>('input[type=file]')!
@@ -189,12 +191,13 @@ it('장문 제목과 본문에도 각각 증거를 붙인다', async () => {
 })
 
 it('카피 어휘 위반에 허용된 행동 유도 문구를 표시한다', async () => {
-  const { el } = await workspace({ ...db, '/playbooks': { playbooks: [] },
+  const { el, click } = await workspace({ ...db, '/playbooks': { playbooks: [] },
     '/inbox?project=p': { items: [{ tag: 'input_needed', ref: { id: 'r' }, playbook_id: 'copy.write',
       actions: ['resume'], reason: { message: '카피 검사 실패', violations: [
         { field: '/variants/0/cta', kind: 'vocab', message: '등록된 CTA를 선택한다', allowed: ['shop_now'] }
       ] } }] }
   })
+  await click('홈')
   expect(el.textContent).toContain('변형 1 행동 유도')
   expect(el.textContent).toContain('지금 구매하기')
   expect(el.textContent).not.toContain('shop_now')
@@ -210,6 +213,7 @@ it('저장 중 변경은 멈춘 단계만 재시도하지 않고 기존 인자�
         { field: '/variants/0/body', kind: 'banned', message: '금지어가 들어 있다 (보장)' }
       ] } }] }
   })
+  await click('홈')
   expect(el.textContent).toContain(message)
   expect(el.textContent).toContain('변형 1 본문')
   expect(el.textContent).toContain('금지어가 들어 있다 (보장)')

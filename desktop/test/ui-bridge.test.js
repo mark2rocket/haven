@@ -27,12 +27,14 @@ test('화면 요청을 Haven API에만 연결한다', () => {
 
 test('Hermes 쪽은 보드와 프로필별 세션 메시지 읽기만 허용한다', () => {
   const path = '/api/sessions/worker_1/messages?profile=haven-researcher&inline_images=false'
-  for (const p of ['/api/plugins/kanban/board', path]) {
+  for (const p of ['/api/plugins/kanban/board', path, path + '&order=oldest&limit=8']) {
     assert.equal(apiPath(p, 'GET'), p)
     assert.notEqual(apiPath(p, 'POST'), p)
   }
   for (const p of [
     path + '&more=1',
+    path + '&order=oldest&limit=9',
+    path + '&order=oldest&limit=8&more=1',
     path.replace('haven-researcher', 'default'),
     '/api/plugins/kanban/tasks'
   ]) {

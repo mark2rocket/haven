@@ -184,7 +184,7 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
   expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
     '콘텐츠 기획 · 홈에서 시작'
   )
-  await click('CMO에게 시키기')
+  await click('CMO에게 위임하기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
   await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
@@ -348,4 +348,45 @@ it('여러 글자로 풀리는 대소문자는 원문과 같은 표기만 강조
   })
   await click('출처 1 · 원문 대조')
   expect(el.querySelector('mark')).toBeNull()
+})
+
+it('승인 뒤에도 과거 도구 응답은 그때의 상태를 보여 준다', async () => {
+  const { el, click, db, change } = await open({
+    '/runs/run1': { status: 'waiting_human', args: { request: '조사해 주세요.' } },
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+      messages: [
+        { role: 'user', content: '# Kanban task t1' },
+        { role: 'assistant', content: '마지막 도구 결과: {"run_id":"run1","status":"waiting_human"}' }
+      ]
+    }
+  })
+  await click('이 버전을 만든 대화')
+  const reply = () => el.querySelector('.hv-reply .hv-prose')?.textContent
+  const before = reply()
+  expect(before).toContain('내 차례')
+  db['/runs/run1'] = { status: 'succeeded', args: { request: '조사해 주세요.' } }
+  await click('홈')
+  await click('산출물')
+  await click('시장 조사 9v2 · 검사 통과 · 유효 버전')
+  await change(el.querySelector('aside select')!, '1')
+  await click('이 버전을 만든 대화')
+  expect(reply()).toBe(before)
+})
+
+it('순서가 바뀌거나 잘린 도구 응답에 내부 값과 근거 없는 완료를 보이지 않는다', async () => {
+  const { el, click } = await open({
+    '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': {
+      messages: [
+        { role: 'assistant', content: '마지막 도구 결과: {"status":"waiting_human","assignee":"haven-cmo","playbook":"brief.create","run_id":"run1"}' },
+        { role: 'assistant', content: '{"playbook_id":"brief.create","profile":"haven-cmo","session_id":"secret' },
+        { role: 'assistant', content: '{"run_id":"run1","status":"succeeded"' },
+        { role: 'assistant', content: '응답 예시 {"매출":42}' }
+      ]
+    }
+  })
+  await click('이 버전을 만든 대화')
+  const history = el.querySelector('[aria-label="대화 내용"]')!.textContent
+  expect(history).not.toMatch(/haven-cmo|brief.create|secret|run_id|waiting_human|마쳤|완료/)
+  expect(history).toContain('내 차례')
+  expect(history).toContain('응답 예시 {"매출":42}')
 })
