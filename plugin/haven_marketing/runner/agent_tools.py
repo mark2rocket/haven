@@ -154,7 +154,8 @@ def register(ctx, roster: Roster) -> None:
         project, run = found
         if hermes_host.active_profile() != agents.find(run["agent"]).profile:
             raise engine.RunError("이 실행의 담당 에이전트가 아니다.")
-        threads.link(project, session_id, caller().ctx(run))
+        threads.link(project, session_id, caller().ctx(run),
+                     reply=hermes_host.session_message(session_id, "assistant"))
         return project, run
 
     def guarded(handler: Callable[[dict, str | None], dict]) -> Callable[..., str]:
@@ -171,7 +172,8 @@ def register(ctx, roster: Roster) -> None:
     def start(args: dict, session_id: str | None) -> dict:
         if not is_cmo_chat():
             raise engine.RunError("haven_start 는 채팅의 CMO만 쓸 수 있다.")
-        reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board)
+        reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board,
+                             session_id=session_id)
         run = engine.get(reply["project"], reply["run_id"])
         threads.link(reply["project"], session_id, Ctx(actor="agent", agent=hermes_host.active_profile(), run_id=reply["run_id"]))
         return {**reply, "assignee": agents.find(run["agent"]).profile, "next": _AFTER_START}

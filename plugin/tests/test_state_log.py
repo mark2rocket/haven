@@ -53,6 +53,20 @@ def test_writing_to_a_project_that_does_not_exist_is_refused():
         Workspace("../escape")
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("링크(https://example.org:8443)를", "링크(https://example.org:8443)를"),
+    ("[https://[::1]:8443]", "[https://[::1]:8443]"),
+    ("(HTTPS://me:pw@EXAMPLE.org:8443?q=한+글&%73ig=bad&x=a%20b&q=나)를",
+     "(HTTPS://***@EXAMPLE.org:8443?q=한+글&%73ig=***&x=a%20b&q=나)를"),
+    ("(https://x:8443?q=봄+여름&sig=bad)를", "(https://x:8443?q=봄+여름&sig=***)를"),
+    ("https://me:pw@host:bad/?token=bad&flag", "https://***@host:bad/?token=***&flag"),
+    ("https://me:pw@[bad?key=bad", "https://***@[bad?key=***"),
+])
+def test_url_mask_preserves_non_secret_spelling_even_when_repeated(text, expected):
+    assert log.mask(text) == expected
+    assert log.mask(expected) == expected
+
+
 def test_secrets_are_masked_before_they_reach_the_log(workspace):
     with workspace.write(SYSTEM) as tx:
         tx.emit(

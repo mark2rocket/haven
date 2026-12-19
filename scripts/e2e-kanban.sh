@@ -17,11 +17,23 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
+# 이미 실행 중인 운영자의 앱은 그대로 있어야 한다. 새 작업·변경·기존 게이트웨이는 허용하지 않는다.
+launchd_state() {
+    if command -v launchctl >/dev/null; then
+        launchctl list | awk 'tolower($0) ~ /hermes|haven/'
+    fi
+}
+launchd_before="$(launchd_state)"
+if printf '%s\n' "$launchd_before" | grep -Ev '^[[:space:]]*$|[[:space:]]application[.]com[.]haven[.]desktop[.][0-9]+[.][0-9]+$' >/dev/null; then
+    fail "기존 Hermes 또는 Haven 작업을 확인한다"
+fi
+
 log="$HAVEN_HOME/e2e-fake-llm.jsonl"
 port_file="$HAVEN_HOME/e2e-fake-llm.port"
 idle_flag="$HAVEN_HOME/e2e-idle.flag"
 skip_flag="$HAVEN_HOME/e2e-skip.flag"
 project="e2e$(date +%s)"
+link_project="${project}link"
 events="$HAVEN_HOME/e2e-events.jsonl"
 fake_pid=""
 events_pid=""
@@ -47,7 +59,7 @@ say "준비: Hermes, 플러그인, 프로필 4개, 가짜 모델"
 e2e_prepare
 hermes haven setup --dispatch-interval 5 >/dev/null
 rm -f "${log:?}" "${port_file:?}" "${idle_flag:?}" "${skip_flag:?}"
-python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" --idle-flag "$idle_flag" --skip-flag "$skip_flag" &
+E2E_LINK_PROJECT="$link_project" python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" --idle-flag "$idle_flag" --skip-flag "$skip_flag" &
 fake_pid=$!
 wait_for 10 "가짜 모델 기동" test -s "$port_file"
 for profile in haven-cmo haven-performance; do
@@ -65,7 +77,10 @@ api POST /projects "{\"slug\": \"$project\", \"name\": \"e2e 가을 캠페인\"}
 
 say "1. brief.create: CMO가 실행을 시작한다 (CLI 채팅 → haven_start)"
 require_gateway
-hermes -p haven-cmo chat -q "HAVEN_START brief.create $project {\"request\": \"가을 신제품 전환 캠페인. 12/15~1/15, 3천만 원, 할인 문구 금지\"}" --oneshot -Q | head -1
+original="$project 프로젝트의 가을 신제품 브리프를 써 주세요. 할인 문구는 빼 주세요.
+예산: 30000000원
+기간: 2026-12-15~2027-01-15"
+hermes -p haven-cmo chat -q "$original" --oneshot -Q | head -1
 brief_run="$(newest_run)"
 card="$(run_card "$brief_run")"
 echo "실행 $brief_run · 카드 $card"
@@ -138,6 +153,65 @@ assert set(found) == {"brief", "naming_table", "utm_table"}, sorted(found)
 assert all(found[name]["versions"][-1]["status"] == "approved" for name in ("naming_table", "utm_table"))
 print("네이밍 표·UTM 표 승인됨")'
 
+say "팀 흐름: 직접 대화 원문, 작업자 첫 응답, 제출과 승인"
+api GET "/projects/$project/team-flow" | pick "" >"$HAVEN_HOME/team-flow.json"
+python3 - "$HAVEN_HOME/team-flow.json" "$brief_run" "$tracking_run" "$original" "$session" "$log" <<'PYTHON'
+import json, sys
+path, brief, tracking, original, session, log = sys.argv[1:]
+page = json.load(open(path, encoding="utf-8"))
+items = page["items"]
+assert page["next_cursor"] is None
+assert {i["kind"] for i in items} == {"delegation", "reply", "progress", "result", "inbox"}
+assert all(i["ts"] and i["artifacts"] and i.get("cause") != "step_changed" for i in items)
+for run, owner in [(brief, "cmo"), (tracking, "performance")]:
+    rows = [i for i in items if i["run_id"] == run]
+    start = rows[-1]
+    assert start["kind"] == "delegation" and start["to"] == owner
+    assert start["origin"]["session_id"] == start["session_id"] and start["origin"]["ts"]
+    if run == brief:
+        assert start["origin"]["text"] == original and start["request"] != original
+    else:
+        assert start["session_id"] == session and start["origin"]["text"].startswith("HAVEN_START tracking.build")
+    replies = [i for i in rows if i["kind"] == "reply"]
+    assert len(replies) == (2 if run == brief else 1)
+    assert any(i["kind"] == "result" and i["status"] == "approved" for i in rows)
+    assert rows[0]["status"] == "succeeded"
+calls = [json.loads(line) for line in open(log, encoding="utf-8")]
+for reply in [i for i in items if i["kind"] == "reply"]:
+    assert any(c["decision"].get("text") == reply["text"] and
+               reply["run_id"] in str(c["request"]["messages"][-1]) for c in calls)
+assert any(original in str(m.get("content")) and "사용자 원문(바꾸지 말 것)" in str(m.get("content"))
+           for c in calls for m in c["request"]["messages"])
+print("팀 흐름 다섯 종류, 작업자에게 전달된 원문과 실제 첫 응답 확인")
+PYTHON
+
+say "직접 연결 밖의 위임은 거절하고, 같은 프로젝트에서는 링크의 포트와 조사까지 지킨다"
+api POST /projects "{\"slug\":\"$link_project\",\"name\":\"링크 보존\"}" | pick id
+message="별개위임, 안내 링크(https://example.org:8443)를 넣어 주세요."
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "$message" --link "$project" | python3 -c '
+import json, sys
+result = json.load(sys.stdin)
+assert "직접 연결" in result["text"], result'
+[ "$(api GET "/projects/$link_project/runs" | pick runs)" = "[]" ] || fail "다른 프로젝트에 실행이 생겼다"
+[ "$(api GET "/projects/$link_project/team-flow" | pick items)" = "[]" ] || fail "다른 프로젝트에 원문이 넘어갔다"
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "$message" --link "$link_project" >/dev/null
+link_run="$(api GET "/projects/$link_project/runs" | pick runs.0.id)"
+wait_for 90 "링크 요청 승인 대기" run_is "$link_run" waiting_human
+[ "$(api GET "/runs/$link_run" | pick request_origin.text)" = "$message" ] || fail "실행 원문이 달라졌다"
+hermes kanban show "$(run_card "$link_run")" --json | python3 -c '
+import json, sys
+assert sys.argv[1] in json.load(sys.stdin)["task"]["body"]' "$message"
+api GET "/projects/$link_project/team-flow" | python3 -c '
+import json, sys
+message, log = sys.argv[1:]
+start = json.load(sys.stdin)["body"]["items"][-1]
+assert start["origin"]["text"] == message and not start["origin"]["truncated"]
+requests = (json.loads(line)["request"] for line in open(log, encoding="utf-8"))
+first = next(r["messages"][-1] for r in requests if r["messages"][-1]["role"] == "user"
+             and start["run_id"] in str(r["messages"][-1]))
+assert message in str(first["content"]) and "사용자 원문(바꾸지 말 것)" in str(first["content"])' "$message" "$log"
+api POST "/approvals/$(api GET "/runs/$link_run" | pick reason.approval_ids.0)/approve" | pick run.status
+
 say "3. hermes haven run: 인자만으로(origin=routine) 게이트까지. 카드도 모델 호출도 없다 (AC 14)"
 calls_before="$(wc -l <"$log")"
 routine_items='[{"level": "campaign", "tokens": {"brand": "acme", "channel": "naver", "objective": "conv", "date": "270105"}, "landing_url": "https://acme.example/sale", "utm_source": "naver", "utm_medium": "cpc"}]'
@@ -158,6 +232,24 @@ for approval in $(approvals); do
 done
 run_is "$routine_run" succeeded || fail "루틴 실행이 승인 뒤에 끝나지 않았다: $(run_status "$routine_run")"
 
+say "1인 모드: 앱 채팅으로 다시 위임하면 CMO가 직접 제출하고 승인을 기다린다"
+api PUT /settings '{"team_mode":"solo"}' | pick team_mode
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "$original" --link "$project" >/dev/null
+solo="$(newest_run)"
+[ "$solo" != "$routine_run" ] || fail "1인 모드 위임이 실행을 만들지 않았다"
+wait_for 90 "1인 모드 승인 대기" run_is "$solo" waiting_human
+api GET "/projects/$project/team-flow?run_id=$solo" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["body"]["items"]
+assert all(i["agent"] == "cmo" for i in items)
+assert items[-1]["origin"]["text"] == sys.argv[1]
+reply, = [i for i in items if i["kind"] == "reply"]
+assert reply["text"] and reply["session_id"] != items[-1]["session_id"]
+assert any(i["kind"] == "result" and i["status"] == "in_review" for i in items)' "$original"
+api POST "/approvals/$(approvals)/approve" | pick run.status
+run_is "$solo" succeeded || fail "1인 모드 실행이 승인 뒤에 끝나지 않았다"
+api PUT /settings '{"team_mode":"team"}' | pick team_mode
+
 say "4. 답변 형식 섹션(사용자 설정 반영)과 답변 칩의 증거 ID 검사"
 api PUT /agents/cmo/settings '{"response_format": {"custom_instructions": "숫자에는 단위를 붙인다"}}' | pick effective.custom_instructions
 node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo 'HAVEN_SAY 지난주 전환율은 3.2%다 [E:ev_nope]' --link "$project" >/dev/null
@@ -171,7 +263,7 @@ requests = [json.loads(line)["request"] for line in open(sys.argv[2], encoding="
 # 같은 글로 Hermes가 세션 제목을 짓는 보조 호출도 온다. 도구가 실린 요청이 에이전트의 턴이다.
 (request,) = [request for request in requests if "HAVEN_SAY" in str(request["messages"][-1].get("content")) and request.get("tools")]
 system = " ".join(str(message.get("content")) for message in request["messages"] if message.get("role") == "system")
-for part in ("## Haven 답변 형식", "결론을 첫 문단에 먼저 쓴다", "[E:<evidence_id>]", "사용자가 정한 지시:", "숫자에는 단위를 붙인다"):
+for part in ("## Haven 답변 형식", "결론을 첫 문단에 먼저 쓴다", "[E:<evidence_id>]", "사용자가 정한 지시:", "숫자에는 단위를 붙인다", "먼저 묻고 답을 기다린다"):
     assert part in system, f"시스템 프롬프트에 없다: {part}"
 print("시스템 프롬프트에 답변 형식 섹션과 사용자가 정한 지시가 들어갔다")
 PY
@@ -316,6 +408,6 @@ PY
 say "정리"
 "$E2E_SCRIPTS/hermes-stop.sh"
 hermes haven uninstall >/dev/null
-if launchctl list 2>/dev/null | grep -i -E "hermes|haven"; then fail "launchctl 에 hermes·haven 작업이 남았다"; fi
+[ "$(launchd_state)" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었다"
 echo
 echo "e2e-kanban: 통과"

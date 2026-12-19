@@ -55,12 +55,16 @@ def make_section(agent_of: Callable[[str], str | None]) -> Callable[[Mapping], s
             return render(settings.DEFAULT_RESPONSE_FORMAT)
         if agent is None:
             return ""
+        rule = ""
+        if agent == "cmo":
+            rule = ("채팅에서 haven_start로 위임하기 전에 사용자 원문과 위임 지시를 대조한다. "
+                    "대상·범위·예산·기간을 좁히거나 바꾸려면 실행을 시작하지 말고 대화에서 먼저 묻고 답을 기다린다.\n")
         try:
             project = threads.project_of(context.get("session_id"))
-            return render(settings.response_format(agent, project))
+            return rule + render(settings.response_format(agent, project))
         except Exception:  # 설정을 읽지 못해도 세션은 떠야 한다
             log.exception("답변 형식 섹션을 만들지 못했다")
-            return render(settings.DEFAULT_RESPONSE_FORMAT)
+            return rule + render(settings.DEFAULT_RESPONSE_FORMAT)
 
     return section
 

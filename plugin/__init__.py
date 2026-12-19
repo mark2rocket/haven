@@ -77,6 +77,23 @@ def register(ctx) -> None:
         log.exception("로스터나 설치 기록을 읽을 수 없어 도구 차단만 유지한다")
         return
     ctx.register_hook("on_session_start", lambda session_id=None, **_context: threads.note_session(session_id))
-    ctx.register_hook("post_llm_call", answer_format.make_citation_check(hermes_host.active_profile, agents.standing))
+    check_citations = answer_format.make_citation_check(hermes_host.active_profile, agents.standing)
+
+    def after_turn(session_id=None, **context):
+        # haven_next 없이 말만 하고 끝낸 작업자도 같은 세션의 첫 응답만 남긴다.
+        task_id = hermes_host.kanban_worker_task()
+        if task_id and session_id:
+            try:
+                assignment = engine.find_by_task(task_id)
+                profile = hermes_host.active_profile()
+                if assignment and agents.find(assignment[1]["agent"]).profile == profile:
+                    project, run = assignment
+                    threads.link(project, session_id, engine.Caller("agent", profile, task_id).ctx(run),
+                                 reply=hermes_host.session_message(session_id, "assistant"))
+            except Exception:
+                log.warning("작업자 세션의 첫 응답을 확인할 수 없다")
+        check_citations(session_id=session_id, **context)
+
+    ctx.register_hook("post_llm_call", after_turn)
     ctx.register_system_prompt_section(answer_format.SECTION_ID, answer_format.make_section(lambda profile: load_roster().id_of(profile)))
     agent_tools.register(ctx, roster)

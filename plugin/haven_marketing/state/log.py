@@ -12,7 +12,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
+from urllib.parse import unquote_plus
 
 from .. import enums
 
@@ -23,7 +23,7 @@ _SECRET_KEY = re.compile(
     r"(?i)(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|authorization|signature|credentials?|cookies?)$"
 )
 _SECRET_PARAM = re.compile(r"(?i)^(key|sig|auth|code|session|jwt)$")
-_URL = re.compile(r"https?://[^\s\"'<>]+")
+_URL = re.compile(r"(?i)https?://[^\s\"'<>]+")
 
 
 class LogCorrupt(Exception):
@@ -40,24 +40,23 @@ def secret_param(key: str) -> bool:
 
 
 def _mask_url(match: re.Match) -> str:
-    text = match.group(0)
-    try:
-        parts = urlsplit(text)
-        port = f":{parts.port}" if parts.port else ""
-    except ValueError:
-        return MASK
-    netloc = parts.netloc
-    if parts.username or parts.password:
-        netloc = f"{MASK}@{parts.hostname or ''}{port}"
-    pairs = parse_qsl(parts.query, keep_blank_values=True)
-    if not pairs:
-        query = parts.query
-    else:
-        query = "&".join(
-            f"{quote(key, safe='')}={MASK if secret_param(key) else quote(value, safe='')}"
-            for key, value in pairs
-        )
-    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+    # 문장 속 링크에는 포트 뒤에 괄호와 조사가 붙기도 한다. 주소를 검증·정규화하지 않고
+    # 사용자 정보와 비밀 쿼리 값만 바꾼다. 잘못된 포트나 대괄호가 있어도 같은 규칙을 쓴다.
+    text, suffix = match.group(0), ""
+    # (주소?sig=값)를 처럼 마지막 값에 문장의 닫는 괄호가 붙은 경우다.
+    if match.start() and match.string[match.start() - 1] == "(":
+        link, closing, tail = text.rpartition(")")
+        if closing and link.count("(") == link.count(")") and re.fullmatch(r"[가-힣.,!?]*", tail):
+            text, suffix = link, closing + tail
+    head, hash_mark, fragment = text.partition("#")
+    base, question, query = head.partition("?")
+    base = re.sub(r"^(https?://)[^/]*@", rf"\1{MASK}@", base, flags=re.IGNORECASE)
+    fields = query.split("&")
+    for i, field in enumerate(fields):
+        key, equal, _ = field.partition("=")
+        if equal and secret_param(unquote_plus(key)):
+            fields[i] = key + equal + MASK
+    return base + question + "&".join(fields) + hash_mark + fragment + suffix
 
 
 def mask(value: object) -> object:

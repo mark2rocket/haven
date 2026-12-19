@@ -6,7 +6,7 @@ Hermes 세션에는 Haven 프로젝트가 없다(Hermes의 project 는 다른 �
 from __future__ import annotations
 
 from ..state import index, layout, log, projects
-from ..state.workspace import Ctx, Workspace
+from ..state.workspace import Ctx, StateError, Workspace
 
 # Hermes 1.0.2는 on_session_end를 매 턴에 보낸다. 재개 가능한 세션의 시각은 프로세스가 끝날 때까지 지킨다.
 _noted: dict[str, str] = {}
@@ -25,7 +25,8 @@ def session_started(project: str, session_id: str | None) -> str | None:
     return min(started, first_seen(project, session_id) or started)
 
 
-def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | None = None, version: int | None = None) -> list[dict]:
+def link(project: str, session_id: str | None, ctx: Ctx, *, reply: dict | None = None,
+         artifact_id: str | None = None, version: int | None = None) -> list[dict]:
     """세션을 프로젝트(와 산출물 버전, ctx 의 실행)에 잇는다. 같은 연결이 이미 있으면 아무것도 쓰지 않는다."""
     if not session_id:
         return []
@@ -38,7 +39,8 @@ def link(project: str, session_id: str | None, ctx: Ctx, *, artifact_id: str | N
         direct = index.direct_thread(ctx.actor, ctx.agent, artifact_id, version, ctx.run_id)
         if same is None or (direct and not same["direct"]):
             tx.emit("thread.linked", {"kind": "thread", "id": session_id},
-                    detail={"agent": ctx.agent, "artifact_id": artifact_id, "version": version})
+                    detail={"agent": ctx.agent, "artifact_id": artifact_id, "version": version,
+                            **({"reply": reply} if reply else {})})
     return tx.lines
 
 
@@ -59,6 +61,20 @@ def first_seen(project: str, session_id: str | None) -> str | None:
         row = db.execute("SELECT MIN(created_at) AS first FROM thread_link WHERE project_id=? AND session_id=?",
                          (project, session_id)).fetchone()
     return row["first"]
+
+
+def require_delegation_project(project: str, session_id: str, profile: str | None) -> None:
+    """직접 대화의 원문은 다른 프로젝트에 넘기지 않는다. 읽기 연결과 미연결 CLI는 제외한다."""
+    for meta in projects.list_all():
+        other = meta["slug"]
+        if other == project:
+            continue
+        with Workspace(other).read() as db:
+            if db.execute(
+                "SELECT 1 FROM thread_link WHERE project_id=? AND session_id=? AND agent=? AND direct=1",
+                (other, session_id, profile),
+            ).fetchone():
+                raise StateError("다른 프로젝트에 직접 연결된 대화다. 해당 프로젝트의 대화에서 위임한다.")
 
 
 def project_of(session_id: str | None) -> str | None:
