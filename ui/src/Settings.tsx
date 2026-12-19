@@ -3,6 +3,7 @@ import { useContext, useState } from 'react'
 import { TeamMode } from './TeamMode'
 import { BrandKit } from './BrandKit'
 import { Contracts } from './Contracts'
+import { TeamModels } from './TeamModels'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Format, Project } from './model'
 
@@ -137,18 +138,18 @@ export function ResponseSettings({ project, agent }: { project: Project; agent?:
     </section>
   )
 }
-export function Settings({ project, openCenter }: { project: Project; openCenter: () => void }) {
-  const [tab, set] = useState('계약')
+export function Settings({ project, openCenter, initial = '계약' }: { project: Project; openCenter: () => void; initial?: string }) {
+  const [tab, set] = useState(initial)
   return (
     <>
       <nav className="hv-actions" aria-label="설정 항목">
-        {['계약', '브랜드 키트', '답변 형식', '운용 방식'].map((k) => (
+        {['AI 계정', '계약', '브랜드 키트', '답변 형식', '운용 방식'].map((k) => (
           <button key={k} aria-current={k === tab ? 'page' : undefined} onClick={() => set(k)}>
             {k}
           </button>
         ))}
       </nav>
-      {tab === '운용 방식' ? <TeamMode project={project} openCenter={openCenter} /> : tab === '브랜드 키트' ? <BrandKit project={project.id} /> : tab === '계약' ? <Contracts project={project.id} /> : <ResponseSettings project={project} />}
+      {tab === 'AI 계정' ? <TeamModels /> : tab === '운용 방식' ? <TeamMode project={project} openCenter={openCenter} /> : tab === '브랜드 키트' ? <BrandKit project={project.id} /> : tab === '계약' ? <Contracts project={project.id} /> : <ResponseSettings project={project} />}
     </>
   )
 }

@@ -35,6 +35,20 @@ function showAccounts({ current, presets, modelError, menu }) {
     if (result.failure) throw result.failure
     return result.value
   }
+  // 연결이 있을 때만 묻는다. 읽지 못하면 있을 수도 있다고 알린다.
+  const overrides = connected ? request('overrides').catch(() => null) : Promise.resolve(false)
+  async function overwrite(target) {
+    const found = await overrides
+    if (found === false) return ''
+    return ' 팀원별로 고른 모델이 ' + (found ? '' : '있으면 ') + '모두 ' + target + '로 바뀝니다.'
+  }
+  // 화면을 먼저 보이고, 확인되면 같은 화면에 있을 때만 안내를 덧붙인다.
+  function screenWarning(id, note, target) {
+    screen(id, note)
+    overwrite(target).then(extra => {
+      if (extra && visible === id) el('notice').textContent = note + extra
+    })
+  }
   function busy(message) {
     for (const button of el(visible).querySelectorAll('button')) button.disabled = Boolean(message)
     statusLine(message)
@@ -77,7 +91,8 @@ function showAccounts({ current, presets, modelError, menu }) {
     el('others').hidden = true
     el('others').open = false
     el('model-later').textContent = connected ? '현재 연결 유지' : '나중에 고르기'
-    screen('providers-view', '로그인은 각 서비스의 공식 페이지에서 합니다. Haven은 비밀번호를 보거나 저장하지 않습니다.')
+    screenWarning('providers-view', '로그인은 각 서비스의 공식 페이지에서 합니다. Haven은 비밀번호를 보거나 저장하지 않습니다.',
+      '새 계정의 기본 모델')
     busy('로그인 방법을 확인하고 있습니다.')
     try {
       const list = await request('list')
@@ -156,7 +171,7 @@ function showAccounts({ current, presets, modelError, menu }) {
     if (initial) return choose(models[0])
     el('choices').replaceChildren(...models.map(model => new Option(model, model)))
     if (models.includes(connected?.model)) el('choices').value = connected.model
-    screen('pick', '선택한 모델을 확인한 뒤 이 컴퓨터의 팀원 4명에게 적용합니다.')
+    screen('pick', '선택한 모델을 확인한 뒤 이 컴퓨터의 팀원 4명에게 적용합니다.' + await overwrite('이 모델'))
   }
   async function choose(model) {
     busy('계정과 모델을 확인하고 있습니다.')
@@ -230,7 +245,7 @@ function showAccounts({ current, presets, modelError, menu }) {
   function keys() {
     el('presets').replaceChildren(...presets.map(item => button(item, item.name, selectPreset)))
     selectPreset(presets[0])
-    screen('keys', '키는 선택한 서비스로 전송하며 이 컴퓨터의 Hermes 설정과 설정 사본에 저장합니다.')
+    screenWarning('keys', '키는 선택한 서비스로 전송하며 이 컴퓨터의 Hermes 설정과 설정 사본에 저장합니다.', '이 모델')
   }
   function field(id, shown) {
     const label = el(id)

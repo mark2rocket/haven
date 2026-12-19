@@ -187,6 +187,13 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     return row.provider === id && modelName(row.model) && !/claude/i.test(row.model) ? row.model : null
   }
 
+  // 기본 모델·계정 변경은 팀원별 선택을 덮어쓴다(부록 A). 화면이 그 사실을 미리 알리게 읽기만 한다.
+  async function overrides() {
+    const { has_overrides } = await api('/api/plugins/haven-marketing/team-models')
+    if (typeof has_overrides !== 'boolean') throw new Error('팀원별 모델을 확인하지 못했습니다.')
+    return has_overrides
+  }
+
   async function status() {
     let current, subscription
     try {
@@ -281,7 +288,7 @@ function signInService({ home, scriptsDir, env, openExternal, request = apiReque
     })
   }
 
-  return { accounts: catalog, signIn, openVerification, models, recommended, choose, status, disconnect,
+  return { accounts: catalog, signIn, openVerification, models, recommended, overrides, choose, status, disconnect,
     keyPresets: KEY_PRESETS.map(card => ({ ...card })), keyModels, saveModel, restart: restartManaged }
 }
 

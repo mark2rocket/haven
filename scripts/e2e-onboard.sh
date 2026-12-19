@@ -79,7 +79,7 @@ PY
                 cp "$out/page.png" "$captures/unconfirmed-home-$theme.png"
                 cp "$out/unconfirmed.png" "$captures/unconfirmed-menu-$theme.png" ;;
               login)
-                for name in 1-start 3-account 4-login 5-connected E-expired E-denied E-offline E-error; do
+                for name in 1-start 3-account 4-login 5-connected 5b-overwrite E-expired E-denied E-offline E-error; do
                     cp "$out/$name.png" "$captures/$name-$theme.png"
                 done
                 cp "$out/setup.png" "$captures/2-prepare-$theme.png"

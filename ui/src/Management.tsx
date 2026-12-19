@@ -21,11 +21,13 @@ const skills = [
 function Agents({
   agents,
   connectors,
-  project
+  project,
+  models
 }: {
   agents: Agent[]
   connectors: Connector[]
   project: Project
+  models: () => void
 }) {
   const { host } = useContext(Service),
     a = useAction()
@@ -119,8 +121,11 @@ function Agents({
             </div>
             <p>{agent.description}</p>
             <p className="hv-meta">
-              모델 {agent.model || '정보 없음'} · 진행 중 {active_runs}건 · 읽기{' '}
-              {accessible.map((c) => c.title).join(', ') || '없음'}
+              모델 {agent.model || '정보 없음'}{' '}
+              <button aria-label={name + ' 모델 바꾸기'} onClick={models}>
+                바꾸기
+              </button>{' '}
+              · 진행 중 {active_runs}건 · 읽기 {accessible.map((c) => c.title).join(', ') || '없음'}
             </p>
             {guard_pending && !checking && <p>차단 훅을 확인하지 못했습니다. 잠시 후 다시 켜세요.</p>}
             {blocked && <p>맡은 실행을 끝내거나 취소한 뒤 끌 수 있습니다.</p>}
@@ -155,7 +160,7 @@ function Agents({
     </section>
   )
 }
-export function Management({ project, ask, center }: { project: Project; center: boolean; ask: (prompt: string) => void }) {
+export function Management({ project, ask, center, models }: { project: Project; center: boolean; ask: (prompt: string) => void; models: () => void }) {
   const [tab, set] = useState(center ? '연동' : '에이전트')
   const agents = useResource<{ agents: Agent[] }>('/agents')
   const list = useResource<{ connectors: Connector[] }>('/connectors')
@@ -194,7 +199,7 @@ export function Management({ project, ask, center }: { project: Project; center:
       ) : tab === '연동' ? (
         <Connectors agents={agents.data.agents} connectors={list.data.connectors} project={project} />
       ) : (
-        <Agents agents={agents.data.agents} connectors={list.data.connectors} project={project} />
+        <Agents agents={agents.data.agents} connectors={list.data.connectors} project={project} models={models} />
       )}
     </>
   )
