@@ -189,8 +189,86 @@ try {
     const video = page.video()
     await page.close()
     await video.saveAs(resolve(videoDir, 'team.webm'))
+  } else {
+    await exerciseDirectHistory()
   }
 } finally {
   stop?.()
   await browser.close()
+}
+
+// --team은 녹화용 장면 뒤에 첫 방을 재개하는 회귀 검사까지 실행한다.
+async function exerciseDirectHistory() {
+  const profile = 'haven-performance'
+  const send = (text, session) => chat(home, { project: 'autumn', profile, text, session })
+  const links = async () => (await api('/threads?project=autumn')).threads.filter(t => t.direct && t.agent === profile)
+  const [first] = await links()
+  const path = '/api/sessions/' + first.session_id + '/messages?profile=' + profile + '&inline_images=false'
+  await button('채팅').press('Enter')
+  await field.waitFor()
+  const original = '# Kanban task 인용 [E:abc] 그대로  \n\n  링크 https://example.org/?q=봄  '
+  await field.fill('@')
+  await field.press('ArrowDown')
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  await field.fill(original)
+  await button('보내기').press('Enter')
+  const history = root.locator('[aria-label="대화 내용"]')
+  await history.locator('.hv-request').getByText(original, { exact: true }).waitFor()
+  const stored = async () => (await api(path)).messages
+  assert.equal((await stored()).filter(m => m.role === 'user').at(-1).content, original)
+  const verify = async section => {
+    const row = section.locator('.hv-request .hv-prose').filter({ hasText: 'Kanban task' })
+    await row.waitFor()
+    assert.equal(await row.textContent(), original)
+    assert.doesNotMatch((await section.locator('.hv-reply').allTextContents()).join(' '),
+      /Available tools:|haven_read|haven_start|does not exist|마지막 도구 결과/)
+  }
+  await verify(history)
+  const denied = 'HAVEN_START brief.create autumn {"request":"테스트 수정 요청"}'
+  await field.fill(denied)
+  await button('보내기').press('Enter')
+  await history.getByText(denied, { exact: true }).waitFor()
+  await waitFor(async () => (await stored()).some(m => m.role === 'assistant' && m.content?.includes('Available tools:')))
+  await verify(history)
+  await button('팀원').press('Enter')
+  await verify(flow)
+  await button('퍼포먼스').press('Enter')
+  await verify(flow)
+  assert.equal((await api(project + '/runs')).runs.length, 2)
+
+  await button('채팅').press('Enter')
+  await field.waitFor()
+  const selected = root.locator('.hv-recent [aria-current="page"]')
+  await selected.waitFor()
+  const initial = await selected.textContent()
+  for (let i = 1; i < 123; i++) {
+    await send('이전 대화 ' + i)
+    if (i % 30 === 0) console.log('직접 대화', i + 1)
+  }
+  assert.equal((await links()).length, 123)
+  const last = 'HAVEN_SAY 가장 늦은 질문입니다'
+  await send(last, first.session_id)
+  const newest = await links()
+  const resumed = newest.find(t => t.session_id === first.session_id)
+  assert.equal(resumed.created_at, first.created_at)
+  assert.ok(resumed.last_message_at > Math.max(...newest.filter(t => t !== resumed).map(t => t.last_message_at)))
+  assert.equal(await selected.textContent(), initial)
+  for (let i = 0; i < 2; i++) {
+    await button('팀원').press('Enter')
+    await flow.getByText(last, { exact: true }).waitFor()
+    await flow.getByText('가장 늦은 질문입니다', { exact: true }).waitFor()
+    assert.ok(await flow.locator('.hv-request').count() < 20)
+    if (!i) await button('채팅').press('Enter')
+  }
+  await field.fill('@')
+  await field.press('ArrowDown')
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  await field.fill('같은 대화에 이어서 질문합니다')
+  await button('보내기').press('Enter')
+  await flow.getByText('같은 대화에 이어서 질문합니다', { exact: true }).waitFor()
+  assert.equal((await stored()).filter(m => m.role === 'user').at(-1).content, '같은 대화에 이어서 질문합니다')
+  assert.equal((await links()).length, 123)
+  console.log('사용자 원문·도구 오류 숨김·직접 대화 123개 중 첫 방 재개와 지목 확인')
 }

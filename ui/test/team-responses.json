@@ -149,7 +149,7 @@
         "market": "KR",
         "currency": "KRW",
         "timezone": "Asia/Seoul",
-        "created_at": "2026-12-19T09:08:09.590+00:00",
+        "created_at": "2026-12-19T12:33:32.567+00:00",
         "settings": {}
       }
     ]
@@ -157,7 +157,7 @@
   "/projects/acme/artifacts": {
     "artifacts": [
       {
-        "artifact_id": "art_346b5b99d312",
+        "artifact_id": "art_22ea8e81059c",
         "type": "brief",
         "title": "가을 신제품 구매 전환을 늘린다",
         "archived": false,
@@ -170,10 +170,115 @@
             "effective": true,
             "stale": false,
             "stale_reason": [],
-            "run_id": "run_1b23a136f765",
+            "run_id": "run_27f86587b010",
             "approved_by": "user",
             "read_at": null,
-            "created_at": "2026-12-19T09:08:09.803+00:00"
+            "created_at": "2026-12-19T12:33:32.741+00:00"
+          }
+        ]
+      },
+      {
+        "artifact_id": "art_6eba2d6a35f8",
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "run_0e68d77bf5f9",
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-19T12:33:32.832+00:00"
+          }
+        ]
+      },
+      {
+        "artifact_id": "art_71e3c0d1e4d6",
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "run_6e4f5fee126a",
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-19T12:33:32.787+00:00"
+          }
+        ]
+      },
+      {
+        "artifact_id": "art_d051e735eda5",
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "run_641d9a491b15",
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-19T12:33:32.877+00:00"
+          }
+        ]
+      },
+      {
+        "artifact_id": "art_dc2accb915ab",
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "run_1871e8082d03",
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-19T12:33:32.628+00:00"
+          }
+        ]
+      },
+      {
+        "artifact_id": "art_e746bc74152b",
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "run_349f583a290d",
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-19T12:33:32.696+00:00"
           }
         ]
       }
@@ -183,7 +288,137 @@
     "runs": [
       {
         "project_id": "acme",
-        "id": "run_1b23a136f765",
+        "id": "run_641d9a491b15",
+        "playbook_id": "brief.create",
+        "playbook_version": "1.0.1",
+        "request_origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 5",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.850+00:00"
+        },
+        "origin": "user",
+        "agent": "cmo",
+        "status": "succeeded",
+        "current_step": null,
+        "reason": null,
+        "kanban_task_id": "t_0006",
+        "started_at": "2026-12-19T12:33:32.852+00:00",
+        "updated_at": "2026-12-19T12:33:32.892+00:00",
+        "ended_at": "2026-12-19T12:33:32.892+00:00",
+        "active_at": "2026-12-19T12:33:32.892+00:00",
+        "args": {
+          "request": "추가 브리프 5"
+        }
+      },
+      {
+        "project_id": "acme",
+        "id": "run_0e68d77bf5f9",
+        "playbook_id": "brief.create",
+        "playbook_version": "1.0.1",
+        "request_origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 4",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.805+00:00"
+        },
+        "origin": "user",
+        "agent": "cmo",
+        "status": "succeeded",
+        "current_step": null,
+        "reason": null,
+        "kanban_task_id": "t_0005",
+        "started_at": "2026-12-19T12:33:32.807+00:00",
+        "updated_at": "2026-12-19T12:33:32.847+00:00",
+        "ended_at": "2026-12-19T12:33:32.847+00:00",
+        "active_at": "2026-12-19T12:33:32.847+00:00",
+        "args": {
+          "request": "추가 브리프 4"
+        }
+      },
+      {
+        "project_id": "acme",
+        "id": "run_6e4f5fee126a",
+        "playbook_id": "brief.create",
+        "playbook_version": "1.0.1",
+        "request_origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 3",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.760+00:00"
+        },
+        "origin": "user",
+        "agent": "cmo",
+        "status": "succeeded",
+        "current_step": null,
+        "reason": null,
+        "kanban_task_id": "t_0004",
+        "started_at": "2026-12-19T12:33:32.761+00:00",
+        "updated_at": "2026-12-19T12:33:32.802+00:00",
+        "ended_at": "2026-12-19T12:33:32.802+00:00",
+        "active_at": "2026-12-19T12:33:32.802+00:00",
+        "args": {
+          "request": "추가 브리프 3"
+        }
+      },
+      {
+        "project_id": "acme",
+        "id": "run_27f86587b010",
+        "playbook_id": "brief.create",
+        "playbook_version": "1.0.1",
+        "request_origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 2",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.714+00:00"
+        },
+        "origin": "user",
+        "agent": "cmo",
+        "status": "succeeded",
+        "current_step": null,
+        "reason": null,
+        "kanban_task_id": "t_0003",
+        "started_at": "2026-12-19T12:33:32.716+00:00",
+        "updated_at": "2026-12-19T12:33:32.757+00:00",
+        "ended_at": "2026-12-19T12:33:32.757+00:00",
+        "active_at": "2026-12-19T12:33:32.757+00:00",
+        "args": {
+          "request": "추가 브리프 2"
+        }
+      },
+      {
+        "project_id": "acme",
+        "id": "run_349f583a290d",
+        "playbook_id": "brief.create",
+        "playbook_version": "1.0.1",
+        "request_origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 1",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.668+00:00"
+        },
+        "origin": "user",
+        "agent": "cmo",
+        "status": "succeeded",
+        "current_step": null,
+        "reason": null,
+        "kanban_task_id": "t_0002",
+        "started_at": "2026-12-19T12:33:32.670+00:00",
+        "updated_at": "2026-12-19T12:33:32.710+00:00",
+        "ended_at": "2026-12-19T12:33:32.710+00:00",
+        "active_at": "2026-12-19T12:33:32.710+00:00",
+        "args": {
+          "request": "추가 브리프 1"
+        }
+      },
+      {
+        "project_id": "acme",
+        "id": "run_1871e8082d03",
         "playbook_id": "brief.create",
         "playbook_version": "1.0.1",
         "request_origin": {
@@ -199,10 +434,10 @@
         "current_step": null,
         "reason": null,
         "kanban_task_id": "t_0001",
-        "started_at": "2026-12-19T09:08:09.625+00:00",
-        "updated_at": "2026-12-19T09:08:09.992+00:00",
-        "ended_at": "2026-12-19T09:08:09.992+00:00",
-        "active_at": "2026-12-19T09:08:09.992+00:00",
+        "started_at": "2026-12-19T12:33:32.587+00:00",
+        "updated_at": "2026-12-19T12:33:32.649+00:00",
+        "ended_at": "2026-12-19T12:33:32.649+00:00",
+        "active_at": "2026-12-19T12:33:32.649+00:00",
         "args": {
           "request": "전환 브리프"
         }
@@ -216,12 +451,62 @@
     "threads": [
       {
         "project_id": "acme",
+        "session_id": "draft4",
+        "agent": "haven-cmo",
+        "artifact_id": null,
+        "version": null,
+        "run_id": "run_641d9a491b15",
+        "created_at": "2026-12-19T12:33:32.859+00:00",
+        "direct": false
+      },
+      {
+        "project_id": "acme",
+        "session_id": "draft3",
+        "agent": "haven-cmo",
+        "artifact_id": null,
+        "version": null,
+        "run_id": "run_0e68d77bf5f9",
+        "created_at": "2026-12-19T12:33:32.814+00:00",
+        "direct": false
+      },
+      {
+        "project_id": "acme",
+        "session_id": "draft2",
+        "agent": "haven-cmo",
+        "artifact_id": null,
+        "version": null,
+        "run_id": "run_6e4f5fee126a",
+        "created_at": "2026-12-19T12:33:32.768+00:00",
+        "direct": false
+      },
+      {
+        "project_id": "acme",
+        "session_id": "draft1",
+        "agent": "haven-cmo",
+        "artifact_id": null,
+        "version": null,
+        "run_id": "run_27f86587b010",
+        "created_at": "2026-12-19T12:33:32.722+00:00",
+        "direct": false
+      },
+      {
+        "project_id": "acme",
+        "session_id": "draft0",
+        "agent": "haven-cmo",
+        "artifact_id": null,
+        "version": null,
+        "run_id": "run_349f583a290d",
+        "created_at": "2026-12-19T12:33:32.677+00:00",
+        "direct": false
+      },
+      {
+        "project_id": "acme",
         "session_id": "work",
         "agent": "haven-cmo",
         "artifact_id": null,
         "version": null,
-        "run_id": "run_1b23a136f765",
-        "created_at": "2026-12-19T09:08:09.734+00:00",
+        "run_id": "run_1871e8082d03",
+        "created_at": "2026-12-19T12:33:32.608+00:00",
         "direct": false
       },
       {
@@ -230,8 +515,8 @@
         "agent": "haven-cmo",
         "artifact_id": null,
         "version": null,
-        "run_id": "run_1b23a136f765",
-        "created_at": "2026-12-19T09:08:09.647+00:00",
+        "run_id": "run_1871e8082d03",
+        "created_at": "2026-12-19T12:33:32.594+00:00",
         "direct": false
       }
     ]
@@ -247,11 +532,11 @@
   "/projects/acme/team-flow": {
     "items": [
       {
-        "seq": 24,
+        "seq": 134,
         "kind": "progress",
-        "ts": "2026-12-19T09:08:09.992+00:00",
+        "ts": "2026-12-19T12:33:32.892+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_641d9a491b15",
         "artifact_id": null,
         "version": null,
         "cause": "completed",
@@ -259,17 +544,17 @@
         "step": null,
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_d051e735eda5",
             "version": 1
           }
         ]
       },
       {
-        "seq": 23,
+        "seq": 133,
         "kind": "progress",
-        "ts": "2026-12-19T09:08:09.992+00:00",
+        "ts": "2026-12-19T12:33:32.892+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_641d9a491b15",
         "artifact_id": null,
         "version": null,
         "cause": "gate_approved",
@@ -277,7 +562,957 @@
         "step": null,
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 131,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.889+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": "art_d051e735eda5",
+        "version": 1,
+        "status": "approved",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 128,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.884+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_reached",
+        "status": "waiting_human",
+        "step": "approve",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 126,
+        "kind": "inbox",
+        "ts": "2026-12-19T12:33:32.883+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": "art_d051e735eda5",
+        "version": 1,
+        "ref": {
+          "id": "apr_a518def0e084",
+          "kind": "approval"
+        },
+        "tag": "approval",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 125,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.883+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": "art_d051e735eda5",
+        "version": 1,
+        "status": "in_review",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 122,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.879+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": "art_d051e735eda5",
+        "version": 1,
+        "status": "checked",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 121,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.877+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": "art_d051e735eda5",
+        "version": 1,
+        "differences": [],
+        "status": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 116,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.863+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": null,
+        "version": null,
+        "cause": "started",
+        "status": "running",
+        "step": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 113,
+        "kind": "delegation",
+        "ts": "2026-12-19T12:33:32.852+00:00",
+        "agent": "cmo",
+        "run_id": "run_641d9a491b15",
+        "artifact_id": null,
+        "version": null,
+        "from": "user",
+        "origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 5",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.850+00:00"
+        },
+        "playbook_id": "brief.create",
+        "request": "추가 브리프 5",
+        "session_id": null,
+        "status": "queued",
+        "title": "브리프 만들기",
+        "to": "cmo",
+        "artifacts": [
+          {
+            "artifact_id": "art_d051e735eda5",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 112,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.847+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": null,
+        "version": null,
+        "cause": "completed",
+        "status": "succeeded",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 111,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.847+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_approved",
+        "status": "running",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 109,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.844+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": "art_6eba2d6a35f8",
+        "version": 1,
+        "status": "approved",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 106,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.840+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_reached",
+        "status": "waiting_human",
+        "step": "approve",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 104,
+        "kind": "inbox",
+        "ts": "2026-12-19T12:33:32.838+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": "art_6eba2d6a35f8",
+        "version": 1,
+        "ref": {
+          "id": "apr_592f5b62706b",
+          "kind": "approval"
+        },
+        "tag": "approval",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 103,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.838+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": "art_6eba2d6a35f8",
+        "version": 1,
+        "status": "in_review",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 100,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.834+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": "art_6eba2d6a35f8",
+        "version": 1,
+        "status": "checked",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 99,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.832+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": "art_6eba2d6a35f8",
+        "version": 1,
+        "differences": [],
+        "status": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 94,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.818+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": null,
+        "version": null,
+        "cause": "started",
+        "status": "running",
+        "step": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 91,
+        "kind": "delegation",
+        "ts": "2026-12-19T12:33:32.807+00:00",
+        "agent": "cmo",
+        "run_id": "run_0e68d77bf5f9",
+        "artifact_id": null,
+        "version": null,
+        "from": "user",
+        "origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 4",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.805+00:00"
+        },
+        "playbook_id": "brief.create",
+        "request": "추가 브리프 4",
+        "session_id": null,
+        "status": "queued",
+        "title": "브리프 만들기",
+        "to": "cmo",
+        "artifacts": [
+          {
+            "artifact_id": "art_6eba2d6a35f8",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 90,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.802+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": null,
+        "version": null,
+        "cause": "completed",
+        "status": "succeeded",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 89,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.802+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_approved",
+        "status": "running",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 87,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.799+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": "art_71e3c0d1e4d6",
+        "version": 1,
+        "status": "approved",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 84,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.795+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_reached",
+        "status": "waiting_human",
+        "step": "approve",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 82,
+        "kind": "inbox",
+        "ts": "2026-12-19T12:33:32.793+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": "art_71e3c0d1e4d6",
+        "version": 1,
+        "ref": {
+          "id": "apr_6d7e6247e929",
+          "kind": "approval"
+        },
+        "tag": "approval",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 81,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.793+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": "art_71e3c0d1e4d6",
+        "version": 1,
+        "status": "in_review",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 78,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.789+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": "art_71e3c0d1e4d6",
+        "version": 1,
+        "status": "checked",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 77,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.787+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": "art_71e3c0d1e4d6",
+        "version": 1,
+        "differences": [],
+        "status": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 72,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.773+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": null,
+        "version": null,
+        "cause": "started",
+        "status": "running",
+        "step": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 69,
+        "kind": "delegation",
+        "ts": "2026-12-19T12:33:32.761+00:00",
+        "agent": "cmo",
+        "run_id": "run_6e4f5fee126a",
+        "artifact_id": null,
+        "version": null,
+        "from": "user",
+        "origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 3",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.760+00:00"
+        },
+        "playbook_id": "brief.create",
+        "request": "추가 브리프 3",
+        "session_id": null,
+        "status": "queued",
+        "title": "브리프 만들기",
+        "to": "cmo",
+        "artifacts": [
+          {
+            "artifact_id": "art_71e3c0d1e4d6",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 68,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.757+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": null,
+        "version": null,
+        "cause": "completed",
+        "status": "succeeded",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 67,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.757+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_approved",
+        "status": "running",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 65,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.754+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": "art_22ea8e81059c",
+        "version": 1,
+        "status": "approved",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 62,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.749+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_reached",
+        "status": "waiting_human",
+        "step": "approve",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 60,
+        "kind": "inbox",
+        "ts": "2026-12-19T12:33:32.748+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": "art_22ea8e81059c",
+        "version": 1,
+        "ref": {
+          "id": "apr_18bd87d18816",
+          "kind": "approval"
+        },
+        "tag": "approval",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 59,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.748+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": "art_22ea8e81059c",
+        "version": 1,
+        "status": "in_review",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 56,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.744+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": "art_22ea8e81059c",
+        "version": 1,
+        "status": "checked",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 55,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.741+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": "art_22ea8e81059c",
+        "version": 1,
+        "differences": [],
+        "status": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 50,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.727+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": null,
+        "version": null,
+        "cause": "started",
+        "status": "running",
+        "step": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 47,
+        "kind": "delegation",
+        "ts": "2026-12-19T12:33:32.716+00:00",
+        "agent": "cmo",
+        "run_id": "run_27f86587b010",
+        "artifact_id": null,
+        "version": null,
+        "from": "user",
+        "origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 2",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.714+00:00"
+        },
+        "playbook_id": "brief.create",
+        "request": "추가 브리프 2",
+        "session_id": null,
+        "status": "queued",
+        "title": "브리프 만들기",
+        "to": "cmo",
+        "artifacts": [
+          {
+            "artifact_id": "art_22ea8e81059c",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 46,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.710+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": null,
+        "version": null,
+        "cause": "completed",
+        "status": "succeeded",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 45,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.710+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_approved",
+        "status": "running",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 43,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.707+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": "art_e746bc74152b",
+        "version": 1,
+        "status": "approved",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 40,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.703+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_reached",
+        "status": "waiting_human",
+        "step": "approve",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 38,
+        "kind": "inbox",
+        "ts": "2026-12-19T12:33:32.702+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": "art_e746bc74152b",
+        "version": 1,
+        "ref": {
+          "id": "apr_8afe06a6dec2",
+          "kind": "approval"
+        },
+        "tag": "approval",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 37,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.702+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": "art_e746bc74152b",
+        "version": 1,
+        "status": "in_review",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 34,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.698+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": "art_e746bc74152b",
+        "version": 1,
+        "status": "checked",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ],
+        "differences": []
+      },
+      {
+        "seq": 33,
+        "kind": "result",
+        "ts": "2026-12-19T12:33:32.696+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": "art_e746bc74152b",
+        "version": 1,
+        "differences": [],
+        "status": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 28,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.681+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": null,
+        "version": null,
+        "cause": "started",
+        "status": "running",
+        "step": "draft",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 25,
+        "kind": "delegation",
+        "ts": "2026-12-19T12:33:32.670+00:00",
+        "agent": "cmo",
+        "run_id": "run_349f583a290d",
+        "artifact_id": null,
+        "version": null,
+        "from": "user",
+        "origin": {
+          "session_id": null,
+          "source": "form",
+          "text": "추가 브리프 1",
+          "truncated": false,
+          "ts": "2026-12-19T12:33:32.668+00:00"
+        },
+        "playbook_id": "brief.create",
+        "request": "추가 브리프 1",
+        "session_id": null,
+        "status": "queued",
+        "title": "브리프 만들기",
+        "to": "cmo",
+        "artifacts": [
+          {
+            "artifact_id": "art_e746bc74152b",
+            "version": 1
+          }
+        ]
+      }
+    ],
+    "next_cursor": "25.delegation"
+  },
+  "/projects/acme/team-flow?cursor=25%2Edelegation": {
+    "items": [
+      {
+        "seq": 24,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.649+00:00",
+        "agent": "cmo",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": null,
+        "version": null,
+        "cause": "completed",
+        "status": "succeeded",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_dc2accb915ab",
+            "version": 1
+          }
+        ]
+      },
+      {
+        "seq": 23,
+        "kind": "progress",
+        "ts": "2026-12-19T12:33:32.649+00:00",
+        "agent": "cmo",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": null,
+        "version": null,
+        "cause": "gate_approved",
+        "status": "running",
+        "step": null,
+        "artifacts": [
+          {
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -285,15 +1520,15 @@
       {
         "seq": 21,
         "kind": "result",
-        "ts": "2026-12-19T09:08:09.980+00:00",
+        "ts": "2026-12-19T12:33:32.646+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
-        "artifact_id": "art_346b5b99d312",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": "art_dc2accb915ab",
         "version": 1,
         "status": "approved",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ],
@@ -313,9 +1548,9 @@
       {
         "seq": 18,
         "kind": "progress",
-        "ts": "2026-12-19T09:08:09.864+00:00",
+        "ts": "2026-12-19T12:33:32.636+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_1871e8082d03",
         "artifact_id": null,
         "version": null,
         "cause": "gate_reached",
@@ -323,7 +1558,7 @@
         "step": "approve",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -331,19 +1566,19 @@
       {
         "seq": 16,
         "kind": "inbox",
-        "ts": "2026-12-19T09:08:09.825+00:00",
+        "ts": "2026-12-19T12:33:32.635+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
-        "artifact_id": "art_346b5b99d312",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": "art_dc2accb915ab",
         "version": 1,
         "ref": {
-          "id": "apr_2c8137d8c35c",
+          "id": "apr_601d9dc10610",
           "kind": "approval"
         },
         "tag": "approval",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -351,15 +1586,15 @@
       {
         "seq": 15,
         "kind": "result",
-        "ts": "2026-12-19T09:08:09.825+00:00",
+        "ts": "2026-12-19T12:33:32.635+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
-        "artifact_id": "art_346b5b99d312",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": "art_dc2accb915ab",
         "version": 1,
         "status": "in_review",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ],
@@ -379,15 +1614,15 @@
       {
         "seq": 12,
         "kind": "result",
-        "ts": "2026-12-19T09:08:09.812+00:00",
+        "ts": "2026-12-19T12:33:32.631+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
-        "artifact_id": "art_346b5b99d312",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": "art_dc2accb915ab",
         "version": 1,
         "status": "checked",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ],
@@ -403,19 +1638,14 @@
             "requested": "2026-12-14"
           }
         ]
-      }
-    ],
-    "next_cursor": "12.result"
-  },
-  "/projects/acme/team-flow?cursor=12%2Eresult": {
-    "items": [
+      },
       {
         "seq": 11,
         "kind": "result",
-        "ts": "2026-12-19T09:08:09.803+00:00",
+        "ts": "2026-12-19T12:33:32.628+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
-        "artifact_id": "art_346b5b99d312",
+        "run_id": "run_1871e8082d03",
+        "artifact_id": "art_dc2accb915ab",
         "version": 1,
         "differences": [
           {
@@ -432,7 +1662,7 @@
         "status": "draft",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -440,9 +1670,9 @@
       {
         "seq": 6,
         "kind": "progress",
-        "ts": "2026-12-19T09:08:09.747+00:00",
+        "ts": "2026-12-19T12:33:32.613+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_1871e8082d03",
         "artifact_id": null,
         "version": null,
         "cause": "started",
@@ -450,7 +1680,7 @@
         "step": "draft",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -458,9 +1688,9 @@
       {
         "seq": 2,
         "kind": "delegation",
-        "ts": "2026-12-19T09:08:09.625+00:00",
+        "ts": "2026-12-19T12:33:32.587+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_1871e8082d03",
         "artifact_id": null,
         "version": null,
         "from": "haven-cmo",
@@ -479,7 +1709,7 @@
         "to": "cmo",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]
@@ -489,14 +1719,14 @@
         "kind": "reply",
         "ts": "1970-01-01T00:00:03.000+00:00",
         "agent": "cmo",
-        "run_id": "run_1b23a136f765",
+        "run_id": "run_1871e8082d03",
         "artifact_id": null,
         "version": null,
         "session_id": "work",
         "text": "할인 없이 봄 행사를 준비하고 링크(https://example.org:8443)를 넣겠습니다.",
         "artifacts": [
           {
-            "artifact_id": "art_346b5b99d312",
+            "artifact_id": "art_dc2accb915ab",
             "version": 1
           }
         ]

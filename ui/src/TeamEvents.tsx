@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import type { Agent } from './Connectors'
-import { recordedReply, Text } from './History'
+import { recordedReply, Answer } from './History'
 import { Inbox } from './Inbox'
 import { names, type Approval, type Artifact, type Input, type Project } from './model'
 import { Service } from './state'
@@ -58,7 +58,7 @@ export function handoffs(entries: Entry[], agents: Agent[], statuses: string[]):
         <div className="hv-bubble">
           <strong className="hv-meta">{sender} → {assignment ? name(agents, e.to) + ' · 위임' : 'CMO · 대답'}</strong>
           {assignment && <Original origin={e.origin} />}
-          {text && (assignment ? <p className="hv-prose">{text}</p> : <Text text={text} />)}
+          {text && (assignment ? <p className="hv-prose">{text}</p> : <Answer text={text} />)}
         </div>
       </div>
     })

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -302,3 +302,45 @@ def test_chat_over_limit_is_marked_in_card_and_flow(api, acme, hermes, tools, mo
     assert original["text"] == text[:4000] and original["truncated"] is True
     body = tools.board.cards[started["kanban_task_id"]]["body"]
     assert "잘림" in body and "마지막" not in body
+
+def test_threads_get_latest_message_times_in_one_read_per_direct_profile(api, acme, tmp_path, monkeypatch):
+    import sqlite3
+
+    profiles = []
+    queries = []
+
+    def location(profile):
+        profiles.append(profile)
+        return tmp_path / profile
+
+    monkeypatch.setitem(sys.modules, "persistence_assembly", SimpleNamespace(
+        profile_scope=lambda name: SimpleNamespace(name=name), store_location=lambda scope: location(scope.name)))
+    for agent in ("cmo", "researcher"):
+        api.post("/projects/acme/threads", {"session_id": "first", "agent": agent})
+    api.post("/projects/acme/threads", {"session_id": "second", "agent": "cmo"})
+    before = api.get("/projects/acme/threads")
+    connect = sqlite3.connect
+    with closing(connect(tmp_path / "haven-cmo")) as db, db:
+        db.execute("CREATE TABLE messages(session_id, timestamp, role, active, compacted)")
+        db.executemany("INSERT INTO messages VALUES (?,?,?,?,?)", [
+            ("first", 1800000000, "user", 1, 0), ("first", 1800000005, "assistant", 1, 0),
+            ("first", 1800000007, "tool", 1, 0), ("first", 1800000009, "user", 0, 0),
+            ("first", 1e100, "user", 1, 0), ("second", 1800000001, "user", 0, 1),
+            ("unlinked", 1800000010, "user", 1, 0)])
+
+    def trace(path, *args, **kwargs):
+        db = connect(path, *args, **kwargs)
+        if "haven-cmo" in str(path):
+            db.set_trace_callback(queries.append)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", trace)
+    links = api.get("/threads", project="acme")["threads"]
+    assert len(links) == 3
+    assert {(t["agent"], t["session_id"]): t.get("last_message_at") for t in links} == {
+        ("haven-cmo", "first"): 1800000005, ("haven-cmo", "second"): 1800000001,
+        ("haven-researcher", "first"): None}
+    assert len(queries) == 1 and "content" not in queries[0]
+    assert sorted(profiles) == ["haven-cmo", "haven-researcher"]
+    assert not (tmp_path / "haven-researcher").exists()
+    assert api.get("/projects/acme/threads") == before

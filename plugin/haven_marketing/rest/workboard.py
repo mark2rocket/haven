@@ -1,7 +1,7 @@
 """REST: 칸반 뷰의 실행 목록과 채팅 3축의 스레드 목록(부록 F의 M2 표, C.1)."""
 from __future__ import annotations
 
-from .. import playbooks, rest
+from .. import hermes_host, playbooks, rest
 from ..runner import engine, inbox, threads
 from ..runner.reconcile import reconcile
 from ..state import layout, projects, team_flow, versions
@@ -62,4 +62,12 @@ def list_threads(project: str | None = None, agent: str | None = None, artifact_
         for link in threads.list_links(meta["slug"]):
             if (agent is None or link["agent"] == agent) and (artifact_id is None or link["artifact_id"] == artifact_id):
                 found.append({"project_id": meta["slug"], **link})
+    direct: dict[str, set[str]] = {}
+    for link in found:
+        if link["direct"]:
+            direct.setdefault(link["agent"], set()).add(link["session_id"])
+    times = {profile: hermes_host.last_message_times(profile, ids) for profile, ids in direct.items()}
+    for link in found:
+        if link["direct"] and (stamp := times[link["agent"]].get(link["session_id"])) is not None:
+            link["last_message_at"] = stamp
     return {"threads": sorted(found, key=lambda link: link["created_at"] or "", reverse=True)}

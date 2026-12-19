@@ -1,30 +1,48 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Sources } from '../src/Research'
+import { handoffs, type Page } from '../src/TeamEvents'
 import { workspace } from './workspace'
 import flow from './team-flow.json'
 import legacy from './team-legacy.json'
 import responses from './team-responses.json'
 
-// team-core의 Hermes 기록과 test_team_flow.py의 원문 대조·v0.3.0 재생에서 읽은 REST 응답.
 const path = '/projects/acme/team-flow'
-const request = flow.items.find(i => i.seq === 2)!
-const reply = flow.items.find(i => i.seq === 50)!
-it.each([true, false])('실제 위임과 대답을 순서대로 표시한다 (embedded=%s)', async embedded => {
-  const { el, click } = await workspace({ ...responses, [path]: flow }, { embedded })
-  await click('팀원')
-  const history = el.querySelector('[aria-label="팀 흐름"]')!
-  expect(history.textContent).toMatch(/CMO → CMO · 위임.*내 원래 요청[\s\S]*CMO → 퍼포먼스 · 위임[\s\S]*퍼포먼스 → CMO · 대답[\s\S]*퍼포먼스 · 진행/)
+
+// team-core가 보관한 단일 응답은 위임 말풍선만 렌더한다. 다른 프로젝트의 실행이나 인박스를 섞지 않는다.
+it('Hermes에서 받은 위임과 대답의 방향, 긴 원문과 지시를 구분한다', () => {
+  const request = flow.items.find(i => i.seq === 2)!
+  const reply = flow.items.find(i => i.seq === 50)!
+  const events = handoffs((flow as Page).items, responses['/agents'].agents, [])
+  const history = document.createElement('div')
+  history.innerHTML = renderToStaticMarkup(
+    <Sources.Provider value={{ list: [], show: vi.fn(), dismiss: vi.fn() }}>
+      {events.reverse().map(e => e.card)}
+    </Sources.Provider>
+  )
+  expect(history.textContent).toMatch(/CMO → CMO · 위임.*내 원래 요청[\s\S]*CMO → 퍼포먼스 · 위임[\s\S]*퍼포먼스 → CMO · 대답/)
   expect(history.textContent).toContain(reply.text)
   expect(history.querySelector('.hv-origin p')?.textContent).toBe(request.origin!.text)
   expect(history.textContent).toContain(request.request)
   expect(history.textContent).not.toMatch(/haven-cmo|run_id|waiting_human|요청과 다름/)
   expect(history.querySelector('details.hv-origin')).toBeTruthy()
+})
+
+// test_team_flow.py 원문 대조 후 브리프 5건을 더 승인한 프로젝트와 v0.3.0 로그를 재생한 프로젝트.
+it.each([true, false])('실제 두 쪽의 기록을 시각순으로 합친다 (embedded=%s)', async embedded => {
+  const { el, click } = await workspace(responses, { embedded })
+  await click('팀원')
+  await click('이전 기록 더 보기')
+  const history = el.querySelector('[aria-label="팀 흐름"]')!
+  expect(history.textContent).toMatch(/CMO → CMO · 대답[\s\S]*CMO → CMO · 위임[\s\S]*CMO · 진행[\s\S]*CMO → CMO · 결과/)
+  expect(history.querySelectorAll('.hv-origin')).toHaveLength(6)
   await click('산출물만')
-  expect(history.textContent).not.toContain(reply.text)
+  expect(history.textContent).not.toMatch(/위임|대답/)
 })
 
 it('기록 없는 위임은 원문과 대답을 채우지 않는다', async () => {
-  const { el, click } = await workspace({ ...responses, [path]: legacy })
+  const { el, click } = await workspace(legacy)
   await click('팀원')
   const history = el.querySelector('[aria-label="팀 흐름"]')!
   expect(history.textContent).toMatch(/원래 요청 기록 없음.*봄 캠페인/)
@@ -37,7 +55,7 @@ it('버전별 결과와 판정된 차이만 남기고 지난 승인을 다시 �
   await click('이전 기록 더 보기')
   const history = el.querySelector('[aria-label="팀 흐름"]')!
   expect(history.textContent).toMatch(/CMO → CMO · 결과[\s\S]*요청과 다름: 예산[\s\S]*기간/)
-  expect(history.querySelectorAll('button')).toHaveLength(1)
+  expect(history.querySelectorAll('button')).toHaveLength(6)
   expect(history.textContent).not.toMatch(/위임|대답|승인 대기|budget.amount/)
 })
 
@@ -65,9 +83,10 @@ it('키보드 지목은 설치된 상대에게만 질문을 보내고 실행 요
 it('다음 쪽을 읽어 원문의 공백과 줄바꿈을 보존하고, 팀원을 바꾸면 이전 쪽이 남지 않는다', async () => {
   const { el, click, change, request } = await workspace(responses)
   await click('팀원')
-  expect(el.querySelector('.hv-origin')).toBeNull()
+  expect(responses[path].items).toHaveLength(50)
+  expect(el.querySelectorAll('.hv-origin')).toHaveLength(5)
   await click('이전 기록 더 보기')
-  expect(request).toHaveBeenCalledWith(path + '?cursor=12%2Eresult')
+  expect(request).toHaveBeenCalledWith(path + '?cursor=25%2Edelegation')
   expect(el.querySelector('.hv-origin p')?.textContent).toBe('  봄  행사 https://example.org/?q=봄+행사\n예산: 20000000원\n기간: 2026-12-14~2027-01-15\n')
   await change(el.querySelector<HTMLSelectElement>('[aria-label="팀원 필터"]')!, 'researcher')
   expect(el.querySelector('.hv-origin')).toBeNull()

@@ -91,7 +91,11 @@ export function Workspace({
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const go = (t: string) => {
-    if (t === '팀원') filter(allTeam)
+    if (t === '팀원') {
+      filter(allTeam)
+      // 다른 창에서 기존 방에 이어 쓴 경우 연결 이벤트가 없다.
+      links.retry()
+    }
     expandFrom('')
     setTab(t)
     showCenter(false)

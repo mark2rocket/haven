@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Service, useResource, Wait } from './state'
 import { conversations, directLink, historyPath, threadKey, type Messages, type Thread } from './Threads'
-import { recordedReply, Text, timestamp } from './History'
+import { recordedReply, MessageText, timestamp } from './History'
 import { teamEvents, type Cards, type Page } from './TeamEvents'
 import { moveCard } from './Inbox'
 import { Composer } from './Composer'
@@ -131,14 +131,14 @@ function History({ path, threads, only, cards }: {
       if (typeof m.content !== 'string' || !['user', 'assistant'].includes(m.role)) return
       const user = m.role === 'user'
       const text = user ? m.content : recordedReply(m.content, runStatuses)
-      if (!text.trim() || text.trimStart().startsWith('# Kanban task ')) return
+      if (!text.trim()) return
       events.push({
         time: m.timestamp,
         card: <div key={threadKey(thread) + ':' + i} className={user ? 'hv-request' : 'hv-reply'}>
           {!user && <span className="hv-initial" aria-hidden="true">{name[0]}</span>}
           <div className="hv-bubble">
             <strong className="hv-meta">{user ? '나 → ' + name : name + ' → 나'}</strong>
-            <Text text={text} />
+            <MessageText text={text} user={user} />
           </div>
         </div>
       })

@@ -164,7 +164,8 @@ export async function exerciseDirectChat({ root, api, button, waitFor }) {
   await button('프로젝트 만들기').click()
   const field = root.getByPlaceholder('CMO에게 말하기…')
   const history = root.locator('[aria-label="대화 내용"]')
-  await field.fill('HAVEN_START brief.create ' + project + ' {"request":"가을 캠페인 브리프"}')
+  const original = 'HAVEN_START brief.create ' + project + ' {"request":"가을 캠페인 브리프"}'
+  await field.fill(original)
   await button('보내기').click()
   const approve = button('승인', history)
   await approve.waitFor()
@@ -182,6 +183,14 @@ export async function exerciseDirectChat({ root, api, button, waitFor }) {
   await button('보내기').click()
   await history.getByText('이어서 확인했습니다.', { exact: true }).waitFor()
   assert.deepEqual((await links()).filter(t => t.direct).map(t => t.session_id), [direct.session_id])
-  assert.doesNotMatch(await history.locator('.hv-reply').allTextContents().then(rows => rows.join(' ')), /run_id|haven-cmo|brief\.create/)
+  assert.equal(await history.locator('.hv-request .hv-prose').first().textContent(), original)
+  assert.equal(await history.locator('.hv-origin p').textContent(), original)
+  const answers = await history.locator('.hv-reply').evaluateAll(rows => rows.map(row => {
+    const copy = row.cloneNode(true)
+    copy.querySelector('.hv-origin')?.remove()
+    return copy.textContent
+  }).join(' '))
+  assert.match(answers, /이어서 확인했습니다/)
+  assert.doesNotMatch(answers, /run_id|haven-cmo|brief\.create|Available tools:|haven_read/)
   console.log('CMO 직접 대화에서 실행 시작 → 채팅 재진입 → 카드 승인 → 같은 세션 이어 보내기 확인')
 }

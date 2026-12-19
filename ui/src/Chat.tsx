@@ -238,7 +238,7 @@ export function Chat({ project, projects, list, start, items, open, links: proje
               <Sources.Provider
                 value={otherEvidence.data ? { ...sources, list: otherEvidence.data.evidence } : sources}
               >
-                <History onTitle={onTitle} thread={active} name={agentName(active.agent)}
+                <History direct={!delegated} onTitle={onTitle} thread={active} name={agentName(active.agent)}
                   events={otherProject ? [] : [...handoffs(entries, agents, runStatuses || []), ...chatEvents({
                     project, list, items, related, agents, runs: runs?.filter(r => !entries.some(e => e.kind === 'delegation' && e.run_id === r.id)), open, delegation: labels.delegation,
                     version: axis === '산출물' && current && version

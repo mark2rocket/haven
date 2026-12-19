@@ -25,7 +25,8 @@ function submissions(m: Message) {
 
 // 일부 모델은 도구 결과를 설명 뒤에 그대로 붙인다. 잘린 결과나 내부 필드는 말풍선에 옮기지 않는다.
 export function recordedReply(text: string, statuses: readonly string[]) {
-  if (!/"(?:run_id|session_id|kanban_task_id|assignee|agent|profile(?:_id|_name)?|playbook(?:_id)?)"\s*:/.test(text)) return text
+  if (/Available tools:|Tool ['"][\w.-]+['"] does not exist|\bhaven_[a-z_]+\b/i.test(text)) return ''
+  if (!/"(?:run_id|session_id|kanban_task_id|assignee|agent|profile(?:_id|_name)?|playbook(?:_id)?|error)"\s*:/.test(text)) return text
   try {
     const result = JSON.parse(text.slice(text.indexOf('{')))
     if (typeof result.run_id === 'string' && statuses.includes(result.status))
@@ -36,7 +37,11 @@ export function recordedReply(text: string, statuses: readonly string[]) {
   return ''
 }
 
-export function Text({ text }: { text: string }) {
+export function MessageText({ text, user }: { text: string; user: boolean }) {
+  return user ? <p className="hv-prose">{text}</p> : <Answer text={text} />
+}
+
+export function Answer({ text }: { text: string }) {
   const { list } = useContext(Sources)
   return (
     <p className="hv-prose">
@@ -59,7 +64,8 @@ export function timestamp(value?: string | number) {
   return Date.parse(value || '')
 }
 
-export function History({ thread, name, events, onTitle }: {
+export function History({ thread, name, events, onTitle, direct }: {
+  direct: boolean
   thread: Thread
   name: string
   events: ChatEvent[]
@@ -70,24 +76,24 @@ export function History({ thread, name, events, onTitle }: {
   const key = threadKey(thread)
   useEffect(() => {
     if (!history.data) return
-    onTitle(key, history.data.pagination?.has_more ? undefined : firstRequest(history.data))
-  }, [history.data, key, onTitle])
-  const worker = history.data?.messages.some(
+    onTitle(key, history.data.pagination?.has_more ? undefined : direct ? firstRequest(history.data) : '')
+  }, [history.data, key, onTitle, direct])
+  const worker = !direct && history.data?.messages.some(
     (m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('# Kanban task ')
   )
   const run = useResource<Run>(worker && thread.run_id ? '/runs/' + thread.run_id : null)
   const waiting = !history.data ? history : worker && thread.run_id && !run.data ? run : null
   const rows = (waiting ? [] : history.data!.messages).flatMap((m) => {
     if (!['user', 'assistant'].includes(m.role)) return []
-    let content = typeof m.content === 'string' ? m.content.trim() : ''
+    let content = typeof m.content === 'string' ? m.content : ''
     // 칸반 작업자의 첫 메시지는 경로·다른 카드 기록이 든 자동 지시문이다.
     if (worker && m.role === 'user' && content.startsWith('# Kanban task ')) {
       const request = run.data?.args.request
       content = typeof request === 'string' ? request : names[run.data?.playbook_id || ''] || '위임한 작업'
     }
     const messages: string[] = m.role === 'assistant'
-      ? [...submissions(m), content].map(text => recordedReply(text, runStatuses)).filter(Boolean)
-      : [content].filter(Boolean)
+      ? [...submissions(m), content.trim()].map(text => recordedReply(text, runStatuses)).filter(Boolean)
+      : [content].filter(text => text.trim())
     return messages.map((text) => ({ role: m.role, content: text, time: timestamp(m.timestamp) }))
   })
   // 메시지의 원래 순서는 보존한다. 비교할 시각이 없는 카드는 세션 끝에 둔다.
@@ -96,7 +102,7 @@ export function History({ thread, name, events, onTitle }: {
       {m.role === 'assistant' && <span aria-hidden="true" className="hv-initial">{name.slice(0, 1)}</span>}
       <div className="hv-bubble">
         {m.role === 'assistant' && <strong className="hv-meta">{name}</strong>}
-        <Text text={m.content} />
+        <MessageText text={m.content} user={m.role === 'user'} />
       </div>
     </div>
   ))

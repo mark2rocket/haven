@@ -476,7 +476,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
 | `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미측정·추정 건수 `{ count, llm_guess, not_measured, plans }`다(L절): `llm_guess`는 추정 가정치 수, `not_measured`는 측정값이 아닌 증분 계수 수, `count`는 둘의 합, `plans`는 센 유효 미디어 플랜 수. 유효 미디어 플랜이 없으면 null이다(0건과 다르다) |
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
-| `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct }] }` (최근 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
+| `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct, last_message_at? }] }` (연결이 최근인 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
 **M3 경로와 페이로드** (M3가 더한 것. 위 두 표와 같은 규칙이다. 경로는 `test_rest_api.py`가, 페이로드는 `test_imports.py`와 `test_mix_plan.py`가 이 표와 대조한다)
 
@@ -513,6 +513,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 이전 브랜드 키트의 로고 경로는 열지 않는다. 422 응답의 project_layer에서 version을 expected_version으로 옮긴다. 로고를 다시 업로드한 source_id로 file을 바꾸거나 file을 생략하고, 지원하지 않는 글꼴은 default로 바꾼 뒤 나머지 설정을 포함해 PUT한다.
 - 소재 버전은 일반 조회, 에이전트 읽기, 승인 카드, 근거 대조와 내보내기에서도 경로와 data.json의 기록된 해시를 검사한다. 내보내기 경로의 심볼릭 링크는 쓰기와 다운로드에서 거부하고 파일 목록에서 제외한다.
 - 소재 코드는 프로젝트마다 다시 시작한다. M1 산출물 버전 조회·읽음·보관은 `?project=<id>`로 구분한다. 생략하고 같은 ID가 여럿이면 409다.
+
+`GET /threads`의 `last_message_at`은 직접 연결에만 붙이는 읽기 전용 값이다. 해당 프로필의 Hermes 표시 기록에서 마지막 사용자·답변 메시지의 시각(Unix 초)을 세션별로 모은다. 없거나 읽지 못하면 필드를 생략한다. 화면은 이 값이 없을 때만 연결 시각으로 정렬한다. `created_at`, 직접 연결 여부, 로그는 바꾸지 않는다.
 
 칸반과 채팅 스트림은 Hermes API를 그대로 쓴다.
 
