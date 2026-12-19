@@ -21,6 +21,7 @@ from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
+from . import threads
 from .delegation import card_body, request_origin
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
@@ -102,6 +103,8 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     if refusal:
         raise RunError(refusal)
     projects.load(project)
+    if caller.actor == "agent" and session_id:
+        threads.require_delegation_project(project, session_id, caller.agent)
     unmet = [*unmet_requirements(project, playbook), *(playbook.precheck(project, args) if playbook.precheck else [])]
     if unmet:
         raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")

@@ -169,6 +169,9 @@ def decide(body: dict) -> dict:
             reply = "추적 표를 요청하셨군요. 네이밍과 UTM을 만들겠습니다." if "HAVEN_START tracking.build" in text else (
                 "할인 문구 없이 가을 신제품을 소개하는 요청으로 이해했습니다. 브리프를 작성하겠습니다.")
             return {"text": reply, "tool": ("haven_next", {})}
+        if "별개위임, 안내 링크" in text and os.getenv("E2E_LINK_PROJECT"):
+            return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_LINK_PROJECT"],
+                                             "args": {"request": "링크를 넣은 브리프"}})}
         brief = re.search(r"(e2e[0-9]+) 프로젝트의 가을 신제품 브리프를 써 주세요", text)
         if brief:
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": brief[1],

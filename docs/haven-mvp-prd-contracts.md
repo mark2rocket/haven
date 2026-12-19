@@ -94,7 +94,7 @@
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
 - **TaskExtra**: `kanban_task_id`, `run_id`, `stage`(실행의 현재 단계), `artifact_ids[]`, `approval_id`, `stalled_since`, `stall_retry_done(bool)`
 - **ThreadLink**: `session_id`(Hermes 세션), `project_id`, `agent`, `artifact_id`, `version`, `run_id`, `created_at`(그 연결이 처음 생긴 때), `direct`(사용자가 직접 시작한 연결 여부). 프로젝트·세션·프로필·산출물·버전·실행이 같으면 한 행이다. 실행별 연결은 직접 시작한 연결과 별도로 남는다.
-- **요청 원문**은 실행 생성 줄의 `detail.origin`이다. 기존 줄과 Run의 `origin`은 실행 출처로 유지한다. 원문은 `{ source, session_id, text, ts, truncated }` 또는 null이다. 채팅(`chat`)은 도구 호출 시 활성 프로필의 해당 세션에서 마지막 사용자 글을 그대로 읽는다. Hermes 1.0.2는 도구 실행 전에 메시지를 저장한다. 플러그인 가이드의 `open_persistence_reader(profile_scope().profile_dir)`와 `messages.read_transcript`만 쓴다. 폼(`form`)은 request 문자열, 없으면 구조화 입력의 JSON이고 시각은 실행 접수 시각, 세션은 null이다. 4,000자를 넘으면 앞 4,000자와 `truncated=true`를 남긴다. J절의 비밀값 가림을 우선한다. 얻지 못한 원문과 과거 원문은 null이며 위임 지시로 채우지 않는다.
+- **요청 원문**은 실행 생성 줄의 `detail.origin`이다. 기존 줄과 Run의 `origin`은 실행 출처로 유지한다. 원문은 `{ source, session_id, text, ts, truncated }` 또는 null이다. 채팅(`chat`)은 도구 호출 시 활성 프로필의 해당 세션에서 마지막 사용자 글을 그대로 읽는다. Hermes 1.0.2는 도구 실행 전에 메시지를 저장한다. 플러그인 가이드의 `open_persistence_reader(profile_scope().profile_dir)`와 `messages.read_transcript`만 쓴다. 폼(`form`)은 request 문자열, 없으면 구조화 입력의 JSON이고 시각은 실행 접수 시각, 세션은 null이다. 4,000자를 넘으면 앞 4,000자와 `truncated=true`를 남긴다. J절의 비밀값 가림을 우선하며 나머지 글과 링크 표기는 보존한다. 얻지 못한 원문과 과거 원문은 null이며 위임 지시로 채우지 않는다.
 - **팀 흐름**은 생성·전이, 작업자 세션 연결, 산출물 버전과 승인 줄에서 재생하는 프로젝트별 색인이다. v0.3.0(색인 9)에서 10으로 열 때 로그를 고치지 않고 프로젝트별로 다시 읽는다. 중단되면 다음 조회에서 마지막으로 커밋한 커서부터 재생한다.
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
@@ -557,6 +557,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 위임은 `haven_start` 하나로 한다: CMO가 실행을 만들면 담당 에이전트의 칸반 카드가 생기고 Hermes 디스패처가 그 에이전트를 띄운다. Hermes의 `delegate_task`는 Haven 실행 밖에서 하위 에이전트를 만들어 계약 검사와 승인을 비켜 가므로 쓰지 않는다.
 
+활성 CMO 프로필과 같은 세션에 다른 프로젝트의 직접 연결이 있으면 `haven_start`는 원문을 읽거나 실행·카드를 만들기 전에 거절한다. 직접 연결이 없는 CLI 채팅은 기존처럼 프로젝트를 지정할 수 있다. `haven_read`로 생긴 연결은 직접 연결에 해당하지 않는다.
+
 위임 전에 대상·범위·예산·기간을 좁히거나 바꿀 때 CMO는 대화에서 먼저 묻고 답을 기다린다. 입력 필요는 실행이 있어야 만들 수 있다. 이 질문과 첫 응답은 모델에 주는 지시로, 코드가 준수를 보장하지 않는다. 실제 모델의 준수는 미검증: 실키 필요.
 
 **팀 흐름 응답**은 다음과 같다.
@@ -701,7 +703,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 인덱스에 반영할 것이 없는 줄은 감사 기록으로만 남는다. 새 action은 이 표와 Enum에 먼저 더한 뒤 쓴다.
 
-마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 이름이 비밀 값을 뜻하는 말로 끝나는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등. `access_token`은 가리고 `tokens`·`token_count`는 가리지 않는다)의 값, URL의 사용자 정보와 비밀 값 쿼리를 `***`로 바꾼다.
+마스킹: 토큰, 키, 비밀 값이 실린 URL은 기록 전에 가린다. `target`과 `detail`에서 이름이 비밀 값을 뜻하는 말로 끝나는 키(`token`, `secret`, `password`, `api_key`, `authorization` 등. `access_token`은 가리고 `tokens`·`token_count`는 가리지 않는다)의 값, URL의 사용자 정보와 비밀 쿼리의 값만 `***`로 바꾼다. 나머지 쿼리의 순서·인코딩과 포트 뒤의 괄호·조사도 그대로 둔다.
 
 ## K. 리서치 브라우저 도구 (읽기 전용)
 

@@ -33,6 +33,7 @@ port_file="$HAVEN_HOME/e2e-fake-llm.port"
 idle_flag="$HAVEN_HOME/e2e-idle.flag"
 skip_flag="$HAVEN_HOME/e2e-skip.flag"
 project="e2e$(date +%s)"
+link_project="${project}link"
 events="$HAVEN_HOME/e2e-events.jsonl"
 fake_pid=""
 events_pid=""
@@ -58,7 +59,7 @@ say "준비: Hermes, 플러그인, 프로필 4개, 가짜 모델"
 e2e_prepare
 hermes haven setup --dispatch-interval 5 >/dev/null
 rm -f "${log:?}" "${port_file:?}" "${idle_flag:?}" "${skip_flag:?}"
-python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" --idle-flag "$idle_flag" --skip-flag "$skip_flag" &
+E2E_LINK_PROJECT="$link_project" python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" --idle-flag "$idle_flag" --skip-flag "$skip_flag" &
 fake_pid=$!
 wait_for 10 "가짜 모델 기동" test -s "$port_file"
 for profile in haven-cmo haven-performance; do
@@ -183,6 +184,33 @@ assert any(original in str(m.get("content")) and "사용자 원문(바꾸지 말
            for c in calls for m in c["request"]["messages"])
 print("팀 흐름 다섯 종류, 작업자에게 전달된 원문과 실제 첫 응답 확인")
 PYTHON
+
+say "직접 연결 밖의 위임은 거절하고, 같은 프로젝트에서는 링크의 포트와 조사까지 지킨다"
+api POST /projects "{\"slug\":\"$link_project\",\"name\":\"링크 보존\"}" | pick id
+message="별개위임, 안내 링크(https://example.org:8443)를 넣어 주세요."
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "$message" --link "$project" | python3 -c '
+import json, sys
+result = json.load(sys.stdin)
+assert "직접 연결" in result["text"], result'
+[ "$(api GET "/projects/$link_project/runs" | pick runs)" = "[]" ] || fail "다른 프로젝트에 실행이 생겼다"
+[ "$(api GET "/projects/$link_project/team-flow" | pick items)" = "[]" ] || fail "다른 프로젝트에 원문이 넘어갔다"
+node "$E2E_SCRIPTS/e2e-chat.js" haven-cmo "$message" --link "$link_project" >/dev/null
+link_run="$(api GET "/projects/$link_project/runs" | pick runs.0.id)"
+wait_for 90 "링크 요청 승인 대기" run_is "$link_run" waiting_human
+[ "$(api GET "/runs/$link_run" | pick request_origin.text)" = "$message" ] || fail "실행 원문이 달라졌다"
+hermes kanban show "$(run_card "$link_run")" --json | python3 -c '
+import json, sys
+assert sys.argv[1] in json.load(sys.stdin)["task"]["body"]' "$message"
+api GET "/projects/$link_project/team-flow" | python3 -c '
+import json, sys
+message, log = sys.argv[1:]
+start = json.load(sys.stdin)["body"]["items"][-1]
+assert start["origin"]["text"] == message and not start["origin"]["truncated"]
+requests = (json.loads(line)["request"] for line in open(log, encoding="utf-8"))
+first = next(r["messages"][-1] for r in requests if r["messages"][-1]["role"] == "user"
+             and start["run_id"] in str(r["messages"][-1]))
+assert message in str(first["content"]) and "사용자 원문(바꾸지 말 것)" in str(first["content"])' "$message" "$log"
+api POST "/approvals/$(api GET "/runs/$link_run" | pick reason.approval_ids.0)/approve" | pick run.status
 
 say "3. hermes haven run: 인자만으로(origin=routine) 게이트까지. 카드도 모델 호출도 없다 (AC 14)"
 calls_before="$(wc -l <"$log")"

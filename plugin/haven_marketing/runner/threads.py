@@ -6,7 +6,7 @@ Hermes 세션에는 Haven 프로젝트가 없다(Hermes의 project 는 다른 �
 from __future__ import annotations
 
 from ..state import index, layout, log, projects
-from ..state.workspace import Ctx, Workspace
+from ..state.workspace import Ctx, StateError, Workspace
 
 # Hermes 1.0.2는 on_session_end를 매 턴에 보낸다. 재개 가능한 세션의 시각은 프로세스가 끝날 때까지 지킨다.
 _noted: dict[str, str] = {}
@@ -61,6 +61,20 @@ def first_seen(project: str, session_id: str | None) -> str | None:
         row = db.execute("SELECT MIN(created_at) AS first FROM thread_link WHERE project_id=? AND session_id=?",
                          (project, session_id)).fetchone()
     return row["first"]
+
+
+def require_delegation_project(project: str, session_id: str, profile: str | None) -> None:
+    """직접 대화의 원문은 다른 프로젝트에 넘기지 않는다. 읽기 연결과 미연결 CLI는 제외한다."""
+    for meta in projects.list_all():
+        other = meta["slug"]
+        if other == project:
+            continue
+        with Workspace(other).read() as db:
+            if db.execute(
+                "SELECT 1 FROM thread_link WHERE project_id=? AND session_id=? AND agent=? AND direct=1",
+                (other, session_id, profile),
+            ).fetchone():
+                raise StateError("다른 프로젝트에 직접 연결된 대화다. 해당 프로젝트의 대화에서 위임한다.")
 
 
 def project_of(session_id: str | None) -> str | None:

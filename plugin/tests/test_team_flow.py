@@ -44,7 +44,7 @@ def row(role, content, timestamp=1):
 
 def test_chat_and_worker_are_independent_of_arguments_and_final_answer(api, tools, hermes, acme, monkeypatch):
     text = "  봄  행사 https://example.org/?q=봄+행사\n예산: 20000000원\n기간: 2026-12-14~2027-01-15\n"
-    reply = "할인 없이 봄 행사를 준비하겠습니다."
+    reply = "할인 없이 봄 행사를 준비하고 링크(https://example.org:8443)를 넣겠습니다."
     transcript(monkeypatch, {"chat": [row("user", "옛 요청"), row("user", text, 2)] + [row("tool", "잡음")] * 18,
                              "work": [row("user", "카드"), row("assistant", reply, 3), row("assistant", "마침")]})
     hermes.profile = "haven-cmo"
@@ -110,6 +110,39 @@ def test_silent_first_call_and_unavailable_origin(api, tools, hermes, acme, monk
     one = api.get(FLOW, limit=1)
     assert one["items"] + api.get(FLOW, cursor=one["next_cursor"])["items"] == items
     assert item["tag"] == "input_needed" and item["ref"] == {"kind": "run", "id": start["run_id"]}
+
+
+@pytest.mark.parametrize("source", ["chat", "form"])
+def test_origin_preserves_link_and_surrounding_text(api, tools, hermes, acme, monkeypatch, source):
+    text = "별개위임, 안내 링크(https://example.org:8443)를 넣어 주세요."
+    if source == "chat":
+        transcript(monkeypatch, {"chat": [row("user", text)]})
+        hermes.profile = "haven-cmo"
+        start = tools("haven_start", START, session="chat")
+    else:
+        start = api.post("/runs", {**START, "args": {"request": text}})
+    run = api.get("/runs/" + start["run_id"])
+    origin = run["request_origin"]
+    assert origin["text"] == text and origin["truncated"] is False
+    assert api.get(FLOW)["items"][0]["origin"] == origin
+    assert text in tools.board.cards[start["kanban_task_id"]]["body"]
+
+
+def test_direct_chat_cannot_delegate_into_a_project_it_only_read(api, tools, hermes, acme, monkeypatch):
+    hermes.profile = "haven-cmo"
+    api.post("/projects", {"slug": "blue", "name": "Blue"})
+    api.post("/projects/acme/threads", {"session_id": "chat", "agent": "haven-cmo"})
+    tools("haven_read", {"project": "blue"}, session="chat")
+    before = read_log("blue")
+    index.reindex()
+    with monkeypatch.context() as m:
+        m.setattr(hermes_host, "session_message", lambda *_: pytest.fail("다른 프로젝트에서 원문을 읽었다"))
+        refused = tools("haven_start", {**START, "project": "blue"}, session="chat")
+    assert "직접 연결" in refused["error"]
+    assert not tools.board.cards and read_log("blue") == before
+    assert api.get("/projects/blue/team-flow")["items"] == []
+    api.post("/projects/blue/threads", {"session_id": "chat", "agent": "haven-performance"})
+    assert tools("haven_start", START, session="chat")["run_id"]
 
 
 def test_form_and_truncation(api, acme, board):
