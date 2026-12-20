@@ -69,7 +69,7 @@ it.each([true, false])('선택한 브라우저 연결 상태(%s)에 맞춰 동�
   expect(el.textContent).not.toContain('웹 읽기 허용')
   await click('운용 방식 저장')
   await choose(el, '팀')
-  expect(el.textContent).toContain('권한은 유지')
+  expect(el.textContent).toContain('권한은 유지됩니다. 관리·연동 → 연동 → 권한')
   await click('운용 방식 저장')
   expect(request.mock.calls.filter(([path]) => path === '/access')).toEqual([
     ['/access', 'PUT', { agent: 'cmo', connector_id: connected ? 'ego_browser' : 'builtin_chromium', level: 'read' }]
@@ -84,6 +84,7 @@ it('첫 준비에서 허용에 실패해도 1인으로 저장한다', async () =
   }, { embedded: false, teamPending: async () => true })
   await choose(el, '1인 · CMO 에이전트')
   expect(el.textContent).toContain('내장 브라우저')
+  expect(el.textContent).toContain('권한은 유지됩니다. 에이전트 → 관리 → 연동 → 권한')
   await click('웹 읽기 허용')
   expect(el.textContent).toContain('권한 변경을 거부했습니다.')
   await click('계속')

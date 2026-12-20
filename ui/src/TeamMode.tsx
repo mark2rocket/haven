@@ -52,7 +52,7 @@ export function TeamMode({ project, finish, openCenter }: Props) {
         <WebRead browser={project?.settings.research_browser} action={permission} />
         <p>권한 없이도 1인 모드를 저장할 수 있습니다.</p>
       </>}
-      {(!finish || mode === 'solo') && <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. 관리·연동 → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>}
+      {(!finish || mode === 'solo') && <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. {host.embedded ? '관리·연동' : '에이전트 → 관리'} → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>}
       <div className="hv-actions">
         <button className="hv-primary" disabled={busy} onClick={() => void save.act(async () => {
           await host.request('/settings', 'PUT', { team_mode: mode })
