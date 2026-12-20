@@ -44,7 +44,11 @@ def card(status: str, kind: str | None = None) -> dict:
     (run("failed", "scope"), None, None, True, ("planning", "failed", False)),
     (run("failed", "load"), None, None, False, ("ready", "failed", False)),  # 단계를 하나도 실행하지 않았다
     (run("interrupted", "extract"), None, "input_needed", True, ("working", "interrupted", True)),  # 태그보다 상태가 먼저다
-    (run("interrupted", "gone"), None, "input_needed", True, ("ready", "interrupted", True)),  # 표에 없는 단계
+    (run("interrupted", "gone"), None, "input_needed", True, ("working", "interrupted", True)),  # 표에 없는 단계: 시작한 일
+    (run("running", "gone"), card("running"), None, True, ("working", None, False)),
+    (run("failed", "gone"), None, None, False, ("ready", "failed", False)),
+    (run("succeeded", "gone"), None, None, True, ("done", None, False)),
+    (run("cancelled", "gone"), None, None, True, ("done", "cancelled", False)),
     (run("waiting_human", "verify", {"kind": "approval"}), card("blocked", "needs_input"), "approval", True, ("review", None, True)),
     (run("waiting_human", "verify", {"kind": "check_failed"}), card("blocked", "needs_input"), "input_needed", True,
      ("planning", None, True)),
@@ -61,6 +65,8 @@ def card(status: str, kind: str | None = None) -> dict:
 def test_a_run_is_placed_by_its_state_first_then_its_card(given, kanban, tag, started, expected):
     placed = board_lanes.place(given, card=kanban, tag=tag, started=started)
     assert (placed["lane"], placed["flag"], placed["turn"]) == expected
+    # 표에 없는 단계로 열을 정했을 때만 단계 확인 불가다. 시작 전·끝난 일은 단계와 무관하다.
+    assert placed["step_known"] == (given["current_step"] != "gone" or placed["lane"] in ("ready", "done"))
     assert placed["block_kind"] == ("transient" if placed["flag"] == "blocked" else None)
 
 
@@ -98,10 +104,10 @@ def test_the_board_places_real_runs_where_they_stopped(api, acme, board, monkeyp
     placed = {run_id: (item["status"], item["lane"], item["flag"], item["turn"], item["block_kind"]) for run_id, item in cards.items()}
     assert placed == {
         queued["run_id"]: ("queued", "ready", None, False, None),
-        drafting["run_id"]: ("running", "planning", None, False, None),
+        drafting["run_id"]: ("running", "working", None, False, None),
         gated["run_id"]: ("waiting_human", "review", None, True, None),
-        closed["run_id"]: ("interrupted", "planning", "interrupted", True, None),
+        closed["run_id"]: ("interrupted", "working", "interrupted", True, None),
         cancelled["run_id"]: ("cancelled", "done", "cancelled", False, None),
-        stuck["run_id"]: ("running", "planning", "blocked", False, "capability"),
+        stuck["run_id"]: ("running", "working", "blocked", False, "capability"),
         failed["run_id"]: ("failed", "ready", "failed", False, None),  # 엔진은 첫 단계를 적지만 시작한 적이 없다
     }

@@ -147,12 +147,12 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 위 표의 "Haven 화면"은 인박스의 내 차례 판정이다. 작업 보드의 열은 아래 규칙이 정한다.
 
-**작업 보드의 열** (4단계). 열은 사람이 옮기지 않는다(끌어 옮기기 없음). 플러그인이 실행 상태로 정하고(`haven_marketing/board_lanes.py` 한 곳), 화면은 `GET /projects/{id}/board`의 `lane`·`flag`·`turn`·`block_kind`만 그린다. 사이드바의 열 개수도 같은 응답에서 센다.
+**작업 보드의 열** (4단계). 열은 사람이 옮기지 않는다(끌어 옮기기 없음). 플러그인이 실행 상태로 정하고(`haven_marketing/board_lanes.py` 한 곳), 화면은 `GET /projects/{id}/board`의 `lane`·`flag`·`turn`·`block_kind`·`step_known`만 그린다. 사이드바의 열 개수도 같은 응답에서 센다.
 
 - **작업 보드 열 Enum (전부)**: `ready | planning | working | review | done`. 화면 표기: 준비, 기획, 진행중, 검수, 완료.
 - **보드 표시 Enum (전부)**: `dependency | blocked | stalled | interrupted | failed | cancelled`. 화면 표기: 선행 작업 대기, 막힘(사유는 `block_kind`), 정체, 중단됨, 실패, 취소됨.
-- **단계의 열**은 플레이북·단계 키별 표 하나(`board_lanes.LANES`)로 정한다. 카탈로그의 버전·프롬프트는 바꾸지 않는다. 계획을 정하는 앞 단계(입력 확인과 첫 판단 단계) = `planning`, 만드는 단계 = `working`, 검사·대조·저장·게이트 = `review`. 판단 단계가 없는 일(홀드아웃 설계, 소재 합성·가져오기, 네이밍·UTM 표)과 증분 분석(첫 판단 단계가 계산 뒤의 해석)은 `planning`이 없다. 카피·원고는 형식·구조를 고르는 앞 단계까지 `planning`, 변형 작성부터 `working`이다. 카탈로그에 표에 없는 단계가 생기면 테스트가 실패한다.
-- **판정 순서**: 실행 상태를 먼저 보고, 인박스 태그와 Hermes 카드 상태(끝나지 않은 실행만 읽는다)는 그 다음에 본다. "멈춘 열"은 실행이 멈춘 단계의 열이다. 단계를 하나도 실행하지 않고 멈춘 실행과 표에 없는 단계(이전 플레이북 판)의 실행은 지어내지 않고 `ready`에 둔다.
+- **단계의 열**은 플레이북·단계 키별 표 하나(`board_lanes.LANES`)로 정한다. 카탈로그의 버전·프롬프트는 바꾸지 않는다. 판단 기준: `planning`(기획)은 무엇을 어떻게 할지 정하는 첫 단계(리서치의 조사 질문 확정, 콘텐츠 기획의 앵글 후보, 미디어 플랜의 입력 확인 등), 산출물 본문을 쓰는 단계는 `working`(진행중), 검사·대조·저장·게이트는 `review`(검수)다. 판단 단계가 없는 일(홀드아웃 설계, 소재 합성·가져오기, 네이밍·UTM 표), 브리프(초안이 곧 본문), 증분 분석(첫 판단 단계가 계산 뒤의 해석)은 `planning`이 없다. 카피·원고는 형식·구조를 고르는 앞 단계까지 `planning`, 변형 작성부터 `working`이다. 카탈로그에 표에 없는 단계가 생기면 테스트가 실패한다.
+- **판정 순서**: 실행 상태를 먼저 보고, 인박스 태그와 Hermes 카드 상태(끝나지 않은 실행만 읽는다)는 그 다음에 본다. "멈춘 열"은 실행이 멈춘 단계의 열이다. 단계를 하나도 실행하지 않고 멈춘 실행은 `ready`에 둔다. 표에 없는 단계(이전 플레이북 판)에 있는 실행은 이미 시작한 일이라 `working`에 두고 `step_known=false`("단계 확인 불가")를 붙인다(성공·취소로 끝난 실행은 단계와 무관하게 `done`).
 
 | 실행 | 추가 조건 | `lane` | `flag` | `turn` |
 |---|---|---|---|---|
@@ -521,7 +521,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /evidence/{id}/snapshot` | — | 저장한 원문 HTML을 `text/plain`으로(첨부. 화면이 문서로 열지 않는다). 로그인 세션으로 읽은 증거에는 없다(`404`) |
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
 | `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미측정·추정 건수 `{ count, llm_guess, not_measured, plans }`다(L절): `llm_guess`는 추정 가정치 수, `not_measured`는 측정값이 아닌 증분 계수 수, `count`는 둘의 합, `plans`는 센 유효 미디어 플랜 수. 유효 미디어 플랜이 없으면 null이다(0건과 다르다) |
-| `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at, lane, flag, turn, block_kind }] }` (최근에 시작한 것부터). 작업 보드가 그릴 실행들이고 칸반 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). `lane`(열)·`flag`(표시, 없으면 null)·`turn`(내 차례)·`block_kind`(`flag=blocked`일 때 카드의 막힘 사유, 아니면 null)는 C.1의 "작업 보드의 열"대로 플러그인이 정한다. 화면은 열을 다시 계산하지 않는다 |
+| `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at, lane, flag, turn, block_kind, step_known }] }` (최근에 시작한 것부터). 작업 보드가 그릴 실행들이고 칸반 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). `lane`(열)·`flag`(표시, 없으면 null)·`turn`(내 차례)·`block_kind`(`flag=blocked`일 때 카드의 막힘 사유, 아니면 null)·`step_known`(열을 표에 있는 단계로 정했거나 단계와 무관하면 true)은 C.1의 "작업 보드의 열"대로 플러그인이 정한다. 화면은 열을 다시 계산하지 않는다 |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct, last_message_at? }] }` (연결이 최근인 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
 `bundles`는 `quality`(품질 우선, 모두 상위), `balanced`(균형, CMO·리서치 에이전트는 상위 모델, 퍼포먼스·콘텐츠 에이전트는 가벼운 모델), `economy`(절약, 모두 가벼운 모델)별 `{ assignments, reason }`이다. 만들 수 없으면 배정은 null이고 사유가 있다. 목록이 두 개 미만이거나 필요한 등급·역할을 모르면 만들지 않는다. 직접 입력 주소와 미분류 공급자는 직접 선택만 지원한다. 등급 근거는 `plugin/haven_marketing/team_models.py`의 표에 있다. Hermes의 가격과 계정 이용 등급은 품질 등급이 아니다. `selected`는 현재 배정과 같은 묶음 ID(동일할 때 위 순서), 없으면 null(직접 고름)이며 저장하지 않는다. 절약 묶음의 품질 안내에는 “전략·조사 품질이 낮아질 수 있습니다”만 쓴다(PRD §5.4).
