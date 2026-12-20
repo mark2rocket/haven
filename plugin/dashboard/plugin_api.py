@@ -32,6 +32,7 @@ from haven_marketing.rest import assets as rest_assets  # noqa: E402
 from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
+from haven_marketing.rest import pipelines as rest_pipelines  # noqa: E402
 from haven_marketing.rest import plans as rest_plans  # noqa: E402
 from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
@@ -46,7 +47,7 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
-for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
+for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_pipelines, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 
@@ -158,7 +159,7 @@ def list_artifacts(project_id: str):
         if item["effective"]:
             artifact["effective_version"] = item["version"]
         artifact["versions"].append({key: item[key] for key in (
-            "version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at")})
+            "version", "status", "effective", "stale", "stale_reason", "run_id", "pipeline_id", "instruction_revision", "approved_by", "read_at", "created_at")})
     return {"artifacts": list(found.values())}
 
 

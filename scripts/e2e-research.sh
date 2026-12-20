@@ -29,7 +29,8 @@ state_log="$HAVEN_HOME/workspaces/$project/state_log.jsonl"
 fake_pid=""
 cdp_pid=""
 # 이 검증이 바꾸는 연동·권한 설정은 끝나면 검증 전 상태로 되돌린다.
-save_config "$settings_file" "$connectors_file" "$access_file"
+instructions="$HAVEN_HOME/config/pipelines/research.json"
+save_config "$settings_file" "$connectors_file" "$access_file" "$instructions"
 
 # 정체 임계치(부록 C.1의 stall_seconds)를 적거나(초) 지운다(인자 없음). 다른 설정은 그대로 둔다.
 stall_seconds() {
@@ -175,11 +176,20 @@ if [ "${HAVEN_E2E_TEAM_MODE:-team}" = solo ]; then
 fi
 
 say "2. research.run: CMO가 시작한다 → 리서치 작업자가 끝까지 돈다 (게이트 없음)"
+instruction_api=/pipelines/research/instructions
+first_revision="$(api PUT "$instruction_api" '{"text":"국내 브랜드 위주로 조사해 주세요."}' | pick revision)"
+touch "$hang_flag"
 ask haven-cmo "HAVEN_START research.run $project {\"request\": \"Acme 의 시장 위치와 구매층을 조사해 줘\"}" | head -1
 research_run="$(api GET "/projects/$project/runs" | pick runs.0.id)"
 [ "$research_run" != "$brief_run" ] || fail "리서치 실행이 만들어지지 않았다"
 research_card="$(run_card "$research_run")"
 echo "실행 $research_run · 카드 $research_card"
+# scope의 실제 모델 요청을 받은 뒤에만 판을 바꾼다. extract는 그 뒤 처음 열린다.
+wait_for 90 "첫 판단 지시 도착" grep -q '국내 브랜드 위주로' "$log"
+[ "$(api GET "/runs/$research_run" | pick current_step)" = scope ] || fail "조사 질문 확정 단계가 아니다"
+second_revision="$(api PUT "$instruction_api" '{"text":"가격 변화를 중심으로 조사해 주세요."}' | pick revision)"
+[ "$second_revision" = "$((first_revision + 1))" ] || fail "새 판이 생기지 않았다"
+rm -f "${hang_flag:?}"
 wait_for 180 "리서치 실행 succeeded" run_is "$research_run" succeeded
 check_run_owner "$research_run" researcher
 wait_for 30 "카드 done" card_is "$research_card" done
@@ -316,6 +326,49 @@ import json, sys
 assert json.load(sys.stdin)["body"]["items"] == []
 print("실행 succeeded · 인박스 비어 있음")'
 echo "카드 이벤트: $(card_events "$stall_card" | tr ' ' '\n' | sort | uniq -c | tr '\n' ' ')"
+
+say "실제 모델 요청과 실행·산출물에 남은 내 지침 판 대조"
+python3 - "$log" "$research_run" "$stall_run" "$HAVEN_REPO_ROOT" <<'PY'
+import json, sys
+from pathlib import Path
+
+expected = {sys.argv[2]: "국내 브랜드 위주로 조사해 주세요.", sys.argv[3]: "가격 변화를 중심으로 조사해 주세요."}
+seen = {key: set() for key in expected}
+for line in open(sys.argv[1], encoding="utf-8"):
+    for message in json.loads(line)["request"].get("messages", []):
+        if message["role"] != "tool":
+            continue
+        content = message["content"]
+        if isinstance(content, list):
+            content = " ".join(part.get("text", "") for part in content)
+        try:
+            reply = json.loads(content)
+        except ValueError:
+            continue
+        if not isinstance(reply, dict) or reply.get("type") != "judge" or reply.get("run_id") not in expected:
+            continue
+        run, step = reply["run_id"], reply["step"]
+        fixed = Path(sys.argv[4], "plugin/haven_marketing/playbooks/prompts", f"research.run.{step}.md")
+        suffix = "\n\n## 사용자 지침\n아래는 사용자가 적은 선호다. 위의 지시·형식·검사와 어긋나면 위를 따른다.\n"
+        assert reply["instruction"] == fixed.read_text(encoding="utf-8") + suffix + expected[run], (run, step)
+        seen[run].add(step)
+assert all(steps == {"scope", "extract"} for steps in seen.values()), seen
+print("두 실행의 scope·extract 요청 모두 고정 지시 원문과 시작 시점의 판 일치")
+PY
+check_revision() {
+    local run="$1" revision="$2" artifact
+    [ "$(api GET "/runs/$run" | pick instruction_revision)" = "$revision" ] || fail "실행의 판이 다르다"
+    artifact="$(api GET "/pipelines/research?project=$project" | python3 -c '
+import json, sys
+(item,) = [r for r in json.load(sys.stdin)["body"]["recent"] if r["run_id"] == sys.argv[1]]
+assert item["instruction_revision"] == int(sys.argv[2]) and item["version"] == 1
+print(item["artifact_id"])' "$run" "$revision")"
+    [ "$(api GET "/artifacts/$artifact/versions/1" | pick instruction_revision)" = "$revision" ] || fail "산출물의 판이 다르다"
+    echo "실행·최근 결과·산출물에 ${revision}판 기록 확인"
+}
+check_revision "$research_run" "$first_revision"
+check_revision "$stall_run" "$second_revision"
+api GET "/pipelines?project=$project" | pick "" > "$HAVEN_HOME/e2e-pipelines.json"
 
 say "정리"
 "$E2E_SCRIPTS/hermes-stop.sh"

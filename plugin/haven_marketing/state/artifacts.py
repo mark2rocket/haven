@@ -12,9 +12,15 @@ def artifact_row(db: sqlite3.Connection, project: str, artifact_id: str) -> sqli
     return db.execute("SELECT * FROM artifact WHERE project_id=? AND id=?", (project, artifact_id)).fetchone()
 
 
+VERSION_QUERY = (
+    "SELECT v.*, r.pipeline_id, r.instruction_revision FROM artifact_version v"
+    " LEFT JOIN run r ON r.project_id=v.project_id AND r.id=v.run_id WHERE v.project_id=?"
+)
+
+
 def version_row(db: sqlite3.Connection, project: str, artifact_id: str, version: int) -> sqlite3.Row | None:
     return db.execute(
-        "SELECT * FROM artifact_version WHERE project_id=? AND artifact_id=? AND version=?", (project, artifact_id, version)
+        VERSION_QUERY + " AND v.artifact_id=? AND v.version=?", (project, artifact_id, version)
     ).fetchone()
 
 
@@ -48,6 +54,7 @@ def as_dict(artifact: sqlite3.Row, row: sqlite3.Row) -> dict:
         "stale": bool(row["stale"]), "stale_reason": json.loads(row["stale_reason"]),
         "content_hash": row["content_hash"], "deps_hash_map": json.loads(row["deps_hash_map"]),
         "vocab_refs": json.loads(row["vocab_refs"]), "run_id": row["run_id"], "approved_by": row["approved_by"],
+        "pipeline_id": row["pipeline_id"], "instruction_revision": row["instruction_revision"],
         "read_at": row["read_at"],
         "created_at": row["created_at"], "archived": bool(artifact["archived"]), "origin_kind": artifact["origin_kind"],
     }

@@ -14,7 +14,7 @@ import json
 
 import jsonschema
 
-from .. import agents, playbooks
+from .. import agents, pipelines, playbooks
 from ..approvals import cards
 from ..browser import research
 from ..contracts import artifact_types, store
@@ -122,8 +122,9 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         with Workspace(project).write(caller.ctx(run)) as tx:
             check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
-                     args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title)
-    uses_card = board is not None and (origin == "user" or any(step.type == "judge" for step in playbook.steps))
+                     args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title,
+                     **pipelines.snapshot(tx, run_id, playbook, origin))
+    uses_card = board is not None and (origin == "user" or playbook.has_judge)
     if not uses_card:
         return drive(project, run_id, caller, None)
     try:
@@ -306,7 +307,7 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
             mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1)
         row = {"attempt": 1, "error": None}
     return run_reply(
-        run, type="judge", title=step.title, request_origin=run["request_origin"], instruction=_prompt(step),
+        run, type="judge", title=step.title, request_origin=run["request_origin"], instruction=_prompt(step) + pipelines.suffix(run),
         input=step.inputs(context) if step.inputs else {},
         schema=step.schema(context) if step.schema else {"type": "object"}, attempt=row["attempt"],
         attempts_left=RETRY_BUDGET["judge"] + 2 - row["attempt"], feedback=row["error"],

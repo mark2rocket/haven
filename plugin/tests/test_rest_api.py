@@ -465,11 +465,22 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     call("GET", "/calc")
     call("POST", "/calc/{}", "naming.lint", body={"input": {"rows": []}, "project": "acme"})
     call("GET", "/health")
+    call("GET", "/pipelines", project="acme")
+    saved = call("PUT", "/pipelines/{}/instructions", "media", body={"text": "모양 확인"})
+    previous = call("GET", "/pipelines/{}/instructions/{}", "media", 1)
+    media = call("GET", "/pipelines/{}", "media", project="acme")
 
     def same(actual: dict, shape: str, where: str) -> None:
         required, optional = _keys(shape)
         assert required <= set(actual) <= required | optional, (where, sorted(set(actual) ^ required))
 
+    same(media, named["Pipeline"], "파이프라인")
+    same(media["playbooks"][0], named["PipelinePlaybook"], "묶인 작업")
+    step_shape = re.search(r"steps\[(\{[^}]+\})\]", named["PipelinePlaybook"]).group(1)
+    same(media["playbooks"][0]["steps"][0], step_shape, "고정 지시 표시")
+    same(media["recent"][0], named["PipelineResult"], "최근 결과")
+    same(saved, named["Instruction"], "저장한 지침")
+    assert saved == previous == media["current"]
     same(project, named["Project"], "Project")
     same(run, "{" + named["Run"][1:-1] + ", steps }", "Run")
     same({key: value for key, value in runs["runs"][0].items()}, named["Run"], "Run 목록")
@@ -485,7 +496,8 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     assert set(threads["threads"][0]) == {"session_id", "agent", "artifact_id", "version", "run_id", "created_at", "direct"}
     listed = artifacts["artifacts"][0]
     assert set(listed) == {"artifact_id", "type", "title", "archived", "origin_kind", "effective_version", "versions"}
-    assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at"}
+    assert set(listed["versions"][0]) == {"version", "status", "effective", "stale", "stale_reason", "run_id",
+                                          "pipeline_id", "instruction_revision", "approved_by", "read_at", "created_at"}
     checked = 0
     for key, actual in seen.items():
         documented = rows[key].strip()
