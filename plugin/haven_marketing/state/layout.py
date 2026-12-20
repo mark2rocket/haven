@@ -139,3 +139,7 @@ def exports_dir(project_slug: str) -> Path:
 def state_log_file(project_slug: str) -> Path:
     """추가 전용. 상태 변화의 원본(부록 J)."""
     return workspace_dir(project_slug) / "state_log.jsonl"
+
+
+def pipeline_file(pipeline_id: str) -> Path:
+    return config_dir() / "pipelines" / f"{check_id(pipeline_id, '파이프라인 ID')}.json"
