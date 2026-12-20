@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # HOME=$(scripts/new-home.sh) bash scripts/e2e-ui.sh --team-video /absolute/output/directory
+# 팀원별 모델(--model, --model-video <폴더>)은 OpenAI 키 프리셋을 고정 응답 주소로 바꾸므로 저장소 사본에서만 돈다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -41,9 +42,13 @@ cleanup() {
     "$E2E_SCRIPTS/remove-temp.sh" "$scratch"
 }
 trap cleanup EXIT
+if [[ "${1:-}" = --model* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
+    fail "팀원별 모델 검증은 .git 이 없는 저장소 사본에서 돌린다"
+fi
 case "${1:-}" in
     --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --team|"") ;;
+    --model-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|--model|"") ;;
     *) fail "지원하지 않는 인자입니다" ;;
 esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
@@ -56,6 +61,41 @@ e2e_prepare
 prepared=1
 [ "$HERMES_HOME/plugins/haven-marketing" -ef "$HAVEN_REPO_ROOT/plugin" ] || fail "다른 작업 트리의 플러그인입니다"
 hermes haven setup --dispatch-interval 3 >/dev/null
+runner=(env)
+if [ "$(uname -s)" = Darwin ]; then
+    real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
+    make_real_account_guard "$scratch"
+    # 중단 검사 중 대시보드가 게이트웨이를 launchd 작업으로 다시 띄우지 못하게 한다.
+    printf '\n(deny process-exec (literal "/bin/launchctl"))\n' >>"$guard"
+    runner=(/usr/bin/sandbox-exec -f "$guard")
+    if "${runner[@]}" /bin/launchctl list >/dev/null 2>&1; then fail "launchctl 차단 실패"; fi
+fi
+if [[ "${1:-}" = --model* ]]; then
+    # 사본의 프리셋만 고친다. 추적 중인 저장소의 파일과 캡처는 바뀌지 않는다.
+    python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" \
+        --model gpt-5.6-sol --model gpt-5.6-luna --model gpt-5.6-terra --reject-model gpt-5.6-terra &
+    fake_pid=$!
+    wait_for 10 "고정 응답 모델" test -s "$scratch/model.port"
+    url="http://127.0.0.1:$(cat "$scratch/model.port")/v1"
+    python3 - "$url" "$HAVEN_REPO_ROOT/desktop/src/key-presets.json" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[2], encoding="utf-8"))
+next(p for p in rows if p["id"] == "openai")["baseUrl"] = sys.argv[1]
+open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(rows, ensure_ascii=False))
+PY
+    "$E2E_SCRIPTS/hermes-lock.sh" >/dev/null
+    HAVEN_MODEL_BASE_URL="$url" HAVEN_MODEL_API_KEY=local-only HAVEN_MODEL_NAME=gpt-5.6-sol "$E2E_SCRIPTS/hermes-model.sh" >/dev/null
+    "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+    require_gateway
+    TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-team-models.mjs "$E2E_SCRIPTS/hermes-model.sh" "$url" "${2:-}"
+    grep -q '"model": "gpt-5.6-terra"' "$scratch/model.log" || fail "거부 모델의 시험 호출이 없다"
+    find "${HERMES_HOME:?}" -maxdepth 3 -name .managed -not -path "$HERMES_INSTALL_DIR/*" -delete
+    cleanup
+    trap - EXIT
+    [ "$(launchd_state)" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었습니다"
+    echo 'e2e-ui: 팀원별 모델 통과'
+    exit 0
+fi
 mkdir -p "$scratch/scripts" "$scratch/evals"
 cp "$E2E_SCRIPTS/fake-llm.py" "$scratch/scripts/"
 cp "$HAVEN_REPO_ROOT/evals/judge-fixtures.json" "$scratch/evals/"
@@ -73,15 +113,6 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
     hermes -p "$profile" config set model.default haven-fake >/dev/null
     hermes -p "$profile" config set model.api_key not-a-real-key >/dev/null
 done
-runner=(env)
-if [ "$(uname -s)" = Darwin ]; then
-    real_home="$(cd "$(eval echo "~$(id -un)")" && pwd -P)"
-    make_real_account_guard "$scratch"
-    # 중단 검사 중 대시보드가 게이트웨이를 launchd 작업으로 다시 띄우지 못하게 한다.
-    printf '\n(deny process-exec (literal "/bin/launchctl"))\n' >>"$guard"
-    runner=(/usr/bin/sandbox-exec -f "$guard")
-    if "${runner[@]}" /bin/launchctl list >/dev/null 2>&1; then fail "launchctl 차단 실패"; fi
-fi
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
 if [ -n "${1:-}" ]; then

@@ -45,6 +45,7 @@ export function Workspace({
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
   const [expandedFrom, expandFrom] = useState('')
   const [center, showCenter] = useState(false)
+  const [settingsTab, openSettings] = useState<string>()
   const [hub, showHub] = useState(false)
   const [review, showReview] = useState(false)
   const [link, setLink] = useState<Asset>()
@@ -99,6 +100,7 @@ export function Workspace({
     expandFrom('')
     setTab(t)
     showCenter(false)
+    openSettings(undefined)
     showHub(false)
     showReview(false)
     setLink(undefined)
@@ -351,12 +353,15 @@ export function Workspace({
                 ) : (
                   <Wait resource={inbox} />
                 ))}
-              {tab === '설정' && <Settings project={project} openCenter={() => {
+              {tab === '설정' && <Settings key={settingsTab} initial={settingsTab} project={project} openCenter={() => {
                 go('에이전트·연동')
                 showCenter(true)
               }} />}
               {tab === '에이전트·연동' && (
-                <Management center={center} project={project} ask={(prompt) => converse({ prompt })} />
+                <Management center={center} project={project} ask={(prompt) => converse({ prompt })} models={() => {
+                  go('설정')
+                  openSettings('AI 계정')
+                }} />
               )}
             </div>
           </main>

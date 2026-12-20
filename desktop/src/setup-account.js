@@ -20,6 +20,8 @@ function accountSession(service, openExternal, offline) {
         await openExternal(url)
         return
       }
+      case 'overrides':
+        return service.overrides()
       case 'keyModels':
         return service.keyModels(data)
       case 'start': {

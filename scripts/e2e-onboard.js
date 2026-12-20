@@ -125,6 +125,8 @@ signin.signInService = opts => {
     openVerification: async () => {},
     recommended: async () => 'gpt-5',
     models: async () => ['gpt-5', 'mini'],
+    // 메뉴에서 다시 열 때 팀원별 배정이 있는 경우다. 처음 연결에서는 묻지 않는다.
+    overrides: async () => true,
     choose: async (id, model) => {
       const { name } = (await accounts()).find(item => item.id === id)
       current = { method: 'subscription', model, provider: id, name, account: 'm•••@example.invalid', verified: 'status' }
@@ -261,7 +263,15 @@ async function drive(phase, web) {
       await press('disconnect')
       return press('remove')
     }
+    // 메뉴에서 기본 모델이나 계정을 바꾸면 팀원별로 고른 모델을 덮어쓴다는 것을 먼저 알린다.
+    const notice = "document.getElementById('notice').textContent"
+    await press('change')
+    await visible('choices')
+    await until(notice + ".endsWith('팀원별로 고른 모델이 모두 이 모델로 바뀝니다.')")
+    await snap('5b-overwrite')
+    await press('return')
     await press('switch')
+    await until(notice + ".endsWith('팀원별로 고른 모델이 모두 새 계정의 기본 모델로 바뀝니다.')")
     await press('nous')
     await visible('copy')
     finish('approved')
@@ -318,6 +328,8 @@ async function drive(phase, web) {
   assert(await read("document.getElementById('continue').textContent === '계속' && document.getElementById('disconnect').hidden"))
   await press('change')
   await visible('choices')
+  // 처음 연결에서는 팀원별 배정을 묻지 않으므로 덮어쓰기 안내가 없다.
+  assert(!(await read('document.body.innerText')).includes('팀원별로 고른'))
   await tabTo("document.activeElement.id === 'choices'")
   await web.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'char', text: 'm' })
   await press('apply')
