@@ -10,38 +10,15 @@ const base = {
   artifacts: [],
   reason: null
 }
-const tasks = [
-  'triage',
-  'todo',
-  'scheduled',
-  'ready',
-  'running',
-  'running',
-  'triage',
-  'review',
-  'blocked',
-  'blocked',
-  'blocked',
-  'blocked',
-  'blocked',
-  'done'
+// 서버(board_lanes)가 정한 열·표시를 그대로 싣는다. 열 규칙 자체는 plugin/tests/test_board_lanes.py 가 본다.
+const placed = (lane: string, flag: string | null, turn: boolean) => ({ lane, flag, turn, block_kind: null, step_known: true })
+const cards = [
+  { ...base, run_id: 'r5', kanban_task_id: 't5', status: 'running', tag: 'stalled', ...placed('working', 'stalled', true) },
+  { ...base, run_id: 'r6', kanban_task_id: 't6', status: 'waiting_human', tag: 'input_needed', ...placed('planning', null, true) }
 ]
-const kinds = ['dependency', 'capability', 'transient', 'needs_input', null]
-const cards = tasks.map((s, i) => ({
-  ...base,
-  run_id: 'r' + i,
-  kanban_task_id: 't' + i,
-  status: i === 13 ? 'succeeded' : i === 6 ? 'waiting_human' : i === 4 || i === 5 ? 'running' : 'queued',
-  tag: i === 5 ? 'stalled' : i === 6 ? 'input_needed' : null
-}))
 const fixtures = {
   '/projects/p/board': {
-    cards: [...cards, { ...base, run_id: 'alone', kanban_task_id: null, status: 'cancelled', tag: null }]
-  },
-  '/api/plugins/kanban/board': {
-    columns: [
-      { tasks: tasks.map((status, i) => ({ id: 't' + i, status, block_kind: kinds[i - 8] ?? null })) }
-    ]
+    cards: [...cards, { ...base, run_id: 'alone', kanban_task_id: null, status: 'cancelled', tag: null, ...placed('done', 'cancelled', false) }]
   },
   '/playbooks': {
     playbooks: [{ id: 'research.run', title: '리서치', steps: [{ key: 'fetch', title: '출처 읽기' }] }]
@@ -76,32 +53,25 @@ const fixtures = {
   'POST /runs/r6/skip-step': {},
   'POST /runs/r6/resume': {}
 }
-it('다섯 열에서 두 번째 게이트와 정체가 우선하고 사유 없는 막힘도 내 차례다', async () => {
+it('작업 보드의 카드에서 내 차례를 처리하고 닫으면 카드로 초점이 돌아온다', async () => {
   const { el, click, request, button } = await workspace(fixtures)
   await click('홈')
   expect(el.textContent).toContain('300초')
-  await click('칸반')
-  expect([...el.querySelectorAll('.hv-board h2')].map((x) => x.textContent)).toEqual([
-    '● 대기 4',
-    '● 진행 1',
-    '● 내 차례 5',
-    '● 막힘 3',
-    '● 완료 2'
-  ])
+  await click('작업 보드')
+  expect(request).not.toHaveBeenCalledWith('/api/plugins/kanban/board')
   expect(el.textContent).not.toMatch(/fetch|stalled|triage|needs_input|research.run/)
-  const lane = el.querySelector('section[aria-label="내 차례"]')!
-  const open = async (i: number) => {
-    await act(async () => lane.querySelectorAll('button')[i].click())
+  const open = async (lane: string) => {
+    await act(async () => el.querySelector<HTMLButtonElement>(`section[aria-label="${lane}"] button`)!.click())
   }
-  await open(0)
+  await open('진행중')
   expect(el.textContent).not.toContain('건너뛰기')
   await click('재시도')
   await click('취소')
   expect(request).toHaveBeenCalledWith('/runs/r5/retry-step', 'POST')
   expect(request).toHaveBeenCalledWith('/runs/r5/cancel', 'POST')
   await click('닫기')
-  expect(document.activeElement).toBe(lane.querySelector('button'))
-  await open(1)
+  expect(document.activeElement).toBe(el.querySelector('section[aria-label="진행중"] button'))
+  await open('기획')
   expect(el.textContent).toContain('읽기 권한이 없습니다.')
   await click('건너뛰기')
   expect(request).toHaveBeenCalledWith('/runs/r6/skip-step', 'POST')
@@ -113,22 +83,6 @@ it('다섯 열에서 두 번째 게이트와 정체가 우선하고 사유 없�
   await click('검사 결과')
   expect(el.textContent).toContain('실패 · 시도 2회')
   expect(button('재개').disabled).toBe(false)
-})
-
-it('작업자가 입력을 기다리며 막힌 실패와 카드 없이 끝난 실패를 구분한다', async () => {
-  const failed = { ...base, status: 'failed', tag: null }
-  const { el, click } = await workspace({
-    ...fixtures,
-    '/projects/p/board': {
-      cards: [
-        { ...failed, run_id: 'worker', kanban_task_id: 't11' },
-        { ...failed, run_id: 'local', kanban_task_id: null }
-      ]
-    }
-  })
-  await click('칸반')
-  expect(el.querySelector('section[aria-label="내 차례"] button')?.textContent).toContain('입력 필요')
-  expect(el.querySelector('section[aria-label="완료"] button')?.textContent).toContain('실패')
 })
 
 it('권한이 없어 멈춘 단계의 검사 결과와 카드 모두 에이전트 이름을 쓴다', async () => {
@@ -143,10 +97,8 @@ it('권한이 없어 멈춘 단계의 검사 결과와 카드 모두 에이전�
       ]
     }
   })
-  await click('칸반')
-  await act(async () =>
-    el.querySelectorAll<HTMLButtonElement>('section[aria-label="내 차례"] button')[1].click()
-  )
+  await click('작업 보드')
+  await act(async () => el.querySelector<HTMLButtonElement>('section[aria-label="기획"] button')!.click())
   await click('검사 결과')
   const drawer = el.querySelector('.hv-drawer')!
   expect(drawer.textContent).not.toContain('researcher')

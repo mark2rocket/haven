@@ -76,7 +76,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   assert.ok((await api(project + '/evidence')).evidence.some((e) => e.level === 'L3'))
   await button('증거 닫기').press('Escape')
   await waitFor(() => chip.evaluate((el) => el === document.activeElement), '출처 버튼으로 초점 복귀')
-  await click('에이전트', root.locator('.hv-chat'))
+  await click('에이전트별', root.locator('.hv-chat'))
   await root.getByLabel('대화 상대').selectOption('haven-researcher')
   await root.getByText(/위임 대화/).waitFor()
   await click('CMO 에이전트에게 지시하기')
@@ -84,7 +84,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   await click('보내기')
   await root.getByText('확인.', { exact: true }).waitFor({ timeout: 30000 })
   console.log('리서치, 버전별 대화와 증거 확인, CMO 에이전트 직접 대화 확인')
-  await click('칸반')
+  await click('작업 보드')
   await root
     .locator('.hv-board')
     .getByRole('button', { name: /리서치/ })
@@ -106,7 +106,8 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   await writeFile(settings, JSON.stringify({ ...JSON.parse(saved), stall_seconds: { judge: 15 } }))
   await writeFile(scratch + '/hang', '')
   const stalled = await start()
-  const turn = root.locator('.hv-board section[aria-label="내 차례"]')
+  // 정체(조사 질문 확정)와 입력 필요(대기 중 입력)는 둘 다 기획 열의 내 차례 카드다(부록 C.1 작업 보드의 열).
+  const turn = root.locator('.hv-board section[aria-label="기획"]')
   await turn.getByRole('button', { name: /정체/ }).click({ timeout: 180000 })
   const drawer = root.locator('.hv-drawer')
   await button('재시도', drawer).waitFor()

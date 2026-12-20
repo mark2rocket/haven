@@ -6,51 +6,31 @@ import type { Agent } from './Connectors'
 import { agentMessage, names, type Input, type Approval, type Project, type Artifact } from './model'
 import { Inbox } from './Inbox'
 
-interface Card {
+export interface Card {
   run_id: string
   playbook_id: string
   agent: string
   status: Enums['run_status']
   step: string
   tag: Enums['inbox_tag'] | null
-  kanban_task_id: string | null
   updated_at: string
+  ended_at: string | null
   reason: { message: string } | null
   artifacts: (Pick<Artifact, 'artifact_id' | 'title' | 'type'> & { version: number })[]
-}
-interface Task {
-  id: string
-  status: Enums['kanban_status']
+  lane: Enums['board_lane']
+  flag: Enums['board_flag'] | null
+  turn: boolean
   block_kind: Enums['kanban_block_reason'] | null
+  step_known: boolean
 }
-const columns = ['대기', '진행', '내 차례', '막힘', '완료']
-const blocks = {
-  dependency: '선행 작업 대기',
+export type BoardResource = ReturnType<typeof useResource<{ cards: Card[] }>>
+export const lanes: Enums['board_lane'][] = ['ready', 'planning', 'working', 'review', 'done']
+const blocks: Partial<Record<Enums['kanban_block_reason'], string>> = {
   capability: '필요한 기능 없음',
-  transient: '일시 오류',
-  needs_input: '입력 필요'
-}
-function column(card: Card, task?: Task) {
-  if (card.tag || card.status === 'waiting_human' || card.status === 'interrupted') return '내 차례'
-  if (card.status === 'failed' && task?.status !== 'blocked')
-    return task?.status === 'triage' || task?.status === 'review' ? '내 차례' : '완료'
-  if (card.status === 'succeeded' || card.status === 'cancelled') return '완료'
-  switch (task?.status) {
-    case 'review':
-      return '내 차례'
-    case 'blocked':
-      return task.block_kind && task.block_kind !== 'needs_input' ? '막힘' : '내 차례'
-    case 'running':
-      return '진행'
-    case 'done':
-      return '완료'
-    case undefined:
-      return card.status === 'running' ? '진행' : '대기'
-    default:
-      return '대기'
-  }
+  transient: '일시 오류'
 }
 interface Props {
+  board: BoardResource
   project: Project
   items: (Approval | Input)[]
   open: (id: string, n: number) => void
@@ -122,7 +102,9 @@ function Drawer({
         {actions.length > 0 ? (
           <Inbox project={project} items={actions} open={open} />
         ) : (
-          card.reason?.message && <p>{agentMessage(card.reason.message, agents)}</p>
+          // 실패는 끝난 실행이다. 엔진의 사유 원문에는 내부 이름이 섞일 수 있어 사실만 적는다.
+          card.flag === 'failed' ? <p>실패한 실행입니다. 다시 하려면 새로 위임하세요.</p>
+            : card.reason?.message && <p>{agentMessage(card.reason.message, agents)}</p>
         )}
         <nav className="hv-actions" aria-label="카드 상세 항목">
           {['연결 산출물', '증거', '대화', '검사 결과'].map((t) => (
@@ -159,77 +141,77 @@ function BoardEvidence({ card }: { card: Card }) {
     </>
   )
 }
+function day(at: string | null) {
+  return at ? new Date(at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : ''
+}
 export function Board(props: Props) {
   const { labels, agents } = useContext(Service)
-  const board = useResource<{ cards: Card[] }>('/projects/' + props.project.id + '/board')
-  const hermes = useResource<{ columns: { tasks: Task[] }[] }>(
-    board.data?.cards.some((c) => c.kanban_task_id) ? '/api/plugins/kanban/board' : null
-  )
+  const { board } = props
   const books = useResource<{ playbooks: Book[] }>('/playbooks', false)
   const [id, select] = useState('')
+  const [who, filter] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   if (!board.data) return <Wait resource={board} />
-  const tasks = new Map(hermes.data?.columns.flatMap((c) => c.tasks).map((t) => [t.id, t]))
-  const cards = board.data.cards.map((card) => {
-    const task = tasks.get(card.kanban_task_id || '')
-    return {
-      card,
-      task,
-      lane: column(card, task),
-      book: books.data?.playbooks.find((b) => b.id === card.playbook_id)
-    }
-  })
+  const name = (card: Card) => agents?.find((a) => a.id === card.agent || a.profile === card.agent)?.name
+  const cards = board.data.cards.map((card) => ({
+    card,
+    book: books.data?.playbooks.find((b) => b.id === card.playbook_id)
+  }))
+  const shown = cards.filter(({ card }) => !who || card.agent === who)
   const current = cards.find((c) => c.card.run_id === id)
   return (
     <div className="hv-split">
       <div className="hv-stack">
-        {hermes.error && <Wait resource={hermes} />}
-        <div className="hv-board" aria-label="프로젝트 칸반" tabIndex={0}>
-          {columns.map((title) => {
-            const group = cards.filter((c) => c.lane === title)
+        <div className="hv-actions" role="group" aria-label="에이전트별 보기">
+          <button aria-pressed={!who} onClick={() => filter('')}>전체</button>
+          {agents?.map((a) => (
+            <button key={a.id} aria-pressed={who === a.id} onClick={() => filter(a.id)}>
+              {a.name}
+            </button>
+          ))}
+        </div>
+        <div className="hv-board" aria-label="작업 보드" tabIndex={0}>
+          {lanes.map((lane) => {
+            const group = shown.filter((c) => c.card.lane === lane)
             return (
-              <section key={title} aria-label={title}>
-                <h2 className={title === '내 차례' ? 'hv-attention' : ''}>
-                  ● {title} {group.length}
+              <section key={lane} aria-label={labels[lane]}>
+                <h2>
+                  {labels[lane]} {group.length}
+                  {group.some((c) => c.card.turn) && (
+                    <span className="hv-attention" role="img" aria-label="내 차례 있음"> ●</span>
+                  )}
                 </h2>
                 {!group.length && <p className="hv-meta">카드 없음</p>}
-                {group.map(({ card, task, book }) => {
-                  const reason = task?.block_kind && blocks[task.block_kind]
+                {group.map(({ card, book }) => {
                   const stage = book?.steps.find((s) => s.key === card.step)?.title
-                  const agent = agents?.find(
-                    (a) => a.id === card.agent || a.profile === card.agent
-                  )
-                  const tag =
-                    card.tag ||
-                    (task?.status === 'review' ? 'approval' : title === '내 차례' ? 'input_needed' : null)
+                  const stopped = card.flag === 'failed' || card.flag === 'interrupted'
+                  const warn = stopped || card.flag === 'blocked' || card.flag === 'stalled'
+                  const flag = card.flag && (warn ? '⚠ ' : '') + labels[card.flag] +
+                    (card.block_kind ? ': ' + (blocks[card.block_kind] || '') : '')
                   return (
                     <button
-                      className={title === '내 차례' ? 'hv-card' : 'hv-sheet'}
+                      className={card.turn ? 'hv-card' : 'hv-sheet'}
                       key={card.run_id}
                       aria-expanded={card.run_id === id}
-                      title={reason || undefined}
                       onClick={(e) => {
                         trigger.current = e.currentTarget
                         select(card.run_id)
                       }}
                     >
-                      <strong>
-                        {title === '막힘' ? '⚠ ' : ''}
-                        {book?.title || names[card.playbook_id] || '작업'}
-                      </strong>
-                      <span>
-                        {tag
-                          ? labels[tag]
-                          : reason || (['대기', '진행'].includes(title) && stage) || names[card.status]}
-                      </span>
+                      <strong>{book?.title || names[card.playbook_id] || '작업'}</strong>
+                      {name(card) && <span className="hv-owner">{name(card)}</span>}
+                      {card.turn && (
+                        <span className="hv-attention">
+                          ● 내 차례 · {labels[card.tag || (lane === 'review' ? 'approval' : 'input_needed')]}
+                        </span>
+                      )}
+                      {flag && <span>{flag}</span>}
                       <span className="hv-meta">
-                        {agent && agent.name + ' · '}
-                        {new Date(card.updated_at).toLocaleString('ko-KR', {
-                          month: 'numeric',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
+                        {lane === 'done'
+                          ? (card.flag ? '' : labels.done + ' · ') + day(card.ended_at || card.updated_at)
+                          : !card.step_known
+                            ? '단계 확인 불가'
+                            : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage}
                       </span>
                       {card.artifacts.length > 0 && (
                         <span className="hv-chip">
@@ -243,6 +225,7 @@ export function Board(props: Props) {
             )
           })}
         </div>
+        <p className="hv-meta">열은 실제 진행 상태가 정합니다. 카드를 누르면 단계·산출물·대화가 열립니다.</p>
       </div>
       {current && (
         <Drawer
@@ -258,5 +241,25 @@ export function Board(props: Props) {
         />
       )}
     </div>
+  )
+}
+export function BoardCounts({ board }: { board: BoardResource }) {
+  const { labels } = useContext(Service)
+  const cards = board.data?.cards
+  return (
+    <ul className="hv-lanes" aria-label="작업 보드 열별 개수">
+      {lanes.map((lane) => {
+        const group = cards?.filter((c) => c.lane === lane)
+        return (
+          <li key={lane}>
+            <span>{labels[lane]}</span>
+            <span>
+              {group?.some((c) => c.turn) && <span className="hv-attention" role="img" aria-label="내 차례 있음">● </span>}
+              {group ? group.length : '…'}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

@@ -2,7 +2,8 @@ import { TeamFlow, Chips, Members, allTeam, type Filters } from './TeamFlow'
 import { AssetHub, type Asset } from './Assets'
 import { Trust } from './Lift'
 import { Imports } from './Imports'
-import { Board } from './Board'
+import { Board, type Card } from './Board'
+import { Pipelines } from './Pipelines'
 import { Management } from './Management'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -21,7 +22,7 @@ import { contentBooks } from './ContentForm'
 import { RunForm } from './RunForm'
 import { Settings } from './Settings'
 
-const tabs = ['채팅', ...projectTabs, '에이전트', '관리·연동', '설정']
+const tabs = ['채팅', ...projectTabs, '에이전트', '파이프라인', '관리·연동', '설정']
 export function Workspace({
   project,
   openTeam, changeProject,
@@ -91,6 +92,7 @@ export function Workspace({
   const inbox = useResource<{ items: (Input | Approval)[] }>('/inbox?project=' + project.id)
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
+  const board = useResource<{ cards: Card[] }>(prefix + '/board')
   const go = (t: string) => {
     if (t === '에이전트') {
       filter(allTeam)
@@ -169,7 +171,7 @@ export function Workspace({
         )}
         <div className="hv-layout">
           {!host.embedded && (
-            <Sidebar members={members} titles={titles} remember={remember} tab={tab} go={go} links={links} list={list} count={count} active={active} converse={converse} />
+            <Sidebar board={board} members={members} titles={titles} remember={remember} tab={tab} go={go} links={links} list={list} count={count} active={active} converse={converse} />
           )}
           <main className="hv-work">
             <div className="hv-content">
@@ -342,9 +344,14 @@ export function Workspace({
                 ) : (
                   <Wait resource={inbox.data ? artifacts : inbox} />
                 ))}
-              {tab === '칸반' &&
+              {tab === '파이프라인' && (
+                <Pipelines project={project.id} open={open} ask={(prompt) => converse({ prompt })}
+                  form={(book) => start(book)} />
+              )}
+              {tab === '작업 보드' &&
                 (inbox.data ? (
                   <Board
+                    board={board}
                     project={project}
                     items={inbox.data.items}
                     open={open}
@@ -358,7 +365,7 @@ export function Workspace({
                 showCenter(true)
               }} />}
               {tab === '관리·연동' && (
-                <Management center={center} project={project} ask={(prompt) => converse({ prompt })} models={() => {
+                <Management center={center} project={project} models={() => {
                   go('설정')
                   openSettings('AI 계정')
                 }} />

@@ -19,6 +19,8 @@
   고정 결과에 `open` 이 있으면 먼저 그 주소들을 haven_research_open 으로 하나씩 연다(리서처가 출처를 더 읽는 것).
   결과 안의 `@source:<주소>` 는 지시의 출처나 방금 연 페이지의 증거 ID 로 바꿔 낸다.
   --hang-flag 파일이 있는 동안에는 judge 지시에 답하지 않고 요청을 붙잡아 둔다(응답 없는 모델: 정체 판정 확인용).
+  파일에 단계 키를 적으면(줄마다 하나) 그 단계의 judge 지시만 붙잡는다(작업 보드의 열 확인용). 비어 있으면 모두 붙잡는다.
+  E2E_PIPELINE_PROJECT 가 있으면 파이프라인의 위임 문장(브리프·리서치)을 받은 CMO가 그 프로젝트에 haven_start 를 부른다.
 - 도구 결과가 반려(rejected)면 고정 결과를 다시 낸다.
 - 그 밖에는 짧은 글로 끝낸다.
 """
@@ -88,6 +90,24 @@ def _flag(name: str) -> bool:
     return bool(FLAGS[name]) and os.path.exists(FLAGS[name])
 
 
+def _held(messages: list[dict]) -> bool:
+    """깃발 파일이 있고, 비어 있거나 지금 judge 지시의 단계가 적혀 있으면 붙잡는다."""
+    if not _flag("hang"):
+        return False
+    try:
+        steps = set(open(FLAGS["hang"], encoding="utf-8").read().split())
+    except OSError:
+        return False
+    if not steps:
+        return True
+    instruction, _, _ = _pending_judge(messages)
+    return instruction is not None and instruction.get("step") in steps
+
+
+# 파이프라인의 위임 문장(haven_marketing/pipelines.py 의 request) → 시작할 플레이북. 화면의 "위임하기"가 채운 그대로 보낸다.
+PIPELINE_REQUESTS = {"기획을 위해 브리프부터 시작해 주세요.": "brief.create", "경쟁사와 대상 고객을 조사해 주세요.": "research.run"}
+
+
 def _submission(instruction: dict) -> dict:
     result = judge_result(f"{instruction['playbook']}/{instruction['step']}")
     comment = (instruction.get("feedback") or {}).get("comment")
@@ -146,6 +166,8 @@ def decide(body: dict) -> dict:
         result = _tool_result(last)
         if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
             return {"text": "퍼포먼스 에이전트에게 네이밍과 UTM 표를 맡겼습니다."}
+        if result.get("playbook") in PIPELINE_REQUESTS.values() and result.get("status") == "queued":
+            return {"text": "요청하신 일을 담당 에이전트에게 맡겼습니다."}
         instruction, opened, tried = _pending_judge(messages)
         if result.get("status") == "running" and result.get("type") == "judge":
             return _work(result, {}, set())
@@ -184,6 +206,10 @@ def decide(body: dict) -> dict:
         if "별개위임, 안내 링크" in text and os.getenv("E2E_LINK_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_LINK_PROJECT"],
                                              "args": {"request": "링크를 넣은 브리프"}})}
+        asked = next(((sentence, book) for sentence, book in PIPELINE_REQUESTS.items() if sentence in text), None)
+        if asked and os.getenv("E2E_PIPELINE_PROJECT"):
+            return {"tool": ("haven_start", {"playbook": asked[1], "project": os.environ["E2E_PIPELINE_PROJECT"],
+                                             "args": {"request": asked[0]}})}
         brief = re.search(r"(e2e[0-9]+) 프로젝트의 가을 신제품 브리프를 써 주세요", text)
         if brief:
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": brief[1],
@@ -280,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if decision.get("tool", ("",))[0] in ("haven_submit", "haven_research_open"):
             waited = 0.0
-            while _flag("hang") and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
+            while _held(body.get("messages") or []) and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
                 time.sleep(0.2)
                 waited += 0.2
         full = completion(body, decision)

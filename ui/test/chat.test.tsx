@@ -40,7 +40,7 @@ const conversation = {
 it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 기존 화면을 모두 연다', async () => {
   const { el, click, button } = await workspace(base, desktop)
   const side = el.querySelector('.hv-sidebar')!
-  expect(side.textContent).toMatch(/● 내 차례 0.*최근 대화.*＋ 새 대화.*설정 · AI 계정.*채팅프로젝트에이전트/)
+  expect(side.textContent).toMatch(/● 내 차례 0작업 보드준비.*기획.*진행중.*검수.*완료.*최근 대화.*＋ 새 대화.*설정 · AI 계정.*채팅프로젝트에이전트파이프라인/)
   expect(button('채팅', side).getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
   await click('브리프 시작')
@@ -52,7 +52,7 @@ it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 
   await click('설정 · AI 계정', side)
   expect(el.querySelector('[aria-label="설정 항목"]')).toBeTruthy()
   await click('프로젝트', side)
-  for (const tab of ['홈', '칸반', '산출물']) {
+  for (const tab of ['홈', '작업 보드', '산출물']) {
     await click(tab, el.querySelector('main nav')!)
     expect(button(tab, el.querySelector('main nav')!).getAttribute('aria-current')).toBe('page')
   }
@@ -65,7 +65,7 @@ it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 
 it('Hermes 상단은 채팅이 첫 탭이자 기본 탭이다', async () => {
   const { el } = await workspace(base)
   const tabs = el.querySelector('.hv-tabs')!
-  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','칸반','산출물','에이전트','관리·연동','설정'])
+  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','작업 보드','산출물','에이전트','파이프라인','관리·연동','설정'])
   expect(tabs.firstElementChild?.getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('.hv-sidebar')).toBeNull()
 })

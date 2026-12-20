@@ -80,3 +80,10 @@ export async function workspace(extra: Record<string, unknown> = {}, options: Pa
   }
   return { el, button, click, change, request, db }
 }
+/** 파이프라인 카드(이름·묶인 일·담당이 한 버튼에 있다)를 이름으로 찾는다. */
+export function card(el: Element, name: string) {
+  const found = [...el.querySelectorAll<HTMLButtonElement>('.hv-pipelines button')]
+    .find((b) => b.querySelector('strong')?.textContent === name)
+  expect(found, name).toBeDefined()
+  return found!
+}
