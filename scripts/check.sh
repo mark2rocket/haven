@@ -73,4 +73,15 @@ echo "== 게이트웨이의 첫 기동 기록 외에 설정이 바뀌면 실패�
         if gateway_config_change "$before" "$after" 2>/dev/null; then fail "$key 아래의 설정 변경을 놓쳤다"; fi
     done
 )
+echo "== 정리 트랩이 있어도 대기 시간 초과는 실패한다"
+if message="$(HOME="$home" LANG=C.UTF-8 bash -c '
+    set -euo pipefail
+    . "$1"
+    trap true EXIT
+    wait_for 0 시험 false
+' bash "$root/scripts/e2e-lib.sh" 2>&1)"; then
+    echo "시간 초과가 성공으로 끝났다" >&2
+    exit 1
+fi
+[[ "$message" == *"FAIL: 0초 안에 되지 않았다: 시험"* ]] || { echo "$message" >&2; exit 1; }
 echo "check: 통과"

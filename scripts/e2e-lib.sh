@@ -19,7 +19,7 @@ wait_for() {
         if "$@" >/dev/null 2>&1; then return 0; fi
         sleep 1
     done
-    fail "$seconds초 안에 되지 않았다: $what"
+    fail "${seconds}초 안에 되지 않았다: $what"
 }
 
 # Hermes를 깔고 플러그인을 켠다. Haven 설정(프로필 등)은 하지 않은 상태로 만든다.
