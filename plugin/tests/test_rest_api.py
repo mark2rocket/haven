@@ -476,6 +476,8 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
 
     same(media, named["Pipeline"], "파이프라인")
     same(media["playbooks"][0], named["PipelinePlaybook"], "묶인 작업")
+    step_shape = re.search(r"steps\[(\{[^}]+\})\]", named["PipelinePlaybook"]).group(1)
+    same(media["playbooks"][0]["steps"][0], step_shape, "고정 지시 표시")
     same(media["recent"][0], named["PipelineResult"], "최근 결과")
     same(saved, named["Instruction"], "저장한 지침")
     assert saved == previous == media["current"]
