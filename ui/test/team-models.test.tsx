@@ -12,8 +12,8 @@ const roster = [
   ['analyst', '분석가', 'Haven 퍼포먼스. 미디어믹스, 증분 설계·분석과 네이밍·UTM 표를 맡는다.']
 ].map(([id, name, description]) => ({ ...agent, id, name, description, profile: 'haven-' + id, model: 'gpt-5.6-sol' }))
 
-async function open(responses: Record<string, unknown>, agents = roster, editing = true) {
-  const page = await workspace({ '/agents': { agents }, ...responses })
+async function open(responses: Record<string, unknown>, agents = roster, editing = true, desktop = false) {
+  const page = await workspace({ '/agents': { agents }, ...responses }, desktop ? { embedded: false } : {})
   await page.click('설정')
   await page.click('AI 계정')
   if (editing) await page.click('수정')
@@ -103,7 +103,9 @@ it('시험 호출이 거부되면 다시 읽어 아무것도 바뀌지 않았음
   const alert = el.querySelector('[role=alert]')!
   expect(document.activeElement).toBe(alert)
   expect(alert.textContent).toContain('저장하지 않았습니다. 아무것도 바뀌지 않았습니다.')
-  expect(alert.textContent).toContain('HTTP 403')
+  // 플러그인 원문(평서체·HTTP 코드) 대신 이 화면의 말로 이유를 보인다.
+  expect(alert.textContent).toContain('시험 호출에서 모델 연결을 확인하지 못했습니다.')
+  expect(alert.textContent).not.toContain('HTTP')
   expect(alert.textContent).toContain('콘텐츠 · gpt-5.6-sol')
   expect(el.textContent).not.toContain('저장했습니다')
   // 고르던 값은 남겨 다시 고를 수 있게 한다.
@@ -139,8 +141,12 @@ it('직접 입력 주소는 묶음 대신 이유와 팀원별 고르기만 보�
 })
 
 it('바꿀 수 없는 설치는 읽기 전용과 이유를 보이고 고를 수 없다', async () => {
-  const { el, rows, puts } = await open({ '/team-models': views.readonly }, roster, false)
+  const { el, rows, puts } = await open({ '/team-models': views.readonly }, roster, false, true)
   expect(el.querySelector('[role=note]')?.textContent).toBe('읽기 전용 ' + views.readonly.reason)
+  // 데스크탑의 "AI 계정" 메뉴는 Haven이 관리하는 설치에만 있다. 사유도 한 번만 쓴다.
+  expect(el.textContent).not.toContain('메뉴의')
+  expect(el.textContent.split(views.readonly.reason)).toHaveLength(2)
+  expect(el.querySelector('[aria-labelledby="hv-models-recommend"]')).toBeNull()
   expect([...el.querySelectorAll('button')].some((b) => b.textContent === '수정')).toBe(false)
   expect(el.querySelector('[aria-labelledby="hv-models-now"]')?.textContent).toContain('분석가 · gpt-5.6-sol')
   // 기존 Hermes에 얹은 설치는 연결을 읽지 않는다. 연결 안 됨이라고 단정하지 않는다.
@@ -157,6 +163,37 @@ it('진행 중인 작업이 있으면 확인 단계에서 그 작업은 이전 �
   expect(el.textContent).toContain('퍼포먼스에게 진행 중인 작업이 있습니다. 그 작업은 이전 모델로 이어집니다.')
 })
 
+it('진행 중인 팀원이 바뀌지 않으면 그 안내를 하지 않는다', async () => {
+  const busy = roster.map((a) => (a.id === 'performance' ? { ...a, active_runs: 1 } : a))
+  const { el, click, rows, change } = await open({ '/team-models': views.initial }, busy)
+  await change(rows()[1], 'gpt-5.6-luna')
+  await click('바뀌는 내용 확인')
+  expect(el.textContent).toContain('리서처: gpt-5.6-sol → gpt-5.6-luna')
+  expect(el.textContent).not.toContain('진행 중인 작업이 있습니다')
+})
+
+it('데스크탑에서 바꿀 수 있는 설치는 계정과 기본 모델을 메뉴의 AI 계정에서 바꾼다고 알린다', async () => {
+  const { el } = await open({ '/team-models': views.initial }, roster, false, true)
+  expect(el.textContent).toContain('계정과 기본 모델은 메뉴의 “AI 계정”에서 바꿉니다.')
+})
+
+it('1인 모드는 CMO만 보이고 추천 설명도 CMO 한 명으로 말한다', async () => {
+  const cmo = views.initial.assignments.cmo
+  const solo = {
+    ...views.initial,
+    assignments: { cmo },
+    selected: null,
+    bundles: Object.fromEntries(
+      Object.entries(views.initial.bundles).map(([key, row]) => [key, { ...row, assignments: row.assignments && { cmo: row.assignments.cmo } }])
+    )
+  }
+  const { el, rows } = await open({ '/team-models': solo })
+  expect(rows()).toHaveLength(1)
+  const recommend = el.querySelector('[aria-labelledby="hv-models-recommend"]')!
+  expect(recommend.textContent).toContain('판단을 맡는 CMO가 상위 모델을 씁니다.')
+  expect(el.textContent).not.toMatch(/리서처|퍼포먼스·콘텐츠/)
+})
+
 it('취소하면 고르던 값을 버리고 저장하지 않는다', async () => {
   const { el, click, puts, rows } = await open({ '/team-models': views.initial })
   await click('균형 적용')
@@ -167,9 +204,11 @@ it('취소하면 고르던 값을 버리고 저장하지 않는다', async () =>
 })
 
 it('관리의 팀원 카드는 모델을 그대로 보이고 바꾸기가 이 화면을 연다', async () => {
-  const { el, click } = await open({ '/team-models': views.balanced })
+  // /agents의 model은 프로필 설정에서 읽은 값이라 같은 시점의 배정과 맞춘다.
+  const assigned = roster.map((a) => ({ ...a, model: views.balanced.assignments[a.id as 'cmo'] ?? a.model }))
+  const { el, click } = await open({ '/team-models': views.balanced }, assigned)
   await click('에이전트·연동')
-  expect(el.textContent).toContain('모델 gpt-5.6-sol')
+  expect(el.textContent).toContain('모델 gpt-5.6-luna')
   await click('퍼포먼스 모델 바꾸기')
   expect(el.querySelector('#hv-models-title')).toBeTruthy()
   expect(el.querySelector('[aria-label="설정 항목"] [aria-current=page]')?.textContent).toBe('AI 계정')

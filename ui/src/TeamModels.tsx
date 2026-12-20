@@ -33,6 +33,11 @@ function connection(view: TeamModelsView) {
   return '구독 로그인'
 }
 
+// 플러그인의 시험 호출 실패 문장은 데스크탑 진단이 그대로 읽는 계약이라 바꾸지 않고, 이 화면에서만 풀어 쓴다.
+const refused = /^모델 연결을 확인하지 못했다(: HTTP \d+)?\. 주소·모델 이름·키를 확인한다$/
+const reason = (error: string) =>
+  refused.test(error) ? '시험 호출에서 모델 연결을 확인하지 못했습니다. 연결한 계정에서 그 모델을 쓸 수 있는지 확인하세요.' : error
+
 type Result = { saved: Assignments } | { error: string; now?: Assignments; unchanged: boolean }
 
 export function TeamModels() {
@@ -99,7 +104,11 @@ export function TeamModels() {
     } else
       setResult({ error, now: fresh?.assignments, unchanged: !!fresh && same(fresh.assignments, before) })
   }
-  const running = agents.filter((a) => members.includes(a.id) && a.active_runs > 0)
+  // 바뀌는 팀원 가운데 진행 중인 작업이 있는 팀원만 알린다.
+  const running = agents.filter((a) => confirming && confirming[a.id] !== current[a.id] && a.active_runs > 0)
+  // 1인 모드는 CMO만 있어 네 역할을 말하는 균형 설명이 맞지 않는다.
+  const describe = (key: string, text: string) =>
+    key === 'balanced' && members.length === 1 ? '판단을 맡는 CMO가 상위 모델을 씁니다.' : text
   return (
     <section className="hv-section hv-models" aria-labelledby="hv-models-title">
       <div className="hv-between">
@@ -110,7 +119,8 @@ export function TeamModels() {
       <p className="hv-meta">
         연결한 계정에서 쓸 수 있는 모델만 보입니다. 바꾼 모델은 새 대화와 새 작업부터 적용됩니다. 이어 쓰는 대화와
         진행 중인 작업은 이전 모델을 유지합니다.
-        {!host.embedded && ' 계정과 기본 모델은 메뉴의 “AI 계정”에서 바꿉니다.'}
+        {/* 메뉴의 "AI 계정"은 Haven이 관리하는 설치에만 있다. 바꿀 수 없는 설치에는 안내하지 않는다. */}
+        {!host.embedded && data.editable && ' 계정과 기본 모델은 메뉴의 “AI 계정”에서 바꿉니다.'}
       </p>
       {!data.editable && (
         <p className="hv-sheet" role="note">
@@ -128,51 +138,53 @@ export function TeamModels() {
             ))}
           </ul>
         </div>
-        <div className="hv-sheet" aria-labelledby="hv-models-recommend" data-on={recommended && same(recommended, current) ? '' : undefined}>
-          <h3 id="hv-models-recommend">
-            Haven 추천 {recommended && <span className="hv-chip">균형</span>}
-          </h3>
-          {recommended ? (
-            <>
-              <p>{bundles[1][2]}</p>
-              <ul className="hv-meta">
-                {Object.entries(recommended).map(([id, model]) => (
-                  <li key={id}>
-                    {name(id)} · {model}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="hv-meta">{data.bundles.balanced?.reason}</p>
-          )}
-          <div className="hv-actions">
-            {recommended &&
-              (same(recommended, current) ? (
-                <strong>추천 배정과 같음</strong>
-              ) : (
-                <button className="hv-primary" disabled={!editable} onClick={() => choose(recommended)}>
-                  추천대로 바꾸기
-                </button>
-              ))}
-            {data.editable && (
-              <button
-                aria-expanded={editing}
-                aria-controls="hv-models-edit"
-                disabled={saving}
-                onClick={() => {
-                  if (editing) {
-                    setDraft(undefined)
-                    confirm(undefined)
-                  }
-                  edit(!editing)
-                }}
-              >
-                수정
-              </button>
+        {(data.editable || recommended) && (
+          <div className="hv-sheet" aria-labelledby="hv-models-recommend" data-on={recommended && same(recommended, current) ? '' : undefined}>
+            <h3 id="hv-models-recommend">
+              Haven 추천 {recommended && <span className="hv-chip">균형</span>}
+            </h3>
+            {recommended ? (
+              <>
+                <p>{describe('balanced', bundles[1][2])}</p>
+                <ul className="hv-meta">
+                  {Object.entries(recommended).map(([id, model]) => (
+                    <li key={id}>
+                      {name(id)} · {model}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="hv-meta">{data.bundles.balanced?.reason}</p>
             )}
+            <div className="hv-actions">
+              {recommended &&
+                (same(recommended, current) ? (
+                  <strong>추천 배정과 같음</strong>
+                ) : (
+                  <button className="hv-primary" disabled={!editable} onClick={() => choose(recommended)}>
+                    추천대로 바꾸기
+                  </button>
+                ))}
+              {data.editable && (
+                <button
+                  aria-expanded={editing}
+                  aria-controls="hv-models-edit"
+                  disabled={saving}
+                  onClick={() => {
+                    if (editing) {
+                      setDraft(undefined)
+                      confirm(undefined)
+                    }
+                    edit(!editing)
+                  }}
+                >
+                  수정
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       {editing && (
         <div id="hv-models-edit" className="hv-section">
@@ -187,7 +199,7 @@ export function TeamModels() {
                     <h3>
                       {title} {key === 'balanced' && <span className="hv-chip">추천</span>}
                     </h3>
-                    <p>{description}</p>
+                    <p>{describe(key, description)}</p>
                     {values ? (
                       <ul className="hv-meta">
                         {Object.entries(values).map(([id, model]) => (
@@ -314,7 +326,7 @@ export function TeamModels() {
                     ? '저장하지 못했습니다. 지금 값을 다시 읽었습니다.'
                     : '저장 결과를 확인하지 못했습니다. 잠시 후 이 화면을 다시 열어 확인하세요.'}
               </strong>{' '}
-              {result.error}
+              {reason(result.error)}
             </p>
           )}
           <ul className="hv-meta">
