@@ -272,7 +272,7 @@ export const connectorStates = {
 }
 
 export function agentMessage(message: string, agents: { id: string; name: string }[] = []) {
-  const name = (id: string) => agents.find(a => a.id === id)?.name || (id === 'cmo' ? 'CMO' : '담당 에이전트')
+  const name = (id: string) => agents.find(a => a.id === id)?.name || (id === 'cmo' ? 'CMO 에이전트' : '담당 에이전트')
   return message
     .replace(/(^|\s)([a-z][a-z0-9-]*) 에게는 /g, (_, space, id) => space + name(id) + '에게는 ')
     .replace(/담당 에이전트\(([^)]+)\)/g, (_, id) => name(id))

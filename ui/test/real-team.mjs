@@ -7,13 +7,13 @@ const team = {
   'mix.plan': 'performance', 'content.plan': 'content'
 }
 
-export async function exerciseTeam({ root, page, slug, api, scratch, button, waitFor }) {
+export async function exerciseTeam({ root, page, slug, api, scratch, button, waitFor, captureBoth }) {
   const dir = scratch + '/team'
   await mkdir(dir)
   const press = (name, where) => button(name, where).press('Enter')
   const capture = async (name, region = root.locator('.hv-content')) => {
     assert.doesNotMatch(await region.innerText(), internal)
-    await region.screenshot({ path: dir + '/' + name + '.png' })
+    await captureBoth(dir, name, region)
   }
   const runs = async project => (await api('/projects/' + project + '/runs')).runs
   assert.equal((await api('/settings')).team_mode, 'team')
@@ -32,7 +32,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await page.setViewportSize({ width: 1440, height: 2400 })
   await press('칸반')
   const board = root.locator('.hv-board')
-  for (const name of ['CMO', '리서처', '퍼포먼스', '콘텐츠']) {
+  for (const name of ['CMO 에이전트', '리서치 에이전트', '퍼포먼스 에이전트', '콘텐츠 에이전트']) {
     await board.locator('.hv-meta').filter({ hasText: name }).first().waitFor()
   }
   await capture('roles', board)
@@ -43,7 +43,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await press('프로젝트 만들기')
   await root.getByRole('heading', { name: '봄 신제품 캠페인' }).waitFor()
   // 앞선 팀 검증에서 연결한 로컬 고정 페이지 공급자만 사용한다.
-  await press('에이전트·연동')
+  await press('관리·연동')
   await press('연동')
   await root.getByLabel('이 프로젝트의 리서치 브라우저').selectOption('ego_browser')
   await press('브라우저 저장')
@@ -70,7 +70,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await press('홈')
   const start = async name => {
     await press(name)
-    await root.getByText('예정 담당 · CMO', { exact: true }).waitFor()
+    await root.getByText('예정 담당 · CMO 에이전트', { exact: true }).waitFor()
     assert.doesNotMatch(await root.locator('.hv-content').innerText(), internal)
   }
   const approve = async () => {
@@ -86,7 +86,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await root.getByLabel('리서치 제목').fill('봄 시장 조사')
   await root.getByLabel('조사 질문').fill('Acme 의 시장 위치와 구매층을 조사해 줘')
   await press('실행 시작')
-  await root.getByRole('alert').filter({ hasText: 'CMO에게 웹 읽기 권한' }).waitFor()
+  await root.getByRole('alert').filter({ hasText: 'CMO 에이전트에게 웹 읽기 권한' }).waitFor()
   await root.locator('summary').filter({ hasText: '권한 주기' }).press('Enter')
   await button('웹 읽기 허용').waitFor()
   await capture('denied')
@@ -107,7 +107,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await press('실행 시작')
   await root.getByRole('button', { name: /● 콘텐츠 기획/ }).press('Enter')
   await root.getByRole('table', { name: '앵글 점수표' }).waitFor()
-  await root.getByText('담당 · CMO', { exact: true }).waitFor()
+  await root.getByText('담당 · CMO 에이전트', { exact: true }).waitFor()
   await capture('content', root.getByRole('region', { name: '산출물 상세' }))
   const all = await runs(project)
   assert.deepEqual(all.map(r => r.playbook_id).sort(), Object.keys(team).sort())
@@ -117,7 +117,7 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await save('team')
   assert.deepEqual(await reads(), ['ego_browser'])
   await press('칸반')
-  await waitFor(async () => (await board.locator('.hv-meta').filter({ hasText: 'CMO' }).count()) === 5, '전환 전 담당 유지')
+  await waitFor(async () => (await board.locator('.hv-meta').filter({ hasText: 'CMO 에이전트' }).count()) === 5, '전환 전 담당 유지')
   await capture('board', board)
   console.log('팀 분담과 1인 실행 5건, 리서치 거부·동의·재시도, 팀 전환 후 권한과 기존 담당 유지 확인')
 }

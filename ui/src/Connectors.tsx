@@ -18,6 +18,14 @@ export interface Agent {
   active_runs: number
   access: Omit<Grant, 'agent'>[]
 }
+// 기본 설명을 물려받은 복제본도 화면에서만 옛 역할 머리말을 뺀다.
+export function roleText(agent: Agent, roster: Agent[]) {
+  const { description } = agent
+  return roster.some(a => a.builtin && a.description === description)
+    ? description.replace(/^Haven [^.]+\. /, '')
+    : description
+}
+
 export interface Connector {
   id: Enums['connector_provider']
   title: string
@@ -180,7 +188,7 @@ function Connection({ connector: c, agents }: { connector: Connector; agents: Ag
         </strong>
       </div>
       <p className="hv-meta">
-        {c.login_session ? '로그인 세션 사용' : '로그인 세션 사용 안 함'} · 의존 에이전트 {c.readers.length}명
+        {c.login_session ? '로그인 세션 사용' : '로그인 세션 사용 안 함'} · 의존 에이전트 {c.readers.length}개
         {c.account_label && ' · ' + c.account_label} · 마지막 점검{' '}
         {c.last_checked_at ? new Date(c.last_checked_at).toLocaleString('ko-KR') : '없음'}· 마지막 사용{' '}
         {c.last_used_at ? new Date(c.last_used_at).toLocaleString('ko-KR') : '없음'}

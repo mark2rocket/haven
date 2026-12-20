@@ -267,11 +267,11 @@ async function drive(phase, web) {
     const notice = "document.getElementById('notice').textContent"
     await press('change')
     await visible('choices')
-    await until(notice + ".endsWith('팀원별로 고른 모델이 모두 이 모델로 바뀝니다.')")
+    await until(notice + ".endsWith('에이전트별로 고른 모델이 모두 이 모델로 바뀝니다.')")
     await snap('5b-overwrite')
     await press('return')
     await press('switch')
-    await until(notice + ".endsWith('팀원별로 고른 모델이 모두 새 계정의 기본 모델로 바뀝니다.')")
+    await until(notice + ".endsWith('에이전트별로 고른 모델이 모두 새 계정의 기본 모델로 바뀝니다.')")
     await press('nous')
     await visible('copy')
     finish('approved')
@@ -329,7 +329,7 @@ async function drive(phase, web) {
   await press('change')
   await visible('choices')
   // 처음 연결에서는 팀원별 배정을 묻지 않으므로 덮어쓰기 안내가 없다.
-  assert(!(await read('document.body.innerText')).includes('팀원별로 고른'))
+  assert(!(await read('document.body.innerText')).includes('에이전트별로 고른'))
   await tabTo("document.activeElement.id === 'choices'")
   await web.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'char', text: 'm' })
   await press('apply')

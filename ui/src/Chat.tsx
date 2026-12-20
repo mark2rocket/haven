@@ -234,7 +234,7 @@ export function Chat({ project, projects, list, start, items, open, links: proje
               {agentName(active.agent)}{delegated ? ' · ' + labels.delegation + ' 대화 · 읽기 전용' : '와 대화'}
             </h2>
             {delegated && !otherProject && cmo && (
-              <button onClick={() => create(cmo.profile)}>CMO에게 지시하기</button>
+              <button onClick={() => create(cmo.profile)}>CMO 에이전트에게 지시하기</button>
             )}
             {otherProject && !otherEvidence.data ? (
               <Wait resource={otherEvidence} />

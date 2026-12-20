@@ -11,7 +11,7 @@ const { accountSession } = require('./setup-account')
 const LOG_LINES = 400
 
 function setupUi({ home, e2eOut, log, drive, menu = false }) {
-  const state = { phase: 'working', line: '', log: [] }
+  const state = { phase: 'working', line: '', log: [], roles: Object.values(require('./agent-names.json')) }
   const phases = []
   let window = null
   let answer = null

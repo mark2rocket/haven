@@ -27,7 +27,7 @@ function setup(result = 'approved', verified = 'call', keyModels = ['example']) 
   win.scrollTo = vi.fn()
   win.havenSetup = { account, model, onState: (show: typeof render.show) => { render.show = show } }
   win.eval(source('setup-accounts-page.js') + '\n' + source('setup-page.js'))
-  const show = (phase: string, state = {}) => render.show({ phase, log: [],
+  const show = (phase: string, state = {}) => render.show({ phase, log: [], roles: Object.values(JSON.parse(source('agent-names.json'))),
     presets: [{ id: 'openai', name: 'OpenAI' }, { id: 'custom', name: '직접 입력' }], ...state })
   const click = async (id: string) => {
     expect(el(id).closest('[hidden]')).toBeNull()
@@ -48,7 +48,7 @@ it('기존 설치만 연결을 제안하고 설치 로그는 체크리스트 아
   show('choose', { existingHermes: true })
   expect(el('start-attach').hidden).toBe(false)
   show('working', { stage: 1, log: ['haven: 설치 단계 profiles'] })
-  expect(el('line').textContent).toContain('팀원 4명')
+  expect(el('line').textContent).toContain('에이전트 4개')
   expect(el('log-box').hasAttribute('open')).toBe(false)
   expect(el('working').textContent).not.toContain('profiles')
   expect(el('autostart')).toBeNull()

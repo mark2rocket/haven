@@ -9,19 +9,19 @@ it('연결 시험 후 확인 줄을 거쳐 읽기를 부여하고 즉시 회수�
     'PUT /access': (body: object) => Object.assign(grant, body),
     'POST /connectors/ego_browser/test': { ...connector, status: 'connected', hint: '연결 시험 통과' }
   })
-  await click('에이전트·연동')
+  await click('관리·연동')
   await click('연동')
   await click('연결 시험')
   expect(el.textContent).toContain('연결 시험 통과')
   await click('권한')
-  expect(button('리서처 쓰기').disabled).toBe(true)
-  await click('리서처 읽기')
-  expect(el.textContent).toContain('ego 브라우저 · 리서처 · 읽기')
+  expect(button('리서치 에이전트 쓰기').disabled).toBe(true)
+  await click('리서치 에이전트 읽기')
+  expect(el.textContent).toContain('ego 브라우저 · 리서치 에이전트 · 읽기')
   expect(el.textContent).toMatch(/회수.*즉시.*부여.*새 세션/)
   expect(grant.level).toBe('none')
   await click('권한 변경')
   expect(request).toHaveBeenCalledWith('/access', 'PUT', { ...grant, level: 'read' })
-  await click('리서처 없음')
+  await click('리서치 에이전트 없음')
   await click('권한 변경')
   expect(grant.level).toBe('none')
 })
@@ -39,7 +39,7 @@ it('추가 확인 중에는 중복 제출을 막고, 확인 실패 후 켜기와
     'POST /agents/scout/disable': () => Object.assign(agents[0], { disabled: true }),
     'POST /agents/scout/clone': () => ({})
   })
-  await click('에이전트·연동')
+  await click('관리·연동')
   await click('에이전트 추가')
   function fill(id: string) {
     el.querySelector<HTMLInputElement>('[name=id]')!.value = id
@@ -73,6 +73,21 @@ it('추가 확인 중에는 중복 제출을 막고, 확인 실패 후 켜기와
   expect(request).toHaveBeenCalledWith('/agents/scout/clone', 'POST', { id: 'clone', name: '조사 담당' })
 })
 
+it('복제할 때 기본 설명의 옛 이름은 숨기고 편집하지 않은 원문은 보존한다', async () => {
+  const description = 'Haven 리서처. 시장을 조사한다.'
+  const { el, click, request } = await workspace({
+    '/agents': { agents: [{ ...agent, description }] },
+    'POST /agents/researcher/clone': {}
+  })
+  await click('관리·연동')
+  await click('복제')
+  expect(el.querySelector('textarea')?.value).toBe('시장을 조사한다.')
+  el.querySelector<HTMLInputElement>('[name=id]')!.value = 'scout'
+  el.querySelector<HTMLInputElement>('[name=name]')!.value = '시장 분석가'
+  await click('복제하기')
+  expect(request).toHaveBeenCalledWith('/agents/researcher/clone', 'POST', { id: 'scout', name: '시장 분석가', description })
+})
+
 it('권한 화면의 반대 방향과 도메인 목록도 저장하며, 미완료 실행이 있으면 끄지 못한다', async () => {
   const { click, button, change, request, el } = await workspace({
     '/agents': { agents: [{ ...agent, active_runs: 1 }] },
@@ -85,7 +100,7 @@ it('권한 화면의 반대 방향과 도메인 목록도 저장하며, 미완�
     '/connectors/ego_browser/domains': { allow: [], block: [], default_block: ['mail.example'] },
     'PUT /connectors/ego_browser/domains': {}
   })
-  await click('에이전트·연동')
+  await click('관리·연동')
   expect(button('끄기').disabled).toBe(true)
   await click('상세 설정')
   await click('ego 브라우저 없음')
@@ -109,7 +124,7 @@ it('연결과 해제를 요청한 연동의 상태만 바꾸고 준비 중인 �
       Object.assign(ego, { status: 'connected', last_error: null }),
     'POST /connectors/ego_browser/disconnect': () => Object.assign(ego, { status: 'disconnected' })
   })
-  await click('에이전트·연동')
+  await click('관리·연동')
   await click('연동')
   expect(el.textContent).toContain('확인 필요 1건')
   expect(el.textContent).toContain('Meta 광고 🔒 준비 중')

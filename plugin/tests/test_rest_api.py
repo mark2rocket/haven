@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from haven_marketing import enums, hermes_host, playbooks
 from haven_marketing.approvals import cards
+from haven_marketing.roster import load_roster, packaged_roster_file
 from haven_marketing.runner import engine
 from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx
@@ -90,7 +91,7 @@ def _requirements(cell: str) -> list[dict]:
 
 def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
     """부록 C.5: 구현된 플레이북의 담당·산출물·선행 조건이 표와 같다."""
-    agents = {"CMO": "cmo", "리서처": "researcher", "퍼포먼스": "performance", "콘텐츠": "content"}
+    agents = {agent.display_name: agent.id for agent in load_roster(packaged_roster_file()).agents}
     rows = {row[0].strip("`"): row for row in table_rows(section("### C.5 플레이북 목록과 선행 조건"))}
     for entry in playbooks.catalog():
         _, agent, produces, requires = rows[entry["id"]]

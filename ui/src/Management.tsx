@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { Connectors, Permissions, type Agent, type Connector } from './Connectors'
+import { Connectors, Permissions, roleText, type Agent, type Connector } from './Connectors'
 import type { Project } from './model'
 import { Service, useAction, useResource, Wait } from './state'
 import { ResponseSettings } from './Settings'
@@ -34,6 +34,7 @@ function Agents({
   const [source, edit] = useState<Agent | null>(),
     [checking, check] = useState('')
   const [detail, setDetail] = useState('')
+  const sourceText = source ? roleText(source, agents) : undefined
   function submit(path: string, name: string, body?: object) {
     void a.act(async () => {
       if (!path.endsWith('/disable')) check(name)
@@ -48,7 +49,7 @@ function Agents({
   return (
     <section className="hv-section">
       <div className="hv-between">
-        <h2>에이전트 {agents.length}명</h2>
+        <h2>에이전트 {agents.length}개</h2>
         <button className="hv-primary" disabled={a.busy} onClick={() => edit(null)}>
           에이전트 추가
         </button>
@@ -68,7 +69,7 @@ function Agents({
             submit(source ? '/agents/' + source.id + '/clone' : '/agents', name, {
               id,
               name,
-              ...(description ? { description } : {})
+              ...(description ? { description: source && description === sourceText ? source.description : description } : {})
             })
           }}
         >
@@ -92,7 +93,7 @@ function Agents({
           </p>
           <label>
             설명
-            <textarea name="description" defaultValue={source?.description} />
+            <textarea name="description" defaultValue={sourceText} />
           </label>
           <div className="hv-actions">
             <button disabled={a.busy}>{source ? '복제하기' : '추가하기'}</button>
@@ -119,7 +120,7 @@ function Agents({
                 {!installed ? '설치 필요' : guard_pending ? '확인 대기 · 꺼짐' : disabled ? '꺼짐' : '켜짐'}
               </strong>
             </div>
-            <p>{agent.description}</p>
+            <p>{roleText(agent, agents)}</p>
             <p className="hv-meta">
               모델 {agent.model || '정보 없음'}{' '}
               <button aria-label={name + ' 모델 바꾸기'} onClick={models}>
@@ -187,7 +188,7 @@ export function Management({ project, ask, center, models }: { project: Project;
                 <div className="hv-between">
                   <p>{description}</p>
                   {supported && (
-                    <button onClick={() => ask(title + ' 작업을 부탁합니다. ')}>CMO에게 위임하기</button>
+                    <button onClick={() => ask(title + ' 작업을 부탁합니다. ')}>CMO 에이전트에게 위임하기</button>
                   )}
                 </div>
               </details>

@@ -28,6 +28,7 @@ default_model "$out/old"
 # 같은 홈에서 현재 플러그인으로 업그레이드. 주소 프리셋 외의 코드와 설정은 그대로 쓴다.
 cp -R scripts plugin profiles skills samples "$out/current/"
 mkdir -p "$out/current/desktop/src"
+cp desktop/src/agent-names.json "$out/current/desktop/src/"
 python3 - "$url" "$out/current/desktop/src/key-presets.json" <<'PY'
 import json, sys
 rows = json.load(open("desktop/src/key-presets.json"))

@@ -163,7 +163,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
           <div>
             {page('채팅')}
             {page('홈', '프로젝트', projectTabs.includes(tab))}
-            {page('팀원')}
+            {page('에이전트')}
           </div>
         </div>
       </nav>

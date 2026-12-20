@@ -145,7 +145,7 @@ def decide(body: dict) -> dict:
     if last.get("role") == "tool":
         result = _tool_result(last)
         if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
-            return {"text": "퍼포먼스에게 네이밍과 UTM 표를 맡겼습니다."}
+            return {"text": "퍼포먼스 에이전트에게 네이밍과 UTM 표를 맡겼습니다."}
         instruction, opened, tried = _pending_judge(messages)
         if result.get("status") == "running" and result.get("type") == "judge":
             return _work(result, {}, set())

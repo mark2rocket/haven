@@ -207,7 +207,7 @@ def write_configs(changes: dict[Path, ConfigWrites], *, scrub: bool = False) -> 
             except OSError:
                 failed = True
         if failed:
-            raise StateError("모델 저장과 복구에 실패했다. 팀원별 설정을 다시 확인한다") from None
+            raise StateError("모델 저장과 복구에 실패했다. 에이전트별 설정을 다시 확인한다") from None
         raise
     return [str(path) for path in originals]
 

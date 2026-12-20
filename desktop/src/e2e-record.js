@@ -16,7 +16,7 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
     const solo = process.env.HAVEN_DESKTOP_E2E_TEAM_MODE === 'solo'
     const first = await visitScreen(window, { name: 'team', steps: [], expect: '일을 어떻게 위임할까요?' }, e2eOut)
     if (!first.ok || !await window.webContents.executeJavaScript(
-      "document.querySelector('input[type=radio]:checked')?.closest('label').innerText.startsWith('4인 팀')"
+      "document.querySelector('input[type=radio]:checked')?.closest('label').innerText.startsWith('팀 · 에이전트 4개')"
     )) throw Error('처음 준비에서 팀이 선택되지 않았습니다.')
     ui.phases.push('team')
     if (solo) {
@@ -26,7 +26,7 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
     }
     if (drive) await drive('team', window.webContents)
     const summary = await visitScreen(window, { name: 'complete', steps: drive ? [] : [{ click: '계속' }], expect: 'Haven 시작' }, e2eOut)
-    if (!summary.ok || !summary.text.includes(solo ? 'CMO 1인' : '4인 팀')) throw Error('완료 화면을 확인하지 못했습니다.')
+    if (!summary.ok || !summary.text.includes(solo ? '1인 · CMO 에이전트' : '팀 · 에이전트 4개')) throw Error('완료 화면을 확인하지 못했습니다.')
     ui.phases.push('complete')
     if (drive) await drive('complete', window.webContents)
     else if (wanted) await window.webContents.executeJavaScript(`{

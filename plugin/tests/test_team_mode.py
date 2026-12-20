@@ -121,7 +121,7 @@ def test_solo_research_refuses_before_creation_and_logs_the_selected_browser(api
     settings.save_global({"team_mode": "solo"})
     access.set_level("cmo", "ego_browser", "read", USER)
     refusal = api.post("/runs", {"playbook": "research.run", "project": "acme", "args": {"request": "시장 조사"}}, status=409)
-    assert "1인 모드에서는 CMO에게 웹 읽기 권한" in refusal["error"]
+    assert "1인 모드에서는 CMO 에이전트에게 웹 읽기 권한" in refusal["error"]
     assert engine.list_runs("acme") == [] and not board.cards
     denied, = [line for line in read_log() if line["action"] == "tool.denied"]
     assert denied["result"] == "refused" and denied["run_id"] is None

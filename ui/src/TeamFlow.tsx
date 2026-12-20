@@ -22,8 +22,8 @@ export function Chips({ filters, apply, project, projects, change, list }: {
     <select aria-label="프로젝트 필터" value={project} onChange={e => change(e.target.value)}>
       {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
-    <select aria-label="팀원 필터" value={filters.agent} onChange={e => apply({ ...filters, agent: e.target.value })}>
-      <option value="">팀원 전체</option>
+    <select aria-label="에이전트 필터" value={filters.agent} onChange={e => apply({ ...filters, agent: e.target.value })}>
+      <option value="">에이전트 전체</option>
       {agents?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
     </select>
     <select aria-label="콘텐츠 필터" value={filters.artifact} onChange={e => apply({ ...filters, artifact: e.target.value })}>
@@ -41,7 +41,7 @@ export function Members({ selected, choose, manage, talking }: {
   talking?: string
 }) {
   const { agents, runs } = useContext(Service)
-  return <div className="hv-members" role="group" aria-label="팀원 목록">
+  return <div className="hv-members" role="group" aria-label="에이전트 목록">
     <button aria-pressed={!selected} onClick={() => choose('')}>팀 전체</button>
     {agents?.map(a => {
       const working = runs?.some(r => r.agent === a.id && r.status === 'running')
@@ -126,7 +126,7 @@ function History({ path, threads, only, cards }: {
   })
   const events = teamEvents(entries, agents, runStatuses, cards, only)
   for (const thread of visible) {
-    const name = agents.find(a => a.profile === thread.agent)?.name || '팀원'
+    const name = agents.find(a => a.profile === thread.agent)?.name || '에이전트'
     cache[historyPath(thread)]?.messages.forEach((m, i) => {
       if (typeof m.content !== 'string' || !['user', 'assistant'].includes(m.role)) return
       const user = m.role === 'user'

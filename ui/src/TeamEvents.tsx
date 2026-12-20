@@ -29,7 +29,7 @@ export interface Cards {
 
 function name(agents: Agent[], id: string | null) {
   return agents.find(a => a.id === id || a.profile === id)?.name ||
-    (id === 'user' ? '나' : id === 'system' ? '시스템' : '팀원')
+    (id === 'user' ? '나' : id === 'system' ? '시스템' : '에이전트')
 }
 
 function Original({ origin }: { origin: Origin | null }) {
@@ -56,7 +56,7 @@ export function handoffs(entries: Entry[], agents: Agent[], statuses: string[]):
       card: <div className="hv-reply" key={e.kind + e.seq}>
         <span className="hv-initial" aria-hidden="true">{sender.slice(0, 1)}</span>
         <div className="hv-bubble">
-          <strong className="hv-meta">{sender} → {assignment ? name(agents, e.to) + ' · 위임' : 'CMO · 대답'}</strong>
+          <strong className="hv-meta">{sender} → {assignment ? name(agents, e.to) + ' · 위임' : 'CMO 에이전트 · 대답'}</strong>
           {assignment && <Original origin={e.origin} />}
           {text && (assignment ? <p className="hv-prose">{text}</p> : <Answer text={text} />)}
         </div>
@@ -73,7 +73,7 @@ function Result({ event, list, open, owner }: Pick<Cards, 'list' | 'open'> & {
   const item = list.find(x => x.artifact_id === event.artifact_id)
   const fields = new Set(event.differences.map(d => names[d.field.split('.')[0]]).filter(Boolean))
   return <div className="hv-sheet">
-    <strong className="hv-meta">{owner} → CMO · 결과</strong>
+    <strong className="hv-meta">{owner} → CMO 에이전트 · 결과</strong>
     <div className="hv-between">
       <h3>{item?.title || '산출물'} · v{event.version}</h3>
       <span className="hv-chip">{labels[event.status]}</span>

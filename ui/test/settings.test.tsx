@@ -26,7 +26,7 @@ const responses: Record<string, unknown> = {
     versions: { project: 2, global: 1 },
     schema
   },
-  '/agents': { agents: [{ id: 'performance', name: '퍼포먼스' }] },
+  '/agents': { agents: [{ id: 'performance', name: '퍼포먼스 에이전트' }] },
   '/settings': { response_format: baseFormat },
   '/agents/performance/settings': { effective: baseFormat, response_format: { conclusion_first: true } }
 }

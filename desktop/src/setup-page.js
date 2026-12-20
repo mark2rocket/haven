@@ -26,13 +26,20 @@ function screen(id, note, step = 2) {
 
 const stages = [
   '작업 엔진을 설치하고 있습니다.',
-  '팀원 4명이 쓸 설정을 준비하고 있습니다.',
+  '에이전트 4개가 쓸 설정을 준비하고 있습니다.',
   '샘플 프로젝트를 넣고 있습니다.',
   'AI 계정 연결 상태를 점검하고 있습니다.',
 ]
 function render(state) {
   const { phase, stage, line } = state
-  if (phase === 'model') return showAccounts(state)
+  if (phase === 'model') {
+    document.querySelector('.roles').replaceChildren(...state.roles.map(name => {
+      const chip = document.createElement('span')
+      chip.textContent = name
+      return chip
+    }))
+    return showAccounts(state)
+  }
   el('start-attach').hidden = !state.existingHermes
   el('reason').textContent = state.error || ''
   el('sample-error').textContent = state.sampleError || ''

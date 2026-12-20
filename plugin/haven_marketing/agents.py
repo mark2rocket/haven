@@ -191,7 +191,7 @@ def set_disabled(agent_id: str, disabled: bool, profiles: provision.Profiles | N
             return find(agent_id)
         agent = find(agent_id)
         if disabled and (count := unfinished_runs().get(agent_id, 0)):
-            raise StateError(f"{agent.name} 에이전트가 맡은 끝나지 않은 실행이 {count}건 있다. 끝내거나 취소한 뒤 끈다")
+            raise StateError(f"{agent.display_name} 담당 실행 {count}건이 끝나지 않았다. 끝내거나 취소한 뒤 끈다")
 
         def change(rows: list) -> None:
             for row in rows:

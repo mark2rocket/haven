@@ -127,6 +127,14 @@ async function main() {
     return response.json
   }
   await api('POST', '/projects', { slug: 'upgrade', name: '업그레이드 검증' })
+  const roster = havenHome + '/config/roster.yaml'
+  const names = async () => (await api('GET', '/agents')).agents.map(agent => agent.name)
+  let rosterHash
+  if (tag === 'v0.2.0') {
+    await api('POST', '/agents/researcher/clone', { id: 'analyst', name: '시장 분석가' })
+    assert.deepEqual(await names(), ['CMO', '리서처', '퍼포먼스', '콘텐츠', '시장 분석가'])
+    rosterHash = hash(roster)
+  }
   await api('PUT', '/settings', { team_mode: 'solo' })
   const shell = require(old + '/desktop/src/shell-config')
   shell.write(paths, { mode: 'managed', modelLater: false })
@@ -153,6 +161,11 @@ async function main() {
   const updated = await identify(hermesHome)
   assert(updated.instance_id !== original.instance_id)
   assert.deepEqual(snapshot(bundled, keyed), before)
+  if (rosterHash) {
+    assert.deepEqual(await names(), ['CMO 에이전트', '리서치 에이전트', '퍼포먼스 에이전트', '콘텐츠 에이전트', '시장 분석가'])
+    assert.equal(hash(roster), rosterHash)
+    console.log('기존 로스터 원본과 복제한 이름 보존, 기본 표시 이름 4개 확인')
+  }
   // 모델 연결로 설치 이후 설정이 바뀌면 제거 시 원본 전체 복원을 막는 표시만 바뀐다.
   assert.match(record.root_config.after_sha256, /^[a-f0-9]{64}$/)
   record.root_config.after_sha256 = null

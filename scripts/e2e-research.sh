@@ -169,7 +169,7 @@ owner=researcher
 if [ "${HAVEN_E2E_TEAM_MODE:-team}" = solo ]; then
     owner=cmo
     refusal="$(api POST /runs "{\"project\":\"$project\",\"playbook\":\"research.run\",\"args\":{\"request\":\"권한 검사\"}}" || true)"
-    echo "$refusal" | pick error | grep -q "1인 모드에서는 CMO에게 웹 읽기 권한" || fail "권한 없이 리서치 시작"
+    echo "$refusal" | pick error | grep -q "1인 모드에서는 CMO 에이전트에게 웹 읽기 권한" || fail "권한 없이 리서치 시작"
     api PUT /access '{"agent":"cmo","connector_id":"ego_browser","level":"read"}' | pick level
     api PUT /access '{"agent":"researcher","connector_id":"ego_browser","level":"none"}' | pick level
 fi

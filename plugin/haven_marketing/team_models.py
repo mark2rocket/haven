@@ -44,7 +44,7 @@ def _probe(account: dict, name: str) -> None:
 
 def assign(profiles: Profiles, assignments: object) -> dict:
     if not isinstance(assignments, dict) or not assignments or not all(map(model.valid_name, assignments.values())):
-        raise ValueError("팀원과 모델 이름을 확인하세요.")
+        raise ValueError("에이전트와 모델 이름을 확인하세요.")
     with lock.locked(layout.config_dir()):
         state = model.installation(profiles)
         account = _connection(profiles)
@@ -52,14 +52,14 @@ def assign(profiles: Profiles, assignments: object) -> dict:
         changes = {}
         for agent, name in assignments.items():
             if agent not in targets:
-                raise StateError("현재 모드에서 켜진 팀원만 바꿀 수 있습니다.")
+                raise StateError("현재 모드에서 켜진 에이전트만 바꿀 수 있습니다.")
             home = model.owned_home(profiles, state, targets[agent])
             path = home / "config.yaml"
             if path.is_symlink() or not path.is_file():
-                raise StateError("팀원 설정 파일을 확인할 수 없습니다.")
+                raise StateError("에이전트 설정 파일을 확인할 수 없습니다.")
             current = model.read_model(path)
             if any(current.get(field) != account.get(field) for field in ("provider", "base_url", "api_key")):
-                raise StateError("팀원의 연결 계정이 다릅니다. 기본 모델을 다시 적용하세요.")
+                raise StateError("에이전트의 연결 계정이 다릅니다. 기본 모델을 다시 적용하세요.")
             changes[home] = ConfigWrites(sets={"model.default": name})
         available = _models(account)
         if not set(assignments.values()).issubset(available):
@@ -71,7 +71,7 @@ def assign(profiles: Profiles, assignments: object) -> dict:
         except StateError:
             raise
         except Exception:
-            raise StateError("팀원 모델을 저장하지 못했습니다.") from None
+            raise StateError("에이전트 모델을 저장하지 못했습니다.") from None
         return _view(profiles, account, available, None)
 
 
@@ -120,7 +120,7 @@ def _view(profiles: Profiles, account: dict, available: list[str], reason: str |
         presets = json.loads(file.read_text(encoding="utf-8"))
         provider = next((row["id"] for row in presets if row["baseUrl"] == account["base_url"]), "custom")
     if not assignments and not reason:
-        reason = "선택할 수 있는 팀원이 없습니다."
+        reason = "선택할 수 있는 에이전트가 없습니다."
     bundles = recommend(provider, available, list(assignments), unavailable_reason=reason)
     selected = next((key for key, row in bundles.items() if row["assignments"] == assignments), None)
     return {"method": method, "provider": provider, "default_model": default, "editable": reason is None,
@@ -144,11 +144,11 @@ def recommend(provider: str | None, models: list[str], members: list[str], *,
                    for tier in _TIERS.get(provider, ((), ())))
     reason = None
     if provider not in _TIERS:
-        reason = "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        reason = "이 연결에서는 에이전트별로 모델을 직접 골라 주세요."
     elif len(available) < 2:
         reason = "묶음을 만들려면 선택할 수 있는 모델이 두 개 이상 필요합니다."
     elif not members:
-        reason = "선택할 수 있는 팀원이 없습니다."
+        reason = "선택할 수 있는 에이전트가 없습니다."
 
     def bundle(values: dict, problem: str | None = None) -> dict:
         why = unavailable_reason or reason or problem
@@ -161,6 +161,6 @@ def recommend(provider: str | None, models: list[str], members: list[str], *,
     return {
         "quality": bundle(dict.fromkeys(members, high)),
         "balanced": bundle({a: roles.get(a) for a in members},
-                           "역할을 확인할 수 없는 팀원이 있습니다." if unknown else None),
+                           "역할을 확인할 수 없는 에이전트가 있습니다." if unknown else None),
         "economy": bundle(dict.fromkeys(members, light)),
     }

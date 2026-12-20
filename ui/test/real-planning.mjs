@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-export async function exerciseM3({ root, page, slug, api, scratch, button, waitFor }) {
+export async function exerciseM3({ root, page, slug, api, scratch, button, waitFor, captureBoth }) {
   const dir = scratch + '/m3'
   await mkdir(dir)
   const project = '/projects/' + slug
@@ -15,11 +15,11 @@ export async function exerciseM3({ root, page, slug, api, scratch, button, waitF
     assert.doesNotMatch(await root.innerText(), /undefined|\[object Object\]|llm_guess|user_input|media_plan|incrementality|lift\.two_group|source_type|\/private\/tmp/)
     const height = await root.locator('.hv-content').evaluate(el => Math.ceil(el.getBoundingClientRect().bottom))
     const bounds = await root.boundingBox()
-    await page.screenshot({
-      path: dir + '/' + name + '.png', clip: {
-        x: bounds.x, y: bounds.y, width: bounds.width, height: Math.min(bounds.height, height - bounds.y + 32)
-      }
-    })
+    const clip = {
+      x: bounds.x, y: bounds.y, width: bounds.width, height: Math.min(bounds.height, height - bounds.y + 32)
+    }
+    if (name === 'dark' || name === 'measured') await page.screenshot({ path: dir + '/' + name + '.png', clip })
+    else await captureBoth(dir, name, page, clip)
   }
   const upload = async (kind, name, preset) => {
     await click('산출물')

@@ -124,6 +124,17 @@ def test_agents_are_listed_with_profile_model_runs_and_access(api, acme, profile
     assert {grant["connector_id"]: grant["level"] for grant in agents["researcher"]["access"]} == {
         "aside_browser": "read", "ego_browser": "read", "builtin_chromium": "read", "meta_ads": "none", "google_ads": "none"}
     assert agents["cmo"]["name"] and agents["cmo"]["description"]
+    assert [agent["name"] for agent in agents.values()] == [
+        "CMO 에이전트", "리서치 에이전트", "퍼포먼스 에이전트", "콘텐츠 에이전트"]
+
+
+def test_display_names_leave_the_user_roster_and_clone_intact(api, installed):
+    api.post("/agents/researcher/clone", {"id": "analyst", "name": "시장 분석가"})
+    saved = layout.roster_file().read_bytes()
+    assert [agent.name for agent in load_roster().agents] == ["CMO", "리서처", "퍼포먼스", "콘텐츠", "시장 분석가"]
+    assert [agent["name"] for agent in api.get("/agents")["agents"]] == [
+        "CMO 에이전트", "리서치 에이전트", "퍼포먼스 에이전트", "콘텐츠 에이전트", "시장 분석가"]
+    assert layout.roster_file().read_bytes() == saved
 
 
 # ---- 더하기 ----
@@ -420,6 +431,7 @@ def test_a_default_agent_can_be_disabled_but_not_while_it_holds_an_unfinished_ru
     started = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "가을 캠페인"}})
 
     held = api.post("/agents/cmo/disable", status=409)
+    assert "CMO 에이전트" in held["error"] and "에이전트 에이전트" not in held["error"]
     assert "1건" in held["error"] and load_roster().by_id("cmo").disabled is False
 
     api.post(f"/runs/{started['run_id']}/cancel")

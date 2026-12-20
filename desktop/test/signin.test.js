@@ -227,7 +227,7 @@ test('로그인 정보 누락과 확인된 로그아웃을 구분하며 변경 �
   assert.ok(!failed.calls.some(([action]) => ['disconnect', 'subscribe'].includes(action)))
 })
 
-test('팀원별 모델 덮어쓰기 여부는 플러그인의 읽기 값만 쓰고, 읽지 못하면 실패로 돌려준다', async () => {
+test('에이전트별 모델 덮어쓰기 여부는 플러그인의 읽기 값만 쓰고, 읽지 못하면 실패로 돌려준다', async () => {
   const { accountSession } = require('../src/setup-account')
   for (const [reply, expected] of [[{ has_overrides: true }, { value: true }], [{ has_overrides: false }, { value: false }],
     [{ has_overrides: 'yes' }, { failure: 'error' }], [null, { failure: 'error' }]]) {

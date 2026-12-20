@@ -21,7 +21,7 @@ import { contentBooks } from './ContentForm'
 import { RunForm } from './RunForm'
 import { Settings } from './Settings'
 
-const tabs = ['채팅', ...projectTabs, '팀원', '에이전트·연동', '설정']
+const tabs = ['채팅', ...projectTabs, '에이전트', '관리·연동', '설정']
 export function Workspace({
   project,
   openTeam, changeProject,
@@ -40,7 +40,7 @@ export function Workspace({
   const roster = useResource<{ agents: Agent[] }>('/agents')
   const { host, refresh } = service,
     a = useAction()
-  const [tab, setTab] = useState(openTeam ? '팀원' : '채팅'),
+  const [tab, setTab] = useState(openTeam ? '에이전트' : '채팅'),
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
   const [expandedFrom, expandFrom] = useState('')
@@ -57,13 +57,13 @@ export function Workspace({
   const track = (asset: Asset) => start('tracking.build', asset)
   const [filters, filter] = useState(allTeam)
   const [talking, talk] = useState<string>()
-  const team = tab === '팀원'
+  const team = tab === '에이전트'
   function apply(next: Filters) {
-    if (!team) go('팀원')
+    if (!team) go('에이전트')
     filter(next)
   }
   const members = team && <Members selected={filters.agent} choose={agent => apply({ ...filters, agent })}
-    talking={talking} manage={() => go('에이전트·연동')} />
+    talking={talking} manage={() => go('관리·연동')} />
   const [chat, setChat] = useState<Destination>({})
   const [chatVisit, setChatVisit] = useState(0)
   const [titles, setTitles] = useState<Record<string, string | undefined>>({})
@@ -92,7 +92,7 @@ export function Workspace({
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const go = (t: string) => {
-    if (t === '팀원') {
+    if (t === '에이전트') {
       filter(allTeam)
       // 다른 창에서 기존 방에 이어 쓴 경우 연결 이벤트가 없다.
       links.retry()
@@ -354,10 +354,10 @@ export function Workspace({
                   <Wait resource={inbox} />
                 ))}
               {tab === '설정' && <Settings key={settingsTab} initial={settingsTab} project={project} openCenter={() => {
-                go('에이전트·연동')
+                go('관리·연동')
                 showCenter(true)
               }} />}
-              {tab === '에이전트·연동' && (
+              {tab === '관리·연동' && (
                 <Management center={center} project={project} ask={(prompt) => converse({ prompt })} models={() => {
                   go('설정')
                   openSettings('AI 계정')
