@@ -262,6 +262,8 @@ Post-MVP
 | `stale` | 근거 낡음 |
 | `drifted` | 근거 변경 |
 | `approval / input_needed / stalled` | 승인 대기 / 입력 필요 / 정체 |
+| `ready / planning / working / review / done` | 준비 / 기획 / 진행중 / 검수 / 완료 |
+| `dependency / blocked / interrupted / failed / cancelled` | 선행 작업 대기 / 막힘 / 중단됨 / 실패 / 취소됨 |
 | `fact / inference / open` | 사실 / 추론 / 미확인 |
 | L0 / L1 / L2 / L3 | 출처 없음 / 저장만 됨 / 원문 대조 / 사람 확인 |
 | `imported / user_input / benchmark / measured / llm_guess` | 가져옴 / 직접 입력 / 벤치마크 / 측정값 / 추정 |

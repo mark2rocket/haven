@@ -31,6 +31,8 @@
     "suggestion_status": ["new", "accepted", "dismissed"],
     "kanban_status": ["triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done"],
     "kanban_block_reason": ["dependency", "needs_input", "capability", "transient"],
+    "board_lane": ["ready", "planning", "working", "review", "done"],
+    "board_flag": ["dependency", "blocked", "stalled", "interrupted", "failed", "cancelled"],
     "contract_name": ["brief", "channel_vocab", "naming_rules", "utm_rules", "evidence_rules", "brand_kit"],
     "contract_scope": ["global", "project"],
     "event_type": [
@@ -94,6 +96,16 @@
     "write": "쓰기",
     "routine": "루틴",
     "proactive": "제안",
-    "sample": "샘플(설치가 넣음)"
+    "sample": "샘플(설치가 넣음)",
+    "ready": "준비",
+    "planning": "기획",
+    "working": "진행중",
+    "review": "검수",
+    "done": "완료",
+    "dependency": "선행 작업 대기",
+    "blocked": "막힘",
+    "interrupted": "중단됨",
+    "failed": "실패",
+    "cancelled": "취소됨"
   }
 }
