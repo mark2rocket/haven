@@ -115,7 +115,11 @@ def test_pipeline_catalog_and_entry_points(api, acme):
     for entry in playbooks.catalog():
         book = books[entry["id"]]
         assert (book["title"], book["agent"]) == (entry["title"], entry["agent"])
-        assert book["steps"] == [{k: step[k] for k in ("key", "title", "type")} for step in entry["steps"]]
+        expected = []
+        for step in entry["steps"]:
+            fixed = step["type"] == "judge" and bool((playbooks.PROMPTS / step["prompt"]).read_text(encoding="utf-8").strip())
+            expected.append({"key": step["key"], "title": step["title"], "type": step["type"], "has_fixed_instruction": fixed})
+        assert book["steps"] == expected
     assert sum(len(b["skills"]) for b in books.values()) == 11
     assert {s["title"] for s in books["research.run"]["skills"]} == {"경쟁사 조사", "오디언스 조사"}
     assert all(b["id"] in s["description"] for b in books.values() for s in b["skills"])

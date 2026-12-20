@@ -15,17 +15,20 @@
               {
                 "key": "draft",
                 "title": "브리프 초안",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "계약 검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "브리프 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -40,22 +43,26 @@
               {
                 "key": "load",
                 "title": "브리프·리서치 읽기",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "draft",
                 "title": "전략 초안",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "계약 검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "전략 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -81,32 +88,38 @@
               {
                 "key": "load",
                 "title": "전략과 브리프 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "angles",
                 "title": "앵글 후보",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "score",
                 "title": "선정 기준 점수표",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "select",
                 "title": "앵글 선정",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "outline",
                 "title": "구성안",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -154,32 +167,38 @@
               {
                 "key": "load",
                 "title": "브리프 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "scope",
                 "title": "조사 질문 확정",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "fetch",
                 "title": "출처 읽기",
-                "type": "call"
+                "type": "call",
+                "has_fixed_instruction": false
               },
               {
                 "key": "extract",
                 "title": "사실·추론 정리",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "verify",
                 "title": "인용구 대조",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -250,27 +269,32 @@
               {
                 "key": "load",
                 "title": "입력 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "assume",
                 "title": "비중과 가정",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "compute",
                 "title": "계산",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "미디어 플랜 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -291,17 +315,20 @@
               {
                 "key": "load",
                 "title": "입력 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "compute",
                 "title": "표본과 기간 계산",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": false,
@@ -322,27 +349,32 @@
               {
                 "key": "load",
                 "title": "브리프 읽기",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "compose",
                 "title": "이름 조합과 UTM 생성",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "lint",
                 "title": "규칙 검사",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "표 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "추적 표 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": false,
@@ -377,27 +409,32 @@
               {
                 "key": "load",
                 "title": "기획 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "format",
                 "title": "형식 선택",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "frame",
                 "title": "구조 프레임 선택",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "write",
                 "title": "변형 작성과 검사",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "검사와 선별 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -418,22 +455,26 @@
               {
                 "key": "load",
                 "title": "기획과 카피 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "direction",
                 "title": "비주얼 디렉션",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "templates",
                 "title": "템플릿 지정",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,
@@ -454,17 +495,20 @@
               {
                 "key": "load",
                 "title": "원본과 템플릿 선택",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "합성과 검사·저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "소재 묶음 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": false,
@@ -479,17 +523,20 @@
               {
                 "key": "load",
                 "title": "가져올 원본 선택",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "save",
                 "title": "이미지 검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "approve",
                 "title": "소재 묶음 승인",
-                "type": "gate"
+                "type": "gate",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": false,
@@ -518,22 +565,26 @@
               {
                 "key": "load",
                 "title": "가져온 파일 확인",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "compute",
                 "title": "증분 계산",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               },
               {
                 "key": "interpret",
                 "title": "해석",
-                "type": "judge"
+                "type": "judge",
+                "has_fixed_instruction": true
               },
               {
                 "key": "save",
                 "title": "검사와 저장",
-                "type": "code"
+                "type": "code",
+                "has_fixed_instruction": false
               }
             ],
             "uses_instructions": true,

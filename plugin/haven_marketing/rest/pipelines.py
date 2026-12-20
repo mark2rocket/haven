@@ -34,7 +34,11 @@ def _playbook(key: str) -> dict:
     book = playbooks.find(key)
     return {
         "id": key, "title": book.title, "agent": book.agent,
-        "steps": [{"key": step.key, "title": step.title, "type": step.type} for step in book.steps],
+        "steps": [
+            {"key": step.key, "title": step.title, "type": step.type,
+             "has_fixed_instruction": step.type == "judge" and bool(step.prompt)}
+            for step in book.steps
+        ],
         "uses_instructions": book.has_judge, "skills": _skills().get(key, []),
         "start": "form" if key == "lift.design" else "chat",
     }
