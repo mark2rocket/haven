@@ -67,15 +67,16 @@ def _validate(text: object) -> str:
 def history(pipeline_id: str) -> list[str]:
     """배열의 첫 글이 1판이다. 빈 판도 남겨 다음 저장 때 번호를 재사용하지 않는다."""
     path = _path(pipeline_id)
-    if not path.exists():
-        return []
     try:
+        path.stat()
         items = json.loads(read_regular(path))
         if isinstance(items, list):
             return [_validate(item) for item in items]
-    except ValueError:
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, RecursionError, StateError):
         pass
-    raise StateError("내 지침 기록을 읽을 수 없어 저장을 중단했다")
+    raise StateError("내 지침을 읽지 못했습니다.")
 
 
 def save(pipeline_id: str, text: str) -> dict:
@@ -95,7 +96,10 @@ def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str) -> dict:
     key = next((key for key, pipe in DEFINITIONS.items() if playbook.id in pipe.playbooks), None)
     record = {"pipeline_id": key, "instruction_revision": None}
     if key and playbook.has_judge and origin != "sample":
-        items = history(key)
+        try:
+            items = history(key)
+        except StateError:
+            raise StateError("내 지침 파일을 읽지 못해 실행을 시작하지 않았습니다.") from None
         if items and items[-1]:
             path = layout.run_dir(tx.project, run_id) / "instruction.txt"
             guard_path(path)

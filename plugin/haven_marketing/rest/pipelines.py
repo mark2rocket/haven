@@ -60,11 +60,16 @@ def _recent(project: str | None, members: tuple[str, ...]) -> list[dict]:
 
 def _view(key: str, project: str | None) -> dict:
     pipe = pipelines.definition(key)
-    items = pipelines.history(key)
+    error = {}
+    try:
+        items = pipelines.history(key)
+    except StateError as failure:
+        items = []
+        error = {"instruction_error": str(failure)}
     return {
         "id": key, "name": pipe.name, "description": pipe.description, "status": pipe.status,
         "playbooks": [_playbook(member) for member in pipe.playbooks], "request": pipe.request,
-        "editable": pipelines.editable(key), "max_length": settings.MAX_CUSTOM_INSTRUCTIONS,
+        **error, "editable": not error and pipelines.editable(key), "max_length": settings.MAX_CUSTOM_INSTRUCTIONS,
         "current": {"revision": len(items), "text": items[-1]} if items and items[-1] else None,
         "revisions": list(range(len(items), 0, -1)), "recent": _recent(project, pipe.playbooks),
     }

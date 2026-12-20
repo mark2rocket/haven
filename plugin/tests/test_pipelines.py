@@ -207,3 +207,26 @@ def test_legacy_versions_keep_unknown_revision_after_replay(api, acme):
     assert api.get("/pipelines/planning", project="other")["recent"] == []
     api.post(f"/artifacts/{artifact}/archive")
     assert api.get("/pipelines/planning", project="acme")["recent"] == []
+
+
+@pytest.mark.parametrize("damaged", [b"[", b'["ok", null]', b"\xff"])
+def test_damaged_instructions_only_block_the_affected_pipeline(api, acme, board, damaged):
+    api.put("/pipelines/research/instructions", {"text": "정상 지침"})
+    endpoint = "/pipelines/planning"
+    api.put(endpoint + "/instructions", {"text": "기존 지침"})
+    before = api.get("/pipelines", project="acme")["pipelines"]
+    path = layout.pipeline_file("planning")
+    path.write_bytes(damaged)
+
+    broken, *others = api.get("/pipelines", project="acme")["pipelines"]
+    assert others == before[1:]
+    assert broken == api.get(endpoint, project="acme") == {
+        **before[0], "editable": False, "current": None, "revisions": [],
+        "instruction_error": "내 지침을 읽지 못했습니다.",
+    }
+    api.get(endpoint + "/instructions/1", status=409)
+    api.put(endpoint + "/instructions", {"text": "새 판"}, status=409)
+    body = {"project": "acme", "playbook": "brief.create", "args": {"request": "가을"}}
+    assert api.post("/runs", body, status=409)["error"] == "내 지침 파일을 읽지 못해 실행을 시작하지 않았습니다."
+    assert not api.get("/projects/acme/runs")["runs"] and not board.cards
+    assert path.read_bytes() == damaged
