@@ -44,12 +44,12 @@
 - 폴더 이름이 되는 ID(`project_slug`, `artifact_id`, `evidence_id`, `run_id`)는 영문 소문자·숫자로 시작하고 소문자·숫자·`_`·`-`만 쓰며 64자 이내다.
 - Path B에서도 Haven 데이터는 `~/.haven`에 둔다. Hermes 홈에는 플러그인·프로필·설정만 쓴다.
 - **시작 진단(Path A)**. 앱은 실패할 때만 `runtime/haven-start.jsonl`에 설치·샘플·모델·키 시험·게이트웨이 단계, 오류 종류, 확인 가능한 설치 세부 단계·종료 코드·HTTP 상태·제어 오류만 기록한다. 권한은 600이며 다음 줄을 추가하면 64 KiB를 넘을 때 기존 기록을 비운다. 공급자 응답, 주소, 입력값, 명령 출력은 기록하지 않는다. 기록할 수 없어도 재시도와 샘플 건너뛰기는 가능하다.
-- **AI 계정(Path A)**. 루트의 `.managed` 내용이 `haven`이고 같은 홈의 설치 기록이 있어야 설정을 바꾼다. 루트와 로스터의 Haven 프로필(기본 4개)의 `config.yaml`에 `model.provider`와 `model.default`(모델 이름)를 쓴다. 계정·기본 모델 변경은 팀원별 선택을 포함해 꺼진 프로필까지 모두 덮어쓰고 앱이 게이트웨이를 다시 시작한다. 설치·업데이트 때 묶음을 자동 적용하지 않는다. Path B는 Hermes가 관리한다.
+- **AI 계정(Path A)**. 루트의 `.managed` 내용이 `haven`이고 같은 홈의 설치 기록이 있어야 설정을 바꾼다. 루트와 로스터의 Haven 프로필(기본 4개)의 `config.yaml`에 `model.provider`와 `model.default`(모델 이름)를 쓴다. 계정·기본 모델 변경은 에이전트별 선택을 포함해 꺼진 프로필까지 모두 덮어쓰고 앱이 게이트웨이를 다시 시작한다. 설치·업데이트 때 묶음을 자동 적용하지 않는다. Path B는 Hermes가 관리한다.
   - 구독은 `desktop/src/signin.js`의 순서·표시명·인증 호스트를 쓰며 Hermes 목록의 `device_code`만 허용한다. `hermes haven model --begin <id>`가 시작 전에 `state.json`의 `model_logins` 배열에 공급자 ID만 기록한다. Hermes가 루트 `auth.json`에 저장하고 프로필이 상속한다. 세션의 사용자 코드는 화면에만, 계정은 가린 형태로만 표시한다. 이메일이 없으면 `account: null`이다.
   - 앱은 주소·모델·키를 각각 환경 변수 `HAVEN_MODEL_BASE_URL`, `HAVEN_MODEL_NAME`, `HAVEN_MODEL_API_KEY`로 넘긴다. CLI에서 직접 준 `--base-url`과 `--model`이 있으면 그 값이 우선한다.
   - 구독 명령 `hermes haven model --provider <id>`는 `openai-codex`, `nous`, `xai-oauth`, `minimax-oauth` 중 하나를 공급자로 쓰고 `model.base_url`과 `model.api_key`를 지운다. 모델 목록은 부록 F의 `GET /model-options`를 거쳐 Hermes `/api/model/options`와 같은 생성기에서, 추천은 `/api/model/recommended-default?provider=<id>`에서 받는다. 선택 결과의 `verified`는 선택한 공급자에서 답을 받은 경우 `call`, 전용 시험 호출 어댑터가 없는 MiniMax에서 로그인만 확인한 경우 `status`다. 시험 실패 시 저장하지 않는다.
   - 키는 `hermes haven model`에 세 값을 모두 준다. 주소 프리셋은 `desktop/src/key-presets.json`이 원본이다. 앱과 플러그인은 같은 OpenAI 호환 `GET /models` 조회를 쓴다(앱의 연결 전 조회는 `hermes haven model --key-models`로 환경 변수의 주소·키를 받는다). `POST /chat/completions`로 모델과 메시지 하나만 보내 확인한다(CLI만 `--no-check` 가능). 저장 값은 `model.provider=custom`, `model.base_url`, `model.default`, `model.api_key`다. 키는 해당 설정과 Hermes의 `backups/config/config.yaml.*` 사본에 남는다(권한 600). 서명된 빌드가 생기면 키체인으로 옮긴다.
-  - 팀원별 변경은 `hermes haven model --assign '{"cmo":"모델명"}'` 또는 부록 F의 `PUT /team-models`로 한다. 설치 잠금 안에서 대상·프로필 소유와 루트와의 연결 일치를 확인하고, 현재 목록에 있는 서로 다른 선택 모델마다 시험 호출한다. MiniMax도 팀원별 변경은 실제 응답이 필요하다. 전부 성공해야 지정한 프로필의 `model.default`만 쓰고 쓰기 실패 시 원래 바이트로 복구한다. 계정·주소·키·시험 생략 옵션은 받지 않는다. 재시작 없이 **새 대화와 새 작업자**에 반영된다. 진행 중인 작업과 이어 쓰는 대화는 이전 모델을 쓸 수 있다.
+  - 에이전트별 변경은 `hermes haven model --assign '{"cmo":"모델명"}'` 또는 부록 F의 `PUT /team-models`로 한다. 설치 잠금 안에서 대상·프로필 소유와 루트와의 연결 일치를 확인하고, 현재 목록에 있는 서로 다른 선택 모델마다 시험 호출한다. MiniMax도 에이전트별 변경은 실제 응답이 필요하다. 전부 성공해야 지정한 프로필의 `model.default`만 쓰고 쓰기 실패 시 원래 바이트로 복구한다. 계정·주소·키·시험 생략 옵션은 받지 않는다. 재시작 없이 **새 대화와 새 작업자**에 반영된다. 진행 중인 작업과 이어 쓰는 대화는 이전 모델을 쓸 수 있다.
   - `--status` JSON의 `method`는 `subscription | key | none`, `provider`는 공급자 ID 또는 null이다. 기존 `managed`, `model`, `base_url`, `has_key`를 유지하며 `has_key`는 키에만 참이다. 앱은 구독의 실제 로그인 상태도 다시 확인한다.
   - 앱의 구독 상태 조회는 로그인이 확인되면 `verified: "status"`, 로그아웃이 확인되면 `method: "none"`이다. 목록 오류·3초 내 미응답·해당 항목이나 로그인 여부 누락 시 `method: "subscription"`을 유지하고 `verified: "unconfirmed"`, `account: null`을 반환한다. 이때 완료 요약과 홈에 확인 불가를 표시하며 AI 계정 메뉴에서 다시 확인할 수 있다. 설정 파일에는 쓰지 않는다.
   - 상태 명령이 실패하거나 응답을 읽지 못하거나 구독 공급자를 모르면 앱 안에서만 `method: null`, `provider: null`, `name: "AI 계정"`, `model: null`, `account: null`, `verified: "unconfirmed"`로 표시한다. 미연결로 간주해 다시 묻지 않는다. CLI 응답과 저장 형식은 그대로다.
@@ -100,7 +100,7 @@
 - **Connector**: `id`, `kind(tool|media)`, `provider(aside_browser|ego_browser|builtin_chromium|meta_ads|google_ads)`, `status(connected|needs_setup|error|disconnected)`, `account_label`, `scopes[]`, `expires_at`, `last_checked_at`, `last_used_at`, `last_error`
 - **AgentAccess**: `agent`, `connector_id`, `level(none|read|write)`, `updated_at`. MVP에서 `write`는 저장을 거부한다. `meta_ads`, `google_ads`는 Post-MVP 예약값이다.
   - Connector와 AgentAccess는 프로젝트에 속하지 않는다. 인덱스 표가 아니라 `config/connectors.json`과 `config/access.json`이 원본이다(M2). MVP에서 연동 `id`는 `provider`와 같다. 연동 목록은 Haven이 배포하는 고정 목록이고 `meta_ads`·`google_ads`는 "준비 중"으로 목록에만 보인다(연결·권한 부여를 거부한다). 처음 상태는 내장 브라우저가 `needs_setup`(첫 사용 때 내려받는다), 나머지는 `disconnected`다.
-  - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서처의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
+  - 권한표의 `agent`는 로스터의 에이전트 ID다. `access.json`이 없을 때의 권한은 리서치 에이전트의 브라우저 3종 `read`이고 그 밖은 전부 `none`이다(사용자가 더한 에이전트 포함). `updated_at`은 그 칸을 마지막으로 바꾼 시각이다(기본값은 null).
   - **회수는 즉시, 부여는 다음 세션부터**. 호출마다 권한을 확인한다. Hermes의 세션 시작 알림 시각과 기존 프로젝트 연결 시각 중 이른 쪽을 쓴다. 세션을 개수로 밀어내지 않는다. 시작 알림을 확인할 수 없으면 변경 이력이 있는 권한은 거부한다(`not_yet`). 기본 권한은 그대로다. 세션이 없는 플레이북 `call` 단계는 시도할 때의 권한표를 쓴다.
   - 연동·권한의 변화(`connector.*`, `access.changed`)는 전역 로그가 없어 프로젝트마다 그 프로젝트의 로그에 감사 줄로 남긴다(J절).
 - **에이전트 관리** (M2, PRD §4.2, AC13). 에이전트의 원본은 로스터다. 배포된 `profiles/roster.yaml`이 기본 4개이고, 사용자가 더하거나 끄면 `config/roster.yaml`에 적으며 그 파일이 있으면 그것이 원본이다. 한 줄은 `{ id, profile, name, description, disabled? }`.
@@ -261,18 +261,18 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 플레이북 | 팀 담당 | 만드는 산출물 | 필요한 상위 (유효 버전) |
 |---|---|---|---|
-| `brief.create` | CMO | `brief` | — |
-| `research.run` | 리서처 | `research` | `brief` 승인 |
-| `strategy.build` | CMO | `strategy` | `brief` 승인, `research`(있으면) |
-| `mix.plan` | 퍼포먼스 | `media_plan` | `strategy` 승인 |
-| `lift.design` | 퍼포먼스 | `incrementality` | `media_plan` |
-| `lift.analyze` | 퍼포먼스 | `incrementality` | — |
-| `content.plan` | 콘텐츠 | `content_plan` | `strategy` 승인 |
-| `copy.write` | 콘텐츠 | `copy` | `content_plan` |
-| `creative.brief` | 콘텐츠 | `creative_brief` | `content_plan` |
-| `asset.compose` | 콘텐츠 | `asset` | `creative_brief` |
-| `asset.import` | 콘텐츠 | `asset` | — |
-| `tracking.build` | 퍼포먼스 | `naming_table`, `utm_table` | `brief` 승인 |
+| `brief.create` | CMO 에이전트 | `brief` | — |
+| `research.run` | 리서치 에이전트 | `research` | `brief` 승인 |
+| `strategy.build` | CMO 에이전트 | `strategy` | `brief` 승인, `research`(있으면) |
+| `mix.plan` | 퍼포먼스 에이전트 | `media_plan` | `strategy` 승인 |
+| `lift.design` | 퍼포먼스 에이전트 | `incrementality` | `media_plan` |
+| `lift.analyze` | 퍼포먼스 에이전트 | `incrementality` | — |
+| `content.plan` | 콘텐츠 에이전트 | `content_plan` | `strategy` 승인 |
+| `copy.write` | 콘텐츠 에이전트 | `copy` | `content_plan` |
+| `creative.brief` | 콘텐츠 에이전트 | `creative_brief` | `content_plan` |
+| `asset.compose` | 콘텐츠 에이전트 | `asset` | `creative_brief` |
+| `asset.import` | 콘텐츠 에이전트 | `asset` | — |
+| `tracking.build` | 퍼포먼스 에이전트 | `naming_table`, `utm_table` | `brief` 승인 |
 
 상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가, M4에는 나머지 콘텐츠 플레이북이 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
 
@@ -465,10 +465,10 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /connectors/{id}/domains` | `{ allow[], block[] }` (도메인 이름. 하위 도메인은 저절로 포함된다) | `GET`과 같다 |
 | `GET /access` | — | `{ grants[{ agent, connector_id, level, updated_at }], grantable[] }`. 로스터의 에이전트 × 모든 연동. `grantable[]`은 지금 줄 수 있는 수준이다(MVP는 `none`, `read`) |
 | `PUT /access` | `{ agent, connector_id, level }` | `{ agent, connector_id, level, updated_at, events[] }`. 회수는 바로, 부여는 다음 세션부터 통한다(B절) |
-| `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, guard_pending, installed, model, active_runs, access[{ connector_id, level }] }] }`. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가(사용자가 껐거나 차단 훅 확인 대기), `guard_pending`은 그중 차단 훅 확인 대기인가(F절의 '훅이 비는 창': 켜기가 다시 확인한다), `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
-| `GET /model-options` | `?provider={id}` | Path A 구독 연결 화면의 `{ models[] }`. 팀원별 조회와 같은 Hermes `/api/model/options` 생성 함수를 쓴다. 해당 구독 행의 모델 이름 중 이용 불가·Claude를 뺀다. 온보딩의 추천 기본값은 팀원 목록에 추가하지 않는다 |
-| `GET /team-models` | — | `{ method, provider, default_model, editable, reason, models[], assignments, has_overrides, bundles, selected }`. 키의 provider는 주소 프리셋 ID(그 밖은 `custom`). 주소·키는 주지 않는다. `assignments`는 켜진 팀원 ID → 프로필 모델(1인 모드는 CMO만), `has_overrides`는 꺼진 팀원을 포함해 루트 기본값과 다른 배정이 있는가. Path B·미연결·목록 없음은 읽기 전용과 사유 |
-| `PUT /team-models` | `{ assignments: { <팀원 ID>: <모델 이름>, … } }` | 한 명 이상. 묶음도 미리 본 배정 그대로 보낸다. 부록 A의 시험·저장 뒤 같은 형식으로 다시 읽는다. 형식 오류는 400, 대상·연결·목록·시험·저장 오류는 409와 `{ error }` |
+| `GET /agents` | — | `{ agents[{ id, profile, name, description, builtin, disabled, guard_pending, installed, model, active_runs, access[{ connector_id, level }] }] }`. `name`은 기본 4개 ID에는 [배포된 표시 이름](../desktop/src/agent-names.json)을, 나머지에는 로스터 이름을 반환한다. 기존 사용자 로스터는 다시 쓰지 않는다. `builtin`은 기본 4개인가, `disabled`는 꺼졌는가(사용자가 껐거나 차단 훅 확인 대기), `guard_pending`은 그중 차단 훅 확인 대기인가(F절의 '훅이 비는 창': 켜기가 다시 확인한다), `installed`는 그 Hermes 프로필이 있는가, `model`은 그 프로필의 모델(읽을 수 없으면 null), `active_runs`는 끝나지 않은 실행 수다 |
+| `GET /model-options` | `?provider={id}` | Path A 구독 연결 화면의 `{ models[] }`. 에이전트별 조회와 같은 Hermes `/api/model/options` 생성 함수를 쓴다. 해당 구독 행의 모델 이름 중 이용 불가·Claude를 뺀다. 온보딩의 추천 기본값은 에이전트 목록에 추가하지 않는다 |
+| `GET /team-models` | — | `{ method, provider, default_model, editable, reason, models[], assignments, has_overrides, bundles, selected }`. 키의 provider는 주소 프리셋 ID(그 밖은 `custom`). 주소·키는 주지 않는다. `assignments`는 켜진 에이전트 ID → 프로필 모델(1인 모드는 CMO 에이전트만), `has_overrides`는 꺼진 에이전트를 포함해 루트 기본값과 다른 배정이 있는가. Path B·미연결·목록 없음은 읽기 전용과 사유 |
+| `PUT /team-models` | `{ assignments: { <에이전트 ID>: <모델 이름>, … } }` | 에이전트 1개 이상. 묶음도 미리 본 배정 그대로 보낸다. 부록 A의 시험·저장 뒤 같은 형식으로 다시 읽는다. 형식 오류는 400, 대상·연결·목록·시험·저장 오류는 409와 `{ error }` |
 | `POST /agents` | `{ id, name, description? }` (그 밖의 항목은 `400`) | `GET /agents`의 `agents[]` 한 항목. 에이전트를 더한다(B절의 에이전트 관리): 프로필 `haven-<id>`를 만들고 구성한다. 연동 권한은 전부 `none`. 이미 있는 ID·프로필 이름은 `409`, Haven이 설치돼 있지 않으면 `409`. 그 프로필에 차단 훅이 실린 것을 확인할 때까지 꺼진 것으로 다룬다(F절의 '훅이 비는 창'). 확인하지 못하면 `409`이고 에이전트는 `disabled: true`로 남는다(다시 더하지 않고 켠다) |
 | `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 모델 이름과 설명을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
@@ -482,7 +482,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at }] }` (최근에 시작한 것부터). 칸반 뷰가 그릴 실행들이고 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). 열은 C.1대로 화면이 고른다: `tag`가 있으면 내 차례, 없으면 `status`(`queued` 대기, `running` 진행, 끝난 실행은 완료) |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct, last_message_at? }] }` (연결이 최근인 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
-`bundles`는 `quality`(품질 우선, 모두 상위), `balanced`(균형, CMO·리서처 상위, 퍼포먼스·콘텐츠 가벼운 모델), `economy`(절약, 모두 가벼운 모델)별 `{ assignments, reason }`이다. 만들 수 없으면 배정은 null이고 사유가 있다. 목록이 두 개 미만이거나 필요한 등급·역할을 모르면 만들지 않는다. 직접 입력 주소와 미분류 공급자는 직접 선택만 지원한다. 등급 근거는 `plugin/haven_marketing/team_models.py`의 표에 있다. Hermes의 가격과 계정 이용 등급은 품질 등급이 아니다. `selected`는 현재 배정과 같은 묶음 ID(동일할 때 위 순서), 없으면 null(직접 고름)이며 저장하지 않는다. 기준 모델보다 낮은 등급은 PRD §5.4의 “품질 미보증” 대상이다.
+`bundles`는 `quality`(품질 우선, 모두 상위), `balanced`(균형, CMO·리서치 에이전트는 상위 모델, 퍼포먼스·콘텐츠 에이전트는 가벼운 모델), `economy`(절약, 모두 가벼운 모델)별 `{ assignments, reason }`이다. 만들 수 없으면 배정은 null이고 사유가 있다. 목록이 두 개 미만이거나 필요한 등급·역할을 모르면 만들지 않는다. 직접 입력 주소와 미분류 공급자는 직접 선택만 지원한다. 등급 근거는 `plugin/haven_marketing/team_models.py`의 표에 있다. Hermes의 가격과 계정 이용 등급은 품질 등급이 아니다. `selected`는 현재 배정과 같은 묶음 ID(동일할 때 위 순서), 없으면 null(직접 고름)이며 저장하지 않는다. 기준 모델보다 낮은 등급은 PRD §5.4의 “품질 미보증” 대상이다.
 
 `scripts/e2e-team-models.sh`는 v0.3.1 자료와 로컬 고정 응답 서버로 검증한다. 격리한 사본에서만 OpenAI 프리셋을 그 서버로 연결한다. `ui/test/team-models.json`은 그 실행에서 얻은 모델 목록과 배정·거부 응답이다. 실계정의 목록·등급과 실제 모델 품질 차이는 미검증: 실계정 필요.
 

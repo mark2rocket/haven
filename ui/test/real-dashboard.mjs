@@ -30,7 +30,18 @@ const button = (name, where = root) => where.getByRole('button', { name, exact: 
 const heading = (name) => root.getByRole('heading', { name, exact: true })
 const captureDir = scratch + '/captures'
 await mkdir(captureDir, { recursive: true })
+async function captureBoth(dir, name, region = root, clip) {
+  assert.doesNotMatch(await root.innerText(), /팀원|리서처|에이전트 에이전트|\/Users\/|\/private\/|api_key|[\w.-]+@[\w.-]+\./)
+  const shot = suffix => region.screenshot({ path: dir + '/' + name + suffix + '.png', clip })
+  await shot('')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.locator('.hv-app[data-theme=dark]').waitFor()
+  await shot('-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.locator('.hv-app[data-theme=light]').waitFor()
+}
 async function capture(name, region = root) {
+  if (name === 'home' || name === 'tracking') return captureBoth(captureDir, name)
   await region.screenshot({ path: captureDir + '/' + name + '.png' })
 }
 const api = async (path, method = 'GET', body) => {
@@ -103,7 +114,7 @@ sys.stdout.buffer.write(url.group())
   const firstTab = root.locator('.hv-tabs button').first()
   assert.equal(await firstTab.innerText(), '채팅')
   assert.equal(await firstTab.getAttribute('aria-current'), 'page')
-  await root.getByPlaceholder('CMO에게 말하기…').waitFor()
+  await root.getByPlaceholder('CMO 에이전트에게 말하기…').waitFor()
   await button('브리프 시작').click()
   await root.getByLabel('브리프 제목').fill('가을 신제품 출시')
   await root.getByLabel('목표·기간·예산·제약').fill('구매 전환, 12월 15일~1월 15일, 3천만 원, 할인 문구 금지')
@@ -268,10 +279,10 @@ sys.stdout.buffer.write(url.group())
   await button('다크 모드').click()
   await capture('dark')
   await button('라이트 모드').click()
-  await exerciseM2({ root, page, slug, api, scratch, button, waitFor })
-  await exerciseM3({ root, page, slug, api, scratch, button, waitFor })
-  await exerciseM4({ root, page, slug, api, scratch, button, waitFor })
-  await exerciseTeam({ root, page, slug, api, scratch, button, waitFor })
+  await exerciseM2({ root, page, slug, api, scratch, button, waitFor, captureBoth })
+  await exerciseM3({ root, page, slug, api, scratch, button, waitFor, captureBoth })
+  await exerciseM4({ root, page, slug, api, scratch, button, waitFor, captureBoth })
+  await exerciseTeam({ root, page, slug, api, scratch, button, waitFor, captureBoth })
   await exerciseDirectChat({ root, api, button, waitFor })
   // 이 검사가 시작한 격리 게이트웨이만 종료하고 대시보드의 상태 갱신을 기다린다.
   const { pid } = JSON.parse(await readFile(process.env.HERMES_HOME + '/gateway.pid', 'utf8'))
@@ -279,7 +290,7 @@ sys.stdout.buffer.write(url.group())
   process.kill(pid, 'SIGTERM')
   await root.getByText('게이트웨이 중단', { exact: true }).waitFor({ timeout: 30000 })
   assert.doesNotMatch(await root.locator('.hv-toolbar').innerText(), /연결됨/)
-  for (const name of ['home', 'settings', 'dark', 'tracking']) {
+  for (const name of ['home', 'home-dark', 'settings', 'dark', 'tracking', 'tracking-dark']) {
     await cp(captureDir + '/' + name + '.png', new URL('../../docs/captures/m1/' + name + '.png', import.meta.url))
   }
   for (const dir of ['m2', 'm3', 'm4', 'team']) {

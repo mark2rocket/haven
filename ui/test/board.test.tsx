@@ -150,5 +150,5 @@ it('권한이 없어 멈춘 단계의 검사 결과와 카드 모두 에이전�
   await click('검사 결과')
   const drawer = el.querySelector('.hv-drawer')!
   expect(drawer.textContent).not.toContain('researcher')
-  expect(drawer.textContent?.match(/리서처에게는/g)).toHaveLength(3)
+  expect(drawer.textContent?.match(/리서치 에이전트에게는/g)).toHaveLength(3)
 })

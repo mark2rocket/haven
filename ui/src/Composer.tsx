@@ -76,7 +76,7 @@ export function Composer({
           })
         }}
       >
-        {at >= 0 && <div className="hv-mentions" role="listbox" id={menu} aria-label="받을 팀원">
+        {at >= 0 && <div className="hv-mentions" role="listbox" id={menu} aria-label="받을 에이전트">
           {agents.map(agent => <button key={agent.id} type="button" role="option" tabIndex={-1}
             id={menu + agent.id} aria-selected={chosen === agent} disabled={!!reason(agent)}
             aria-disabled={!!reason(agent)} onMouseDown={e => e.preventDefault()} onClick={() => pick(agent.profile)}>
@@ -113,7 +113,7 @@ export function Composer({
         </div>
         <p id={menu + 'hint'} className="hv-meta" aria-live="polite">
           {receiver?.name || name}에게 보냅니다{blocked && ' · ' + blocked}
-          {receiver?.id === 'cmo' ? ' · @로 팀원 지목' : ' · 수정은 CMO에게 말하거나 산출물의 수정 요청으로'}
+          {receiver?.id === 'cmo' ? ' · @로 에이전트 지목' : ' · 수정은 CMO 에이전트에게 말하거나 산출물의 수정 요청으로'}
         </p>
         {a.busy && <p role="status">답변을 기다리고 있습니다…</p>}
         {a.feedback}

@@ -115,6 +115,17 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
 done
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
+if [ "${1:-}" = --team ]; then
+    # 설치 전부터 있던 사용자 로스터와 직접 대화를 같은 HOME에서 다시 연다.
+    api POST /projects '{"slug":"prior","name":"이전 프로젝트"}' >/dev/null
+    api POST /agents/researcher/clone '{"id":"analyst","name":"시장 분석가"}' | pick name | grep -x '시장 분석가'
+    node "$E2E_SCRIPTS/e2e-chat.js" haven-researcher 'HAVEN_SAY 이전 조사입니다.' --link prior >"$scratch/prior.json"
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+    cp "$HAVEN_HOME/config/roster.yaml" "$scratch/prior.yaml"
+    for name in CMO 리서처 퍼포먼스 콘텐츠; do grep -q "name: $name$" "$scratch/prior.yaml"; done
+    "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+    require_gateway
+fi
 if [ -n "${1:-}" ]; then
     TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-team-flow.mjs "$HERMES_BIN" "${2:-}"
     cleanup

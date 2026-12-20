@@ -364,7 +364,7 @@ it('채팅에서 플랜 상세와 근거를 차례로 열고 닫으면 포커스
   const direct = { direct: true, session_id: 's', project_id: 'p', agent: 'haven-cmo', run_id: null, artifact_id: null }
   const { click, el, button } = await workspace({
     ...base,
-    '/agents': { agents: [{ id: 'cmo', name: 'CMO', profile: direct.agent, installed: true }] },
+    '/agents': { agents: [{ id: 'cmo', name: 'CMO 에이전트', profile: direct.agent, installed: true }] },
     '/threads?project=p': { threads: [direct, { ...direct, direct: false, artifact_id: 'media_plan', version: 1 }] },
     '/api/sessions/s/messages?profile=haven-cmo&inline_images=false': { messages: [] }
   }, { embedded: false })

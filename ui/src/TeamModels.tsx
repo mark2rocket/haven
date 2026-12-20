@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import type { Agent } from './Connectors'
+import { roleText, type Agent } from './Connectors'
 import presets from '../../desktop/src/key-presets.json'
 import { Service, useResource, Wait } from './state'
 
@@ -18,9 +18,9 @@ export interface TeamModelsView {
   has_overrides: boolean
 }
 const bundles = [
-  ['quality', '품질 우선', '모든 팀원이 상위 모델을 씁니다.'],
-  ['balanced', '균형', '판단이 많은 CMO·리서처는 상위 모델, 반복 작업이 많은 퍼포먼스·콘텐츠는 가벼운 모델을 씁니다.'],
-  ['economy', '절약', '모든 팀원이 가벼운 모델을 씁니다. 전략·조사 품질이 낮아질 수 있습니다.']
+  ['quality', '품질 우선', '모든 에이전트가 상위 모델을 씁니다.'],
+  ['balanced', '균형', '판단이 많은 CMO·리서치 에이전트는 상위 모델, 반복 작업이 많은 퍼포먼스·콘텐츠 에이전트는 가벼운 모델을 씁니다.'],
+  ['economy', '절약', '모든 에이전트가 가벼운 모델을 씁니다. 전략·조사 품질이 낮아질 수 있습니다.']
 ] as const
 const same = (a: Assignments, b: Assignments) =>
   Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v)
@@ -106,13 +106,16 @@ export function TeamModels() {
   }
   // 바뀌는 팀원 가운데 진행 중인 작업이 있는 팀원만 알린다.
   const running = agents.filter((a) => confirming && confirming[a.id] !== current[a.id] && a.active_runs > 0)
+  const runningNames = running.map((a, i) =>
+    a.builtin && running[i + 1]?.builtin ? a.name.replace(/ 에이전트$/, '') : a.name
+  ).join('·')
   // 1인 모드는 CMO만 있어 네 역할을 말하는 균형 설명이 맞지 않는다.
   const describe = (key: string, text: string) =>
-    key === 'balanced' && members.length === 1 ? '판단을 맡는 CMO가 상위 모델을 씁니다.' : text
+    key === 'balanced' && members.length === 1 ? '판단을 맡는 CMO 에이전트가 상위 모델을 씁니다.' : text
   return (
     <section className="hv-section hv-models" aria-labelledby="hv-models-title">
       <div className="hv-between">
-        <h2 id="hv-models-title">팀원별 모델</h2>
+        <h2 id="hv-models-title">에이전트별 모델</h2>
         {/* 읽기 전용 설치는 연결을 읽지 않는다(method none). 연결되지 않았다고 단정하지 않는다. */}
         {data.method !== 'none' && <span className="hv-chip">연결: {connection(data)}</span>}
       </div>
@@ -129,7 +132,7 @@ export function TeamModels() {
       )}
       <div className="hv-bundles">
         <div className="hv-sheet" aria-labelledby="hv-models-now">
-          <h3 id="hv-models-now">지금 팀원별 모델</h3>
+          <h3 id="hv-models-now">지금 에이전트별 모델</h3>
           <ul className="hv-meta">
             {members.map((id) => (
               <li key={id}>
@@ -224,7 +227,7 @@ export function TeamModels() {
       )}
       <div className="hv-sheet">
         <div className="hv-between">
-          <h3>팀원별로 고르기</h3>
+          <h3>에이전트별로 고르기</h3>
           {available.length > 0 && <span className="hv-meta">{matching ? matching[1] + ' 묶음과 같음' : '직접 고름'}</span>}
         </div>
         {members.map((id) => {
@@ -234,7 +237,7 @@ export function TeamModels() {
             <div key={id} className="hv-between hv-model-row">
               <div>
                 <strong>{name(id)}</strong>
-                <p className="hv-meta">{agent?.description}</p>
+                <p className="hv-meta">{agent && roleText(agent, agents)}</p>
               </div>
               <select
                   aria-label={name(id) + ' 모델'}
@@ -291,7 +294,7 @@ export function TeamModels() {
           )}
           {running.length > 0 && (
             <p>
-              {running.map((a) => a.name).join(', ')}에게 진행 중인 작업이 있습니다. 그 작업은 이전 모델로 이어집니다.
+              {runningNames}에게 진행 중인 작업이 있습니다. 그 작업은 이전 모델로 이어집니다.
             </p>
           )}
           {saving && <p role="status">모델을 시험 호출로 확인하고 있습니다…</p>}

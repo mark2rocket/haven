@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
@@ -17,6 +19,14 @@ from .state import layout
 from .state.atomic import atomic_write
 
 
+@cache
+def _display_names() -> dict[str, str]:
+    path = plugin_dir() / "agent-names.json"
+    if not path.is_file():
+        path = plugin_dir().parent / "desktop/src/agent-names.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 @dataclass(frozen=True)
 class Agent:
     id: str
@@ -24,6 +34,10 @@ class Agent:
     name: str
     description: str
     disabled: bool = False  # 꺼진 에이전트: 도구를 쓸 수 없고 일을 맡지 않는다(부록 F의 에이전트 관리)
+
+    @property
+    def display_name(self) -> str:
+        return _display_names().get(self.id, self.name)
 
 
 @dataclass(frozen=True)

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFile, mkdir, writeFile, unlink } from 'node:fs/promises'
 
-export async function exerciseM2({ root, page, slug, api, scratch, button, waitFor }) {
+export async function exerciseM2({ root, page, slug, api, scratch, button, waitFor, captureBoth }) {
   const dir = scratch + '/m2'
   await mkdir(dir)
   await page.setViewportSize({ width: 1660, height: 2100 })
   const capture = async (name) => {
     await root.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-    await root.screenshot({ path: dir + '/' + name + '.png' })
+    await captureBoth(dir, name)
   }
   const click = async (name, where) => button(name, where).click()
   const project = '/projects/' + slug
@@ -17,7 +17,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
     endpoint: 'ws://127.0.0.1:' + port + '/devtools/browser/fake'
   })
   assert.equal(connected.status, 'connected')
-  await click('에이전트·연동')
+  await click('관리·연동')
   await click('연동')
   const ego = root.locator('section[aria-label="ego 브라우저"]')
   await click('연결 시험', ego)
@@ -32,14 +32,14 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
         (await api('/access')).grants.some(
           (g) => g.agent === 'cmo' && g.connector_id === 'ego_browser' && g.level === value
         ),
-      'CMO 읽기 권한 ' + value
+      'CMO 에이전트 읽기 권한 ' + value
     )
-  await click('CMO 읽기', ego)
+  await click('CMO 에이전트 읽기', ego)
   await capture('access')
   await click('권한 변경', ego)
   await level('read')
-  await ego.locator('button[aria-label="CMO 읽기"][aria-pressed=true]').waitFor()
-  await click('CMO 없음', ego)
+  await ego.locator('button[aria-label="CMO 에이전트 읽기"][aria-pressed=true]').waitFor()
+  await click('CMO 에이전트 없음', ego)
   await click('권한 변경', ego)
   await level('none')
   console.log('연결 시험과 권한 부여·회수 확인')
@@ -76,14 +76,14 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   assert.ok((await api(project + '/evidence')).evidence.some((e) => e.level === 'L3'))
   await button('증거 닫기').press('Escape')
   await waitFor(() => chip.evaluate((el) => el === document.activeElement), '출처 버튼으로 초점 복귀')
-  await click('에이전트')
+  await click('에이전트', root.locator('.hv-chat'))
   await root.getByLabel('대화 상대').selectOption('haven-researcher')
   await root.getByText(/위임 대화/).waitFor()
-  await click('CMO에게 지시하기')
+  await click('CMO 에이전트에게 지시하기')
   await root.getByLabel('메시지').fill('이번 주 캠페인 진행 상황을 알려 주세요.')
   await click('보내기')
   await root.getByText('확인.', { exact: true }).waitFor({ timeout: 30000 })
-  console.log('리서치, 버전별 대화와 증거 확인, CMO 직접 대화 확인')
+  console.log('리서치, 버전별 대화와 증거 확인, CMO 에이전트 직접 대화 확인')
   await click('칸반')
   await root
     .locator('.hv-board')
@@ -124,7 +124,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
   await button('건너뛰기', drawer).waitFor()
   await capture('input')
   await click('검사 결과', drawer)
-  await drawer.locator('.hv-sheet').getByText(/리서처에게는 .*읽기 권한/).waitFor()
+  await drawer.locator('.hv-sheet').getByText(/리서치 에이전트에게는 .*읽기 권한/).waitFor()
   assert.doesNotMatch(await drawer.innerText(), /researcher/)
   await setRead('read')
   await click('재시도', drawer)
@@ -133,7 +133,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
     '권한 복구 후 재시도'
   )
   console.log('정체 자동 감지·취소 및 리서치 권한 복구 후 재시도 확인')
-  await click('에이전트·연동')
+  await click('관리·연동')
   const agent = (name) => root.locator('section[aria-label="' + name + '"]')
   async function add(id, name, original) {
     await click(original ? '복제' : '에이전트 추가', original && agent(original))
@@ -146,7 +146,7 @@ export async function exerciseM2({ root, page, slug, api, scratch, button, waitF
     assert.ok(found.access.every((a) => a.level === 'none'))
   }
   await add('insights', '고객 분석가')
-  await add('research-copy', '시장 분석가', '리서처')
+  await add('research-copy', '시장 분석가', '리서치 에이전트')
   await click('끄기', agent('고객 분석가'))
   await button('켜기', agent('고객 분석가')).waitFor()
   await capture('agents')
@@ -162,7 +162,7 @@ export async function exerciseDirectChat({ root, api, button, waitFor }) {
   await root.getByLabel('프로젝트 이름').fill('직접 대화 이어 쓰기')
   await root.getByLabel('프로젝트 코드').fill(project)
   await button('프로젝트 만들기').click()
-  const field = root.getByPlaceholder('CMO에게 말하기…')
+  const field = root.getByPlaceholder('CMO 에이전트에게 말하기…')
   const history = root.locator('[aria-label="대화 내용"]')
   const original = 'HAVEN_START brief.create ' + project + ' {"request":"가을 캠페인 브리프"}'
   await field.fill(original)
@@ -192,5 +192,5 @@ export async function exerciseDirectChat({ root, api, button, waitFor }) {
   }).join(' '))
   assert.match(answers, /이어서 확인했습니다/)
   assert.doesNotMatch(answers, /run_id|haven-cmo|brief\.create|Available tools:|haven_read/)
-  console.log('CMO 직접 대화에서 실행 시작 → 채팅 재진입 → 카드 승인 → 같은 세션 이어 보내기 확인')
+  console.log('CMO 에이전트 직접 대화에서 실행 시작 → 채팅 재진입 → 카드 승인 → 같은 세션 이어 보내기 확인')
 }

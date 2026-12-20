@@ -113,6 +113,7 @@ dl div { display: flex; align-items: baseline; justify-content: space-between; p
 dl div + div { border-top: 1px solid var(--hv-line) }
 dt { flex: none }
 dd { margin: 0; min-width: 0; text-align: right }
+.roles { display: flex; flex-wrap: wrap; gap: 4px }
 .roles span { font-size: 11px; padding: 2px 6px; border: 1px solid var(--hv-line); border-radius: 4px }
 #presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); gap: 8px }
 #presets button { margin: 0; padding: 8px 12px; justify-content: space-between }
@@ -143,7 +144,7 @@ form label { display: block; margin-top: 10px }
     <div id="checklist">
       <ol>
         <li>작업 엔진 설치</li>
-        <li>팀원 4명 구성 <small>CMO · 리서처 · 퍼포먼스 · 콘텐츠</small></li>
+        <li>에이전트 4개 구성 <small>CMO·리서치·퍼포먼스·콘텐츠 에이전트</small></li>
         <li id="sample-step">샘플 프로젝트 넣기</li>
         <li>연결 점검</li>
       </ol>
@@ -207,9 +208,9 @@ form label { display: block; margin-top: 10px }
     <dl>
       <div><dt>계정</dt><dd id="account"></dd></div>
       <div><dt>기본 모델</dt><dd><span id="model"></span> <button class="link" id="change">변경</button></dd></div>
-      <div><dt>이 계정을 쓰는 팀원</dt><dd>4명 모두</dd></div>
+      <div><dt>이 계정을 쓰는 에이전트</dt><dd>4개 모두</dd></div>
     </dl>
-    <p class="roles"><span>CMO</span> <span>리서처</span> <span>퍼포먼스</span> <span>콘텐츠</span></p>
+    <p class="roles"></p>
     <div class="actions" id="connected-actions">
       <button id="continue" class="primary">계속</button>
       <button id="recheck" hidden>다시 확인</button>
@@ -217,7 +218,7 @@ form label { display: block; margin-top: 10px }
       <button id="disconnect">연결 끊기</button>
     </div>
     <div id="confirm" hidden>
-      <p>팀원 모두의 AI 계정 연결을 끊을까요?</p>
+      <p>에이전트 모두의 AI 계정 연결을 끊을까요?</p>
       <button id="keep">취소</button>
       <button id="remove" class="bad">연결 끊기 확인</button>
     </div>

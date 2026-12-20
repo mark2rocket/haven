@@ -7,7 +7,7 @@ import type { Host } from '../src/model'
 
 export const agent = {
   id: 'researcher',
-  name: '리서처',
+  name: '리서치 에이전트',
   profile: 'haven-researcher',
   disabled: false,
   guard_pending: false,

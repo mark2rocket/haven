@@ -1,3 +1,4 @@
+import agentNames from '../../desktop/src/agent-names.json'
 import { useContext, useState } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import type { Agent, Connector } from './Connectors'
@@ -33,17 +34,17 @@ export function TeamMode({ project, finish, openCenter }: Props) {
         <label className="hv-check">
           <input type="radio" name="mode" checked={mode === 'team'} onChange={() => select('team')} />
           {finish ? <span>
-            <strong>4인 팀</strong> <b>기본</b>
-            <small>CMO가 일을 나누고 리서처·퍼포먼스·콘텐츠가 각자 맡은 일을 합니다.</small>
-            <span className="hv-roles">{['CMO', '리서처', '퍼포먼스', '콘텐츠'].map(role => <span key={role}>{role}</span>)}</span>
-          </span> : <span><strong>팀</strong> · CMO와 리서처, 퍼포먼스, 콘텐츠가 역할에 따라 나눠 맡습니다.</span>}
+            <strong>팀 · 에이전트 4개</strong> <b>기본</b>
+            <small>CMO 에이전트가 일을 나누고 리서치·퍼포먼스·콘텐츠 에이전트가 각자 맡은 일을 합니다.</small>
+            <span className="hv-roles">{Object.values(agentNames).map(role => <span key={role}>{role}</span>)}</span>
+          </span> : <span><strong>팀</strong> · CMO·리서치·퍼포먼스·콘텐츠 에이전트가 역할에 따라 나눠 맡습니다.</span>}
         </label>
         <label className="hv-check">
           <input type="radio" name="mode" checked={mode === 'solo'} onChange={() => select('solo')} />
           {finish ? <span>
-            <strong>CMO 1인</strong>
-            <small>CMO 한 명이 처음부터 끝까지 맡습니다.</small>
-          </span> : <span><strong>1인</strong> · CMO 혼자 브리프부터 콘텐츠 제작까지 맡습니다.</span>}
+            <strong>1인 · CMO 에이전트</strong>
+            <small>CMO 에이전트가 처음부터 끝까지 맡습니다.</small>
+          </span> : <span><strong>1인</strong> · CMO 에이전트 혼자 브리프부터 콘텐츠 제작까지 맡습니다.</span>}
         </label>
       </fieldset>
       {!finish && <p>두 방식의 품질 검사는 같습니다. 설정에서 언제든 바꿀 수 있고, 진행 중인 일은 처음 맡은 담당자가 끝냅니다.</p>}
@@ -51,7 +52,7 @@ export function TeamMode({ project, finish, openCenter }: Props) {
         <WebRead browser={project?.settings.research_browser} action={permission} />
         <p>권한 없이도 1인 모드를 저장할 수 있습니다.</p>
       </>}
-      {(!finish || mode === 'solo') && <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. 에이전트·연동 → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>}
+      {(!finish || mode === 'solo') && <p className="hv-meta">팀으로 바꿔도 권한은 유지됩니다. 관리·연동 → 연동 → 권한에서 확인하거나 거둘 수 있습니다.</p>}
       <div className="hv-actions">
         <button className="hv-primary" disabled={busy} onClick={() => void save.act(async () => {
           await host.request('/settings', 'PUT', { team_mode: mode })
@@ -78,16 +79,16 @@ export function WebRead({ browser, action }: { browser?: string; action: ReturnT
   const target = selected || list.data.connectors.find(c => c.id === 'builtin_chromium')
   const grant = agent?.access.find(g => g.connector_id === target?.id)
   if (!target || !grant) return <Wait resource={{
-    error: 'CMO의 웹 읽기 권한을 확인할 수 없습니다.',
+    error: 'CMO 에이전트의 웹 읽기 권한을 확인할 수 없습니다.',
     retry: () => { roster.retry(); list.retry() }
   }} />
   const allowed = grant.level === 'read'
   return (
     <div className="hv-stack">
-      <h3>CMO · {target.title} · {allowed ? '읽기 허용됨' : '읽기 권한 없음'}</h3>
+      <h3>CMO 에이전트 · {target.title} · {allowed ? '읽기 허용됨' : '읽기 권한 없음'}</h3>
       {target.login_session && <p>로그인 세션을 사용합니다. 로그인한 페이지의 내용도 읽고 민감한 자료로 저장합니다.</p>}
       {!allowed && <>
-        <p>1인 모드에서 리서치를 하려면 CMO에게 웹 읽기 권한이 필요합니다. 허용하지 않아도 다른 일은 위임할 수 있습니다.</p>
+        <p>1인 모드에서 리서치를 하려면 CMO 에이전트에게 웹 읽기 권한이 필요합니다. 허용하지 않아도 다른 일은 위임할 수 있습니다.</p>
         <p className="hv-meta">허용하면 새 세션부터 모든 프로젝트에서 이 브라우저로 페이지를 열고 내용을 읽을 수 있습니다.</p>
         <div>
           <button type="button" disabled={action.busy} onClick={() => void action.act(

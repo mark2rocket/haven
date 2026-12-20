@@ -91,7 +91,7 @@ def require_solo_read(project: str, ctx: Ctx, agent: str) -> None:
     try:
         access.require_read(agent, connector_id)
     except access.AccessDenied as denied:
-        message = f"1인 모드에서는 CMO에게 웹 읽기 권한이 필요하다. {denied}"
+        message = f"1인 모드에서는 CMO 에이전트에게 웹 읽기 권한이 필요하다. {denied}"
         raise _deny(project, ctx, None, denied.reason, connector_id, None, message) from denied
 
 

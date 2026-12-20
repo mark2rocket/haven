@@ -83,7 +83,7 @@ export function chatEvents({ project, list, items, related, agents, runs, open, 
     events.push({
       time: r.started_at,
       card: <p key={'run:' + r.id} className="hv-meta">
-        {fromCMO && 'CMO → '}{owner.name}에게 {names[r.playbook_id]} {delegation} · 진행 중
+        {fromCMO && 'CMO 에이전트 → '}{owner.name}에게 {names[r.playbook_id]} {delegation} · 진행 중
       </p>
     })
   }

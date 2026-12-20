@@ -166,17 +166,17 @@ it('확인함은 서버에 기록하고 새 등급을 읽는다', async () => {
   expect(request).toHaveBeenCalledWith('/evidence/ev1/confirm', 'POST')
   expect(el.textContent).toContain('✓ 사람 확인')
 })
-it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축에서 프로젝트로 거른다', async () => {
+it('스킬에서 CMO 에이전트에게 보낼 요청을 먼저 편집하고 에이전트 축에서 프로젝트로 거른다', async () => {
   const chat = vi.fn(async () => 'direct')
   const { el, click, change, request } = await workspace(
     {
       ...fixtures,
-      '/agents': { agents: [{ ...agent, id: 'cmo', name: 'CMO', profile: 'haven-cmo' }] },
+      '/agents': { agents: [{ ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }] },
       '/threads?agent=haven-cmo&project=p': { threads: [] }
     },
     { chat }
   )
-  await click('에이전트·연동')
+  await click('관리·연동')
   await click('스킬')
   expect(el.querySelectorAll('summary')).toHaveLength(11)
   // 기본 스킬은 모두 플레이북이 있다: 준비 중인 것이 없다.
@@ -184,7 +184,7 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
   expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
     '콘텐츠 기획 · 홈에서 시작'
   )
-  await click('CMO에게 위임하기')
+  await click('CMO 에이전트에게 위임하기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
   await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
@@ -195,7 +195,7 @@ it('스킬에서 CMO에게 보낼 요청을 먼저 편집하고 에이전트 축
     text: '경쟁사를 조사해 주세요.',
     session: undefined
   })
-  await click('에이전트')
+  await click('에이전트', el.querySelector('.hv-chat')!)
   expect(request).toHaveBeenCalledWith('/threads?agent=haven-cmo&project=p')
 })
 
@@ -263,7 +263,7 @@ it('에이전트의 다른 프로젝트 대화는 그 프로젝트의 증거로�
     '/evidence/summer1': { ...ev, title: '여름 조사', level: 'L3' }
   })
   await click('채팅')
-  await click('에이전트')
+  await click('에이전트', el.querySelector('.hv-chat')!)
   await act(async () => el.querySelector<HTMLInputElement>('.hv-chat input[type=checkbox]')!.click())
   const history = el.querySelector('[aria-label="대화 내용"]')!
   expect(history.textContent).toContain('사람 확인')

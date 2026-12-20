@@ -216,15 +216,15 @@
     "bundles": {
       "quality": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 연결에서는 에이전트별로 모델을 직접 골라 주세요."
       },
       "balanced": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 연결에서는 에이전트별로 모델을 직접 골라 주세요."
       },
       "economy": {
         "assignments": null,
-        "reason": "이 연결에서는 팀원별로 모델을 직접 골라 주세요."
+        "reason": "이 연결에서는 에이전트별로 모델을 직접 골라 주세요."
       }
     },
     "selected": null,

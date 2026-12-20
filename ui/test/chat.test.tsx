@@ -2,7 +2,7 @@ import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { agent, workspace } from './workspace'
 
-const cmo = { ...agent, id: 'cmo', name: 'CMO', profile: 'haven-cmo' }
+const cmo = { ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }
 const at = '2026-12-01T10:00:00Z'
 const direct = { direct: true, version: null, project_id: 'p', agent: cmo.profile, session_id: 'latest', created_at: at, run_id: null, artifact_id: null }
 const worker = { ...direct, direct: false, agent: agent.profile, session_id: 'worker', run_id: 'run', created_at: '2026-12-02' }
@@ -37,18 +37,18 @@ const conversation = {
   '/artifacts/brief/versions/1': { ...brief, ...version, data: { goal: '구매 전환' } }
 }
 
-it('앱은 빈 CMO 대화로 열리고 세 전환과 내 차례로 기존 화면을 모두 연다', async () => {
+it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 기존 화면을 모두 연다', async () => {
   const { el, click, button } = await workspace(base, desktop)
   const side = el.querySelector('.hv-sidebar')!
-  expect(side.textContent).toMatch(/● 내 차례 0.*최근 대화.*＋ 새 대화.*설정 · AI 계정.*채팅프로젝트팀원/)
+  expect(side.textContent).toMatch(/● 내 차례 0.*최근 대화.*＋ 새 대화.*설정 · AI 계정.*채팅프로젝트에이전트/)
   expect(button('채팅', side).getAttribute('aria-current')).toBe('page')
-  expect(el.querySelector('textarea')?.placeholder).toContain('CMO에게 말하기')
+  expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
   await click('브리프 시작')
   expect(el.textContent).toContain('브리프 제목')
-  await click('팀원', side)
+  await click('에이전트', side)
   expect(el.querySelector('h1')?.textContent).toBe('팀 전체')
   await click('관리', side)
-  expect(el.querySelector('h1')?.textContent).toBe('에이전트·연동')
+  expect(el.querySelector('h1')?.textContent).toBe('관리·연동')
   await click('설정 · AI 계정', side)
   expect(el.querySelector('[aria-label="설정 항목"]')).toBeTruthy()
   await click('프로젝트', side)
@@ -59,18 +59,18 @@ it('앱은 빈 CMO 대화로 열리고 세 전환과 내 차례로 기존 화면
   await click('● 내 차례 0', side)
   expect(el.textContent).toContain('완료·안 읽음')
   await click('채팅', side)
-  expect(el.querySelector('textarea')?.placeholder).toContain('CMO에게 말하기')
+  expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
 })
 
 it('Hermes 상단은 채팅이 첫 탭이자 기본 탭이다', async () => {
   const { el } = await workspace(base)
   const tabs = el.querySelector('.hv-tabs')!
-  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','칸반','산출물','팀원','에이전트·연동','설정'])
+  expect([...tabs.querySelectorAll('button')].map(b => b.textContent)).toEqual(['채팅','홈','칸반','산출물','에이전트','관리·연동','설정'])
   expect(tabs.firstElementChild?.getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('.hv-sidebar')).toBeNull()
 })
 
-it('최근 연결 순서로 세션을 한 번씩 보이고 최신 직접 CMO 대화로 시작한다', async () => {
+it('최근 연결 순서로 세션을 한 번씩 보이고 최신 직접 CMO 에이전트 대화로 시작한다', async () => {
   const chat = vi.fn(async () => 'new')
   const { el, request, click, change } = await workspace({
     ...conversation,
@@ -78,7 +78,7 @@ it('최근 연결 순서로 세션을 한 번씩 보이고 최신 직접 CMO 대
   }, { ...desktop, chat })
   const recent = el.querySelectorAll<HTMLButtonElement>('[aria-label="최근 대화"] button')
   expect(recent).toHaveLength(3)
-  expect(recent[0].textContent).toContain('리서처')
+  expect(recent[0].textContent).toContain('리서치 에이전트')
   expect(recent[1].getAttribute('aria-current')).toBe('page')
   expect(el.textContent).toContain('출시 목표')
   expect(request.mock.calls.flat().join()).not.toMatch(/sessions\/(worker|older)/)
@@ -114,7 +114,7 @@ it('시각 없는 산출물은 마지막 메시지 뒤에 열고 닫으면 초�
   }, desktop)
   const history = el.querySelector('[aria-label="대화 내용"]')!
   expect(history.textContent).toMatch(/다음 질문.*출시 준비 · v1/)
-  expect(history.textContent).toContain('리서처에게 리서치 위임 · 진행 중')
+  expect(history.textContent).toContain('리서치 에이전트에게 리서치 위임 · 진행 중')
   expect(el.textContent).not.toMatch(/haven-cmo|research.run|latest|Invalid Date/)
   const opener = button('옆에서 열기', history)
   opener.focus()
@@ -150,8 +150,8 @@ it('최근 대화는 산출물을 우선하고 첫 요청을 제목으로 쓰며
     ] }
   }, desktop)
   const recent = el.querySelectorAll('[aria-label="최근 대화"] button')
-  expect(recent[0].textContent).toMatch(/출시 준비.*리서처/)
-  expect(recent[1].textContent).toMatch(/지난달 캠페인의 성과 요약을 부탁해.*CMO/)
+  expect(recent[0].textContent).toMatch(/출시 준비.*리서치 에이전트/)
+  expect(recent[1].textContent).toMatch(/지난달 캠페인의 성과 요약을 부탁해.*CMO 에이전트/)
   expect(recent[1].textContent).not.toMatch(/도움말|반복 질문/)
   expect(request.mock.calls.filter(([url]) => url === path)).toHaveLength(1)
   expect(request.mock.calls.flat().join()).not.toContain('/sessions/worker')
@@ -199,13 +199,13 @@ it('대화 중 새 연결 이벤트가 와도 작성 중인 입력과 수신 세
   expect(chat).toHaveBeenCalledWith({ project: 'p', session: 'latest', profile: cmo.profile, text: '기간 바꿔 줘' })
 })
 
-it('위임만 있는 프로젝트에서는 빈 CMO 입력을 열고 실제 연결 없는 승인이나 진행을 끼워 넣지 않는다', async () => {
+it('위임만 있는 프로젝트에서는 빈 CMO 에이전트 입력을 열고 실제 연결 없는 승인이나 진행을 끼워 넣지 않는다', async () => {
   const { el, click } = await workspace({
     ...conversation,
     '/threads?project=p': { threads: [worker] },
     '/projects/p/runs': { runs: [{ id: 'unlinked', agent: 'researcher', playbook_id: 'research.run', status: 'running' }] }
   }, desktop)
-  expect(el.querySelector('textarea')?.placeholder).toContain('CMO에게')
+  expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게')
   expect(el.querySelector('article')).toBeNull()
   expect(el.textContent).not.toContain('위임 · 진행 중')
   await click('핵심 고객 찾기')
@@ -246,7 +246,7 @@ it.each([false, true])('직접 등록한 대화는 두 실행의 카드를 보�
   expect(chat).toHaveBeenCalledWith({ project: 'p', profile: cmo.profile, session: 'latest', text: '이어서 알려 줘' })
 })
 
-it('팀원 화면에서 채팅으로 돌아와도 최근 대화 선택 표시는 한 번도 이전 대화에 남지 않는다', async () => {
+it('에이전트 화면에서 채팅으로 돌아와도 최근 대화 선택 표시는 한 번도 이전 대화에 남지 않는다', async () => {
   const { el, click } = await workspace({
     ...conversation,
     '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': { messages: [] }
@@ -254,7 +254,7 @@ it('팀원 화면에서 채팅으로 돌아와도 최근 대화 선택 표시는
   const side = el.querySelector('.hv-sidebar')!
   await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="최근 대화"] button')!.click())
   expect(el.textContent).toContain('위임 대화 · 읽기 전용')
-  await click('팀원', side)
+  await click('에이전트', side)
   // 잠깐 붙었다 사라진 표시는 최종 DOM에 없으므로 이전 값이 'page'였던 변경을 모두 모은다.
   const seen: Element[] = []
   const collect = (records: MutationRecord[]) =>
@@ -265,7 +265,7 @@ it('팀원 화면에서 채팅으로 돌아와도 최근 대화 선택 표시는
   collect(observer.takeRecords())
   observer.disconnect()
   const selected = side.querySelector('.hv-recent [aria-current="page"]')
-  expect(selected?.textContent).toContain('CMO')
-  expect(el.querySelector('textarea')?.placeholder).toContain('CMO에게 말하기')
+  expect(selected?.textContent).toContain('CMO 에이전트')
+  expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
   expect(seen.filter(e => e.closest('.hv-recent') && e !== selected)).toEqual([])
 })

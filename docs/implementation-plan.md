@@ -92,7 +92,7 @@ haven/
 | 실행기 | 4단계, 재시도 예산, 재개, `origin`, 선행 조건 검사, 칸반 연동 |
 | 계산기 | `naming.*`, `utm.*` |
 | 승인 | 카드 생성, 최신 1장 유지, drift 판정과 두 가지 처리 |
-| 에이전트 | 프로필 4개, 도구 차단 훅, 에이전트 도구(`haven_start`, `haven_next`, `haven_submit`, `haven_read`), CMO → 퍼포먼스 추적 표 실행, 답변 형식 시스템 프롬프트 섹션, 칩 검사 |
+| 에이전트 | 프로필 4개, 도구 차단 훅, 에이전트 도구(`haven_start`, `haven_next`, `haven_submit`, `haven_read`), CMO 에이전트 → 퍼포먼스 에이전트 추적 표 실행, 답변 형식 시스템 프롬프트 섹션, 칩 검사 |
 | 플레이북 | `brief.create`, `tracking.build` |
 | 화면 | 뼈대(상태 바, 사이드바, 오른쪽 패널), 온보딩, 홈(내 차례 + 완료·안 읽음), 승인 카드, 추적 표 뷰어, 계약 폼, 설정(답변 형식), 내보내기 |
 | CLI | `setup / update / doctor / uninstall` 완성 |

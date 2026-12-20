@@ -40,7 +40,7 @@ function showAccounts({ current, presets, modelError, menu }) {
   async function overwrite(target) {
     const found = await overrides
     if (found === false) return ''
-    return ' 팀원별로 고른 모델이 ' + (found ? '' : '있으면 ') + '모두 ' + target + '로 바뀝니다.'
+    return ' 에이전트별로 고른 모델이 ' + (found ? '' : '있으면 ') + '모두 ' + target + '로 바뀝니다.'
   }
   // 화면을 먼저 보이고, 확인되면 같은 화면에 있을 때만 안내를 덧붙인다.
   function screenWarning(id, note, target) {
@@ -171,7 +171,7 @@ function showAccounts({ current, presets, modelError, menu }) {
     if (initial) return choose(models[0])
     el('choices').replaceChildren(...models.map(model => new Option(model, model)))
     if (models.includes(connected?.model)) el('choices').value = connected.model
-    screen('pick', '선택한 모델을 확인한 뒤 이 컴퓨터의 팀원 4명에게 적용합니다.' + await overwrite('이 모델'))
+    screen('pick', '선택한 모델을 확인한 뒤 이 컴퓨터의 에이전트 4개에 적용합니다.' + await overwrite('이 모델'))
   }
   async function choose(model) {
     busy('계정과 모델을 확인하고 있습니다.')

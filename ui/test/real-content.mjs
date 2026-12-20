@@ -22,13 +22,14 @@ async function image(page, color) {
   return { name: '<img onerror=alert(1)>.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }
 }
 
-export async function exerciseM4({ root, page, slug, api, scratch, button, waitFor }) {
+export async function exerciseM4({ root, page, slug, api, scratch, button, waitFor, captureBoth }) {
   const dir = scratch + '/m4'
   await mkdir(dir)
   const click = (name, where) => button(name, where).click()
   const field = name => root.getByLabel(name, { exact: true })
   const capture = async (name, region) => {
     assert.doesNotMatch(await region.innerText(), /undefined|\[object Object\]|brand_kit|in_review|t_1x1|t_4x5|evidence_ids|creative_code|manual_review/)
+    if (['copy', 'plan', 'tracking'].includes(name)) return captureBoth(dir, name, region)
     await region.screenshot({ path: dir + '/' + name + '.png' })
   }
   const content = root.locator('.hv-content')
