@@ -126,7 +126,9 @@ def test_pipeline_catalog_and_entry_points(api, acme):
     assert api.get("/pipelines/research", project="acme") == rows[1]
     api.get("/pipelines", project="missing", status=404)
     api.get("/pipelines/missing", status=404)
-    api.put("/pipelines/dashboard/instructions", {"text": "요청"}, status=409)
+    refusal = api.put("/pipelines/dashboard/instructions", {"text": "요청"}, status=409)
+    assert refusal["error"] == "아직 작업이 없는 파이프라인입니다."
+    assert not layout.pipeline_file("dashboard").exists()
 
 
 def test_path_b_settings_and_read_only_history(api, profiles):

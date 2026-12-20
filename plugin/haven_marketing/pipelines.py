@@ -81,6 +81,8 @@ def history(pipeline_id: str) -> list[str]:
 
 def save(pipeline_id: str, text: str) -> dict:
     path = _path(pipeline_id)
+    if not DEFINITIONS[pipeline_id].playbooks:
+        raise StateError("아직 작업이 없는 파이프라인입니다.")
     text = _validate(text)
     with lock.locked(layout.config_dir()):
         if not editable(pipeline_id):
