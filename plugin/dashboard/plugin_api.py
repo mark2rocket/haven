@@ -158,7 +158,7 @@ def list_artifacts(project_id: str):
         if item["effective"]:
             artifact["effective_version"] = item["version"]
         artifact["versions"].append({key: item[key] for key in (
-            "version", "status", "effective", "stale", "stale_reason", "run_id", "approved_by", "read_at", "created_at")})
+            "version", "status", "effective", "stale", "stale_reason", "run_id", "pipeline_id", "instruction_revision", "approved_by", "read_at", "created_at")})
     return {"artifacts": list(found.values())}
 
 

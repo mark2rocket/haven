@@ -115,6 +115,10 @@ class Playbook:
     steps: tuple[Step, ...]
     precheck: Callable[[str, dict], list[str]] | None = None  # 실행을 만들기 전의 인자 검사(프로젝트, 인자) → 시작할 수 없는 사유
 
+    @property
+    def has_judge(self) -> bool:
+        return any(step.type == "judge" for step in self.steps)
+
     def step(self, key: str | None) -> Step | None:
         return next((step for step in self.steps if step.key == key), None)
 

@@ -241,7 +241,7 @@ def list_versions(workspace: Workspace, artifact_id: str | None = None) -> list[
     """프로젝트의 버전 전부(또는 한 산출물의 버전), 산출물 ID·버전 순."""
     with workspace.read() as db:
         rows = db.execute(
-            "SELECT * FROM artifact_version WHERE project_id=? AND (? IS NULL OR artifact_id=?) ORDER BY artifact_id, version",
+            artifacts.VERSION_QUERY + " AND (? IS NULL OR v.artifact_id=?) ORDER BY v.artifact_id, v.version",
             (workspace.project, artifact_id, artifact_id),
         ).fetchall()
         return [artifacts.as_dict(artifacts.artifact_row(db, workspace.project, row["artifact_id"]), row) for row in rows]

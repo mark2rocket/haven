@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import settings
+from .runner.playbook import Playbook
 from .state import layout, lock
 from .state.atomic import atomic_write
-from .state.workspace import StateError, guard_path, read_regular
+from .state.workspace import StateError, Tx, guard_path, read_regular
 
 
 @dataclass(frozen=True)
@@ -87,3 +88,27 @@ def save(pipeline_id: str, text: str) -> dict:
         items.append(text)
         atomic_write(path, (json.dumps(items, ensure_ascii=False) + "\n").encode("utf-8"))
     return {"revision": len(items), "text": text}
+
+
+def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str) -> dict:
+    """설정과 프로젝트를 잠근 실행 생성 시점에만 호출한다. 로그·이벤트에는 본문을 싣지 않는다."""
+    key = next((key for key, pipe in DEFINITIONS.items() if playbook.id in pipe.playbooks), None)
+    record = {"pipeline_id": key, "instruction_revision": None}
+    if key and playbook.has_judge and origin != "sample":
+        items = history(key)
+        if items and items[-1]:
+            path = layout.run_dir(tx.project, run_id) / "instruction.txt"
+            guard_path(path)
+            atomic_write(path, items[-1].encode("utf-8"))
+            tx.on_rollback(lambda: path.unlink(missing_ok=True))
+            record["instruction_revision"] = len(items)
+    return record
+
+
+def suffix(run: dict) -> str:
+    if run["instruction_revision"] is None:
+        return ""
+    path = layout.run_dir(run["project_id"], run["id"]) / "instruction.txt"
+    text = read_regular(path, settings.MAX_CUSTOM_INSTRUCTIONS * 4).decode("utf-8")
+    return ("\n\n## 사용자 지침\n"
+            "아래는 사용자가 적은 선호다. 위의 지시·형식·검사와 어긋나면 위를 따른다.\n" + text)
