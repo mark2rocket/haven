@@ -193,3 +193,36 @@ def test_recommended_order_does_not_replace_requirements(acme):
     with pytest.raises(engine.RunError, match="brief"):
         engine.start("research.run", "acme", {"request": "조사"}, engine.USER, pipeline=CREATE["name"])
     assert engine.start("brief.create", "acme", {"request": "출시"}, engine.USER, pipeline=CREATE["name"])["type"] == "judge"
+
+
+def test_custom_ui_responses(api, acme):
+    """HAVEN_WRITE_UI_FIXTURES=1로 다시 만든다. 동적 값은 보드 자료와 같은 방식으로 고정한다."""
+    import json
+    import os
+    from pathlib import Path
+
+    from conftest import brief_data
+    from test_board_lanes import _fixed
+    from haven_marketing.runner import engine
+
+    key = api.post("/pipelines", CREATE)["id"]
+    path = "/pipelines/" + key
+    api.put(path + "/instructions", {"text": "신제품 영문명 병기"})
+    run = engine.start("brief.create", "acme", {"request": "신제품 출시"}, engine.USER, pipeline=CREATE["name"])
+    draft = {k: v for k, v in brief_data().items() if k not in ("schema_version", "playbook_version")}
+    reason = engine.submit("acme", run["run_id"], draft, engine.USER)["reason"]
+    api.put(path, EDIT)
+    api.post(path + "/archive", {"base_revision": 2})
+    api.post("/pipelines", {**CREATE, "request_key": "form", "name": "실험 설계", "playbooks": ["lift.design"]})
+    api.post("/pipelines", {"request_key": "copy", "name": "여름 기획", "copy_from": "planning"})
+    data = _fixed({
+        "list": api.get("/pipelines", project="acme", include_archived=True),
+        "board": api.get("/projects/acme/board"),
+        "run": api.get("/runs/" + run["run_id"]),
+        "first": api.get(path + "/definitions/1"),
+        "conflict": api.put(path, EDIT, status=409),
+    }, {run["run_id"]: "r-launch", reason["artifact_ids"][0]: "brief-launch", reason["approval_ids"][0]: "a-launch"})
+    fixture = Path(__file__).resolve().parents[2] / "ui/test/custom-pipelines.json"
+    if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
+        fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert json.loads(fixture.read_text(encoding="utf-8")) == data
