@@ -10,6 +10,8 @@ const words: Record<Action, { done: string; claim: string; failed: string; unsur
   restore: { done: '되살렸습니다.', claim: '되살렸다는', failed: '되살리지 못했습니다.', unsure: '되살려졌는지' }
 }
 
+const lead = (server: boolean) => server ? '서버가 오류를 알렸습니다.' : '응답을 받지 못했습니다.'
+
 export function summary(pipe: Pipeline) {
   if (pipe.definition_error) return pipe.definition_error
   return [pipe.name, pipe.definition_revision + '판', pipe.archived ? '보관됨' : '', '작업: ' + flow(pipe.playbooks)]
@@ -33,7 +35,14 @@ export function Notice({ result, action, kept }: { result: Written; action: Acti
     case 'applied':
       return (
         <div role="status">
-          <p>응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 {result.pipe.definition_revision}판으로 바뀌어 있습니다.</p>
+          <p>{result.server ? '서버가 오류를 알렸지만' : '응답을 받지 못했지만'} 다시 읽어 보니 보낸 내용대로 {result.pipe.definition_revision}판으로 바뀌어 있습니다.</p>
+          {now(result.pipe)}
+        </div>
+      )
+    case 'moved':
+      return (
+        <div role="alert">
+          <p>{lead(result.server)} 다시 읽어 보니 지금은 {result.pipe.definition_revision}판입니다. 이 요청이 반영됐는지는 알 수 없습니다.{keep} 지금 내용:</p>
           {now(result.pipe)}
         </div>
       )
@@ -49,7 +58,7 @@ export function Notice({ result, action, kept }: { result: Written; action: Acti
     case 'refused':
       return <p role="alert">{w.failed} {result.message}{result.pipe ? ' 다시 읽어 보니 바뀌지 않았습니다.' : ''}{keep}</p>
     case 'unchanged':
-      return <p role="alert">응답을 받지 못했습니다. 다시 읽어 보니 바뀌지 않았습니다.{keep}</p>
+      return <p role="alert">{lead(result.server)} 다시 읽어 보니 바뀌지 않았습니다.{keep}</p>
     case 'unknown':
       return <p role="alert">{w.unsure} 확인하지 못했습니다. 새로 고쳐 확인하세요.{keep}</p>
   }

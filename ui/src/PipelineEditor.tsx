@@ -79,7 +79,8 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
         () => host.request<Pipeline>('/pipelines/' + draft.pipe.id, 'PUT', body),
         (now) => now.name === clean(name) && now.description === clean(description) &&
           now.playbooks.map((b) => b.id).join() === order.join())
-      if (result.kind === 'conflict') setSeen(result.pipe)
+      // 다른 판을 보였으면 다음 확인은 그 판을 기준으로 한다(적던 내용은 그대로).
+      if (result.kind === 'conflict' || result.kind === 'moved') setSeen(result.pipe)
     } else {
       key.current ||= requestKey()
       result = await create(host, project, draft.kind === 'copy'

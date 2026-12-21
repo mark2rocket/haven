@@ -200,6 +200,27 @@ it('고치기 응답을 잃으면 다시 읽은 판으로만 알린다: 보낸 �
   expect(same.querySelector('input')!.value).toBe('가을 출시')
   expect((await run(lost())).querySelector('[role=alert]')!.textContent).toBe(
     '저장됐는지 확인하지 못했습니다. 새로 고쳐 확인하세요. 적던 내용은 그대로 두었습니다.')
+  // 응답을 잃었는데 두 판 넘게 올라 있으면 이 요청이 반영됐는지 모른다고 쓰고, 다음 확인은 그 판을 기준으로 한다.
+  const moved = await run(flow.archived)
+  expect(moved.querySelector('[role=alert]')!.textContent).toBe('응답을 받지 못했습니다. 다시 읽어 보니 지금은 3판입니다. ' +
+    '이 요청이 반영됐는지는 알 수 없습니다. 적던 내용은 그대로 두었습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+  expect(moved.querySelector('input')!.value).toBe('가을 출시')
+})
+
+it('만들기에 서버 오류가 오면 같은 키·본문으로 다시 보내고, 그래도 모르면 만들지 못했다고 단정하지 않는다', async () => {
+  const failing = () => { throw Object.assign(Error('요청을 처리하지 못했습니다 (502).'), { status: 502 }) }
+  const create = vi.fn().mockImplementationOnce(failing).mockImplementationOnce(failing)
+  const { el, click, change, request } = await screen({ 'POST /pipelines': create })
+  await act(async () => card(el, '기획').click())
+  await click('복사해서 내 것 만들기', panel(el))
+  await change(panel(el).querySelector('input')!, '가을 기획')
+  await click('만들기 전 확인', panel(el))
+  await click('만들기', panel(el))
+  const posts = sent(request, 'POST').map((c) => c[2])
+  expect(posts).toHaveLength(2)
+  expect(posts[0]).toEqual(posts[1])
+  expect(panel(el).querySelector('[role=alert]')!.textContent).toBe('만들어졌는지 확인하지 못했습니다. 새로 고쳐 확인하세요.')
+  expect(panel(el).textContent).not.toContain('만들지 못했습니다')
 })
 
 it('보관은 확인 뒤 보낸 판으로 하고 다시 읽은 값을 알리며, 되살리기도 확인 뒤 이름이 겹치면 서버 문구를 보인다', async () => {
@@ -298,7 +319,11 @@ it('보관·되살리기도 응답 유실과 다른 화면의 변경을 다시 �
   expect((await archive(lost(), flow.archived)).textContent).toBe(
     '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   // 서버 오류(5xx)가 와도 다시 읽은 판이 보낸 내용대로면 바뀐 사실을 알린다.
-  expect((await archive(Object.assign(Error('요청을 처리하지 못했습니다 (502).'), { status: 502 }), flow.archived)).getAttribute('role')).toBe('status')
+  expect((await archive(Object.assign(Error('요청을 처리하지 못했습니다 (502).'), { status: 502 }), flow.archived)).textContent).toBe(
+    '서버가 오류를 알렸지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+  // 거절(409)은 다시 읽은 값이 보낸 내용과 같아도 이 요청이 바꾼 것이 아니다: 다른 화면이 먼저 보관했다.
+  expect((await archive(refused(flow.conflict), flow.archived)).textContent).toBe(
+    '다른 화면에서 3판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   expect((await archive(lost(), lost())).textContent).toBe('보관됐는지 확인하지 못했습니다. 새로 고쳐 확인하세요.')
   // 다른 화면이 그 사이 되살리기까지 마쳤다(4판): 보관하지 않았고 지금 판을 보인다.
   expect((await archive(refused(flow.conflict), flow.restored)).textContent).toBe(
