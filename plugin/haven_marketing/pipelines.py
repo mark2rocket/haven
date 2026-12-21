@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from . import settings
-from .pipeline_definitions import DEFINITIONS, definition, writable
+from .pipeline_definitions import DEFINITIONS, definition, select, writable
 from .runner.playbook import Playbook
 from .state import layout, lock
 from .state.atomic import atomic_write
@@ -61,10 +61,11 @@ def save(pipeline_id: str, text: str) -> dict:
     return {"revision": len(items), "text": text}
 
 
-def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str) -> dict:
+def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str, pipeline: str | None) -> dict:
     """설정과 프로젝트를 잠근 실행 생성 시점에만 호출한다. 로그·이벤트에는 본문을 싣지 않는다."""
-    key = next((key for key, pipe in DEFINITIONS.items() if playbook.id in pipe.playbooks), None)
-    record = {"pipeline_id": key, "instruction_revision": None}
+    key = select(playbook.id, pipeline)
+    record = {"pipeline_id": key, "definition_revision": definition(key).revision if key else None,
+              "instruction_revision": None}
     if key and playbook.has_judge and origin != "sample":
         try:
             items = history(key)

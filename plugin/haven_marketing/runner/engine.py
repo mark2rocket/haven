@@ -86,7 +86,7 @@ def unmet_requirements(project: str, playbook: Playbook) -> list[str]:
 
 
 def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, origin: str = "user",
-          board: Board | None = None, session_id: str | None = None) -> dict:
+          board: Board | None = None, session_id: str | None = None, pipeline: str | None = None) -> dict:
     """실행을 만든다. 칸반 카드를 쓰는 실행은 `queued` 로 돌려주고(작업자가 몬다), 아니면 이 프로세스에서 돌린다.
 
     칸반 카드는 사람이 시킨 실행(`origin=user`)과 judge 단계가 있는 플레이북에 만든다.
@@ -123,7 +123,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
             check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
                      args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title,
-                     **pipelines.snapshot(tx, run_id, playbook, origin))
+                     **pipelines.snapshot(tx, run_id, playbook, origin, pipeline))
     uses_card = board is not None and (origin == "user" or playbook.has_judge)
     if not uses_card:
         return drive(project, run_id, caller, None)

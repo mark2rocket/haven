@@ -194,7 +194,7 @@ def test_legacy_versions_keep_unknown_revision_after_replay(api, acme):
     # 10판 생성 줄에는 이 두 필드가 없다. 색인에 남아 있던 값도 재생 뒤에는 없어야 한다.
     lines = read_log()
     created, = [line["detail"] for line in lines if line["action"] == "run.updated" and line["detail"]["cause"] == "created"]
-    del created["pipeline_id"], created["instruction_revision"]
+    del created["pipeline_id"], created["instruction_revision"], created["definition_revision"]
     path = layout.state_log_file("acme")
     original = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines).encode("utf-8")
     path.write_bytes(original)
@@ -202,6 +202,8 @@ def test_legacy_versions_keep_unknown_revision_after_replay(api, acme):
     run, = api.get("/projects/acme/runs")["runs"]
     recent, = api.get("/pipelines/planning", project="acme")["recent"]
     version = api.get(f"/artifacts/{artifact}/versions/1")
+    for record in (run, recent):
+        assert record["definition_revision"] is record["pipeline_name"] is record["pipeline_archived"] is None
     for record in (run, recent, version):
         assert record["pipeline_id"] is None and record["instruction_revision"] is None
     assert path.read_bytes() == original

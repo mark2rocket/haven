@@ -48,18 +48,25 @@ def _playbook(key: str) -> dict:
     }
 
 
-def _recent(project: str | None, members: tuple[str, ...]) -> list[dict]:
+def _recent(project: str | None, key: str, pipe: definitions.Pipeline) -> list[dict]:
+    members = pipe.playbooks
     if project is None or not members:
         return []
-    marks = ",".join("?" for _ in members)
+    condition = "r.pipeline_id=?"
+    params = [project, key]
+    if key in definitions.DEFINITIONS:
+        marks = ",".join("?" for _ in members)
+        condition += f" OR (r.pipeline_id IS NULL AND r.playbook_id IN ({marks}))"
+        params.extend(members)
     with Workspace(project).read() as db:
-        return [dict(row) for row in db.execute(
+        return [{**dict(row), "pipeline_name": pipe.name if row["pipeline_id"] else None,
+                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None} for row in db.execute(
             "SELECT v.artifact_id, v.version, a.type, a.title, v.status, v.created_at, v.run_id,"
-            " r.playbook_id, r.pipeline_id, r.instruction_revision FROM artifact_version v"
+            " r.playbook_id, r.pipeline_id, r.definition_revision, r.instruction_revision FROM artifact_version v"
             " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
             " JOIN run r ON r.project_id=v.project_id AND r.id=v.run_id"
-            f" WHERE v.project_id=? AND r.playbook_id IN ({marks}) AND a.archived=0"
-            " ORDER BY v.created_at DESC, v.rowid DESC LIMIT 5", (project, *members))]
+            f" WHERE v.project_id=? AND ({condition}) AND a.archived=0"
+            " ORDER BY v.created_at DESC, v.rowid DESC LIMIT 5", params)]
 
 
 def _view(key: str, project: str | None) -> dict:
@@ -89,7 +96,7 @@ def _view(key: str, project: str | None) -> dict:
         "playbooks": books, "request": pipe.request,
         **error, "editable": not error and pipelines.editable(key), "max_length": settings.MAX_CUSTOM_INSTRUCTIONS,
         "current": {"revision": len(items), "text": items[-1]} if items and items[-1] else None,
-        "revisions": list(range(len(items), 0, -1)), "recent": _recent(project, pipe.playbooks),
+        "revisions": list(range(len(items), 0, -1)), "recent": _recent(project, key, pipe),
     }
 
 

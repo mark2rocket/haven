@@ -130,3 +130,66 @@ def test_corrupt_definition_is_isolated(api, home, bad):
         pipelines.save(key, "거절")
     assert file.is_symlink() if bad is None else file.read_bytes() == bad
     assert not (home / "outside").exists()
+
+
+def test_start_by_name_and_follow_frozen_run(api, acme, tools, hermes):
+    from conftest import brief_data, delete_index
+    from haven_marketing.runner import engine
+
+    hermes.profile = "haven-cmo"
+    schema = tools.ctx.tools["haven_start"]["schema"]["parameters"]
+    assert "pipeline" not in schema["required"] and "enum" not in schema["properties"]["pipeline"]
+    key = definitions.create(CREATE)
+    other = definitions.create({**CREATE, "name": "다른 출시", "request_key": "another"})
+    pipelines.save("planning", "기본 지침")
+    pipelines.save(key, "원래 지침")
+    pipelines.save(other, "다른 지침")
+    args = {"playbook": "brief.create", "project": "acme", "args": {"request": "출시"}}
+    for name in ("리서치", "미등록", key, ""):
+        refusal = tools("haven_start", {**args, "pipeline": name})
+        assert "기획" in refusal["error"] and "다른 출시" in refusal["error"] and key not in str(refusal)
+    assert not engine.list_runs("acme") and not tools.board.cards
+    reply = tools("haven_start", {**args, "pipeline": CREATE["name"]})
+    assert reply["pipeline_name"] == CREATE["name"] and key not in str(reply)
+    assert reply["recommended_order"] == ["브리프 만들기", "리서치"]
+    run_id = reply["run_id"]
+    pipelines.save(key, "다음 지침")
+    definitions.change(key, {**EDIT, "playbooks": ["research.run"]})
+    definitions.change(key, {"base_revision": 2}, archive=True)
+    delete_index()
+    opened = engine.next_step("acme", run_id, engine.USER)
+    assert opened["instruction"].endswith("원래 지침")
+    draft = {k: v for k, v in brief_data().items() if k not in ("schema_version", "playbook_version")}
+    waiting = engine.submit("acme", run_id, draft, engine.USER)
+    assert waiting["status"] == "waiting_human"
+    run = api.get(f"/runs/{run_id}")
+    assert (run["pipeline_id"], run["definition_revision"], run["instruction_revision"]) == (key, 1, 1)
+    card, = api.get("/projects/acme/board")["cards"]
+    recent, = api.get("/pipelines/" + key, project="acme")["recent"]
+    for item in (card, recent, run, api.get("/projects/acme/runs")["runs"][0]):
+        assert item["pipeline_name"] == "봄 출시" and item["pipeline_archived"]
+    assert not api.get("/pipelines/planning", project="acme")["recent"]
+    assert not api.get("/pipelines/" + other, project="acme")["recent"]
+    detail = tools("haven_read", {"project": "acme", "artifact_id": recent["artifact_id"], "version": 1})
+    assert detail["pipeline_name"] == "봄 출시" and key not in str(detail)
+    assert "보관" in tools("haven_start", {**args, "pipeline": "봄 출시"})["error"]
+    assert len(engine.list_runs("acme")) == 1
+    second = engine.start("brief.create", "acme", args["args"], engine.USER, pipeline="다른 출시")
+    assert second["instruction"].endswith("다른 지침")
+    default = tools("haven_start", args)
+    assert default["pipeline_name"] == "기획"
+    assert engine.next_step("acme", default["run_id"], engine.USER)["instruction"].endswith("기본 지침")
+    (layout.custom_pipelines_dir() / f"{other}.json").write_bytes(b"[")
+    assert "기획" in tools("haven_start", {**args, "pipeline": "다른 출시"})["error"]
+    assert engine.get("acme", second["run_id"])["pipeline_name"] is None
+    assert engine.next_step("acme", second["run_id"], engine.USER)["instruction"].endswith("다른 지침")
+    assert len(engine.list_runs("acme")) == 3
+
+
+def test_recommended_order_does_not_replace_requirements(acme):
+    from haven_marketing.runner import engine
+
+    definitions.create({**CREATE, "playbooks": ["research.run", "brief.create"]})
+    with pytest.raises(engine.RunError, match="brief"):
+        engine.start("research.run", "acme", {"request": "조사"}, engine.USER, pipeline=CREATE["name"])
+    assert engine.start("brief.create", "acme", {"request": "출시"}, engine.USER, pipeline=CREATE["name"])["type"] == "judge"

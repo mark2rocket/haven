@@ -11,7 +11,7 @@ import json
 import time
 from typing import Callable
 
-from .. import agents, hermes_host, playbooks
+from .. import agents, hermes_host, pipeline_definitions, playbooks
 from ..calc import CalcError
 from ..browser import research
 from ..contracts import artifact_types, store
@@ -35,6 +35,7 @@ _START_SCHEMA = {
         "type": "object",
         "required": ["playbook", "project"],
         "properties": {
+            "pipeline": {"type": "string", "description": "사용자가 「이름」 파이프라인을 지목한 경우 그 이름만 전달한다."},
             "playbook": {"type": "string", "enum": [entry["id"] for entry in playbooks.catalog()]},
             "project": {"type": "string", "description": "프로젝트 슬러그"},
             "args": {"type": "object", "description": "플레이북 인자. 틀리면 맞는 모양이 오류로 돌아온다"},
@@ -111,6 +112,7 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
                                               text=found["text"], links=meta.get("links", []))}
     if artifact_id:
         found = versions.get(workspace, artifact_id, version)
+        found.update(pipeline_definitions.attribution(found.pop("pipeline_id")))
         return {**found, "data": versions.read_data(workspace, artifact_id, found["version"])}
     latest: dict[str, dict] = {}
     for item in versions.list_versions(workspace):
@@ -173,10 +175,17 @@ def register(ctx, roster: Roster) -> None:
         if not is_cmo_chat():
             raise engine.RunError("haven_start 는 채팅의 CMO만 쓸 수 있다.")
         reply = engine.start(args.get("playbook"), args.get("project"), args.get("args") or {}, caller(), board=board,
-                             session_id=session_id)
+                             session_id=session_id, pipeline=args.get("pipeline"))
         run = engine.get(reply["project"], reply["run_id"])
         threads.link(reply["project"], session_id, Ctx(actor="agent", agent=hermes_host.active_profile(), run_id=reply["run_id"]))
-        return {**reply, "assignee": agents.find(run["agent"]).profile, "next": _AFTER_START}
+        order = []
+        if run["pipeline_id"] and run["definition_revision"]:
+            try:
+                pipe = pipeline_definitions.definition(run["pipeline_id"], run["definition_revision"])
+                order = [playbooks.find(member).title for member in pipe.playbooks]
+            except StateError:
+                pass  # 카드 생성 뒤 정의가 손상돼도 시작한 실행을 실패로 알리지 않는다.
+        return {**reply, "recommended_order": order, "assignee": agents.find(run["agent"]).profile, "next": _AFTER_START}
 
     def next_(args: dict, session_id: str | None) -> dict:
         project, run = own_run(session_id)

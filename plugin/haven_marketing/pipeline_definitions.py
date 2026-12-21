@@ -205,3 +205,32 @@ def change(key: str, body: dict, *, archive: bool | None = None):
         else:
             row = {**last, "archived": archive}
         _write(key, data, row)
+
+
+def select(playbook_id: str, name: str | None) -> str | None:
+    """실행 생성 잠금 안에서만 이름을 푼다. 생략하면 사용자 정의는 조회하지 않는다."""
+    if name is None:
+        return next((k for k, pipe in DEFINITIONS.items() if playbook_id in pipe.playbooks), None)
+    pipes = available()
+    choices = [p.name for p in pipes.values() if not p.archived and playbook_id in p.playbooks]
+    matches = [(k, p) for k, p in pipes.items() if p.name == name]
+    active = [(k, p) for k, p in matches if not p.archived]
+    if not matches:
+        reason = "해당 파이프라인이 없거나 정의를 읽을 수 없습니다."
+    elif not active:
+        reason = "보관된 파이프라인입니다."
+    elif len(active) > 1:
+        reason = "같은 이름의 파이프라인이 여럿입니다."
+    elif playbook_id not in active[0][1].playbooks:
+        reason = "이 작업이 들어 있지 않은 파이프라인입니다."
+    else:
+        return active[0][0]
+    raise StateError(f"{reason} 쓸 수 있는 이름은 {', '.join(choices)}입니다.")
+
+
+def attribution(key: str | None) -> dict:
+    try:
+        pipe = definition(key) if key else None
+    except StateError:
+        pipe = None
+    return {"pipeline_name": pipe.name if pipe else None, "pipeline_archived": pipe.archived if pipe else None}

@@ -58,6 +58,8 @@ def make_section(agent_of: Callable[[str], str | None]) -> Callable[[Mapping], s
         rule = ""
         if agent == "cmo":
             rule = ("채팅에서 haven_start로 위임하기 전에 사용자 원문과 위임 지시를 대조한다. "
+                    "사용자 글이 「이름」 파이프라인을 지목하면 그 이름을 haven_start의 pipeline에 넘긴다. "
+                    "recommended_order는 권장 순서다. 다음 작업을 자동으로 시작하지 않는다. "
                     "대상·범위·예산·기간을 좁히거나 바꾸려면 실행을 시작하지 말고 대화에서 먼저 묻고 답을 기다린다.\n")
         try:
             project = threads.project_of(context.get("session_id"))
