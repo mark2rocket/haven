@@ -33,6 +33,7 @@ def get_board(project_id: str):
     return {"cards": [
         {"run_id": run["id"], "project_id": project_id, "playbook_id": run["playbook_id"], "agent": run["agent"],
          "pipeline_name": run["pipeline_name"], "pipeline_archived": run["pipeline_archived"],
+         "pipeline_unreadable": run["pipeline_unreadable"],
          "origin": run["origin"], "status": run["status"], "step": run["current_step"], "reason": run["reason"],
          "tag": tags.get(run["id"]), "kanban_task_id": run["kanban_task_id"], "artifacts": made.get(run["id"], []),
          "started_at": run["started_at"], "updated_at": run["updated_at"], "ended_at": run["ended_at"],

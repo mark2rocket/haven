@@ -181,7 +181,12 @@ def test_start_by_name_and_follow_frozen_run(api, acme, tools, hermes):
     assert engine.next_step("acme", default["run_id"], engine.USER)["instruction"].endswith("기본 지침")
     (layout.custom_pipelines_dir() / f"{other}.json").write_bytes(b"[")
     assert "기획" in tools("haven_start", {**args, "pipeline": "다른 출시"})["error"]
-    assert engine.get("acme", second["run_id"])["pipeline_name"] is None
+    unreadable = [engine.get("acme", second["run_id"]), next(r for r in engine.list_runs("acme") if r["id"] == second["run_id"]),
+                  next(c for c in api.get("/projects/acme/board")["cards"] if c["run_id"] == second["run_id"])]
+    for item in unreadable:
+        assert item["pipeline_name"] is item["pipeline_archived"] is None and item["pipeline_unreadable"] is True
+    for item in (card, recent, run, reply, default):
+        assert item["pipeline_unreadable"] is False
     assert engine.next_step("acme", second["run_id"], engine.USER)["instruction"].endswith("다른 지침")
     assert len(engine.list_runs("acme")) == 3
 
@@ -205,6 +210,19 @@ def test_custom_ui_responses(api, acme):
     from test_board_lanes import _fixed
     from haven_marketing.runner import engine
 
+    from conftest import read_log
+
+    # 기록 없는 옛 실행: 10판 색인의 생성 줄에는 파이프라인 필드가 없다.
+    legacy = engine.start("brief.create", "acme", {"request": "옛 브리프"}, engine.USER)
+    with acme.read() as db:
+        db.execute("PRAGMA user_version=10")
+    lines = read_log()
+    for line in lines:
+        if line["action"] == "run.updated" and line["detail"]["cause"] == "created":
+            for field in ("pipeline_id", "instruction_revision", "definition_revision"):
+                del line["detail"][field]
+    layout.state_log_file("acme").write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines),
+                                             encoding="utf-8")
     key = api.post("/pipelines", CREATE)["id"]
     path = "/pipelines/" + key
     api.put(path + "/instructions", {"text": "신제품 영문명 병기"})
@@ -215,13 +233,23 @@ def test_custom_ui_responses(api, acme):
     api.post(path + "/archive", {"base_revision": 2})
     api.post("/pipelines", {**CREATE, "request_key": "form", "name": "실험 설계", "playbooks": ["lift.design"]})
     api.post("/pipelines", {"request_key": "copy", "name": "여름 기획", "copy_from": "planning"})
+    # 정의 파일이 망가진 묶음: 목록에는 그 항목만 오류로, 그 묶음으로 시작한 실행은 읽지 못함으로 나온다.
+    broken = api.post("/pipelines", {**CREATE, "request_key": "broken", "name": "망가진 묶음"})["id"]
+    lost = engine.start("brief.create", "acme", {"request": "망가지기 전"}, engine.USER, pipeline="망가진 묶음")
+    (layout.custom_pipelines_dir() / f"{broken}.json").write_bytes(b"[")
     data = _fixed({
         "list": api.get("/pipelines", project="acme", include_archived=True),
         "board": api.get("/projects/acme/board"),
         "run": api.get("/runs/" + run["run_id"]),
         "first": api.get(path + "/definitions/1"),
         "conflict": api.put(path, EDIT, status=409),
-    }, {run["run_id"]: "r-launch", reason["artifact_ids"][0]: "brief-launch", reason["approval_ids"][0]: "a-launch"})
+    }, {run["run_id"]: "r-launch", reason["artifact_ids"][0]: "brief-launch", reason["approval_ids"][0]: "a-launch",
+        legacy["run_id"]: "r-legacy", lost["run_id"]: "r-broken"})
+    cards = {card["run_id"]: card for card in data["board"]["cards"]}
+    assert cards["r-legacy"]["pipeline_name"] is None and cards["r-legacy"]["pipeline_unreadable"] is False
+    assert cards["r-broken"]["pipeline_name"] is None and cards["r-broken"]["pipeline_unreadable"] is True
+    assert [p["definition_error"] for p in data["list"]["pipelines"] if "definition_error" in p] == [
+        "파이프라인 정의를 읽지 못했습니다."]
     fixture = Path(__file__).resolve().parents[2] / "ui/test/custom-pipelines.json"
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -247,3 +275,28 @@ def test_wrong_pipeline_suggests_names_even_when_inputs_are_missing(acme):
     with pytest.raises(StateError, match="쓸 수 있는 이름.*리서치"):
         engine.start("research.run", "acme", {"request": "조사"}, engine.USER, pipeline="기획")
     assert not engine.list_runs("acme")
+
+
+def test_attribution_fields_equal_the_appendix(api, acme, tools, hermes):
+    """실행·실행 응답·최근 결과·보드 카드가 부록 F에 적힌 필드를 모두 준다."""
+    import re
+
+    from appendix import section
+
+    hermes.profile = "haven-cmo"
+    interface = section("## F. 인터페이스")
+    reply = tools("haven_start", {"playbook": "brief.create", "project": "acme", "args": {"request": "출시"}})
+    from conftest import brief_data
+    from haven_marketing.runner import engine
+    draft = {k: v for k, v in brief_data().items() if k not in ("schema_version", "playbook_version")}
+    engine.next_step("acme", reply["run_id"], engine.USER)
+    engine.submit("acme", reply["run_id"], draft, engine.USER)
+    rows = {"Run": api.get("/runs/" + reply["run_id"]), "RunReply": reply,
+            "PipelineResult": api.get("/pipelines/planning", project="acme")["recent"][0]}
+    for entity, row in rows.items():
+        line = re.search(rf"\*\*[^*]+\*\*\(`{entity}`\): `\{{ ([^}}]+) \}}`", interface).group(1)
+        assert {f.strip() for f in line.split(",")} <= set(row), entity
+    board = re.search(r"`GET /projects/\{id\}/board` \| — \| `\{ cards\[\{ ([^`]+?) \}\] \}`", interface).group(1)
+    documented = {re.match(r"\s*(\w+)", f).group(1) for f in re.sub(r"\[[^\]]*\]", "", board).split(",")}
+    assert "pipeline_unreadable" in documented
+    assert documented <= set(api.get("/projects/acme/board")["cards"][0])

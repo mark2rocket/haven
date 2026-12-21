@@ -59,8 +59,10 @@ def _recent(project: str | None, key: str, pipe: definitions.Pipeline) -> list[d
         condition += f" OR (r.pipeline_id IS NULL AND r.playbook_id IN ({marks}))"
         params.extend(members)
     with Workspace(project).read() as db:
+        # 이 묶음을 읽은 뒤에 고른 줄이라 기록이 있으면 정의도 읽힌다.
         return [{**dict(row), "pipeline_name": pipe.name if row["pipeline_id"] else None,
-                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None} for row in db.execute(
+                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None,
+                 "pipeline_unreadable": False} for row in db.execute(
             "SELECT v.artifact_id, v.version, a.type, a.title, v.status, v.created_at, v.run_id,"
             " r.playbook_id, r.pipeline_id, r.definition_revision, r.instruction_revision FROM artifact_version v"
             " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"

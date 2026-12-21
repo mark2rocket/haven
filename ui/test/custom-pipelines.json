@@ -1083,9 +1083,29 @@
             "definition_revision": 1,
             "instruction_revision": 1,
             "pipeline_name": "봄 출시",
-            "pipeline_archived": true
+            "pipeline_archived": true,
+            "pipeline_unreadable": false
           }
         ]
+      },
+      {
+        "id": "custom-f526795c95399cea27c055c842c3d6ab018ed0fa4f66f701c28ab22d",
+        "name": "읽을 수 없는 파이프라인",
+        "description": "",
+        "status": "없음",
+        "custom": true,
+        "definition_error": "파이프라인 정의를 읽지 못했습니다.",
+        "definition_revision": null,
+        "archived": null,
+        "definition_editable": false,
+        "uses_instructions": false,
+        "playbooks": [],
+        "request": null,
+        "editable": false,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
       }
     ],
     "can_create": true
@@ -1093,12 +1113,37 @@
   "board": {
     "cards": [
       {
+        "run_id": "r-broken",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": true,
+        "origin": "user",
+        "status": "running",
+        "step": "draft",
+        "reason": null,
+        "tag": null,
+        "kanban_task_id": null,
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
         "run_id": "r-launch",
         "project_id": "acme",
         "playbook_id": "brief.create",
         "agent": "cmo",
         "pipeline_name": "봄 출시",
         "pipeline_archived": true,
+        "pipeline_unreadable": false,
         "origin": "user",
         "status": "waiting_human",
         "step": "approve",
@@ -1130,6 +1175,30 @@
         "lane": "review",
         "flag": null,
         "turn": true,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
+        "run_id": "r-legacy",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "running",
+        "step": "draft",
+        "reason": null,
+        "tag": null,
+        "kanban_task_id": null,
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": null,
+        "turn": false,
         "block_kind": null,
         "step_known": true
       }
@@ -1206,7 +1275,8 @@
       }
     ],
     "pipeline_name": "봄 출시",
-    "pipeline_archived": true
+    "pipeline_archived": true,
+    "pipeline_unreadable": false
   },
   "first": {
     "definition_revision": 1,
