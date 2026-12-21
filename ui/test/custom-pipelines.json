@@ -769,7 +769,7 @@
           }
         ],
         "request": null,
-        "editable": true,
+        "editable": false,
         "max_length": 2000,
         "current": null,
         "revisions": [],
@@ -1291,5 +1291,12 @@
   "conflict": {
     "error": "정의가 3판으로 바뀌었습니다. 다시 읽어 주세요.",
     "current_revision": 3
-  }
+  },
+  "duplicate": {
+    "error": "이미 쓰는 파이프라인 이름입니다."
+  },
+  "no_judge": {
+    "error": "이 파이프라인에는 내 지침이 적용되는 작업이 없습니다."
+  },
+  "readonly": false
 }

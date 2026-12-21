@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import settings
+from . import playbooks, settings
 from .pipeline_definitions import DEFINITIONS, definition, select, writable
 from .runner.playbook import Playbook
 from .state import layout, lock
@@ -19,10 +19,15 @@ def _path(pipeline_id: str) -> Path:
     return path
 
 
+def _applies(pipeline_id: str) -> bool:
+    """판단 작업이 하나라도 있어야 지침이 어딘가에 붙는다."""
+    return any(playbooks.find(key).has_judge for key in definition(pipeline_id).playbooks)
+
+
 def editable(pipeline_id: str) -> bool:
     path = _path(pipeline_id)
     pipe = definition(pipeline_id)
-    return bool(pipe.playbooks and not pipe.archived and writable(path))
+    return bool(pipe.playbooks and not pipe.archived and _applies(pipeline_id) and writable(path))
 
 
 def _validate(text: object) -> str:
@@ -51,6 +56,8 @@ def save(pipeline_id: str, text: str) -> dict:
     path = _path(pipeline_id)
     if not definition(pipeline_id).playbooks:
         raise StateError("아직 작업이 없는 파이프라인입니다.")
+    if not _applies(pipeline_id):
+        raise StateError("이 파이프라인에는 내 지침이 적용되는 작업이 없습니다.")
     text = _validate(text)
     with lock.locked(layout.config_dir()):
         if not editable(pipeline_id):

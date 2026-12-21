@@ -79,6 +79,23 @@ def test_validation_and_form(api, home):
     assert len(api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": playbooks.ids()})["playbooks"]) == 12
 
 
+def test_instructions_need_a_judge_task(api, home):
+    """판단 작업이 없으면 어디에도 붙지 않는 지침이라 저장을 거절하고, 이미 저장된 판은 남긴다."""
+    key = api.post("/pipelines", CREATE)["id"]
+    path = "/pipelines/" + key
+    saved = api.put(path + "/instructions", {"text": "영문명 병기"})
+    plain = api.put(path, {**EDIT, "playbooks": ["lift.design", "tracking.build"]})
+    assert not plain["uses_instructions"] and not plain["editable"] and plain["current"] == saved
+    refusal = api.put(path + "/instructions", {"text": "붙지 않는 지침"}, status=409)
+    assert refusal["error"] == "이 파이프라인에는 내 지침이 적용되는 작업이 없습니다."
+    with pytest.raises(StateError, match="적용되는 작업이 없습니다"):
+        pipelines.save(key, "거절")
+    assert api.get(path + "/instructions/1") == saved and api.get(path)["revisions"] == [1]
+    again = api.put(path, {**EDIT, "base_revision": 2})
+    assert again["editable"] and again["current"] == saved
+    assert api.put(path + "/instructions", {"text": "다시"})["revision"] == 2
+
+
 def test_concurrent_requests(home):
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(definitions.create, [CREATE, CREATE])
@@ -206,11 +223,9 @@ def test_custom_ui_responses(api, acme):
     import os
     from pathlib import Path
 
-    from conftest import brief_data
+    from conftest import brief_data, read_log
     from test_board_lanes import _fixed
     from haven_marketing.runner import engine
-
-    from conftest import read_log
 
     # 기록 없는 옛 실행: 10판 색인의 생성 줄에는 파이프라인 필드가 없다.
     legacy = engine.start("brief.create", "acme", {"request": "옛 브리프"}, engine.USER)
@@ -231,7 +246,7 @@ def test_custom_ui_responses(api, acme):
     reason = engine.submit("acme", run["run_id"], draft, engine.USER)["reason"]
     api.put(path, EDIT)
     api.post(path + "/archive", {"base_revision": 2})
-    api.post("/pipelines", {**CREATE, "request_key": "form", "name": "실험 설계", "playbooks": ["lift.design"]})
+    form = api.post("/pipelines", {**CREATE, "request_key": "form", "name": "실험 설계", "playbooks": ["lift.design"]})
     api.post("/pipelines", {"request_key": "copy", "name": "여름 기획", "copy_from": "planning"})
     # 정의 파일이 망가진 묶음: 목록에는 그 항목만 오류로, 그 묶음으로 시작한 실행은 읽지 못함으로 나온다.
     broken = api.post("/pipelines", {**CREATE, "request_key": "broken", "name": "망가진 묶음"})["id"]
@@ -243,6 +258,8 @@ def test_custom_ui_responses(api, acme):
         "run": api.get("/runs/" + run["run_id"]),
         "first": api.get(path + "/definitions/1"),
         "conflict": api.put(path, EDIT, status=409),
+        "duplicate": api.post("/pipelines", {**CREATE, "request_key": "again", "name": "여름 기획"}, status=409),
+        "no_judge": api.put(f"/pipelines/{form['id']}/instructions", {"text": "붙지 않음"}, status=409),
     }, {run["run_id"]: "r-launch", reason["artifact_ids"][0]: "brief-launch", reason["approval_ids"][0]: "a-launch",
         legacy["run_id"]: "r-legacy", lost["run_id"]: "r-broken"})
     cards = {card["run_id"]: card for card in data["board"]["cards"]}
@@ -250,6 +267,14 @@ def test_custom_ui_responses(api, acme):
     assert cards["r-broken"]["pipeline_name"] is None and cards["r-broken"]["pipeline_unreadable"] is True
     assert [p["definition_error"] for p in data["list"]["pipelines"] if "definition_error" in p] == [
         "파이프라인 정의를 읽지 못했습니다."]
+    # 읽기 전용 설정(Path B에서 쓰기 권한이 없을 때): 만들기를 막는다.
+    directory = layout.custom_pipelines_dir()
+    directory.chmod(0o555)
+    try:
+        data["readonly"] = api.get("/pipelines", project="acme")["can_create"]
+    finally:
+        directory.chmod(0o755)
+    assert data["readonly"] is False
     fixture = Path(__file__).resolve().parents[2] / "ui/test/custom-pipelines.json"
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
