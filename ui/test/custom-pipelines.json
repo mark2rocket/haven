@@ -1108,7 +1108,12 @@
         "recent": []
       }
     ],
-    "can_create": true
+    "can_create": true,
+    "limits": {
+      "name": 40,
+      "description": 200,
+      "playbooks": 12
+    }
   },
   "board": {
     "cards": [

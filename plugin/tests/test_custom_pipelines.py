@@ -65,6 +65,7 @@ def test_create_edit_copy_and_restore(api, home):
 
 
 def test_validation_and_form(api, home):
+    assert api.get("/pipelines")["limits"] == {"name": 40, "description": 200, "playbooks": 12}
     for name in ("", " ", "가" * 41, "「요청」", "가\n나", "<가>", "가\u2028나", "가\u202e"):
         api.post("/pipelines", {**CREATE, "name": name}, status=400)
     api.post("/pipelines", {**CREATE, "name": " 기획 "}, status=409)

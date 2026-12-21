@@ -452,7 +452,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 |---|---|---|
 | `GET /health` | — | `{ ok, plugin, version, hermes{version, commit, minimum}, haven_home, problems[] }` |
 | `GET /enums` | — | `{ enums{이름: 값[]}, labels{값: 화면 표기} }` (`enums.json` 그대로) |
-| `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create }` |
+| `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create, limits }`. `limits`는 `{ name, description, playbooks }`로 이름·설명 글자 수와 작업 수의 상한(40·200·12)이다. 화면은 이 값으로 입력을 막는다 |
 | `POST /pipelines` | `{ request_key, name, description, playbooks[] }` 또는 `{ request_key, name, copy_from }`(원본 ID). 키는 영숫자·밑줄·붙임표 1~128자 | `Pipeline`. 같은 키와 본문을 재전송하면 같은 항목의 현재 상태, 다른 본문이면 409 |
 | `PUT /pipelines/{id}` | `{ base_revision, name, description, playbooks[] }` | `Pipeline` 새 판 |
 | `POST /pipelines/{id}/archive` | `{ base_revision }` | `Pipeline` 보관 |

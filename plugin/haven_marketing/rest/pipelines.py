@@ -108,7 +108,9 @@ def list_pipelines(project: str | None = None, include_archived: bool = False):
         projects.load(project)
     rows = [_view(key, project) for key in definitions.keys()]
     return {"pipelines": [row for row in rows if include_archived or not row["archived"]],
-            "can_create": definitions.can_write()}
+            "can_create": definitions.can_write(),
+            "limits": {"name": definitions.MAX_NAME, "description": definitions.MAX_DESCRIPTION,
+                       "playbooks": definitions.MAX_PLAYBOOKS}}
 
 
 @router.get("/pipelines/{pipeline_id}")
