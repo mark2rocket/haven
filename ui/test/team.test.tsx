@@ -5,6 +5,7 @@ import catalog from '../../plugin/haven_marketing/playbooks/catalog.json'
 import { workspace } from './workspace'
 import pipelines from './pipelines.json'
 import { card } from './workspace'
+import states from './board-states.json'
 
 async function choose(el: Element, name: string) {
   const radio = [...el.querySelectorAll<HTMLInputElement>('input[type=radio]')]
@@ -143,8 +144,8 @@ it.each(['team', 'solo'])('%s의 새 실행 담당과 이미 시작한 일의 �
       }
       return { status: 'queued', run_id: 'r' }
     },
-    '/projects/p/board': { cards: [{ run_id: 'a', agent: 'cmo', playbook_id: 'mix.plan', status: 'succeeded', artifacts: [], updated_at: '2026-12-01',
-      lane: 'done', flag: null, turn: false, block_kind: null, step_known: true }] }
+    // 플러그인이 실제로 낸 작업 보드 응답에서 CMO 에이전트의 카드 하나(plugin/tests/test_board_lanes.py).
+    '/projects/p/board': { cards: states.board.cards.filter((card) => card.run_id === 'r-cancelled') }
   })
   await click('홈')
   for (const [button, playbook, name] of books) {
