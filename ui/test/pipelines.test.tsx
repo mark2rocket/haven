@@ -131,6 +131,21 @@ it('저장 응답을 잃으면 다시 읽은 현재 판만 알리고 이 요청�
   expect((await saveResearch(lost(), real.before)).textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 내 지침은 바뀌지 않았습니다.')
 })
 
+it('저장 뒤 다른 화면이 더 새 판을 저장했으면 본문이 같아도 다르다고 하지 않고 지금 판과 내용을 알린다', async () => {
+  const later = (text: string) => ({ ...real.after, current: { revision: 2, text }, revisions: [2, 1] })
+  const same = await saveResearch(real.saved, later(real.saved.text))
+  expect(same.getAttribute('role')).toBe('status')
+  expect(same.textContent).toBe('1판으로 저장했습니다. 그 뒤 다른 곳에서 2판이 저장됐습니다. 지금 내용:' + real.saved.text)
+  expect((await saveResearch(real.saved, later('해외 브랜드도 넣어 주세요.'))).textContent).toBe(
+    '1판으로 저장했습니다. 그 뒤 다른 곳에서 2판이 저장됐습니다. 지금 내용:해외 브랜드도 넣어 주세요.')
+  const emptied = await saveResearch(real.saved, { ...real.after, current: null, revisions: [2, 1] })
+  expect(emptied.textContent).toBe('1판으로 저장했습니다. 그 뒤 다른 곳에서 2판이 저장됐습니다. 지금 내용:(비움)')
+  // 같은 판인데 본문이 다를 때만 다르다고 알린다.
+  const odd = await saveResearch(real.saved, { ...real.after, current: { revision: 1, text: '다른 내용' } })
+  expect(odd.getAttribute('role')).toBe('alert')
+  expect(odd.textContent).toBe('1판이 저장돼 있지만 다시 읽은 내용이 보낸 것과 다릅니다. 화면을 새로 고쳐 확인하세요.')
+})
+
 it('저장은 됐지만 다시 읽기가 연달아 실패하면 그렇다고 알리고, 둘 다 모르면 확인하지 못했다고 알린다', async () => {
   const gone = () => { throw Error('응답을 받지 못했습니다') }
   expect((await saveResearch(real.saved, gone)).textContent).toBe(

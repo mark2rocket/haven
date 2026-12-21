@@ -48,9 +48,15 @@ const viewport = { width: 1400, height: 940 }
 const context = await browser.newContext({ viewport, locale: 'ko-KR', colorScheme: 'light',
   recordVideo: videoDir ? { dir: process.env.TMPDIR, size: viewport } : undefined })
 const pause = (ms = 4000) => page.waitForTimeout(videoDir ? ms : 60)
+// 한 화면의 저장(PUT) 응답만 붙잡아 두 화면이 연달아 저장하는 경우를 만든다. 서버에는 이미 기록된 뒤다.
+let held
 async function openApp(embedded) {
   const tab = await context.newPage()
-  await tab.exposeFunction('requestHaven', api)
+  await tab.exposeFunction('requestHaven', async (path, method, body) => {
+    const answer = await api(path, method, body)
+    if (method === 'PUT' && held?.tab === tab) { held.recorded(); await held.released }
+    return answer
+  })
   await tab.exposeFunction('chatHaven', turn => chat(home, turn))
   await tab.addInitScript(flag => {
     window.havenShell = {
@@ -203,8 +209,41 @@ try {
     await detail.getByText('고칠 수 없음', { exact: false }).waitFor()
     await capture('pipeline', 'broken')
     await pause(6000)
+    // 두 화면이 같은 내 지침을 연달아 저장: 먼저 저장한 화면은 판이 앞서갔다고 알리고 본문이 다르다고 하지 않는다.
+    await pipeCard('리서치').press('Enter')
+    await detail.getByText('작업 시작 안내').waitFor()
+    const twice = '국내 브랜드와 해외 직구 브랜드를 함께 조사해 주세요.'
+    let recorded, release
+    held = { tab: page, recorded: () => recorded(), released: new Promise(r => { release = r }) }
+    const first = new Promise(r => { recorded = r })
+    await button('고치기', detail).press('Enter')
+    await detail.getByLabel('내 지침').fill(twice)
+    await button('바뀌는 내용 확인', detail).press('Enter')
+    await button('저장', detail).press('Enter')
+    await first
     const embedded = await openApp(true)
     const top = embedded.locator('.hv-app nav.hv-tabs')
+    const other = embedded.locator('.hv-app').getByLabel('파이프라인 상세')
+    await top.getByRole('button', { name: '파이프라인', exact: true }).waitFor()
+    await top.getByRole('button', { name: '파이프라인', exact: true }).press('Enter')
+    await embedded.locator('.hv-pipelines button').filter({ has: embedded.locator('strong', { hasText: /^리서치$/ }) }).press('Enter')
+    await button('고치기', other).press('Enter')
+    await other.getByLabel('내 지침').fill(twice)
+    await button('바뀌는 내용 확인', other).press('Enter')
+    await button('저장', other).press('Enter')
+    await other.getByText('3판으로 저장했습니다. 다시 읽은 내용:').waitFor()
+    release()
+    held = undefined
+    const later = detail.locator('[role=status]')
+    await later.getByText('2판으로 저장했습니다. 그 뒤 다른 곳에서 3판이 저장됐습니다. 지금 내용:').waitFor()
+    assert.equal(await later.locator('.hv-prose').innerText(), twice)
+    assert.equal(await detail.getByText('다릅니다', { exact: false }).count(), 0)
+    const research = await api('/pipelines/research')
+    assert.deepEqual(research.revisions, [3, 2, 1])
+    for (const n of [2, 3]) assert.equal((await api('/pipelines/research/instructions/' + n)).text, twice)
+    await capture('pipeline', 'concurrent')
+    await pause(5000)
+    await button('닫기', other).press('Enter')
     await top.getByRole('button', { name: '작업 보드', exact: true }).waitFor()
     await top.getByRole('button', { name: '작업 보드', exact: true }).press('Enter')
     await embedded.locator('.hv-board').waitFor()
@@ -212,7 +251,7 @@ try {
     await top.getByRole('button', { name: '파이프라인', exact: true }).press('Enter')
     await embedded.locator('.hv-pipelines').waitFor()
     await capture('pipeline', 'embedded', embedded)
-    console.log('실패한 브리프는 멈춘 검수 열에 "실패"로 남고 내 차례가 아니다 · 손상된 내 지침은 고칠 수 없음')
+    console.log('실패한 브리프는 멈춘 검수 열에 "실패"로 남고 내 차례가 아니다 · 손상된 내 지침은 고칠 수 없음 · 두 화면 연달아 저장은 판이 앞서갔다고 알림')
   }
   const saved = JSON.parse(await readFile(fixtures, 'utf8').catch(() => '{}'))
   await writeFile(fixtures, JSON.stringify({ ...saved, ...seen }, null, 2) + '\n')
