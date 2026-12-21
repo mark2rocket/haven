@@ -226,3 +226,24 @@ def test_custom_ui_responses(api, acme):
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assert json.loads(fixture.read_text(encoding="utf-8")) == data
+
+
+def test_normalized_text_stays_readable_and_name_resolves(api, acme):
+    import unicodedata
+
+    from haven_marketing.runner import engine
+
+    # 한 글자가 정규화 뒤 둘로 풀리면 저장한 정의가 곧바로 상한을 넘을 수 있다.
+    api.post("/pipelines", {**CREATE, "name": "\u0344" * 40}, status=400)
+    name = unicodedata.normalize("NFD", CREATE["name"])
+    assert api.post("/pipelines", {**CREATE, "name": name})["name"] == CREATE["name"]
+    opened = engine.start("brief.create", "acme", {"request": "기획"}, engine.USER, pipeline=name)
+    assert opened["pipeline_name"] == CREATE["name"]
+
+
+def test_wrong_pipeline_suggests_names_even_when_inputs_are_missing(acme):
+    from haven_marketing.runner import engine
+
+    with pytest.raises(StateError, match="쓸 수 있는 이름.*리서치"):
+        engine.start("research.run", "acme", {"request": "조사"}, engine.USER, pipeline="기획")
+    assert not engine.list_runs("acme")

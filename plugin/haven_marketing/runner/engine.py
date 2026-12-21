@@ -106,14 +106,15 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     if caller.actor == "agent" and session_id:
         threads.require_delegation_project(project, session_id, caller.agent)
     unmet = [*unmet_requirements(project, playbook), *(playbook.precheck(project, args) if playbook.precheck else [])]
-    if unmet:
-        raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
     run_id = new_id("run")
     run = {"id": run_id, "origin": origin, "status": None}
     original = request_origin(caller, origin, session_id, args)
     # 비활성화 쪽도 같은 잠금 안에서 진행 중인 실행을 센다. 설정 → 프로젝트 순서로 잠근다.
     with lock.locked(layout.config_dir()):
         try:
+            pipeline_id = pipelines.select(playbook.id, pipeline)
+            if unmet:
+                raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
             owner = agents.require_enabled(playbooks.owner_of(playbook, origin=origin))
             if playbook.id == "research.run" and owner.id == "cmo":
                 research.require_solo_read(project, Ctx(actor=caller.actor, agent=caller.agent, origin=origin), owner.id)
@@ -123,7 +124,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
             check_revision_target(tx, playbook, args)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
                      args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title,
-                     **pipelines.snapshot(tx, run_id, playbook, origin, pipeline))
+                     **pipelines.snapshot(tx, run_id, playbook, origin, pipeline_id))
     uses_card = board is not None and (origin == "user" or playbook.has_judge)
     if not uses_card:
         return drive(project, run_id, caller, None)

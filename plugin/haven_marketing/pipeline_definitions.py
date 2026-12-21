@@ -80,15 +80,17 @@ def keys() -> list[str]:
 
 
 def _line(value: object, limit: int, label: str) -> str:
+    if isinstance(value, str):
+        value = unicodedata.normalize("NFC", value)
     if (not isinstance(value, str) or len(value) > limit
             or any(unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for c in value)):
         raise ValueError(f"{label}은 한 줄 {limit}자 이내로 적어 주세요.")
-    return unicodedata.normalize("NFC", value.strip())
+    return value.strip()
 
 
 def _fields(name, description, members, archived=False) -> dict:
     name = _line(name, MAX_NAME, "이름")
-    if not name or any(c in name for c in "「」『』〈〉《》<>＜＞"):
+    if not name or any(c in name for c in "「」『』〈〉《》<>＜＞｢｣"):
         raise ValueError("이름을 꺾쇠 없이 적어 주세요.")
     description = _line(description, MAX_DESCRIPTION, "설명")
     if (not isinstance(members, list) or not 1 <= len(members) <= MAX_PLAYBOOKS
@@ -211,6 +213,8 @@ def select(playbook_id: str, name: str | None) -> str | None:
     """실행 생성 잠금 안에서만 이름을 푼다. 생략하면 사용자 정의는 조회하지 않는다."""
     if name is None:
         return next((k for k, pipe in DEFINITIONS.items() if playbook_id in pipe.playbooks), None)
+    if isinstance(name, str):
+        name = unicodedata.normalize("NFC", name.strip())
     pipes = available()
     choices = [p.name for p in pipes.values() if not p.archived and playbook_id in p.playbooks]
     matches = [(k, p) for k, p in pipes.items() if p.name == name]

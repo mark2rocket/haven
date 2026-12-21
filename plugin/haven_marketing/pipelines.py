@@ -61,9 +61,8 @@ def save(pipeline_id: str, text: str) -> dict:
     return {"revision": len(items), "text": text}
 
 
-def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str, pipeline: str | None) -> dict:
+def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str, key: str | None) -> dict:
     """설정과 프로젝트를 잠근 실행 생성 시점에만 호출한다. 로그·이벤트에는 본문을 싣지 않는다."""
-    key = select(playbook.id, pipeline)
     record = {"pipeline_id": key, "definition_revision": definition(key).revision if key else None,
               "instruction_revision": None}
     if key and playbook.has_judge and origin != "sample":
