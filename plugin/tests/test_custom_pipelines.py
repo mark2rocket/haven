@@ -268,6 +268,25 @@ def test_custom_ui_responses(api, acme):
     assert cards["r-broken"]["pipeline_name"] is None and cards["r-broken"]["pipeline_unreadable"] is True
     assert [p["definition_error"] for p in data["list"]["pipelines"] if "definition_error" in p] == [
         "파이프라인 정의를 읽지 못했습니다."]
+    # 화면의 쓰기 흐름: 쓰기마다 화면이 프로젝트를 지정해 다시 읽는 응답을 남긴다.
+    flow_path = "/pipelines/" + api.post("/pipelines", {"request_key": "flow", "name": "가을 기획",
+                                                         "copy_from": "planning"})["id"]
+    reread = lambda: api.get(flow_path, project="acme")  # noqa: E731
+    flow = {"created": reread()}
+    api.put(flow_path, {"base_revision": 1, "name": "가을 출시", "description": "가을 신제품을 알립니다.",
+                        "playbooks": ["strategy.build", "brief.create", "research.run", "copy.write"]})
+    flow["edited"] = reread()
+    flow["conflict"] = api.put(flow_path, {"base_revision": 1, "name": "다른 화면", "description": "",
+                                           "playbooks": ["brief.create"]}, status=409)
+    api.post(flow_path + "/archive", {"base_revision": 2})
+    flow["archived"] = reread()
+    api.post(flow_path + "/restore", {"base_revision": 3})
+    flow["restored"] = reread()
+    picked = api.post("/pipelines", {"request_key": "pick", "name": "주간 콘텐츠", "description": "매주 콘텐츠를 기획하고 카피를 씁니다.",
+                                     "playbooks": ["content.plan", "copy.write"]})
+    flow["picked"] = api.get("/pipelines/" + picked["id"], project="acme")
+    data["flow"] = flow
+    data["catalog"] = api.get("/playbooks")
     # 읽기 전용 설정(Path B에서 쓰기 권한이 없을 때): 만들기를 막는다.
     directory = layout.custom_pipelines_dir()
     directory.chmod(0o555)

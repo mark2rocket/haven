@@ -177,7 +177,7 @@ it('관리·권한표·스킬·대화 세 축에서 로스터 이름만 표시�
     '/threads?agent=haven-performance&project=p': links,
     '/threads?artifact_id=a': { threads: [] },
     '/api/sessions/s/messages?profile=haven-performance&inline_images=false': { messages: [] },
-    '/pipelines?project=p': pipelines.list, '/settings': { team_mode: 'team' }
+    '/pipelines?project=p&include_archived=true': pipelines.list, '/settings': { team_mode: 'team' }
   })
   const check = () => expect(el.textContent).not.toMatch(/플래너|프로듀서|\b(?:planner|producer|researcher|content|performance|team_mode|team|solo|cmo)\b/)
   await click('관리·연동')

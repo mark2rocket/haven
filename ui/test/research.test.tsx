@@ -175,7 +175,7 @@ it('파이프라인에서 CMO 에이전트에게 보낼 요청을 먼저 편집�
       ...fixtures,
       '/agents': { agents: [{ ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }] },
       '/threads?agent=haven-cmo&project=p': { threads: [] },
-      '/pipelines?project=p': pipelines.list,
+      '/pipelines?project=p&include_archived=true': pipelines.list,
       '/settings': { team_mode: 'team' }
     },
     { chat }

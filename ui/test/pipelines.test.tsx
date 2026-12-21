@@ -8,7 +8,7 @@ import { card, workspace } from './workspace'
 const agents = [['cmo', 'CMO 에이전트'], ['researcher', '리서치 에이전트'], ['performance', '퍼포먼스 에이전트'],
   ['content', '콘텐츠 에이전트']].map(([id, name]) => ({ id, name, profile: 'haven-' + id, installed: true, access: [], builtin: true }))
 async function screen(extra: Record<string, unknown> = {}, list: object = real.list, team_mode = 'team') {
-  const app = await workspace({ '/pipelines?project=p': list, '/agents': { agents }, '/settings': { team_mode }, ...extra })
+  const app = await workspace({ '/pipelines?project=p&include_archived=true': list, '/agents': { agents }, '/settings': { team_mode }, ...extra })
   await app.click('파이프라인')
   return app
 }
@@ -17,7 +17,7 @@ const internal = /brief\.create|research\.run|mix\.plan|lift\.|tracking\.build|c
 
 it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기능은 없다고 보인다', async () => {
   const { el } = await screen()
-  const cards = [...el.querySelectorAll('.hv-pipelines > *')]
+  const cards = [...el.querySelectorAll('[aria-label="Haven 기본"] > *')]
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['기획', '리서치', '미디어믹스', '컨텐츠 제작', '분석', '대시보드'])
   expect(cards[2].textContent).toBe('미디어믹스미디어 플랜 만들기 · 홀드아웃 설계 · 네이밍·UTM 표 만들기퍼포먼스 에이전트 · 최근 결과 없음')
   expect(cards[4].textContent).toContain('증분 분석만 있음 · 성과 분석은 아직 없음')
@@ -56,7 +56,7 @@ it('상세는 고정 순서·Haven 고정 지시 표시·작업 시작 안내·�
 
 it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 값을 보인다', async () => {
   const { el, click, change, request } = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': real.saved,
     '/pipelines/research': real.after
   })
@@ -80,7 +80,7 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
 
 it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알린다', async () => {
   const { el, click, change } = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': Object.assign(Error('이 파이프라인의 내 지침은 읽기 전용이다'), { status: 403 }),
     '/pipelines/research': real.before
   })
@@ -97,7 +97,7 @@ it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알
 // 브리지가 응답 하나를 잃는 경우: 저장 결과는 다시 읽은 값으로 판정한다.
 async function saveResearch(put: unknown, reread: unknown) {
   const app = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': put,
     '/pipelines/research': reread
   })
@@ -164,7 +164,7 @@ it('저장은 됐지만 다시 읽기가 연달아 실패하면 그렇다고 알
 
 it('비운 판은 판 없음과 구분해 내 지침 없이 실행한다고 보인다', async () => {
   const research = real.list.pipelines.find((p) => p.id === 'research')!
-  const { el } = await screen({ '/pipelines?project=p': { pipelines: [{ ...research, current: null, revisions: [2, 1] }] } })
+  const { el } = await screen({ '/pipelines?project=p&include_archived=true': { pipelines: [{ ...research, current: null, revisions: [2, 1] }] } })
   await act(async () => card(el, '리서치').click())
   expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.2판(비움) · 내 지침 없이 실행 · 이전 지침 1개')
 })
