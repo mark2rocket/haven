@@ -141,8 +141,9 @@ function BoardEvidence({ card }: { card: Card }) {
     </>
   )
 }
-function day(at: string | null) {
-  return at ? new Date(at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : ''
+// 기존 칸반처럼 카드마다 마지막 갱신(끝난 일은 끝난) 일시를 월·일 시:분으로 보인다.
+function when(at: string | null) {
+  return at ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
 }
 export function Board(props: Props) {
   const { labels, agents } = useContext(Service)
@@ -208,10 +209,11 @@ export function Board(props: Props) {
                       {flag && <span>{flag}</span>}
                       <span className="hv-meta">
                         {lane === 'done'
-                          ? (card.flag ? '' : labels.done + ' · ') + day(card.ended_at || card.updated_at)
-                          : !card.step_known
-                            ? '단계 확인 불가'
-                            : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage}
+                          ? (card.flag ? '' : labels.done + ' · ') + when(card.ended_at || card.updated_at)
+                          : [!card.step_known
+                              ? '단계 확인 불가'
+                              : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage,
+                            when(card.updated_at)].filter(Boolean).join(' · ')}
                       </span>
                       {card.artifacts.length > 0 && (
                         <span className="hv-chip">

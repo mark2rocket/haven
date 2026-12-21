@@ -23,7 +23,8 @@ it('실패한 실행은 멈춘 검수 열에 실패로 남고 사이드바 개�
   expect(el.querySelector('[aria-label="작업 보드 열별 개수"]')!.textContent).toBe('준비0기획0진행중0검수1완료2')
   expect(request).not.toHaveBeenCalledWith('/api/plugins/kanban/board')
   const failed = lane(el, '검수').querySelector('button')!
-  expect(failed.textContent).toBe('브리프 만들기CMO 에이전트⚠ 실패멈춘 단계: 브리프 승인브리프')
+  // 기존 칸반처럼 마지막 갱신 일시(월·일 시:분)를 함께 보인다.
+  expect(failed.textContent).toMatch(/^브리프 만들기CMO 에이전트⚠ 실패멈춘 단계: 브리프 승인 · \d+\. \d+\. (오전|오후) \d+:\d\d브리프$/)
   // 다시 시도할 길이 없는 실패에는 내 차례도 주황도 없다.
   expect(el.querySelector('.hv-board .hv-attention')).toBeNull()
   expect(el.querySelector('.hv-lanes .hv-attention')).toBeNull()
