@@ -40,14 +40,17 @@ export function CustomDetail({ pipe, catalog, limits, project, agents, owner, op
     )
   async function flip({ base, action }: { base: number; action: Action }) {
     setBusy(true)
-    const target = action === 'archive'
-    const result = await change(host, project, pipe.id, base,
-      () => host.request<Pipeline>('/pipelines/' + pipe.id + '/' + action, 'POST', { base_revision: base }),
-      (now) => now.archived === target)
-    refresh()
-    setReport({ result, action })
-    setAsking(undefined)
-    setBusy(false)
+    let result: Written = { kind: 'unknown' }
+    try {
+      result = await change(host, project, pipe.id, base,
+        () => host.request<Pipeline>('/pipelines/' + pipe.id + '/' + action, 'POST', { base_revision: base }),
+        (now) => now.archived === (action === 'archive'))
+    } finally {
+      refresh()
+      setReport({ result, action })
+      setAsking(undefined)
+      setBusy(false)
+    }
   }
   const notes = needs(pipe.playbooks.map((b) => b.id), pipe.playbooks.map(toBook))
   const canEdit = pipe.definition_editable && !pipe.archived
@@ -85,7 +88,7 @@ export function CustomDetail({ pipe, catalog, limits, project, agents, owner, op
         </>
       )}
       <h3>내 지침</h3>
-      <p className="hv-meta">이 파이프라인으로 시작한 작업에만 적용됩니다. 원본의 내 지침은 가져오지 않았습니다.</p>
+      <p className="hv-meta">이 파이프라인으로 시작한 작업에만 적용됩니다.</p>
       <Instructions pipe={pipe} />
       <Recents pipe={pipe} open={open} />
       {!pipe.archived && <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} />}

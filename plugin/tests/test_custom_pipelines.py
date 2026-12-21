@@ -286,6 +286,7 @@ def test_custom_ui_responses(api, acme):
                                      "playbooks": ["content.plan", "copy.write"]})
     flow["picked"] = api.get("/pipelines/" + picked["id"], project="acme")
     data["flow"] = flow
+    data["starters"] = api.get("/pipelines")
     data["catalog"] = api.get("/playbooks")
     # 읽기 전용 설정(Path B에서 쓰기 권한이 없을 때): 만들기를 막는다.
     directory = layout.custom_pipelines_dir()

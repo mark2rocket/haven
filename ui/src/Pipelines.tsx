@@ -57,16 +57,20 @@ export function Pipelines({ project, open, ask, form }: {
   const [copying, setCopying] = useState('')
   const [notice, setNotice] = useState<Report>()
   const trigger = useRef<HTMLElement | null>(null)
-  if (!list.data) return <Wait resource={list} />
+  // 쓰기 뒤 목록 다시 읽기가 실패해도 열린 편집·알림을 지우지 않는다. 그 전에 읽은 목록을 그렇다고 밝히고 보인다.
+  const last = useRef<PipelineList>(undefined)
+  if (list.data) last.current = list.data
+  const data = list.data ?? (list.error ? last.current : undefined)
+  if (!data) return <Wait resource={list} />
   // 설정을 읽는 중에는 담당을 비워 두고, 읽지 못했으면 확인 불가로 보인다.
   const mode = settings.data?.team_mode ?? (settings.error ? undefined : '')
   const owner = (agent: string) => mode === undefined ? '담당 확인 불가' : mode === '' ? ''
     : agents.find((a) => a.id === (mode === 'solo' ? 'cmo' : agent))?.name ?? ''
-  const all = list.data.pipelines
+  const all = data.pipelines
   const archived = all.filter((p) => p.custom && p.archived)
-  const limits = list.data.limits
-  const can = list.data.can_create === true && !!limits
-  const why = list.data.can_create === false ? '파이프라인 설정을 저장할 수 없어(읽기 전용) 새로 만들 수 없습니다.'
+  const limits = data.limits
+  const can = data.can_create === true && !!limits
+  const why = data.can_create === false ? '파이프라인 설정을 저장할 수 없어(읽기 전용) 새로 만들 수 없습니다.'
     : '만들 수 있는지 확인하지 못했습니다.'
   const choose = (next: Panel) => (e: React.MouseEvent<HTMLElement>) => {
     trigger.current = e.currentTarget
@@ -110,6 +114,11 @@ export function Pipelines({ project, open, ask, form }: {
   return (
     <div className="hv-split">
       <div className="hv-stack">
+        {!list.data && (
+          <p role="alert">
+            목록을 다시 읽지 못했습니다. 보이는 내용은 그 전에 읽은 것입니다. <button onClick={list.retry}>다시 시도</button>
+          </p>
+        )}
         {notice && <Notice result={notice.result} action={notice.action} />}
         <h3>Haven 기본</h3>
         <div className="hv-pipelines" aria-label="Haven 기본">

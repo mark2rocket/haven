@@ -249,12 +249,13 @@ it('위임하기는 응답의 요청 문장으로 입력 칸만 채우고 보내
 })
 
 it('새 대화 빈 화면의 시작 버튼에 내 파이프라인이 구분되어 보이고 보관한 것은 없다', async () => {
-  const { el, click } = await workspace({ '/pipelines': { ...real.list, pipelines: real.list.pipelines.filter((p) => !p.archived) },
+  const { el, click } = await workspace({ '/pipelines': real.starters,
     '/agents': { agents }, ...chatting })
   await click('채팅')
   expect(el.querySelector('[aria-label="파이프라인"]')!.textContent).toBe('파이프라인으로 시작기획리서치미디어믹스컨텐츠 제작분석대시보드 · 아직 없음')
   expect(el.querySelector('[role=group][aria-label="내 파이프라인"]')!.textContent).toBe(
-    '내 파이프라인실험 설계 · 첫 작업은 화면에서 시작여름 기획읽을 수 없는 파이프라인 · 읽지 못함')
+    '내 파이프라인실험 설계 · 첫 작업은 화면에서 시작가을 출시여름 기획주간 콘텐츠읽을 수 없는 파이프라인 · 읽지 못함')
+  expect(el.textContent).not.toContain('봄 출시')
 })
 
 it('목록 읽기가 한 번 실패하면 추측해 그리지 않고 다시 시도로 읽는다', async () => {
@@ -264,4 +265,56 @@ it('목록 읽기가 한 번 실패하면 추측해 그리지 않고 다시 시�
   expect(app.el.querySelector('[aria-label="내 파이프라인"]')).toBeNull()
   await app.click('다시 시도')
   expect(group(app.el, '내 파이프라인').children).toHaveLength(4)
+})
+
+it('쓰기 뒤 목록 다시 읽기가 한 번 실패해도 열린 편집과 알림을 지우지 않고, 그 전 목록이라고 밝힌다', async () => {
+  let calls = 0
+  const list = () => { if (++calls === 2) throw lost(); return structuredClone(withFlow) }
+  const put = vi.fn().mockImplementationOnce(() => { throw refused(flow.conflict) }).mockImplementation(() => structuredClone(flow.edited))
+  const app = await screen({ [LIST]: list, [`PUT /pipelines/${id}`]: put, [reread]: flow.edited })
+  await openEditor(app)
+  await app.change(panel(app.el).querySelector('input')!, '내가 적던 이름')
+  await app.click('바뀌는 내용 확인', panel(app.el))
+  await app.click('저장', panel(app.el))
+  expect(calls).toBe(2)
+  expect(app.el.querySelector('.hv-split > .hv-stack > [role=alert]')!.textContent).toBe(
+    '목록을 다시 읽지 못했습니다. 보이는 내용은 그 전에 읽은 것입니다. 다시 시도')
+  expect(panel(app.el).querySelector('input')!.value).toBe('내가 적던 이름')
+  expect(panel(app.el).querySelector('[role=alert]')!.textContent).toContain('다른 화면에서 2판으로 바뀌었습니다.')
+  await app.click('바뀌는 내용 확인', panel(app.el))
+  await app.click('저장', panel(app.el))
+  expect(panel(app.el).querySelector('[role=status]')!.textContent).toContain('저장했습니다. 다시 읽은 내용:')
+})
+
+it('보관·되살리기도 응답 유실과 다른 화면의 변경을 다시 읽은 판으로 가른다', async () => {
+  const edited = { ...real.list, pipelines: [...real.list.pipelines, flow.edited] }
+  const archive = async (post: unknown, answer: unknown) => {
+    const app = await screen({ [LIST]: edited, [`POST /pipelines/${id}/archive`]: post, [reread]: answer })
+    await act(async () => card(app.el, '가을 출시').click())
+    await app.click('보관하기', panel(app.el))
+    await app.click('보관하기 확인', panel(app.el))
+    return panel(app.el).querySelector('[role=status], [role=alert]')!
+  }
+  expect((await archive(lost(), flow.archived)).textContent).toBe(
+    '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+  // 서버 오류(5xx)가 와도 다시 읽은 판이 보낸 내용대로면 바뀐 사실을 알린다.
+  expect((await archive(Object.assign(Error('요청을 처리하지 못했습니다 (502).'), { status: 502 }), flow.archived)).getAttribute('role')).toBe('status')
+  expect((await archive(lost(), lost())).textContent).toBe('보관됐는지 확인하지 못했습니다. 새로 고쳐 확인하세요.')
+  // 다른 화면이 그 사이 되살리기까지 마쳤다(4판): 보관하지 않았고 지금 판을 보인다.
+  expect((await archive(refused(flow.conflict), flow.restored)).textContent).toBe(
+    '다른 화면에서 4판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 4판 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+  const restore = await screen({ [LIST]: { ...real.list, pipelines: [...real.list.pipelines, flow.archived] },
+    [`POST /pipelines/${id}/restore`]: lost(), [reread]: flow.archived })
+  await act(async () => restore.el.querySelector<HTMLButtonElement>('[aria-label="보관한 파이프라인"] button:last-child')!.click())
+  await restore.click('되살리기', panel(restore.el))
+  await restore.click('되살리기 확인', panel(restore.el))
+  expect(panel(restore.el).querySelector('[role=alert]')!.textContent).toBe('응답을 받지 못했습니다. 다시 읽어 보니 바뀌지 않았습니다.')
+})
+
+it('운영 방식 설정을 읽지 못하면 내 파이프라인의 작업 담당을 추측하지 않는다', async () => {
+  const app = await screen({ [LIST]: withFlow, '/settings': lost() })
+  await act(async () => card(app.el, '가을 기획').click())
+  expect([...panel(app.el).querySelectorAll('.hv-order .hv-owner')].map((o) => o.textContent)).toEqual(['담당 확인 불가', '담당 확인 불가', '담당 확인 불가'])
+  await app.click('이름·작업 고치기', panel(app.el))
+  expect([...panel(app.el).querySelectorAll('select option')].slice(1).every((o) => o.textContent!.endsWith(' · 담당 확인 불가'))).toBe(true)
 })

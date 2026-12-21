@@ -38,13 +38,14 @@ export async function change(host: Host, project: string, id: string, base: numb
   const [reply, failure] = await attempt(send)
   const now = await reread(host, project, id)
   if (reply) return confirmed(reply, now)
+  // 거절 응답(5xx 포함)이 와도 다시 읽은 값이 보낸 내용대로 한 판 올라 있으면 그 사실로 알린다.
+  if (now && now.definition_revision === base + 1 && matches(now)) return { kind: 'applied', pipe: now }
   if (failure?.status) {
     if (now && now.definition_revision !== base) return { kind: 'conflict', pipe: now }
     return { kind: 'refused', message: failure.message, pipe: now }
   }
   if (!now) return { kind: 'unknown' }
   if (now.definition_revision === base) return { kind: 'unchanged', pipe: now }
-  if (now.definition_revision === base + 1 && matches(now)) return { kind: 'applied', pipe: now }
   return { kind: 'conflict', pipe: now }
 }
 
@@ -68,4 +69,6 @@ function confirmed(reply: Pipeline, now: Pipeline | undefined): Written {
 }
 
 /** 만들기 요청 키: 확인을 누를 때 한 번 정해 재시도에도 그대로 쓴다. */
-export const requestKey = () => 'ui-' + crypto.randomUUID()
+// getRandomValues 는 보안 컨텍스트가 아닌 주소(사설망 http로 연 대시보드)에서도 쓸 수 있다.
+export const requestKey = () =>
+  'ui-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('')

@@ -61,6 +61,17 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
   }
   async function send() {
     setStage('sending')
+    let result: Written = { kind: 'unknown' }
+    try {
+      result = await write()
+    } finally {
+      refresh()
+      setOutcome(result)
+      if (finished(result)) done(result)
+      else setStage('form')
+    }
+  }
+  async function write(): Promise<Written> {
     let result: Written
     if (draft.kind === 'edit') {
       const body = { base_revision: base, name, description, playbooks: order }
@@ -75,10 +86,7 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
         ? { request_key: key.current, name, copy_from: draft.source.id }
         : { request_key: key.current, name, description, playbooks: order })
     }
-    refresh()
-    setOutcome(result)
-    if (finished(result)) done(result)
-    else setStage('form')
+    return result
   }
 
   const verb = draft.kind === 'edit' ? 'edit' : 'create'
