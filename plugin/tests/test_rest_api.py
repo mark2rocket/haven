@@ -470,11 +470,22 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     previous = call("GET", "/pipelines/{}/instructions/{}", "media", 1)
     media = call("GET", "/pipelines/{}", "media", project="acme")
 
+    custom = call("POST", "/pipelines", body={"name": "새 기획", "request_key": "new", "copy_from": "planning"})
+    key = custom["id"]
+    updated = call("PUT", "/pipelines/{}", key, body={"base_revision": 1, "name": "수정", "description": "",
+                                                    "playbooks": ["brief.create"]})
+    archived = call("POST", "/pipelines/{}/archive", key, body={"base_revision": 2})
+    restored = call("POST", "/pipelines/{}/restore", key, body={"base_revision": 3})
+    call("GET", "/pipelines/{}/definitions/{}", key, 1)
+
     def same(actual: dict, shape: str, where: str) -> None:
         required, optional = _keys(shape)
         assert required <= set(actual) <= required | optional, (where, sorted(set(actual) ^ required))
 
-    same(media, named["Pipeline"], "파이프라인")
+    for pipe in (media, custom, updated, archived, restored):
+        same(pipe, named["Pipeline"], "파이프라인")
+    requirement = re.search(r"requires\[(\{[^}]+\})\]", named["PipelinePlaybook"]).group(1)
+    same(custom["playbooks"][1]["requires"][0], requirement, "선행 조건")
     same(media["playbooks"][0], named["PipelinePlaybook"], "묶인 작업")
     step_shape = re.search(r"steps\[(\{[^}]+\})\]", named["PipelinePlaybook"]).group(1)
     same(media["playbooks"][0]["steps"][0], step_shape, "고정 지시 표시")

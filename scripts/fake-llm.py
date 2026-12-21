@@ -104,7 +104,7 @@ def _held(messages: list[dict]) -> bool:
     return instruction is not None and instruction.get("step") in steps
 
 
-# 파이프라인의 위임 문장(haven_marketing/pipelines.py 의 request) → 시작할 플레이북. 화면의 "위임하기"가 채운 그대로 보낸다.
+# 파이프라인의 위임 문장(haven_marketing/pipeline_definitions.py 의 request) → 시작할 플레이북. 화면의 "위임하기"가 채운 그대로 보낸다.
 PIPELINE_REQUESTS = {"기획을 위해 브리프부터 시작해 주세요.": "brief.create", "경쟁사와 대상 고객을 조사해 주세요.": "research.run"}
 
 
@@ -206,6 +206,10 @@ def decide(body: dict) -> dict:
         if "별개위임, 안내 링크" in text and os.getenv("E2E_LINK_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_LINK_PROJECT"],
                                              "args": {"request": "링크를 넣은 브리프"}})}
+        custom = re.search(r"「([^」]+)」 파이프라인으로 브리프 만들기부터 시작해 주세요[.]", text)
+        if custom and os.getenv("E2E_PIPELINE_PROJECT"):
+            return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_PIPELINE_PROJECT"],
+                                             "pipeline": custom[1], "args": {"request": custom[0]}})}
         asked = next(((sentence, book) for sentence, book in PIPELINE_REQUESTS.items() if sentence in text), None)
         if asked and os.getenv("E2E_PIPELINE_PROJECT"):
             return {"tool": ("haven_start", {"playbook": asked[1], "project": os.environ["E2E_PIPELINE_PROJECT"],

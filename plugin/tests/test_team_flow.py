@@ -201,7 +201,7 @@ def test_cursor_and_filters_never_read_internal_events(api, acme, board, monkeyp
 def test_cmo_asks_before_changing_scope():
     section_text = answer_format.make_section(load_roster().id_of)
     text = section_text({"profile_name": "haven-cmo"})
-    assert all(token in text for token in ("haven_start", "대상·범위·예산·기간", "먼저 묻고 답을 기다린다"))
+    assert all(token in text for token in ("haven_start", "「이름」", "pipeline", "recommended_order", "대상·범위·예산·기간", "먼저 묻고 답을 기다린다"))
     assert "haven_start" not in section_text({"profile_name": "haven-content"})
 
 

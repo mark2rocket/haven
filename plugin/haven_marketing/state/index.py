@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, team_flow, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -112,6 +112,7 @@ CREATE TABLE run (
     playbook_id TEXT NOT NULL,
     playbook_version TEXT NOT NULL,
     pipeline_id TEXT,
+    definition_revision INTEGER,
     instruction_revision INTEGER,
     args_json TEXT NOT NULL,
     request_origin TEXT,
@@ -442,10 +443,11 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
         _enum("origin", line["origin"])
         connection.execute(
             "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, request_origin, agent, status,"
-            " current_step, started_at, updated_at, pipeline_id, instruction_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " current_step, started_at, updated_at, pipeline_id, definition_revision, instruction_revision)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (project_id, run_id, detail["playbook_id"], detail["playbook_version"], _dump(detail["args"]), line["origin"],
              _dump(detail.get("origin")), detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"],
-             detail.get("pipeline_id"), detail.get("instruction_revision")),
+             detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision")),
         )
         return
     connection.execute(

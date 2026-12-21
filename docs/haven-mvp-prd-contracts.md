@@ -18,6 +18,7 @@
 │   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본 (사용자가 더하거나 끈 에이전트 포함, B절)
 │   ├── settings.json                # 전역 설정 (운용 방식·답변 형식 H절, 정체 임계치 C.1)
 │   ├── pipelines/<pipeline_id>.json # 내 지침 판 이력 (C.4)
+│   ├── custom-pipelines/<pipeline_id>.json # 내 파이프라인 정의 판 이력 (C.4)
 │   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
@@ -90,7 +91,7 @@
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
 - **Assumption** (미디어 플랜의 가정치·증분 계수): `artifact_id`, `version`, `key`, `value`, `source(imported|user_input|benchmark|measured|llm_guess)`, `evidence_id(nullable)`. 인덱스 표를 따로 두지 않는다(M3): 미디어 플랜 버전의 `data.json`에서 읽는다(`channels[].assumptions.<key>` = `{ value, source, evidence_id, date_from, date_to }`, `key`는 `cpm | ctr | cvr | aov | incrementality`). `imported`의 `evidence_id`는 가져온 성과 파일이고 `date_from`·`date_to`는 그 파일에서 쓴 기간이다. `measured`의 `evidence_id`는 증분 분석의 계산 기록(`calc` 증거)이다
   - `measured`는 증분 분석 산출물에서 온 값이다. 증분 계수가 `measured`가 아니면 화면에 "미측정 가정"으로 표시한다.
-- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `pipeline_id`, `instruction_revision`(C.4), `args_json`, `origin(user|routine|proactive|sample)`, `request_origin`(아래 원문), `agent`(시작할 때 확정한 담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
+- **Run**: `id`, `project_id`, `playbook_id`, `playbook_version`, `pipeline_id`, `definition_revision`, `instruction_revision`(C.4), `args_json`, `origin(user|routine|proactive|sample)`, `request_origin`(아래 원문), `agent`(시작할 때 확정한 담당 에이전트 ID), `status`(C.4), `current_step`, `reason`(멈춘 사유, C.4), `kanban_task_id`(카드 없는 실행은 null), `started_at`, `updated_at`, `ended_at`, `active_at`(그 실행이 실린 마지막 로그 줄의 시각. 정체 판정의 기척이다)
 - **StepResult**: `run_id`, `step_key`, `type(code|call|judge|gate)`, `status(pending|running|succeeded|failed|skipped)`, `agent`(Run.agent와 같다), `input_hash`, `output_path`, `attempt`, `error`
 - **Approval**: `id`, `artifact_id`, `version`, `batch_id(nullable)`, `status`(C.3), `deps_hash_map`, `origin`, `comment`, `decided_by`(결정한 줄의 actor: 사람은 user, 샘플을 만든 설치 절차는 system. 결정 전이거나 코어가 닫은 카드는 null), `created_at`, `resolved_at`
 - **InboxItem** (파생): `tag(approval|input_needed|stalled)`, `ref`, `origin`
@@ -257,12 +258,15 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - **멈춘 사유**(`Run.reason`, `run.updated` 줄의 `reason`): `{ "kind", "message", "step", … }`. **사유 Enum (전부)**: `approval | check_failed | budget_exhausted | call_failed | changes_requested | worker_gave_up | card_closed | no_progress | card_superseded | error | user`. `approval`은 `approval_ids[]`와 `artifact_ids[]`를, 검사 실패는 `violations[]`를, 수정 요청은 `comment`를 함께 가진다. 인박스 태그: `approval`은 그 카드들이 `approval`로, 그 밖에 `waiting_human`·`interrupted`인 실행은 `input_needed`로 나타난다. `failed`는 끝난 상태라 인박스에 없고 실행 목록에 사유와 함께 남는다.
 - **끊김 판정**: Haven이 실행을 칸반과 맞춰 볼 때 정한다(인박스·실행 읽기, `doctor`). ① 카드가 사유 없는 `blocked`다(Hermes가 포기한 카드, C.1) → `worker_gave_up`. ② 카드가 실행 밖에서 닫혔거나 없어졌다 → `card_closed`. ③ 카드 없는 실행이 10분 넘게 `running`에서 움직이지 않는다(돌리던 프로세스가 죽었다) → `no_progress`. 게이트웨이 재시작만으로는 끊기지 않는다: Hermes가 죽은 작업자의 카드를 다시 배정하고, 새 작업자는 `haven_next`로 현재 단계부터 잇는다. 판정은 프로젝트마다 따로 한다: 한 프로젝트의 로그가 깨져 읽을 수 없어도 다른 프로젝트의 판정과 인박스는 그대로 돈다(그 프로젝트를 읽는 요청만 오류를 낸다). 한계: ③은 카드 없이 도는 단계가 10분 넘게 걸리면 살아 있는 실행도 끊긴 것으로 본다(MVP의 `code`·`call` 단계는 그보다 짧다. 그렇게 끊긴 실행은 재개하면 현재 단계부터 다시 돈다).
 
-**파이프라인과 내 지침** (2026-12-20 합의)
+**파이프라인과 내 지침** (2026-12-22 합의)
 
-- 배포 정의는 `haven_marketing/pipelines.py`에 둔다. 각 플레이북은 한 묶음에만 속한다. 지침 파일은 오래된 순의 문자열 배열이며 첫 항목이 1판이다. 비운 판도 남긴다. 업데이트와 재설치는 이 파일을 보존한다.
-- 채팅·폼·루틴 모두 설정 잠금 안에서 실행을 만들 때 `run.updated`의 `created`에 `pipeline_id`와 `instruction_revision`을 남긴다. 판단 단계가 없거나 지침이 없거나 설치 샘플이면 판은 null이다. 본문은 실행 폴더에 고정해 이후 저장·비우기와 무관하게 재시도·재개·수정 요청까지 같은 글을 쓴다. 원문을 로그에 넣지 않는다.
+- `haven_marketing/pipeline_definitions.py`의 기본 여섯 묶음은 1판이다. 기본 묶음 사이에서만 플레이북이 중복되지 않는다. 기본 ID에는 `custom-` 접두사를 쓰지 않는다. 내 파이프라인의 ID는 서버가 이 접두사와 만들기 요청 키의 SHA-256 앞 56자리(소문자 16진수)를 붙여 정한다. 화면은 ID를 주소와 참조에만 쓰고 이름을 표시한다.
+- 설정 잠금 안에서 한 파일에 `{ request_hash, versions[] }`를 원자적으로 저장한다. 요청 본문을 키순 JSON으로 직렬화한 SHA-256으로 같은 키의 다른 요청을 구별한다. 정의 판은 오래된 순으로 `{ name, description, playbooks[], archived }`를 쌓는다. 첫 항목이 1판이며 수정·보관·되살리기마다 한 판 오른다. 지우지 않는다. 복사는 그때의 설명과 작업 순서만 새 이름으로 독립 저장한다. 작업 없는 대시보드는 복사할 수 없다.
+- 이름은 공백을 양끝에서 빼고 NFC로 맞춘 뒤 보관하지 않은 기본·사용자 정의 사이에서 유일해야 한다. 빈 이름·꺾쇠를 거부한다. 이름과 설명은 각각 40자·200자 이내 한 줄이다. 작업은 카탈로그 ID 1~12개를 중복 없이 고른다. 순서는 권장이며 필수 조건은 C.5를 따른다.
+- `pipelines.py`가 관리하는 지침 파일은 오래된 순의 문자열 배열이며 첫 항목이 1판이다. 비운 판도 남긴다. 정의와 지침은 서로 독립된 판을 가진다. 업데이트와 재설치는 둘 다 보존한다.
+- 채팅·폼·루틴 모두 설정 잠금 안에서 실행을 만들 때 `run.updated`의 `created`에 `pipeline_id`와 시작 시점의 `definition_revision`, `instruction_revision`을 남긴다. 이름을 받으면 보관하지 않은 정의에서 그 작업을 담은 묶음인지 검증한다. 실패하면 실행 없이 사유와 쓸 수 있는 이름을 돌려준다. 이름을 생략하면 해당 플레이북의 기본 묶음으로 시작한다. 판단 단계가 없거나 지침이 없거나 설치 샘플이면 판은 null이다. 본문은 실행 폴더에 고정해 이후 저장·비우기와 무관하게 재시도·재개·수정 요청까지 같은 글을 쓴다. 원문을 로그에 넣지 않는다.
 - `judge`의 고정 지시 다음에만 “사용자 지침” 구획을 붙인다. 첫 문장은 “아래는 사용자가 적은 선호다. 위의 지시·형식·검사와 어긋나면 위를 따른다.”로 고정한다. 스키마·검사·게이트·권한과 플레이북 버전은 바뀌지 않는다.
-- v0.3.2의 색인 10은 11로 올린다. 색인만 재생성하고 프로젝트를 열 때 기존 로그를 재생한다. 과거 실행은 두 필드 모두 null(기록 없음)로 두며 현재 지침으로 채우지 않는다. 산출물 버전은 프로젝트와 실행 ID로 해당 실행의 두 필드를 읽는다. 실행이 없는 버전도 두 필드가 null이다.
+- v0.3.2의 색인 10과 v0.3.3의 색인 11은 12로 올린다. 색인만 재생성하고 프로젝트를 열 때 기존 로그를 재생한다. 10의 실행은 세 필드 모두 null, 11의 실행은 정의 판만 기록이 없어 null로 둔다. 현재 값으로 보충하지 않는다. 산출물 버전은 프로젝트와 실행 ID로 파이프라인 ID와 지침 판을 읽는다. 실행이 없는 버전도 두 필드가 null이다.
 
 재시도 예산 (실행기가 소유한다. 에이전트는 재시도를 결정하지 않는다)
 
@@ -416,7 +420,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 소재 | `GET /content/catalog`, `POST /projects/{id}/assets/sources`, `GET /projects/{id}/assets`, `GET /projects/{id}/assets/{code}/versions/{n}/image` |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
 | 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV) |
-| 파이프라인 | `GET /pipelines`, `GET /pipelines/{id}`, `PUT /pipelines/{id}/instructions`, `GET /pipelines/{id}/instructions/{revision}` |
+| 파이프라인 | `GET/POST /pipelines`, `GET/PUT /pipelines/{id}`, `POST /pipelines/{id}/archive`, `POST /pipelines/{id}/restore`, `GET /pipelines/{id}/definitions/{revision}`, `PUT /pipelines/{id}/instructions`, `GET /pipelines/{id}/instructions/{revision}` |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
@@ -436,18 +440,24 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 이 경로의 쓰기는 전부 `actor=user`로 기록된다. 승인·수정 요청은 이 경로로만 된다(C.3).
 - **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, pipeline_id, instruction_revision, approved_by, read_at, created_at, archived, origin_kind }`. `approved_by`는 그 버전을 승인한 줄의 `actor`다(사람은 `user`, 샘플을 만든 설치 절차는 `system`. 승인된 적 없으면 null). 화면은 `system`을 "샘플(설치가 넣음)"으로 보인다.
 - **카드**(`Card`): `{ id, artifact_id, version, batch_id, status, deps_hash_map, origin, comment, decided_by, created_at, resolved_at }`.
-- **파이프라인**(`Pipeline`): `{ id, name, description, status, playbooks[], request, editable, max_length, current, revisions[], recent[], instruction_error? }`. 상태는 있음·일부·없음이다. `request`는 첫 작업의 채팅 초안이며 요청 불가 시 null이다. 목록 조회만으로 실행되지 않는다. 내 지침을 읽지 못하면 목록과 상세에서 해당 항목에만 `instruction_error`를 표시하고 `editable=false`, `current=null`, `revisions=[]`로 준다. 원본을 보존하고 지침 저장·판 조회와 해당 지침을 쓰는 새 실행은 409로 거부한다.
-- **묶인 작업**(`PipelinePlaybook`): `{ id, title, agent, steps[{ key, title, type, has_fixed_instruction }], uses_instructions, skills[{ name, title, description }], start }`. 순서·팀 담당은 카탈로그를 따른다. `has_fixed_instruction`은 해당 판단 단계에 고정 지시가 있는지를 나타낸다. 원문과 파일명은 주지 않는다. `skills`는 작업 시작 안내다. 연결은 기본 팩 SKILL.md의 `metadata.haven.playbook`을 따른다. `uses_instructions`는 판단 단계가 있는가를 뜻한다. `start`는 홀드아웃 설계만 `form`(화면 안내), 나머지는 `chat`이다.
+- **파이프라인**(`Pipeline`): `{ id, name, description, status, custom, definition_revision, definition_editable, archived, uses_instructions, playbooks[], request, editable, max_length, current, revisions[], recent[], definition_error?, instruction_error? }`. 상태는 있음·일부·없음이다. `request`는 첫 작업의 채팅 초안이며 요청 불가 시 null이다. 내 파이프라인(`custom=true`)은 `「이름」 파이프라인으로 <첫 작업 제목>부터 시작해 주세요.`를 준다. 첫 작업이 `form`이면 `request=null`로 폼을 안내한다. 목록 조회만으로 실행되지 않는다. `uses_instructions`는 판단 작업이 하나라도 있는지 나타낸다. `definition_editable`은 사용자 정의를 쓸 수 있는지 나타낸다. 보관 중이면 되살리기만 가능하며 위임과 지침 저장은 막는다. 정의 손상 시 그 항목에만 `definition_error`를 주며 판과 보관 여부는 null, 작업 목록은 비우고 저장과 실행을 거부한다. 내 지침을 읽지 못하면 목록과 상세에서 해당 항목에만 `instruction_error`를 표시하고 `editable=false`, `current=null`, `revisions=[]`로 준다. 원본을 보존하고 지침 저장·판 조회와 해당 지침을 쓰는 새 실행은 409로 거부한다.
+- **정의 쓰기**는 Path A·B 모두 Haven 설정에만 한다. `base_revision`은 읽은 `definition_revision`이다. 수정·보관·되살리기에서 다르면 409 `{ error, current_revision }`을 주며 덮어쓰지 않는다. 기본 정의·읽기 전용·이름 중복도 409, 잘못된 입력은 400이다. 쓰기 응답은 프로젝트 미지정 상태다. 최근 결과는 프로젝트를 지정해 다시 읽는다.
+- **묶인 작업**(`PipelinePlaybook`): `{ id, title, agent, requires[{ type, state, optional }], produces[], steps[{ key, title, type, has_fixed_instruction }], uses_instructions, skills[{ name, title, description }], start }`. 작업 안의 단계 순서·팀 담당·선행 산출물 조건과 생성 유형은 카탈로그를 따른다. `optional=true`는 없어도 시작할 수 있다. `has_fixed_instruction`은 해당 판단 단계에 고정 지시가 있는지를 나타낸다. 원문과 파일명은 주지 않는다. `skills`는 작업 시작 안내다. 연결은 기본 팩 SKILL.md의 `metadata.haven.playbook`을 따른다. `uses_instructions`는 판단 단계가 있는가를 뜻한다. `start`는 홀드아웃 설계만 `form`(화면 안내), 나머지는 `chat`이다.
 - **지침 판**(`Instruction`): `{ revision, text }`. `current`는 현재 판이며 비었으면 null이다. `revisions`는 비운 판까지 포함한 최신순 판 번호다. `max_length`는 답변 설정과 같은 2,000자다. Path A·B에서 Haven 설정에만 저장한다. 작업이 없거나 설정이 읽기 전용이면 `editable`은 false이며 저장은 409다.
-- **최근 결과**(`PipelineResult`): `{ artifact_id, version, type, title, status, created_at, run_id, playbook_id, pipeline_id, instruction_revision }`. 선택한 프로젝트에서 보관하지 않은 산출물 버전을 생성 시각 내림차순으로 5건까지 준다. 프로젝트를 지정하지 않으면 빈 배열이다. 과거 실행도 플레이북으로 묶되 적용 판 표시는 C.4를 따른다.
-- **실행 응답**(`RunReply`): `{ run_id, project, playbook, status, step, reason, kanban_task_id }`. `reason`은 C.4의 멈춘 사유다.
-- **실행**(`Run`): `{ id, project_id, playbook_id, playbook_version, pipeline_id, instruction_revision, args, origin, request_origin, agent, status, current_step, reason, kanban_task_id, started_at, updated_at, ended_at, active_at }`. `GET /runs/{id}`는 여기에 `steps[]`(`{ step_key, type, status, agent, input_hash, output_path, attempt, error }`, 플레이북 순서)를 더한다.
+- **최근 결과**(`PipelineResult`): `{ artifact_id, version, type, title, status, created_at, run_id, playbook_id, pipeline_id, definition_revision, pipeline_name, pipeline_archived, instruction_revision }`. 선택한 프로젝트에서 보관하지 않은 산출물 버전을 생성 시각 내림차순으로 5건까지 준다. 프로젝트를 지정하지 않으면 빈 배열이다. 작업을 빼도 시작한 묶음에 남는다. 파이프라인 기록이 없는 실행만 플레이북으로 기본 묶음에 넣는다. 실행·작업 보드·최근 결과의 `pipeline_name`과 `pipeline_archived`는 현재 이름과 보관 여부다. 기록이 없거나 정의를 읽지 못하면 둘 다 null이다.
+- **실행 응답**(`RunReply`): `{ run_id, project, playbook, status, step, reason, kanban_task_id, pipeline_name, pipeline_archived }`. `reason`은 C.4의 멈춘 사유다.
+- **실행**(`Run`): `{ id, project_id, playbook_id, playbook_version, pipeline_id, definition_revision, pipeline_name, pipeline_archived, instruction_revision, args, origin, request_origin, agent, status, current_step, reason, kanban_task_id, started_at, updated_at, ended_at, active_at }`. `GET /runs/{id}`는 여기에 `steps[]`(`{ step_key, type, status, agent, input_hash, output_path, attempt, error }`, 플레이북 순서)를 더한다.
 
 | 메서드와 경로 | 요청 | 응답 |
 |---|---|---|
 | `GET /health` | — | `{ ok, plugin, version, hermes{version, commit, minimum}, haven_home, problems[] }` |
 | `GET /enums` | — | `{ enums{이름: 값[]}, labels{값: 화면 표기} }` (`enums.json` 그대로) |
-| `GET /pipelines` | 쿼리 `project?` | `{ pipelines[Pipeline] }` |
+| `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create }` |
+| `POST /pipelines` | `{ request_key, name, description, playbooks[] }` 또는 `{ request_key, name, copy_from }`(원본 ID). 키는 영숫자·밑줄·붙임표 1~128자 | `Pipeline`. 같은 키와 본문을 재전송하면 같은 항목의 현재 상태, 다른 본문이면 409 |
+| `PUT /pipelines/{id}` | `{ base_revision, name, description, playbooks[] }` | `Pipeline` 새 판 |
+| `POST /pipelines/{id}/archive` | `{ base_revision }` | `Pipeline` 보관 |
+| `POST /pipelines/{id}/restore` | `{ base_revision }` | `Pipeline` 되살림. 이름 중복은 409 |
+| `GET /pipelines/{id}/definitions/{revision}` | — | `{ definition_revision, name, description, playbooks[], archived }`. 작업은 ID 배열. 없는 판은 404 |
 | `GET /pipelines/{id}` | 쿼리 `project?` | `Pipeline` |
 | `PUT /pipelines/{id}/instructions` | `{ text }`만 허용. 공백만 있으면 빈 글로 저장 | `Instruction` 새 판. 전역 설정으로 프로젝트 이벤트는 없다 |
 | `GET /pipelines/{id}/instructions/{revision}` | — | `Instruction` 해당 판. 없는 판은 404 |
@@ -521,7 +531,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /evidence/{id}/snapshot` | — | 저장한 원문 HTML을 `text/plain`으로(첨부. 화면이 문서로 열지 않는다). 로그인 세션으로 읽은 증거에는 없다(`404`) |
 | `GET /evidence/{id}/screenshot` | — | `image/png`. 없으면 `404` |
 | `GET /projects/{id}/trust` | — | `{ window_days, contract_pass_rate, evidence_ratio, unmeasured }`. 두 비율은 `{ count, total, rate }`이고 분모가 0이면 `rate`가 null이다(산식은 L절). `unmeasured`는 미측정·추정 건수 `{ count, llm_guess, not_measured, plans }`다(L절): `llm_guess`는 추정 가정치 수, `not_measured`는 측정값이 아닌 증분 계수 수, `count`는 둘의 합, `plans`는 센 유효 미디어 플랜 수. 유효 미디어 플랜이 없으면 null이다(0건과 다르다) |
-| `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at, lane, flag, turn, block_kind, step_known }] }` (최근에 시작한 것부터). 작업 보드가 그릴 실행들이고 칸반 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). `lane`(열)·`flag`(표시, 없으면 null)·`turn`(내 차례)·`block_kind`(`flag=blocked`일 때 카드의 막힘 사유, 아니면 null)·`step_known`(열을 표에 있는 단계로 정했거나 단계와 무관하면 true)은 C.1의 "작업 보드의 열"대로 플러그인이 정한다. 화면은 열을 다시 계산하지 않는다 |
+| `GET /projects/{id}/board` | — | `{ cards[{ run_id, project_id, playbook_id, agent, pipeline_name, pipeline_archived, origin, status, step, reason, tag, kanban_task_id, artifacts[{ artifact_id, version, type, title, status }], started_at, updated_at, ended_at, lane, flag, turn, block_kind, step_known }] }` (최근에 시작한 것부터). 작업 보드가 그릴 실행들이고 칸반 카드 없는 실행도 들어 있다. `tag`는 그 실행이 인박스에 올라 있을 때의 태그다(없으면 null). `lane`(열)·`flag`(표시, 없으면 null)·`turn`(내 차례)·`block_kind`(`flag=blocked`일 때 카드의 막힘 사유, 아니면 null)·`step_known`(열을 표에 있는 단계로 정했거나 단계와 무관하면 true)은 C.1의 "작업 보드의 열"대로 플러그인이 정한다. 화면은 열을 다시 계산하지 않는다 |
 | `GET /threads` | 쿼리 `project?`, `agent?`(프로필 이름), `artifact_id?` | `{ threads[{ project_id, session_id, agent, artifact_id, version, run_id, created_at, direct, last_message_at? }] }` (연결이 최근인 것부터). 채팅 3축(B절)의 목록이다: 프로젝트 축은 `project`, 에이전트 축은 `agent`, 산출물 축은 `artifact_id`로 거른다 |
 
 `bundles`는 `quality`(품질 우선, 모두 상위), `balanced`(균형, CMO·리서치 에이전트는 상위 모델, 퍼포먼스·콘텐츠 에이전트는 가벼운 모델), `economy`(절약, 모두 가벼운 모델)별 `{ assignments, reason }`이다. 만들 수 없으면 배정은 null이고 사유가 있다. 목록이 두 개 미만이거나 필요한 등급·역할을 모르면 만들지 않는다. 직접 입력 주소와 미분류 공급자는 직접 선택만 지원한다. 등급 근거는 `plugin/haven_marketing/team_models.py`의 표에 있다. Hermes의 가격과 계정 이용 등급은 품질 등급이 아니다. `selected`는 현재 배정과 같은 묶음 ID(동일할 때 위 순서), 없으면 null(직접 고름)이며 저장하지 않는다. 절약 묶음의 품질 안내에는 “전략·조사 품질이 낮아질 수 있습니다”만 쓴다(PRD §5.4).
@@ -576,7 +586,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 도구 | 쓰는 에이전트 | 하는 일 |
 |---|---|---|
-| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args }`. CMO가 일을 위임하는 길은 이것 하나다 |
+| `haven_start` | CMO (채팅 세션. 카드를 맡은 작업자 세션에는 보이지 않는다) | 플레이북과 인자로 실행을 만들고 담당 에이전트의 칸반 카드를 만든다. `{ playbook, project, args, pipeline? }`. 사용자가 「이름」 파이프라인을 지목하면 `pipeline`에 이름만 넘긴다. 이름은 열거형으로 고정하지 않는다. 실제 귀속 이름과 권장 순서(`recommended_order`, 작업 제목 배열)를 돌려준다. CMO가 일을 위임하는 길은 이것 하나다 |
 | `haven_next` | 담당 에이전트 | 현재 단계의 지시·입력·스키마를 받는다. `code`·`call` 단계는 이 안에서 실행된다 |
 | `haven_submit` | 담당 에이전트 | 현재 `judge` 단계의 결과를 낸다. 검증 실패 시 위반 내용이 돌아온다. 결과를 적기 전에 쓰기 잠금 안에서 단계와 시도 수를 다시 본다: 겹쳐 들어온 결과 가운데 늦은 것은 받지 않는다(반려 하나가 시도 하나다) |
 | `haven_read` | 전원 | 산출물 유효 버전과 증거를 읽는다. `{ project, artifact_id?, version?, evidence_id? }`. `artifact_id`가 없으면 산출물 목록. 증거는 `{ evidence_id, level, source_uri, via, sensitive, captured_at, intact, error, content }`이고 `content`는 K절의 신뢰할 수 없는 데이터 포장이다. `intact`가 false인 증거(파일이 저장 뒤 바뀜)는 사실의 근거로 쓸 수 없다 |

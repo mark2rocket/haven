@@ -6,6 +6,8 @@
         "project_id": "acme",
         "playbook_id": "brief.create",
         "agent": "cmo",
+        "pipeline_name": "기획",
+        "pipeline_archived": false,
         "origin": "user",
         "status": "cancelled",
         "step": "draft",
@@ -30,6 +32,8 @@
         "project_id": "acme",
         "playbook_id": "brief.create",
         "agent": "cmo",
+        "pipeline_name": "기획",
+        "pipeline_archived": false,
         "origin": "user",
         "status": "running",
         "step": "draft",
@@ -51,6 +55,8 @@
         "project_id": "acme",
         "playbook_id": "research.run",
         "agent": "researcher",
+        "pipeline_name": "리서치",
+        "pipeline_archived": false,
         "origin": "user",
         "status": "waiting_human",
         "step": "fetch",
@@ -136,6 +142,7 @@
     "playbook_id": "research.run",
     "playbook_version": "1.1.0",
     "pipeline_id": "research",
+    "definition_revision": 1,
     "instruction_revision": null,
     "request_origin": null,
     "origin": "user",
@@ -220,6 +227,8 @@
         "attempt": 0,
         "error": null
       }
-    ]
+    ],
+    "pipeline_name": "리서치",
+    "pipeline_archived": false
   }
 }

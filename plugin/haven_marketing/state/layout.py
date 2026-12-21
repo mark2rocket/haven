@@ -143,3 +143,7 @@ def state_log_file(project_slug: str) -> Path:
 
 def pipeline_file(pipeline_id: str) -> Path:
     return config_dir() / "pipelines" / f"{check_id(pipeline_id, '파이프라인 ID')}.json"
+
+
+def custom_pipelines_dir() -> Path:
+    return config_dir() / "custom-pipelines"

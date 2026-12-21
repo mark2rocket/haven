@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .. import agents, playbooks
+from ..pipeline_definitions import attribution
 from ..state import artifacts, layout, projects
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
@@ -113,13 +114,14 @@ def get(project: str, run_id: str) -> dict:
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
-    return run
+    return {**run, **attribution(run["pipeline_id"])}
 
 
 def list_runs(project: str, *, active_only: bool = False) -> list[dict]:
     with Workspace(project).read() as db:
         rows = db.execute("SELECT * FROM run WHERE project_id=? ORDER BY started_at DESC, id", (project,)).fetchall()
-    runs = [as_run(row) for row in rows]
+    labels = {key: attribution(key) for key in {row["pipeline_id"] for row in rows}}
+    runs = [{**as_run(row), **labels[row["pipeline_id"]]} for row in rows]
     return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
 
 
@@ -267,4 +269,5 @@ def link_task(tx: Tx, task_id: str, run_id: str, stage: str | None, artifact_ids
 
 def run_reply(run: dict, **more) -> dict:
     return {"run_id": run["id"], "project": run["project_id"], "playbook": run["playbook_id"], "status": run["status"],
-            "step": run["current_step"], "reason": run["reason"], "kanban_task_id": run["kanban_task_id"], **more}
+            "step": run["current_step"], "reason": run["reason"], "kanban_task_id": run["kanban_task_id"],
+            **attribution(run["pipeline_id"]), **more}

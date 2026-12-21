@@ -2,45 +2,14 @@
 from __future__ import annotations
 
 import json
-import os
-from dataclasses import dataclass
 from pathlib import Path
 
 from . import settings
+from .pipeline_definitions import DEFINITIONS, definition, select, writable
 from .runner.playbook import Playbook
 from .state import layout, lock
 from .state.atomic import atomic_write
 from .state.workspace import StateError, Tx, guard_path, read_regular
-
-
-@dataclass(frozen=True)
-class Pipeline:
-    name: str
-    description: str
-    status: str
-    playbooks: tuple[str, ...]
-    request: str | None
-
-
-DEFINITIONS = {
-    "planning": Pipeline("기획", "브리프와 전략을 세우고 콘텐츠를 기획합니다.", "있음",
-                         ("brief.create", "strategy.build", "content.plan"), "기획을 위해 브리프부터 시작해 주세요."),
-    "research": Pipeline("리서치", "경쟁사와 대상 고객을 조사해 사실·추론·미확인을 나눠 정리합니다.", "있음",
-                         ("research.run",), "경쟁사와 대상 고객을 조사해 주세요."),
-    "media": Pipeline("미디어믹스", "매체 예산을 배분하고 홀드아웃 실험과 추적 표를 준비합니다.", "있음",
-                      ("mix.plan", "lift.design", "tracking.build"), "미디어 플랜부터 만들어 주세요."),
-    "production": Pipeline("컨텐츠 제작", "카피와 소재 브리프를 쓰고 소재를 합성하거나 가져옵니다.", "있음",
-                           ("copy.write", "creative.brief", "asset.compose", "asset.import"), "카피 작성부터 시작해 주세요."),
-    "analysis": Pipeline("분석", "증분 효과를 분석합니다. 매체 성과 분석은 아직 없습니다.", "일부",
-                         ("lift.analyze",), "실험 결과로 증분 효과를 분석해 주세요."),
-    "dashboard": Pipeline("대시보드", "아직 제공하지 않습니다.", "없음", (), None),
-}
-
-
-def definition(pipeline_id: str) -> Pipeline:
-    if pipeline_id not in DEFINITIONS:
-        raise StateError("없는 파이프라인")
-    return DEFINITIONS[pipeline_id]
 
 
 def _path(pipeline_id: str) -> Path:
@@ -52,9 +21,8 @@ def _path(pipeline_id: str) -> Path:
 
 def editable(pipeline_id: str) -> bool:
     path = _path(pipeline_id)
-    directory = next(parent for parent in path.parents if parent.exists())
-    return bool(DEFINITIONS[pipeline_id].playbooks and os.access(directory, os.W_OK | os.X_OK)
-                and (not path.exists() or os.access(path, os.W_OK)))
+    pipe = definition(pipeline_id)
+    return bool(pipe.playbooks and not pipe.archived and writable(path))
 
 
 def _validate(text: object) -> str:
@@ -81,7 +49,7 @@ def history(pipeline_id: str) -> list[str]:
 
 def save(pipeline_id: str, text: str) -> dict:
     path = _path(pipeline_id)
-    if not DEFINITIONS[pipeline_id].playbooks:
+    if not definition(pipeline_id).playbooks:
         raise StateError("아직 작업이 없는 파이프라인입니다.")
     text = _validate(text)
     with lock.locked(layout.config_dir()):
@@ -93,10 +61,10 @@ def save(pipeline_id: str, text: str) -> dict:
     return {"revision": len(items), "text": text}
 
 
-def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str) -> dict:
+def snapshot(tx: Tx, run_id: str, playbook: Playbook, origin: str, key: str | None) -> dict:
     """설정과 프로젝트를 잠근 실행 생성 시점에만 호출한다. 로그·이벤트에는 본문을 싣지 않는다."""
-    key = next((key for key, pipe in DEFINITIONS.items() if playbook.id in pipe.playbooks), None)
-    record = {"pipeline_id": key, "instruction_revision": None}
+    record = {"pipeline_id": key, "definition_revision": definition(key).revision if key else None,
+              "instruction_revision": None}
     if key and playbook.has_judge and origin != "sample":
         try:
             items = history(key)
