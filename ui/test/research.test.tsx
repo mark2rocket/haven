@@ -188,10 +188,31 @@ it('파이프라인에서 CMO 에이전트에게 보낼 요청을 먼저 편집�
     skills += el.querySelectorAll('[aria-label="파이프라인 상세"] summary').length
   }
   expect(skills).toBe(11)
+  // 기본 스킬은 모두 플레이북이 있다: 준비 중인 것이 없다.
+  expect(el.textContent).not.toContain('준비 중')
   await act(async () => card(el, '리서치').click())
   await click('CMO 에이전트에게 위임하기')
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toBe('경쟁사와 대상 고객을 조사해 주세요.')
+  // 옛 스킬 탭에서 따로 위임하던 세 스킬은 그대로 입력 칸에만 각자의 초안을 채운다.
+  for (const [pipe, skill] of [['리서치', '경쟁사 조사'], ['리서치', '오디언스 조사'], ['미디어믹스', '네이밍·UTM']]) {
+    await click('파이프라인')
+    await act(async () => card(el, pipe).click())
+    await click('CMO 에이전트에게 ' + skill + ' 위임하기')
+    expect(el.querySelector('textarea')!.value).toBe(skill + ' 작업을 부탁합니다. ')
+  }
+  expect(chat).not.toHaveBeenCalled()
+  // 콘텐츠 기획은 따로 위임하지 않고 홈의 시작 버튼으로 연다(실제 시작 경로).
+  await click('파이프라인')
+  await act(async () => card(el, '기획').click())
+  const plan = [...el.querySelectorAll('[aria-label="파이프라인 상세"] details')].find((d) => d.querySelector('summary')!.textContent!.startsWith('콘텐츠 기획'))!
+  expect(plan.querySelector('summary')!.textContent).toBe('콘텐츠 기획 · 홈에서 시작')
+  expect(plan.querySelector('button')).toBeNull()
+  await click('홈')
+  await click('콘텐츠 기획')
+  // 홈의 콘텐츠 기획 버튼이 콘텐츠 기획 폼을 연다(폼이 콘텐츠 카탈로그를 읽는다).
+  expect(request).toHaveBeenCalledWith('/content/catalog')
+  await click('채팅')
   await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
   await click('보내기')
   expect(chat).toHaveBeenCalledWith({

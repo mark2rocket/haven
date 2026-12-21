@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
 import real from './pipeline-screen.json'
 import { card, workspace } from './workspace'
@@ -81,7 +81,7 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
 it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알린다', async () => {
   const { el, click, change } = await screen({
     '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
-    'PUT /pipelines/research/instructions': Error('이 파이프라인의 내 지침은 읽기 전용이다'),
+    'PUT /pipelines/research/instructions': Object.assign(Error('이 파이프라인의 내 지침은 읽기 전용이다'), { status: 403 }),
     '/pipelines/research': real.before
   })
   await act(async () => card(el, '리서치').click())
@@ -90,8 +90,80 @@ it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알
   await click('바뀌는 내용 확인', panel(el))
   await click('저장', panel(el))
   expect(panel(el).querySelector('[role=alert]')!.textContent).toBe(
-    '저장하지 못했습니다. 이 파이프라인의 내 지침은 읽기 전용이다 내 지침은 바뀌지 않았습니다.')
+    '저장하지 못했습니다. 이 파이프라인의 내 지침은 읽기 전용이다 다시 읽어 보니 내 지침은 바뀌지 않았습니다.')
   expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.')
+})
+
+// 브리지가 응답 하나를 잃는 경우: 저장 결과는 다시 읽은 값으로 판정한다.
+async function saveResearch(put: unknown, reread: unknown) {
+  const app = await screen({
+    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    'PUT /pipelines/research/instructions': put,
+    '/pipelines/research': reread
+  })
+  await act(async () => card(app.el, '리서치').click())
+  await app.click('고치기', panel(app.el))
+  await app.change(panel(app.el).querySelector('textarea')!, real.saved.text)
+  await app.click('바뀌는 내용 확인', panel(app.el))
+  await app.click('저장', panel(app.el))
+  return panel(app.el).querySelector('[role=status], [role=alert]')!
+}
+const lostOnce = (answer: unknown) => {
+  let calls = 0
+  return () => {
+    if (++calls === 1) throw Error('응답을 받지 못했습니다')
+    return structuredClone(answer)
+  }
+}
+
+it('저장 뒤 첫 다시 읽기만 실패하면 한 번 더 읽어 저장했다고 알린다', async () => {
+  const shown = await saveResearch(real.saved, lostOnce(real.after))
+  expect(shown.getAttribute('role')).toBe('status')
+  expect(shown.textContent).toBe('1판으로 저장했습니다. 다시 읽은 내용:' + real.after.current!.text)
+})
+
+it('저장 응답을 잃으면 다시 읽은 현재 판만 알리고 이 요청이 저장했다고 단정하지 않는다', async () => {
+  const lost = () => Error('응답을 받지 못했습니다')
+  const newer = await saveResearch(lost(), real.after)
+  expect(newer.getAttribute('role')).toBe('alert')
+  expect(newer.textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 지금은 1판입니다. 이 요청으로 저장됐는지는 알 수 없습니다. 지금 내용:'
+    + real.after.current!.text)
+  expect((await saveResearch(lost(), real.before)).textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 내 지침은 바뀌지 않았습니다.')
+})
+
+it('저장은 됐지만 다시 읽기가 연달아 실패하면 그렇다고 알리고, 둘 다 모르면 확인하지 못했다고 알린다', async () => {
+  const gone = () => { throw Error('응답을 받지 못했습니다') }
+  expect((await saveResearch(real.saved, gone)).textContent).toBe(
+    '1판으로 저장했습니다. 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+  const unknown = await saveResearch(Error('응답을 받지 못했습니다'), gone)
+  expect(unknown.getAttribute('role')).toBe('alert')
+  expect(unknown.textContent).toBe('저장 응답을 받지 못했습니다. 바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+})
+
+it('비운 판은 판 없음과 구분해 내 지침 없이 실행한다고 보인다', async () => {
+  const research = real.list.pipelines.find((p) => p.id === 'research')!
+  const { el } = await screen({ '/pipelines?project=p': { pipelines: [{ ...research, current: null, revisions: [2, 1] }] } })
+  await act(async () => card(el, '리서치').click())
+  expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.2판(비움) · 내 지침 없이 실행 · 이전 지침 1개')
+})
+
+it('운영 방식 설정을 읽지 못하면 팀 담당으로 추측하지 않고 확인 불가로 보인다', async () => {
+  const { el } = await screen({ '/settings': Error('응답을 받지 못했습니다') })
+  for (const c of [...el.querySelectorAll('.hv-pipelines button')]) {
+    expect(c.textContent).toContain('담당 확인 불가 · 최근')
+    expect(c.textContent).not.toMatch(/리서치 에이전트|퍼포먼스 에이전트|콘텐츠 에이전트/)
+  }
+  await act(async () => card(el, '미디어믹스').click())
+  expect(panel(el).textContent).toContain('담당 확인 불가 · 운영 방식 설정을 읽지 못했습니다.')
+})
+
+it('옛 스킬 탭의 세 스킬만 따로 위임하고, 나머지 스킬은 홈에서 시작하며 폼으로 시작하는 것은 화면으로 안내한다', async () => {
+  const { el } = await screen()
+  await act(async () => card(el, '미디어믹스').click())
+  const skills = [...panel(el).querySelectorAll('details')]
+  expect(skills.map((d) => d.querySelector('summary')!.textContent)).toEqual(['미디어믹스 · 홈에서 시작', '홀드아웃 설계 · 홈에서 시작', '네이밍·UTM'])
+  expect(skills.map((d) => d.querySelector('button')?.textContent ?? null)).toEqual([null, null, 'CMO 에이전트에게 네이밍·UTM 위임하기'])
+  expect(skills[1].textContent).toContain('숫자를 직접 넣어야 해서 화면에서 시작합니다.')
 })
 
 it('지침 파일이 손상된 파이프라인만 읽지 못했다고 보이고 고칠 수 없다', async () => {

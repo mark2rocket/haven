@@ -44,10 +44,14 @@ interface Instruction {
 const missing: Record<string, string> = { analysis: '성과 분석은 아직 없음' }
 // 스킬 설명의 첫 문장은 내부 플레이북 ID를 가리키는 안내다(에이전트용). 화면에는 그 뒤의 요청 설명만 보인다.
 const guide = (description: string) => description.replace(/^[^:]*: Haven 플레이북 \S+ 로 가는 안내\.\s*/, '')
+// 옛 스킬 탭에서 CMO 에이전트에게 바로 위임할 수 있던 세 스킬. 나머지는 홈의 시작 버튼으로 연다.
+const delegable = ['haven-competitor-research', 'haven-audience-research', 'haven-naming-utm']
 const day = (at: string) => new Date(at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })
 
-function owners(pipe: Pipeline, agents: Agent[], solo: boolean) {
-  const ids = solo ? ['cmo'] : [...new Set(pipe.playbooks.map((b) => b.agent))]
+// 담당은 운영 방식(설정)에 달려 있다. 설정을 읽지 못하면 팀 담당으로 추측하지 않는다.
+function owners(pipe: Pipeline, agents: Agent[], mode: string | undefined) {
+  if (!mode) return '담당 확인 불가'
+  const ids = mode === 'solo' ? ['cmo'] : [...new Set(pipe.playbooks.map((b) => b.agent))]
   return ids.map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join(' · ')
 }
 function works(pipe: Pipeline) {
@@ -88,7 +92,8 @@ export function Pipelines({ project, open, ask, form }: {
   const [id, select] = useState('')
   const trigger = useRef<HTMLButtonElement | null>(null)
   if (!list.data) return <Wait resource={list} />
-  const solo = settings.data?.team_mode === 'solo'
+  // 설정을 읽는 중에는 담당을 비워 두고, 읽지 못했으면 확인 불가로 보인다.
+  const mode = settings.data?.team_mode ?? (settings.error ? undefined : '')
   const current = list.data.pipelines.find((p) => p.id === id)
   return (
     <div className="hv-split">
@@ -109,8 +114,8 @@ export function Pipelines({ project, open, ask, form }: {
               )}
               {pipe.status !== '없음' && (
                 <span className="hv-meta">
-                  {owners(pipe, agents, solo)}
-                  {latest ? ' · 최근 ' + day(latest.created_at) : ' · 최근 결과 없음'}
+                  {[mode === '' ? '' : owners(pipe, agents, mode),
+                    latest ? '최근 ' + day(latest.created_at) : '최근 결과 없음'].filter(Boolean).join(' · ')}
                 </span>
               )}
             </>
@@ -132,7 +137,7 @@ export function Pipelines({ project, open, ask, form }: {
         })}
       </div>
       {current && (
-        <Detail key={current.id} pipe={current} agents={agents} solo={solo} open={open} ask={ask} form={form}
+        <Detail key={current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form}
           close={() => {
             select('')
             trigger.current?.focus()
@@ -142,10 +147,10 @@ export function Pipelines({ project, open, ask, form }: {
   )
 }
 
-function Detail({ pipe, agents, solo, open, ask, form, close }: {
+function Detail({ pipe, agents, mode, open, ask, form, close }: {
   pipe: Pipeline
   agents: Agent[]
-  solo: boolean
+  mode: string | undefined
   open: (id: string, n: number) => void
   ask: (prompt: string) => void
   form: (playbook: string) => void
@@ -158,7 +163,7 @@ function Detail({ pipe, agents, solo, open, ask, form, close }: {
   }, [])
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
   const used = pipe.playbooks.filter((b) => b.uses_instructions)
-  const skills = pipe.playbooks.flatMap((b) => b.skills)
+  const skills = pipe.playbooks.flatMap((b) => b.skills.map((skill) => ({ ...skill, start: b.start })))
   const forms = pipe.playbooks.filter((b) => b.start === 'form')
   return (
     <aside className="hv-panel hv-drawer" aria-label="파이프라인 상세"
@@ -191,8 +196,12 @@ function Detail({ pipe, agents, solo, open, ask, form, close }: {
           <h3>작업 시작 안내</h3>
           {skills.length ? skills.map((s) => (
             <details key={s.name}>
-              <summary>{s.title}</summary>
+              <summary>{s.title}{!delegable.includes(s.name) && ' · 홈에서 시작'}</summary>
               <p>{guide(s.description) || s.title}</p>
+              {delegable.includes(s.name) && (
+                <button onClick={() => ask(s.title + ' 작업을 부탁합니다. ')}>{cmo}에게 {s.title} 위임하기</button>
+              )}
+              {s.start === 'form' && <p className="hv-meta">숫자를 직접 넣어야 해서 화면에서 시작합니다.</p>}
             </details>
           )) : <p className="hv-meta">이 파이프라인에는 작업 시작 안내가 없습니다.</p>}
         </>}
@@ -226,8 +235,8 @@ function Detail({ pipe, agents, solo, open, ask, form, close }: {
           </p>
         ))}
         {!pipe.request && !pipe.playbooks.length && <p>아직 없음</p>}
-        {!solo && pipe.playbooks.length > 0 && (
-          <p className="hv-meta">담당 · {owners(pipe, agents, false)}</p>
+        {mode !== 'solo' && mode !== '' && pipe.playbooks.length > 0 && (
+          <p className="hv-meta">{mode ? '담당 · ' + owners(pipe, agents, mode) : '담당 확인 불가 · 운영 방식 설정을 읽지 못했습니다.'}</p>
         )}
       </div>
     </aside>
@@ -245,7 +254,13 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
   const a = useAction()
   const [draft, edit] = useState<string>()
   const [confirming, confirm] = useState(false)
-  const [result, show] = useState<{ ok: boolean; text: string; revision?: number; reread?: string }>()
+  const [result, show] = useState<{
+    kind: 'saved' | 'differs' | 'unread' | 'refused' | 'lost'
+    revision?: number
+    reread?: string
+    text?: string
+    changed?: boolean
+  }>()
   const [past, pick] = useState<number>()
   const old = useResource<Instruction>(past ? '/pipelines/' + pipe.id + '/instructions/' + past : null, false)
   const before = pipe.current?.text || ''
@@ -261,18 +276,30 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
         <p className="hv-meta">이 파이프라인에서 판단 단계가 있는 작업은 시작되지 않습니다.</p>
       </div>
     )
+  // 저장(PUT)과 다시 읽기(GET)를 따로 판정한다. 한쪽 응답만 잃어도 실제로 저장됐는지는 다시 읽은 값으로 알린다.
   async function save(text: string) {
     const load = () => host.request<Pipeline>('/pipelines/' + pipe.id)
+    let saved: Instruction | undefined
+    let failure: (Error & { status?: number }) | undefined
     try {
-      const saved = await host.request<Instruction>('/pipelines/' + pipe.id + '/instructions', 'PUT', { text })
-      const now = await load()
-      const reread = now.current?.text ?? ''
-      show({ ok: now.revisions[0] === saved.revision && reread === saved.text, text, revision: saved.revision, reread })
+      saved = await host.request<Instruction>('/pipelines/' + pipe.id + '/instructions', 'PUT', { text })
     } catch (error) {
-      const now = await load().catch(() => undefined)
-      const unchanged = now && (now.revisions[0] ?? 0) === (pipe.revisions[0] ?? 0)
-      show({ ok: false, text: (error as Error).message +
-        (unchanged ? ' 내 지침은 바뀌지 않았습니다.' : now ? '' : ' 바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.') })
+      failure = error as Error & { status?: number }
+    }
+    const now = await load().catch(() => load()).catch(() => undefined)
+    // 비운 판은 current 가 없으므로 판은 revisions[0] 으로 본다.
+    const latest = now ? now.revisions[0] ?? 0 : undefined
+    const reread = now?.current?.text ?? ''
+    if (saved) {
+      if (latest === undefined) show({ kind: 'unread', revision: saved.revision })
+      else show(latest === saved.revision && reread === saved.text
+        ? { kind: 'saved', revision: saved.revision, reread }
+        : { kind: 'differs', revision: saved.revision })
+    } else {
+      // 서버가 답한 거부(status 있음)와 응답 유실을 나눈다. 다시 읽은 판이 커졌어도 이 요청이 저장했다고 단정하지 않는다.
+      const before = pipe.revisions[0] ?? 0
+      show({ kind: failure?.status ? 'refused' : 'lost', text: failure?.message, revision: latest, reread,
+        changed: latest !== undefined && latest !== before })
     }
     edit(undefined)
     confirm(false)
@@ -280,16 +307,28 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
   return (
     <div className="hv-stack">
       {result && (
-        <div role={result.ok ? 'status' : 'alert'}>
-          {result.ok ? (
+        <div role={result.kind === 'saved' || result.kind === 'unread' ? 'status' : 'alert'}>
+          {result.kind === 'saved' ? (
             <>
               <p>{result.revision}판으로 저장했습니다. 다시 읽은 내용:</p>
               <p className="hv-prose hv-sheet">{result.reread || '(비움)'}</p>
             </>
-          ) : result.revision ? (
-            <p>저장했지만 다시 읽은 판이 다릅니다. 화면을 새로 고쳐 확인하세요.</p>
+          ) : result.kind === 'unread' ? (
+            <p>{result.revision}판으로 저장했습니다. 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.</p>
+          ) : result.kind === 'differs' ? (
+            <p>{result.revision}판이 저장돼 있지만 다시 읽은 내용이 보낸 것과 다릅니다. 화면을 새로 고쳐 확인하세요.</p>
           ) : (
-            <p>저장하지 못했습니다. {result.text}</p>
+            <>
+              <p>
+                {result.kind === 'refused' ? '저장하지 못했습니다. ' + result.text : '저장 응답을 받지 못했습니다.'}{' '}
+                {result.revision === undefined
+                  ? '바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.'
+                  : !result.changed
+                    ? '다시 읽어 보니 내 지침은 바뀌지 않았습니다.'
+                    : '다시 읽어 보니 지금은 ' + result.revision + '판입니다. 이 요청으로 저장됐는지는 알 수 없습니다. 지금 내용:'}
+              </p>
+              {result.changed && <p className="hv-prose hv-sheet">{result.reread || '(비움)'}</p>}
+            </>
           )}
         </div>
       )}
@@ -297,7 +336,11 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
         <>
           <p className="hv-prose hv-sheet">{before || '아직 내 지침이 없습니다.'}</p>
           <p className="hv-meta">
-            {pipe.current ? pipe.current.revision + '판' : '판 없음'}
+            {pipe.current
+              ? pipe.current.revision + '판'
+              : pipe.revisions.length
+                ? pipe.revisions[0] + '판(비움) · 내 지침 없이 실행'
+                : '판 없음'}
             {pipe.revisions.length > 1 && ' · 이전 지침 ' + (pipe.revisions.length - 1) + '개'}
           </p>
           <div className="hv-actions">
