@@ -30,7 +30,7 @@ it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기�
 
 it('1인 모드에서는 모든 파이프라인의 담당을 CMO 에이전트로 보인다', async () => {
   const { el } = await screen({}, real.list, 'solo')
-  for (const c of [...el.querySelectorAll('.hv-pipelines button')]) expect(c.textContent).toContain('CMO 에이전트 · 최근')
+  for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) expect(c.textContent).toContain('CMO 에이전트 · 최근')
 })
 
 it('상세는 고정 순서·Haven 고정 지시 표시·작업 시작 안내·내 지침과 적용된 판을 실제 자료로 보인다', async () => {
@@ -171,7 +171,7 @@ it('비운 판은 판 없음과 구분해 내 지침 없이 실행한다고 보�
 
 it('운영 방식 설정을 읽지 못하면 팀 담당으로 추측하지 않고 확인 불가로 보인다', async () => {
   const { el } = await screen({ '/settings': Error('응답을 받지 못했습니다') })
-  for (const c of [...el.querySelectorAll('.hv-pipelines button')]) {
+  for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) {
     expect(c.textContent).toContain('담당 확인 불가 · 최근')
     expect(c.textContent).not.toMatch(/리서치 에이전트|퍼포먼스 에이전트|콘텐츠 에이전트/)
   }
