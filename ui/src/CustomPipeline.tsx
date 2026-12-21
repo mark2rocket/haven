@@ -11,7 +11,7 @@ import { Notice, type Action } from './PipelineNotice'
 
 export type Report = { result: Written; action: Action }
 
-export function CustomDetail({ pipe, catalog, limits, project, agents, owner, open, ask, form, close, initial }: {
+export function CustomDetail({ pipe: listed, catalog, limits, project, agents, owner, open, ask, form, close, initial }: {
   pipe: Pipeline
   catalog?: Book[]
   limits?: Limits
@@ -31,6 +31,10 @@ export function CustomDetail({ pipe, catalog, limits, project, agents, owner, op
   const [asking, setAsking] = useState<{ base: number; action: Action }>()
   const [busy, setBusy] = useState(false)
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
+  // 쓰기 뒤 다시 읽은 값이 목록보다 새 판이면 그 값을 보인다. 목록이 다시 읽히면 더 새 쪽을 따른다.
+  const reread = report && 'pipe' in report.result ? report.result.pipe : undefined
+  const pipe = reread && reread.id === listed.id && !reread.definition_error && !listed.definition_error &&
+    (reread.definition_revision ?? 0) > (listed.definition_revision ?? 0) ? reread : listed
   if (pipe.definition_error)
     return (
       <Drawer label="파이프라인 상세" close={close}>

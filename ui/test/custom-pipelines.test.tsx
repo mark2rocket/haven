@@ -309,6 +309,16 @@ it('보관·되살리기도 응답 유실과 다른 화면의 변경을 다시 �
   await restore.click('되살리기', panel(restore.el))
   await restore.click('되살리기 확인', panel(restore.el))
   expect(panel(restore.el).querySelector('[role=alert]')!.textContent).toBe('응답을 받지 못했습니다. 다시 읽어 보니 바뀌지 않았습니다.')
+  // 응답을 잃었지만 되살려져 있으면, 목록이 아직 옛 판이어도 상세는 다시 읽은 판(되살림)을 보인다.
+  const back = await screen({ [LIST]: { ...real.list, pipelines: [...real.list.pipelines, flow.archived] },
+    [`POST /pipelines/${id}/restore`]: lost(), [reread]: flow.restored })
+  await act(async () => back.el.querySelector<HTMLButtonElement>('[aria-label="보관한 파이프라인"] button:last-child')!.click())
+  await back.click('되살리기', panel(back.el))
+  await back.click('되살리기 확인', panel(back.el))
+  expect(panel(back.el).querySelector('[role=status]')!.textContent).toContain('보낸 내용대로 4판으로 바뀌어 있습니다.')
+  expect(panel(back.el).querySelector('h2')!.textContent).toBe('가을 출시')
+  expect(back.button('보관하기', panel(back.el))).toBeDefined()
+  expect(panel(back.el).textContent).toContain('CMO 에이전트에게 위임하기')
 })
 
 it('운영 방식 설정을 읽지 못하면 내 파이프라인의 작업 담당을 추측하지 않는다', async () => {
