@@ -209,7 +209,7 @@ try {
     await detail.getByText('고칠 수 없음', { exact: false }).waitFor()
     await capture('pipeline', 'broken')
     await pause(6000)
-    // 두 화면이 같은 내 지침을 연달아 저장: 먼저 저장한 화면은 판이 앞서갔다고 알리고 본문이 다르다고 하지 않는다.
+    // 두 화면이 같은 내 지침을 연달아 저장: 먼저 저장한 화면은 최신 판과 내용을 알리고 본문이 다르다고 하지 않는다.
     await pipeCard('리서치').press('Enter')
     await detail.getByText('작업 시작 안내').waitFor()
     const twice = '국내 브랜드와 해외 직구 브랜드를 함께 조사해 주세요.'
@@ -235,7 +235,7 @@ try {
     release()
     held = undefined
     const later = detail.locator('[role=status]')
-    await later.getByText('2판으로 저장했습니다. 그 뒤 다른 곳에서 3판이 저장됐습니다. 지금 내용:').waitFor()
+    await later.getByText('2판으로 저장했습니다. 다시 읽어 보니 최신 판은 3판입니다. 지금 내용:').waitFor()
     assert.equal(await later.locator('.hv-prose').innerText(), twice)
     assert.equal(await detail.getByText('다릅니다', { exact: false }).count(), 0)
     const research = await api('/pipelines/research')
@@ -251,7 +251,7 @@ try {
     await top.getByRole('button', { name: '파이프라인', exact: true }).press('Enter')
     await embedded.locator('.hv-pipelines').waitFor()
     await capture('pipeline', 'embedded', embedded)
-    console.log('실패한 브리프는 멈춘 검수 열에 "실패"로 남고 내 차례가 아니다 · 손상된 내 지침은 고칠 수 없음 · 두 화면 연달아 저장은 판이 앞서갔다고 알림')
+    console.log('실패한 브리프는 멈춘 검수 열에 "실패"로 남고 내 차례가 아니다 · 손상된 내 지침은 고칠 수 없음 · 두 화면 연달아 저장은 최신 판과 내용을 알림')
   }
   const saved = JSON.parse(await readFile(fixtures, 'utf8').catch(() => '{}'))
   await writeFile(fixtures, JSON.stringify({ ...saved, ...seen }, null, 2) + '\n')

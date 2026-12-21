@@ -255,7 +255,7 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
   const [draft, edit] = useState<string>()
   const [confirming, confirm] = useState(false)
   const [result, show] = useState<{
-    kind: 'saved' | 'newer' | 'differs' | 'unread' | 'refused' | 'lost'
+    kind: 'saved' | 'newer' | 'unconfirmed' | 'differs' | 'unread' | 'refused' | 'lost'
     revision?: number
     latest?: number
     reread?: string
@@ -293,9 +293,10 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
     const reread = now?.current?.text ?? ''
     if (saved) {
       if (latest === undefined) show({ kind: 'unread', revision: saved.revision })
-      // 그사이 다른 화면이 더 새 판을 저장했으면 본문이 같아도 다르다고 하지 않고, 지금 판과 내용을 그대로 보인다.
+      // 판이 다르면 본문을 견주지 않는다: 더 새 판이면 그 판과 내용을, 더 작으면 저장한 판을 확인하지 못했다고만 알린다.
       else if (latest > saved.revision) show({ kind: 'newer', revision: saved.revision, latest, reread })
-      else show(latest === saved.revision && reread === saved.text
+      else if (latest < saved.revision) show({ kind: 'unconfirmed', revision: saved.revision })
+      else show(reread === saved.text
         ? { kind: 'saved', revision: saved.revision, reread }
         : { kind: 'differs', revision: saved.revision })
     } else {
@@ -321,10 +322,12 @@ function Instructions({ pipe }: { pipe: Pipeline }) {
           ) : result.kind === 'newer' ? (
             <>
               <p>
-                {result.revision}판으로 저장했습니다. 그 뒤 다른 곳에서 {result.latest}판이 저장됐습니다. 지금 내용:
+                {result.revision}판으로 저장했습니다. 다시 읽어 보니 최신 판은 {result.latest}판입니다. 지금 내용:
               </p>
               <p className="hv-prose hv-sheet">{result.reread || '(비움)'}</p>
             </>
+          ) : result.kind === 'unconfirmed' ? (
+            <p>{result.revision}판으로 저장했습니다. 저장한 판을 다시 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.</p>
           ) : result.kind === 'differs' ? (
             <p>{result.revision}판이 저장돼 있지만 다시 읽은 내용이 보낸 것과 다릅니다. 화면을 새로 고쳐 확인하세요.</p>
           ) : (
