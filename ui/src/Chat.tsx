@@ -118,7 +118,7 @@ export function Chat({ project, projects, list, start, items, open, links: proje
                   choose(t)
                 }}
               >
-                {t}
+                {t}별
               </button>
             ))}
           </div>

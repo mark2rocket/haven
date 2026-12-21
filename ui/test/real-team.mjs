@@ -30,10 +30,10 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
     }
   }
   await page.setViewportSize({ width: 1440, height: 2400 })
-  await press('칸반')
+  await press('작업 보드')
   const board = root.locator('.hv-board')
   for (const name of ['CMO 에이전트', '리서치 에이전트', '퍼포먼스 에이전트', '콘텐츠 에이전트']) {
-    await board.locator('.hv-meta').filter({ hasText: name }).first().waitFor()
+    await board.locator('.hv-owner').filter({ hasText: name }).first().waitFor()
   }
   await capture('roles', board)
   const project = 'single-' + Date.now()
@@ -116,8 +116,8 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await root.getByRole('radio', { name: /^1인/ }).press('ArrowUp')
   await save('team')
   assert.deepEqual(await reads(), ['ego_browser'])
-  await press('칸반')
-  await waitFor(async () => (await board.locator('.hv-meta').filter({ hasText: 'CMO 에이전트' }).count()) === 5, '전환 전 담당 유지')
+  await press('작업 보드')
+  await waitFor(async () => (await board.locator('.hv-owner').filter({ hasText: 'CMO 에이전트' }).count()) === 5, '전환 전 담당 유지')
   await capture('board', board)
   console.log('팀 분담과 1인 실행 5건, 리서치 거부·동의·재시도, 팀 전환 후 권한과 기존 담당 유지 확인')
 }

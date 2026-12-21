@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef } from 'react'
 import { Service, useResource, Wait } from './state'
 import type { Artifact } from './model'
+import { BoardCounts, type BoardResource } from './Board'
 
 export interface Thread {
   project_id: string
@@ -77,10 +78,11 @@ function when(t: Thread) {
   return new Date(recent(t)).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-export const projectTabs = ['홈', '칸반', '산출물']
+export const projectTabs = ['홈', '작업 보드', '산출물']
 
-export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members }: {
+export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members, board }: {
   members?: React.ReactNode
+  board: BoardResource
   titles: Record<string, string | undefined>
   remember: (key: string, title: string) => void
   tab: string
@@ -140,6 +142,8 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
     <aside className="hv-sidebar">
       <nav className="hv-nav" aria-label="작업 공간">
         <button className={count ? 'hv-attention' : ''} onClick={() => go('홈')}>● 내 차례 {count ?? '…'}</button>
+        {page('작업 보드')}
+        <BoardCounts board={board} />
         {members || <>
         <h2>최근 대화</h2>
         <div ref={recent} className="hv-recent" aria-label="최근 대화" role="group">
@@ -164,6 +168,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
             {page('채팅')}
             {page('홈', '프로젝트', projectTabs.includes(tab))}
             {page('에이전트')}
+            {page('파이프라인')}
           </div>
         </div>
       </nav>

@@ -2,6 +2,8 @@ import rules from '../../plugin/haven_marketing/contracts/defaults/evidence_rule
 import { act } from 'react'
 import { it, expect, vi } from 'vitest'
 import { agent, workspace } from './workspace'
+import pipelines from './pipelines.json'
+import { card } from './workspace'
 
 const at = '2026-12-01T00:00:00Z'
 const version = (n: number) => ({
@@ -166,27 +168,51 @@ it('확인함은 서버에 기록하고 새 등급을 읽는다', async () => {
   expect(request).toHaveBeenCalledWith('/evidence/ev1/confirm', 'POST')
   expect(el.textContent).toContain('✓ 사람 확인')
 })
-it('스킬에서 CMO 에이전트에게 보낼 요청을 먼저 편집하고 에이전트 축에서 프로젝트로 거른다', async () => {
+it('파이프라인에서 CMO 에이전트에게 보낼 요청을 먼저 편집하고 에이전트 축에서 프로젝트로 거른다', async () => {
   const chat = vi.fn(async () => 'direct')
   const { el, click, change, request } = await workspace(
     {
       ...fixtures,
       '/agents': { agents: [{ ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }] },
-      '/threads?agent=haven-cmo&project=p': { threads: [] }
+      '/threads?agent=haven-cmo&project=p': { threads: [] },
+      '/pipelines?project=p': pipelines.list,
+      '/settings': { team_mode: 'team' }
     },
     { chat }
   )
-  await click('관리·연동')
-  await click('스킬')
-  expect(el.querySelectorAll('summary')).toHaveLength(11)
+  await click('파이프라인')
+  // 옛 스킬 탭의 기본 스킬 11개는 파이프라인 상세의 작업 시작 안내로 모두 옮겨졌다.
+  let skills = 0
+  for (const pipe of pipelines.list.pipelines.filter(p => p.status !== '없음')) {
+    await act(async () => card(el, pipe.name).click())
+    skills += el.querySelectorAll('[aria-label="파이프라인 상세"] summary').length
+  }
+  expect(skills).toBe(11)
   // 기본 스킬은 모두 플레이북이 있다: 준비 중인 것이 없다.
-  expect([...el.querySelectorAll('summary')].filter((x) => x.textContent!.includes('준비 중'))).toHaveLength(0)
-  expect([...el.querySelectorAll('summary')].find((x) => x.textContent!.startsWith('콘텐츠 기획'))!.textContent).toBe(
-    '콘텐츠 기획 · 홈에서 시작'
-  )
+  expect(el.textContent).not.toContain('준비 중')
+  await act(async () => card(el, '리서치').click())
   await click('CMO 에이전트에게 위임하기')
   expect(chat).not.toHaveBeenCalled()
-  expect(el.querySelector('textarea')!.value).toContain('경쟁사 조사')
+  expect(el.querySelector('textarea')!.value).toBe('경쟁사와 대상 고객을 조사해 주세요.')
+  // 옛 스킬 탭에서 따로 위임하던 세 스킬은 그대로 입력 칸에만 각자의 초안을 채운다.
+  for (const [pipe, skill] of [['리서치', '경쟁사 조사'], ['리서치', '오디언스 조사'], ['미디어믹스', '네이밍·UTM']]) {
+    await click('파이프라인')
+    await act(async () => card(el, pipe).click())
+    await click('CMO 에이전트에게 ' + skill + ' 위임하기')
+    expect(el.querySelector('textarea')!.value).toBe(skill + ' 작업을 부탁합니다. ')
+  }
+  expect(chat).not.toHaveBeenCalled()
+  // 콘텐츠 기획은 따로 위임하지 않고 홈의 시작 버튼으로 연다(실제 시작 경로).
+  await click('파이프라인')
+  await act(async () => card(el, '기획').click())
+  const plan = [...el.querySelectorAll('[aria-label="파이프라인 상세"] details')].find((d) => d.querySelector('summary')!.textContent!.startsWith('콘텐츠 기획'))!
+  expect(plan.querySelector('summary')!.textContent).toBe('콘텐츠 기획 · 홈에서 시작')
+  expect(plan.querySelector('button')).toBeNull()
+  await click('홈')
+  await click('콘텐츠 기획')
+  // 홈의 콘텐츠 기획 버튼이 콘텐츠 기획 폼을 연다(폼이 콘텐츠 카탈로그를 읽는다).
+  expect(request).toHaveBeenCalledWith('/content/catalog')
+  await click('채팅')
   await change(el.querySelector('textarea')!, '경쟁사를 조사해 주세요.')
   await click('보내기')
   expect(chat).toHaveBeenCalledWith({
@@ -195,7 +221,7 @@ it('스킬에서 CMO 에이전트에게 보낼 요청을 먼저 편집하고 에
     text: '경쟁사를 조사해 주세요.',
     session: undefined
   })
-  await click('에이전트', el.querySelector('.hv-chat')!)
+  await click('에이전트별', el.querySelector('.hv-chat')!)
   expect(request).toHaveBeenCalledWith('/threads?agent=haven-cmo&project=p')
 })
 
@@ -241,7 +267,7 @@ it('메시지의 출처 표시는 실제 증거만 열고 누락된 증거에는
   expect(history.textContent).not.toContain('missing')
   await click('출처 1 · 원문 대조', history)
   expect(el.textContent).toContain('증거 상세')
-  await click('프로젝트')
+  await click('프로젝트별')
   expect(el.textContent).not.toContain('증거 상세')
 })
 
@@ -263,7 +289,7 @@ it('에이전트의 다른 프로젝트 대화는 그 프로젝트의 증거로�
     '/evidence/summer1': { ...ev, title: '여름 조사', level: 'L3' }
   })
   await click('채팅')
-  await click('에이전트', el.querySelector('.hv-chat')!)
+  await click('에이전트별', el.querySelector('.hv-chat')!)
   await act(async () => el.querySelector<HTMLInputElement>('.hv-chat input[type=checkbox]')!.click())
   const history = el.querySelector('[aria-label="대화 내용"]')!
   expect(history.textContent).toContain('사람 확인')

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # HOME=$(scripts/new-home.sh) bash scripts/e2e-ui.sh --team-video /absolute/output/directory
 # 팀원별 모델(--model, --model-video <폴더>)은 OpenAI 키 프리셋을 고정 응답 주소로 바꾸므로 저장소 사본에서만 돈다.
+# 작업 보드와 파이프라인(--pipeline, --pipeline-video <폴더>)은 실행 중에 플레이북 판을 바꿔 실제 실패를 만들므로 저장소 사본에서만 돈다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -45,10 +46,14 @@ trap cleanup EXIT
 if [[ "${1:-}" = --model* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
     fail "팀원별 모델 검증은 .git 이 없는 저장소 사본에서 돌린다"
 fi
+if [[ "${1:-}" = --pipeline* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
+    fail "작업 보드와 파이프라인 검증은 .git 이 없는 저장소 사본에서 돌린다"
+fi
 case "${1:-}" in
     --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --model-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --team|--model|"") ;;
+    --pipeline-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|--model|--pipeline|"") ;;
     *) fail "지원하지 않는 인자입니다" ;;
 esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
@@ -99,6 +104,7 @@ fi
 mkdir -p "$scratch/scripts" "$scratch/evals"
 cp "$E2E_SCRIPTS/fake-llm.py" "$scratch/scripts/"
 cp "$HAVEN_REPO_ROOT/evals/judge-fixtures.json" "$scratch/evals/"
+if [[ "${1:-}" = --pipeline* ]]; then export E2E_PIPELINE_PROJECT=autumn; fi
 python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" --hang-flag "$scratch/hang" &
 fake_pid=$!
 wait_for 10 "고정 응답 공급자" test -s "$scratch/model.port"
@@ -125,6 +131,32 @@ if [ "${1:-}" = --team ]; then
     for name in CMO 리서처 퍼포먼스 콘텐츠; do grep -q "name: $name$" "$scratch/prior.yaml"; done
     "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
     require_gateway
+fi
+if [[ "${1:-}" = --pipeline* ]]; then
+    pipe() { TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-pipeline.mjs "$1" "$scratch/hang" "$(cat "$scratch/cdp.port")" "${2:-}"; }
+    pipe flow "${2:-}"
+    say "실패: 승인 대기 중에 플레이북 판이 바뀐 브리프는 멈춘 열에 남는다"
+    failing="$(api POST /runs '{"project":"autumn","playbook":"brief.create","args":{"request":"판이 바뀌는 브리프"}}' | pick run_id)"
+    wait_for 120 "두 번째 브리프의 승인 대기" run_is "$failing" waiting_human
+    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null
+    python3 - "$HAVEN_REPO_ROOT/plugin/haven_marketing/playbooks/catalog.json" <<'PY'
+import json, sys
+catalog = json.load(open(sys.argv[1], encoding="utf-8"))
+book = next(item for item in catalog["playbooks"] if item["id"] == "brief.create")
+book["version"] += "-e2e"
+open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(catalog, ensure_ascii=False))
+PY
+    "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
+    require_gateway
+    api POST "/approvals/$(api GET "/runs/$failing" | pick reason.approval_ids.0)/approve" >/dev/null
+    wait_for 30 "판이 바뀐 브리프의 실패" run_is "$failing" failed
+    printf '{' >"$HAVEN_HOME/config/pipelines/media.json"  # 손상된 내 지침: 그 파이프라인만 고칠 수 없다
+    pipe failed "${2:-}"
+    cleanup
+    trap - EXIT
+    [ "$(launchd_state)" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었습니다"
+    echo 'e2e-ui: 작업 보드와 파이프라인 통과'
+    exit 0
 fi
 if [ -n "${1:-}" ]; then
     TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-team-flow.mjs "$HERMES_BIN" "${2:-}"

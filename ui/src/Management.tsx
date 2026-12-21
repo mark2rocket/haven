@@ -4,19 +4,6 @@ import type { Project } from './model'
 import { Service, useAction, useResource, Wait } from './state'
 import { ResponseSettings } from './Settings'
 
-const skills = [
-  ['경쟁사 조사', '비교할 제품과 시장을 정하고 경쟁사 주장을 원문과 대조합니다.'],
-  ['오디언스 조사', '고객의 문제와 구매 동기를 조사하고 해석을 구분합니다.'],
-  ['포지셔닝', '제품의 차별점을 정리합니다.'],
-  ['메시지 매트릭스', '고객군별 메시지와 근거를 정리합니다.'],
-  ['미디어믹스', '채널별 예산을 나눕니다.'],
-  ['홀드아웃 설계', '대조군과 실험 기간을 정합니다.'],
-  ['증분 결과 해석', '실험 결과와 불확실성을 설명합니다.'],
-  ['콘텐츠 기획', '콘텐츠의 목적과 구성을 정리합니다.'],
-  ['카피·원고', '채널에 맞는 문안을 작성합니다.'],
-  ['소재 브리프', '소재 제작에 필요한 조건을 정리합니다.'],
-  ['네이밍·UTM', '네이밍 규칙에 따라 추적 표를 만듭니다.']
-]
 
 function Agents({
   agents,
@@ -161,41 +148,20 @@ function Agents({
     </section>
   )
 }
-export function Management({ project, ask, center, models }: { project: Project; center: boolean; ask: (prompt: string) => void; models: () => void }) {
-  const [tab, set] = useState(center ? '연동' : '에이전트')
+export function Management({ project, center, models }: { project: Project; center: boolean; models: () => void }) {
+  const [tab, set] = useState(center ? '연동' : '에이전트 목록')
   const agents = useResource<{ agents: Agent[] }>('/agents')
   const list = useResource<{ connectors: Connector[] }>('/connectors')
   return (
     <>
       <nav className="hv-actions" aria-label="관리 항목">
-        {['에이전트', '연동', '스킬'].map((t) => (
+        {['에이전트 목록', '연동'].map((t) => (
           <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => set(t)}>
             {t}
           </button>
         ))}
       </nav>
-      {tab === '스킬' ? (
-        <section className="hv-section">
-          <h2>기본 스킬</h2>
-          {skills.map(([title, description]) => {
-            const supported = ['경쟁사 조사', '오디언스 조사', '네이밍·UTM'].includes(title)
-            return (
-              <details key={title}>
-                <summary>
-                  {title}
-                  {!supported && ' · 홈에서 시작'}
-                </summary>
-                <div className="hv-between">
-                  <p>{description}</p>
-                  {supported && (
-                    <button onClick={() => ask(title + ' 작업을 부탁합니다. ')}>CMO 에이전트에게 위임하기</button>
-                  )}
-                </div>
-              </details>
-            )
-          })}
-        </section>
-      ) : !agents.data || !list.data ? (
+      {!agents.data || !list.data ? (
         <Wait resource={!agents.data ? agents : list} />
       ) : tab === '연동' ? (
         <Connectors agents={agents.data.agents} connectors={list.data.connectors} project={project} />

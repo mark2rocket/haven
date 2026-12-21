@@ -1,6 +1,7 @@
 import { conversations, directLink, type Thread } from './Threads'
 import { useContext, useId, useRef, useState } from 'react'
 import { Service, useAction } from './state'
+import { PipelineStarters } from './Pipelines'
 
 export function Composer({
   name,
@@ -54,6 +55,7 @@ export function Composer({
           <button disabled={!!text} onClick={() => suggest('캠페인 목표를 구체화하고 싶어요. 어떤 것부터 정하면 될까요?')}>목표 정리하기</button>
           <button disabled={!!text} onClick={() => suggest('우리 제품의 핵심 고객을 정하고 싶어요. 필요한 정보를 질문해 주세요.')}>핵심 고객 찾기</button>
         </div>
+        <PipelineStarters disabled={!!text} fill={suggest} />
       </div>}
       <form className="hv-composer"
         onSubmit={(e) => {

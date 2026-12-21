@@ -40,6 +40,8 @@ ANCHORS = {
     "suggestion_status": r"- \*\*Suggestion\*\*[^\n]*`status\(([^)]*)\)`",
     "kanban_status": r"Hermes 칸반 상태는 `([^`]+)`이고",
     "kanban_block_reason": r"`blocked`의 사유는 `([^`]+)`다",
+    "board_lane": r"\*\*작업 보드 열 Enum \(전부\)\*\*: `([^`]+)`",
+    "board_flag": r"\*\*보드 표시 Enum \(전부\)\*\*: `([^`]+)`",
     "contract_name": r"\*\*계약 이름 Enum \(전부\)\*\*: `([^`]+)`",
     "contract_scope": r"\*\*범위 Enum \(전부\)\*\*: `([^`]+)`",
     "event_type": r"이벤트 봉투:[^\n]*\n`type`: ([^\n]+)\.",

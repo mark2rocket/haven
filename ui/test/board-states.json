@@ -1,0 +1,225 @@
+{
+  "board": {
+    "cards": [
+      {
+        "run_id": "r-cancelled",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "origin": "user",
+        "status": "cancelled",
+        "step": "draft",
+        "reason": {
+          "kind": "user",
+          "message": "사용자가 취소"
+        },
+        "tag": null,
+        "kanban_task_id": "t-cancelled",
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": "2026-12-01T00:00:00+00:00",
+        "lane": "done",
+        "flag": "cancelled",
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
+        "run_id": "r-stalled",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "origin": "user",
+        "status": "running",
+        "step": "draft",
+        "reason": null,
+        "tag": "stalled",
+        "kanban_task_id": "t-stalled",
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": "stalled",
+        "turn": true,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
+        "run_id": "r-input",
+        "project_id": "acme",
+        "playbook_id": "research.run",
+        "agent": "researcher",
+        "origin": "user",
+        "status": "waiting_human",
+        "step": "fetch",
+        "reason": {
+          "kind": "call_failed",
+          "message": "researcher 에게는 내장 브라우저 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.",
+          "step": "fetch",
+          "violations": []
+        },
+        "tag": "input_needed",
+        "kanban_task_id": null,
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "planning",
+        "flag": null,
+        "turn": true,
+        "block_kind": null,
+        "step_known": true
+      }
+    ]
+  },
+  "inbox": {
+    "items": [
+      {
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-input"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "research.run",
+        "step": "fetch",
+        "reason": {
+          "kind": "call_failed",
+          "message": "researcher 에게는 내장 브라우저 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.",
+          "step": "fetch",
+          "violations": []
+        },
+        "title": "researcher 에게는 내장 브라우저 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.",
+        "kanban_task_id": null,
+        "actions": [
+          "retry-step",
+          "resume",
+          "skip-step",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      },
+      {
+        "tag": "stalled",
+        "ref": {
+          "kind": "run",
+          "id": "r-stalled"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "running",
+        "playbook_id": "brief.create",
+        "step": "draft",
+        "reason": null,
+        "title": "draft 단계가 응답이 없다. 한 번 다시 시켰지만 그대로다.",
+        "kanban_task_id": "t-stalled",
+        "actions": [
+          "retry-step",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00",
+        "stall": {
+          "step_type": "judge",
+          "threshold_seconds": 600
+        }
+      }
+    ],
+    "unread": []
+  },
+  "input": {
+    "project_id": "acme",
+    "id": "r-input",
+    "playbook_id": "research.run",
+    "playbook_version": "1.1.0",
+    "pipeline_id": "research",
+    "instruction_revision": null,
+    "request_origin": null,
+    "origin": "user",
+    "agent": "researcher",
+    "status": "waiting_human",
+    "current_step": "fetch",
+    "reason": {
+      "kind": "call_failed",
+      "message": "researcher 에게는 내장 브라우저 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.",
+      "step": "fetch",
+      "violations": []
+    },
+    "kanban_task_id": null,
+    "started_at": "2026-12-01T00:00:00+00:00",
+    "updated_at": "2026-12-01T00:00:00+00:00",
+    "ended_at": null,
+    "active_at": "2026-12-01T00:00:00+00:00",
+    "args": {
+      "request": "Acme 의 시장 위치와 구매층"
+    },
+    "steps": [
+      {
+        "step_key": "load",
+        "type": "code",
+        "status": "succeeded",
+        "agent": "researcher",
+        "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "output_path": "runs/r-input/steps/load.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "scope",
+        "type": "judge",
+        "status": "succeeded",
+        "agent": "researcher",
+        "input_hash": null,
+        "output_path": "runs/r-input/steps/scope.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "fetch",
+        "type": "call",
+        "status": "failed",
+        "agent": "researcher",
+        "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "output_path": null,
+        "attempt": 2,
+        "error": {
+          "message": "researcher 에게는 내장 브라우저 읽기 권한이 없다. 권한은 사용자가 연동 화면에서 준다.",
+          "violations": []
+        }
+      },
+      {
+        "step_key": "extract",
+        "type": "judge",
+        "status": "pending",
+        "agent": "researcher",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null
+      },
+      {
+        "step_key": "verify",
+        "type": "code",
+        "status": "pending",
+        "agent": "researcher",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null
+      },
+      {
+        "step_key": "save",
+        "type": "code",
+        "status": "pending",
+        "agent": "researcher",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null
+      }
+    ]
+  }
+}

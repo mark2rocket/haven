@@ -1,7 +1,7 @@
-"""REST: 칸반 뷰의 실행 목록과 채팅 3축의 스레드 목록(부록 F의 M2 표, C.1)."""
+"""REST: 작업 보드의 실행 목록과 채팅 3축의 스레드 목록(부록 F의 M2 표, C.1)."""
 from __future__ import annotations
 
-from .. import hermes_host, playbooks, rest
+from .. import board_lanes, hermes_host, playbooks, rest
 from ..runner import engine, inbox, threads
 from ..runner.reconcile import reconcile
 from ..state import layout, projects, team_flow, versions
@@ -12,9 +12,10 @@ router = rest.new_router()
 
 @router.get("/projects/{project_id}/board")
 def get_board(project_id: str):
-    """칸반 뷰가 그릴 실행들(카드 없는 실행 포함). 열은 화면이 고른다: `tag` 가 있으면 내 차례, 없으면 실행 상태(부록 C.1)."""
+    """작업 보드가 그릴 실행들(카드 없는 실행 포함). 열·표시·내 차례는 board_lanes 가 정한다(부록 C.1)."""
     projects.load(project_id)
-    reconcile(rest.board())
+    kanban = rest.board()
+    reconcile(kanban)
     waiting = inbox.items(project_id)
     tags = {item["ref"]["id"]: item["tag"] for item in waiting if item["ref"]["kind"] == "run"}
     tags.update({item["run_id"]: "approval" for item in waiting if item["tag"] == "approval" and item["run_id"]})
@@ -22,12 +23,20 @@ def get_board(project_id: str):
     for item in versions.list_versions(Workspace(project_id)):
         if item["run_id"]:
             made.setdefault(item["run_id"], []).append({key: item[key] for key in ("artifact_id", "version", "type", "title", "status")})
+    with Workspace(project_id).read() as db:
+        started = {row["run_id"] for row in db.execute(
+            "SELECT DISTINCT run_id FROM step_result WHERE project_id=? AND status!='pending'", (project_id,))}
+    runs = engine.list_runs(project_id)
+    # 카드 상태(막힘 사유)는 끝나지 않은 실행만 읽는다.
+    cards = {run["id"]: kanban.card_status(run["kanban_task_id"]) for run in runs
+             if run["kanban_task_id"] and run["status"] in ("queued", "running")}
     return {"cards": [
         {"run_id": run["id"], "project_id": project_id, "playbook_id": run["playbook_id"], "agent": run["agent"],
          "origin": run["origin"], "status": run["status"], "step": run["current_step"], "reason": run["reason"],
          "tag": tags.get(run["id"]), "kanban_task_id": run["kanban_task_id"], "artifacts": made.get(run["id"], []),
-         "started_at": run["started_at"], "updated_at": run["updated_at"], "ended_at": run["ended_at"]}
-        for run in engine.list_runs(project_id)]}
+         "started_at": run["started_at"], "updated_at": run["updated_at"], "ended_at": run["ended_at"],
+         **board_lanes.place(run, card=cards.get(run["id"]), tag=tags.get(run["id"]), started=run["id"] in started)}
+        for run in runs]}
 
 
 @router.get("/projects/{project_id}/team-flow")

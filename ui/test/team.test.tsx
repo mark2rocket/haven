@@ -3,6 +3,9 @@ import { expect, it } from 'vitest'
 import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
 import catalog from '../../plugin/haven_marketing/playbooks/catalog.json'
 import { workspace } from './workspace'
+import pipelines from './pipelines.json'
+import { card } from './workspace'
+import states from './board-states.json'
 
 async function choose(el: Element, name: string) {
   const radio = [...el.querySelectorAll<HTMLInputElement>('input[type=radio]')]
@@ -141,7 +144,8 @@ it.each(['team', 'solo'])('%s의 새 실행 담당과 이미 시작한 일의 �
       }
       return { status: 'queued', run_id: 'r' }
     },
-    '/projects/p/board': { cards: [{ run_id: 'a', agent: 'cmo', playbook_id: 'mix.plan', status: 'succeeded', artifacts: [], updated_at: '2026-12-01' }] }
+    // 플러그인이 실제로 낸 작업 보드 응답에서 CMO 에이전트의 카드 하나(plugin/tests/test_board_lanes.py).
+    '/projects/p/board': { cards: states.board.cards.filter((card) => card.run_id === 'r-cancelled') }
   })
   await click('홈')
   for (const [button, playbook, name] of books) {
@@ -152,7 +156,7 @@ it.each(['team', 'solo'])('%s의 새 실행 담당과 이미 시작한 일의 �
     await click('실행 시작')
     expect(request).toHaveBeenCalledWith('/runs', 'POST', { project: 'p', playbook, args: expect.any(Object) })
   }
-  await click('칸반')
+  await click('작업 보드')
   expect(el.querySelector('.hv-board button')?.textContent).toContain('CMO 에이전트')
 })
 
@@ -172,7 +176,8 @@ it('관리·권한표·스킬·대화 세 축에서 로스터 이름만 표시�
     '/threads?project=p': links,
     '/threads?agent=haven-performance&project=p': links,
     '/threads?artifact_id=a': { threads: [] },
-    '/api/sessions/s/messages?profile=haven-performance&inline_images=false': { messages: [] }
+    '/api/sessions/s/messages?profile=haven-performance&inline_images=false': { messages: [] },
+    '/pipelines?project=p': pipelines.list, '/settings': { team_mode: 'team' }
   })
   const check = () => expect(el.textContent).not.toMatch(/플래너|프로듀서|\b(?:planner|producer|researcher|content|performance|team_mode|team|solo|cmo)\b/)
   await click('관리·연동')
@@ -184,13 +189,16 @@ it('관리·권한표·스킬·대화 세 축에서 로스터 이름만 표시�
   await click('권한')
   for (const a of agents) expect(el.querySelector('table')?.textContent).toContain(a.name)
   check()
-  await click('스킬')
-  check()
+  await click('파이프라인')
+  for (const pipe of pipelines.list.pipelines.filter(p => p.status !== '없음')) {
+    await act(async () => card(el, pipe.name).click())
+    check()
+  }
   await click('채팅')
   const chat = el.querySelector('.hv-chat')!
-  for (const axis of ['프로젝트', '에이전트', '산출물']) {
+  for (const axis of ['프로젝트별', '에이전트별', '산출물별']) {
     await click(axis, chat)
-    if (axis === '에이전트') await change(chat.querySelector('select')!, 'haven-performance')
+    if (axis === '에이전트별') await change(chat.querySelector('select')!, 'haven-performance')
     expect(chat.querySelector('h2')?.textContent).toContain('퍼포먼스 에이전트')
     check()
   }
