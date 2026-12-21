@@ -213,23 +213,23 @@ try {
     await pipeCard('리서치').press('Enter')
     await detail.getByText('작업 시작 안내').waitFor()
     const twice = '국내 브랜드와 해외 직구 브랜드를 함께 조사해 주세요.'
-    let recorded, release
-    held = { tab: page, recorded: () => recorded(), released: new Promise(r => { release = r }) }
-    const first = new Promise(r => { recorded = r })
-    await button('고치기', detail).press('Enter')
-    await detail.getByLabel('내 지침').fill(twice)
-    await button('바뀌는 내용 확인', detail).press('Enter')
-    await button('저장', detail).press('Enter')
-    await first
     const embedded = await openApp(true)
     const top = embedded.locator('.hv-app nav.hv-tabs')
     const other = embedded.locator('.hv-app').getByLabel('파이프라인 상세')
     await top.getByRole('button', { name: '파이프라인', exact: true }).waitFor()
     await top.getByRole('button', { name: '파이프라인', exact: true }).press('Enter')
     await embedded.locator('.hv-pipelines button').filter({ has: embedded.locator('strong', { hasText: /^리서치$/ }) }).press('Enter')
-    await button('고치기', other).press('Enter')
-    await other.getByLabel('내 지침').fill(twice)
-    await button('바뀌는 내용 확인', other).press('Enter')
+    // 두 화면 모두 저장 확인까지 간 뒤, 먼저 누른 화면의 응답만 늦게 받는다.
+    for (const where of [detail, other]) {
+      await button('고치기', where).press('Enter')
+      await where.getByLabel('내 지침').fill(twice)
+      await button('바뀌는 내용 확인', where).press('Enter')
+    }
+    let recorded, release
+    held = { tab: page, recorded: () => recorded(), released: new Promise(r => { release = r }) }
+    const first = new Promise(r => { recorded = r })
+    await button('저장', detail).press('Enter')
+    await first
     await button('저장', other).press('Enter')
     await other.getByText('3판으로 저장했습니다. 다시 읽은 내용:').waitFor()
     release()
