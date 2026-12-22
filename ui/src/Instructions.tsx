@@ -37,8 +37,9 @@ export function Instructions({ pipe: listed }: { pipe: Pipeline }) {
   const [result, show] = useState<Result>()
   // 저장 뒤 다시 읽은 값. 목록이 다시 읽히기 전(또는 목록 읽기가 실패한 동안)에는 이 값을 보인다.
   const [fresh, keep] = useState<{ from: Pipeline; pipe: Pipeline }>()
-  // 목록이 새로 읽혀도 다시 읽은 값의 판이 더 새로우면 그 값을 따른다.
-  const pipe = fresh && (fresh.from === listed || rev(fresh.pipe) > rev(listed)) ? fresh.pipe : listed
+  // 목록이 새로 읽혀도 다시 읽은 값의 판이 더 새로우면 그 값을 따른다. 목록이 읽기 오류를 알리면 목록을 따른다.
+  const pipe = fresh && fresh.pipe.id === listed.id && !listed.instruction_error && !listed.definition_error &&
+    (fresh.from === listed || rev(fresh.pipe) > rev(listed)) ? fresh.pipe : listed
   // 고치기를 연 때 본 판. 저장할 때 base_revision 으로 보내 다른 화면이 바꾼 글을 덮어쓰지 않는다.
   const [seen, see] = useState(0)
   const [past, pick] = useState<number>()

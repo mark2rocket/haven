@@ -200,6 +200,26 @@ it('고치기를 연 뒤 목록이 새로 읽혀도 기준 판은 연 때의 판
   expect(panel(el).querySelector('textarea')!.value).toBe('내 글')
 })
 
+it('저장 뒤 목록이 지침 읽기 오류를 알리면 앞서 다시 읽은 값으로 가리지 않는다', async () => {
+  let notify = () => {}
+  let broken = false
+  const { el, click, change } = await screen({
+    '/pipelines?project=p&include_archived=true': () => ({ pipelines: real.list.pipelines.map((p) => (p.id !== 'research' ? p : broken
+      ? { ...real.before, instruction_error: '내 지침을 읽지 못했습니다.', editable: false, current: null, revisions: [] } : real.before)) }),
+    'PUT /pipelines/research/instructions': real.saved,
+    '/pipelines/research': real.after
+  }, real.list, 'team', { subscribe(event: () => void) { notify = event; return () => {} } })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  await change(panel(el).querySelector('textarea')!, real.saved.text)
+  await click('바뀌는 내용 확인', panel(el))
+  await click('저장', panel(el))
+  broken = true
+  await act(async () => { notify(); await new Promise((r) => setTimeout(r, 200)) })
+  expect(panel(el).textContent).toContain('내 지침을 읽지 못했습니다. 고칠 수 없음')
+  expect([...panel(el).querySelectorAll('button')].some((b) => b.textContent === '고치기')).toBe(false)
+})
+
 it('응답을 잃은 뒤 다시 읽은 값에 지침 읽기 오류가 있으면 0판으로 보지 않고 확인하지 못했다고 알린다', async () => {
   const broken = { ...real.before, instruction_error: '내 지침을 읽지 못했습니다.', editable: false, current: null, revisions: [] }
   const shown = await saveResearch(Error('응답을 받지 못했습니다'), broken)
