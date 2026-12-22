@@ -240,7 +240,7 @@ def test_recommended_order_does_not_replace_requirements(acme):
     assert engine.start("brief.create", "acme", {"request": "출시"}, engine.USER, pipeline=CREATE["name"])["type"] == "judge"
 
 
-def test_custom_ui_responses(api, acme):
+def test_custom_ui_responses(api, acme, profiles, monkeypatch):
     """HAVEN_WRITE_UI_FIXTURES=1로 다시 만든다. 동적 값은 보드 자료와 같은 방식으로 고정한다."""
     import json
     import os
@@ -307,7 +307,18 @@ def test_custom_ui_responses(api, acme):
     picked = api.post("/pipelines", {"request_key": "pick", "name": "주간 콘텐츠", "description": "매주 콘텐츠를 기획하고 카피를 씁니다.",
                                      "playbooks": ["content.plan", "copy.write"]})
     flow["picked"] = api.get("/pipelines/" + picked["id"], project="acme")
+    # 내 지침: 한 화면이 저장한 뒤 같은 판(0)을 본 다른 화면이 다른 글을 보내면 409다.
+    api.put(flow_path + "/instructions", {"text": "영문명을 함께 적어 주세요.", "base_revision": 0})
+    flow["instructed"] = reread()
+    flow["instruction_conflict"] = api.put(flow_path + "/instructions", {"text": "다른 화면의 지침", "base_revision": 0},
+                                           status=409)
     data["flow"] = flow
+    from haven_marketing import hermes_host
+    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
+    for role in ("cmo", "researcher", "performance", "content"):
+        profiles.create_profile("haven-" + role, role)
+    data["agents"] = api.get("/agents")
+    data["settings"] = api.get("/settings")
     data["starters"] = api.get("/pipelines")
     data["catalog"] = api.get("/playbooks")
     # 읽기 전용 설정(Path B에서 쓰기 권한이 없을 때): 만들기를 막는다.

@@ -5,8 +5,6 @@ import { card, workspace } from './workspace'
 
 // 플러그인이 낸 실제 응답만 쓴다(plugin/tests/test_custom_pipelines.py 의 HAVEN_WRITE_UI_FIXTURES).
 const LIST = '/pipelines?project=p&include_archived=true'
-const agents = [['cmo', 'CMO 에이전트'], ['researcher', '리서치 에이전트'], ['performance', '퍼포먼스 에이전트'],
-  ['content', '콘텐츠 에이전트']].map(([id, name]) => ({ id, name, profile: 'haven-' + id, installed: true, access: [], builtin: true }))
 const { flow } = real
 const id = flow.created.id
 const reread = `/pipelines/${id}?project=p`
@@ -18,7 +16,7 @@ const lost = () => Error('응답을 받지 못했습니다')
 const refused = (body: { error: string }) => Object.assign(Error(body.error), { status: 409 })
 async function screen(extra: Record<string, unknown> = {}, options = {}) {
   const app = await workspace({
-    [LIST]: real.list, '/agents': { agents }, '/settings': { team_mode: 'team' }, '/playbooks': real.catalog,
+    [LIST]: real.list, '/agents': real.agents, '/settings': real.settings, '/playbooks': real.catalog,
     ...chatting, ...extra
   }, options)
   await app.click('파이프라인')
@@ -271,7 +269,7 @@ it('위임하기는 응답의 요청 문장으로 입력 칸만 채우고 보내
 
 it('새 대화 빈 화면의 시작 버튼에 내 파이프라인이 구분되어 보이고 보관한 것은 없다', async () => {
   const { el, click } = await workspace({ '/pipelines': real.starters,
-    '/agents': { agents }, ...chatting })
+    '/agents': real.agents, ...chatting })
   await click('채팅')
   expect(el.querySelector('[aria-label="파이프라인"]')!.textContent).toBe('파이프라인으로 시작기획리서치미디어믹스컨텐츠 제작분석대시보드 · 아직 없음')
   expect(el.querySelector('[role=group][aria-label="내 파이프라인"]')!.textContent).toBe(
