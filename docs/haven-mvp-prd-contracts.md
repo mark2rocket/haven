@@ -459,7 +459,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /pipelines/{id}/restore` | `{ base_revision }` | `Pipeline` 되살림. 이름 중복은 409 |
 | `GET /pipelines/{id}/definitions/{revision}` | — | `{ definition_revision, name, description, playbooks[], archived }`. 작업은 ID 배열. 없는 판은 404 |
 | `GET /pipelines/{id}` | 쿼리 `project?` | `Pipeline` |
-| `PUT /pipelines/{id}/instructions` | `{ text }`만 허용. 공백만 있으면 빈 글로 저장 | `Instruction` 새 판. 전역 설정으로 프로젝트 이벤트는 없다 |
+| `PUT /pipelines/{id}/instructions` | `{ text, base_revision? }`만 허용. 공백만 있으면 빈 글로 저장. `base_revision`은 화면이 읽은 `revisions[0]`(판 없음은 0)이다. 지금 판과 다르고 글도 지금 판과 다르면 409 `{ error, current_revision }`으로 덮어쓰지 않는다. 같은 글이거나 `base_revision`이 없으면 새 판으로 받는다 | `Instruction` 새 판. 전역 설정으로 프로젝트 이벤트는 없다 |
 | `GET /pipelines/{id}/instructions/{revision}` | — | `Instruction` 해당 판. 없는 판은 404 |
 | `GET /playbooks` | — | `{ playbooks[] }` (`id, version, title, agent, produces[], requires[], args_schema, steps[]`). `agent`는 카탈로그의 팀 담당이다. 시작한 실행의 담당은 `Run.agent`로 확인한다 |
 | `GET /projects` | — | `{ projects[Project] }`. `Project`: `{ id, slug, name, status, market, currency, timezone, created_at, settings }` |

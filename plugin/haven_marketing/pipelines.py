@@ -52,7 +52,14 @@ def history(pipeline_id: str) -> list[str]:
     raise StateError("내 지침을 읽지 못했습니다.")
 
 
-def save(pipeline_id: str, text: str) -> dict:
+class Conflict(StateError):
+    def __init__(self, revision: int):
+        super().__init__(f"내 지침이 다른 화면에서 {revision}판으로 바뀌었습니다. 다시 읽어 주세요.")
+        self.revision = revision
+
+
+def save(pipeline_id: str, text: str, base_revision: int | None = None) -> dict:
+    """base_revision은 화면이 본 판이다. 그 뒤 다른 글이 저장됐으면 덮어쓰지 않는다(같은 글은 덮어쓸 것이 없다)."""
     path = _path(pipeline_id)
     if not definition(pipeline_id).playbooks:
         raise StateError("아직 작업이 없는 파이프라인입니다.")
@@ -63,6 +70,8 @@ def save(pipeline_id: str, text: str) -> dict:
         if not editable(pipeline_id):
             raise StateError("이 파이프라인의 내 지침은 읽기 전용이다")
         items = history(pipeline_id)
+        if base_revision is not None and base_revision != len(items) and text != (items[-1] if items else None):
+            raise Conflict(len(items))
         items.append(text)
         atomic_write(path, (json.dumps(items, ensure_ascii=False) + "\n").encode("utf-8"))
     return {"revision": len(items), "text": text}

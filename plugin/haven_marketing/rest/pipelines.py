@@ -123,9 +123,15 @@ def get_pipeline(pipeline_id: str, project: str | None = None):
 @router.put("/pipelines/{pipeline_id}/instructions")
 def put_instruction(pipeline_id: str, body: dict = Body(...)):
     body = as_object(body)
-    if set(body) != {"text"}:
-        raise ValueError("본문에는 text 하나만 넣는다")
-    return pipelines.save(pipeline_id, body["text"])
+    if "text" not in body or not set(body) <= {"text", "base_revision"}:
+        raise ValueError("본문에는 text와 선택 항목 base_revision만 넣는다")
+    base = body.get("base_revision")
+    if "base_revision" in body and (type(base) is not int or base < 0):
+        raise ValueError("base_revision은 0 이상의 정수다")
+    try:
+        return pipelines.save(pipeline_id, body["text"], base)
+    except pipelines.Conflict as conflict:
+        return error(409, str(conflict), current_revision=conflict.revision)
 
 
 @router.get("/pipelines/{pipeline_id}/instructions/{revision}")

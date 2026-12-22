@@ -97,6 +97,28 @@ def test_instructions_need_a_judge_task(api, home):
     assert api.put(path + "/instructions", {"text": "다시"})["revision"] == 2
 
 
+@pytest.mark.parametrize("which", ["research", "custom"])
+def test_instruction_base_revision_never_replaces_other_text(api, home, which):
+    """두 화면이 같은 판에서 서로 다른 글을 저장하면 뒤 요청은 409다. 같은 글이거나 base 없는 옛 요청은 지금처럼 새 판이다."""
+    key = which if which == "research" else api.post("/pipelines", CREATE)["id"]
+    path = "/pipelines/" + key + "/instructions"
+    assert api.put(path, {"text": "국내 위주", "base_revision": 0})["revision"] == 1
+    assert api.put(path, {"text": "해외 포함", "base_revision": 1})["revision"] == 2
+    stale = api.put(path, {"text": "다른 화면의 글", "base_revision": 1}, status=409)
+    assert stale["current_revision"] == 2 and "2판" in stale["error"]
+    assert api.get("/pipelines/" + key)["revisions"] == [2, 1]
+    assert api.put(path, {"text": "해외 포함", "base_revision": 1})["revision"] == 3
+    assert api.put(path, {"text": "옛 요청"})["revision"] == 4
+    for bad in (-1, True, "4", 1.5, None):
+        api.put(path, {"text": "형식", "base_revision": bad}, status=400)
+    with pytest.raises(pipelines.Conflict):
+        pipelines.save(key, "직접", base_revision=0)
+    assert [api.get(path + "/" + str(n))["text"] for n in range(1, 5)] == ["국내 위주", "해외 포함", "해외 포함", "옛 요청"]
+    from appendix import section
+    row = next(line for line in section("## F. 인터페이스").splitlines() if line.startswith("| `PUT /pipelines/{id}/instructions`"))
+    assert "`{ text, base_revision? }`" in row and "409 `{ error, current_revision }`" in row
+
+
 def test_concurrent_requests(home):
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(definitions.create, [CREATE, CREATE])
