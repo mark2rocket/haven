@@ -769,7 +769,7 @@
           }
         ],
         "request": null,
-        "editable": true,
+        "editable": false,
         "max_length": 2000,
         "current": null,
         "revisions": [],
@@ -1083,15 +1083,64 @@
             "definition_revision": 1,
             "instruction_revision": 1,
             "pipeline_name": "봄 출시",
-            "pipeline_archived": true
+            "pipeline_archived": true,
+            "pipeline_unreadable": false
           }
         ]
+      },
+      {
+        "id": "custom-f526795c95399cea27c055c842c3d6ab018ed0fa4f66f701c28ab22d",
+        "name": "읽을 수 없는 파이프라인",
+        "description": "",
+        "status": "없음",
+        "custom": true,
+        "definition_error": "파이프라인 정의를 읽지 못했습니다.",
+        "definition_revision": null,
+        "archived": null,
+        "definition_editable": false,
+        "uses_instructions": false,
+        "playbooks": [],
+        "request": null,
+        "editable": false,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
       }
     ],
-    "can_create": true
+    "can_create": true,
+    "limits": {
+      "name": 40,
+      "description": 200,
+      "playbooks": 12
+    }
   },
   "board": {
     "cards": [
+      {
+        "run_id": "r-broken",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": true,
+        "origin": "user",
+        "status": "running",
+        "step": "draft",
+        "reason": null,
+        "tag": null,
+        "kanban_task_id": null,
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      },
       {
         "run_id": "r-launch",
         "project_id": "acme",
@@ -1099,6 +1148,7 @@
         "agent": "cmo",
         "pipeline_name": "봄 출시",
         "pipeline_archived": true,
+        "pipeline_unreadable": false,
         "origin": "user",
         "status": "waiting_human",
         "step": "approve",
@@ -1130,6 +1180,30 @@
         "lane": "review",
         "flag": null,
         "turn": true,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
+        "run_id": "r-legacy",
+        "project_id": "acme",
+        "playbook_id": "brief.create",
+        "agent": "cmo",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "running",
+        "step": "draft",
+        "reason": null,
+        "tag": null,
+        "kanban_task_id": null,
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": null,
+        "turn": false,
         "block_kind": null,
         "step_known": true
       }
@@ -1206,7 +1280,8 @@
       }
     ],
     "pipeline_name": "봄 출시",
-    "pipeline_archived": true
+    "pipeline_archived": true,
+    "pipeline_unreadable": false
   },
   "first": {
     "definition_revision": 1,
@@ -1221,5 +1296,3780 @@
   "conflict": {
     "error": "정의가 3판으로 바뀌었습니다. 다시 읽어 주세요.",
     "current_revision": 3
-  }
+  },
+  "duplicate": {
+    "error": "이미 쓰는 파이프라인 이름입니다."
+  },
+  "no_judge": {
+    "error": "이 파이프라인에는 내 지침이 적용되는 작업이 없습니다."
+  },
+  "flow": {
+    "created": {
+      "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+      "name": "가을 기획",
+      "description": "브리프와 전략을 세우고 콘텐츠를 기획합니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 1,
+      "archived": false,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "brief.create",
+          "title": "브리프 만들기",
+          "agent": "cmo",
+          "requires": [],
+          "produces": [
+            "brief"
+          ],
+          "steps": [
+            {
+              "key": "draft",
+              "title": "브리프 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "브리프 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [],
+          "start": "chat"
+        },
+        {
+          "id": "strategy.build",
+          "title": "전략 만들기",
+          "agent": "cmo",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            },
+            {
+              "type": "research",
+              "state": "effective",
+              "optional": true
+            }
+          ],
+          "produces": [
+            "strategy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프·리서치 읽기",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "draft",
+              "title": "전략 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "전략 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-message-matrix",
+              "title": "메시지 매트릭스",
+              "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+            },
+            {
+              "name": "haven-positioning",
+              "title": "포지셔닝",
+              "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "content.plan",
+          "title": "콘텐츠 기획",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "strategy",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "content_plan"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "전략과 브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "angles",
+              "title": "앵글 후보",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "score",
+              "title": "선정 기준 점수표",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "select",
+              "title": "앵글 선정",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "outline",
+              "title": "구성안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-content-plan",
+              "title": "콘텐츠 기획",
+              "description": "콘텐츠 기획: Haven 플레이북 content.plan 로 가는 안내. 콘텐츠의 목적, 앵글, 구성을 정해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": "「가을 기획」 파이프라인으로 브리프 만들기부터 시작해 주세요.",
+      "editable": true,
+      "max_length": 2000,
+      "current": null,
+      "revisions": [],
+      "recent": []
+    },
+    "edited": {
+      "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+      "name": "가을 출시",
+      "description": "가을 신제품을 알립니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 2,
+      "archived": false,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "strategy.build",
+          "title": "전략 만들기",
+          "agent": "cmo",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            },
+            {
+              "type": "research",
+              "state": "effective",
+              "optional": true
+            }
+          ],
+          "produces": [
+            "strategy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프·리서치 읽기",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "draft",
+              "title": "전략 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "전략 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-message-matrix",
+              "title": "메시지 매트릭스",
+              "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+            },
+            {
+              "name": "haven-positioning",
+              "title": "포지셔닝",
+              "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "brief.create",
+          "title": "브리프 만들기",
+          "agent": "cmo",
+          "requires": [],
+          "produces": [
+            "brief"
+          ],
+          "steps": [
+            {
+              "key": "draft",
+              "title": "브리프 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "브리프 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [],
+          "start": "chat"
+        },
+        {
+          "id": "research.run",
+          "title": "리서치",
+          "agent": "researcher",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "research"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "scope",
+              "title": "조사 질문 확정",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "fetch",
+              "title": "출처 읽기",
+              "type": "call",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "extract",
+              "title": "사실·추론 정리",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "verify",
+              "title": "인용구 대조",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "save",
+              "title": "저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-audience-research",
+              "title": "오디언스 조사",
+              "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+            },
+            {
+              "name": "haven-competitor-research",
+              "title": "경쟁사 조사",
+              "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "copy.write",
+          "title": "카피·원고",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "content_plan",
+              "state": "effective",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "copy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "기획 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "format",
+              "title": "형식 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "frame",
+              "title": "구조 프레임 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "write",
+              "title": "변형 작성과 검사",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 선별 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-copywriting",
+              "title": "카피·원고",
+              "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": "「가을 출시」 파이프라인으로 전략 만들기부터 시작해 주세요.",
+      "editable": true,
+      "max_length": 2000,
+      "current": null,
+      "revisions": [],
+      "recent": []
+    },
+    "conflict": {
+      "error": "정의가 2판으로 바뀌었습니다. 다시 읽어 주세요.",
+      "current_revision": 2
+    },
+    "archived": {
+      "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+      "name": "가을 출시",
+      "description": "가을 신제품을 알립니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 3,
+      "archived": true,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "strategy.build",
+          "title": "전략 만들기",
+          "agent": "cmo",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            },
+            {
+              "type": "research",
+              "state": "effective",
+              "optional": true
+            }
+          ],
+          "produces": [
+            "strategy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프·리서치 읽기",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "draft",
+              "title": "전략 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "전략 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-message-matrix",
+              "title": "메시지 매트릭스",
+              "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+            },
+            {
+              "name": "haven-positioning",
+              "title": "포지셔닝",
+              "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "brief.create",
+          "title": "브리프 만들기",
+          "agent": "cmo",
+          "requires": [],
+          "produces": [
+            "brief"
+          ],
+          "steps": [
+            {
+              "key": "draft",
+              "title": "브리프 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "브리프 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [],
+          "start": "chat"
+        },
+        {
+          "id": "research.run",
+          "title": "리서치",
+          "agent": "researcher",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "research"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "scope",
+              "title": "조사 질문 확정",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "fetch",
+              "title": "출처 읽기",
+              "type": "call",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "extract",
+              "title": "사실·추론 정리",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "verify",
+              "title": "인용구 대조",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "save",
+              "title": "저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-audience-research",
+              "title": "오디언스 조사",
+              "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+            },
+            {
+              "name": "haven-competitor-research",
+              "title": "경쟁사 조사",
+              "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "copy.write",
+          "title": "카피·원고",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "content_plan",
+              "state": "effective",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "copy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "기획 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "format",
+              "title": "형식 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "frame",
+              "title": "구조 프레임 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "write",
+              "title": "변형 작성과 검사",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 선별 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-copywriting",
+              "title": "카피·원고",
+              "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": null,
+      "editable": false,
+      "max_length": 2000,
+      "current": null,
+      "revisions": [],
+      "recent": []
+    },
+    "archived_refusal": {
+      "error": "이 파이프라인의 내 지침은 읽기 전용이다"
+    },
+    "restored": {
+      "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+      "name": "가을 출시",
+      "description": "가을 신제품을 알립니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 4,
+      "archived": false,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "strategy.build",
+          "title": "전략 만들기",
+          "agent": "cmo",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            },
+            {
+              "type": "research",
+              "state": "effective",
+              "optional": true
+            }
+          ],
+          "produces": [
+            "strategy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프·리서치 읽기",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "draft",
+              "title": "전략 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "전략 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-message-matrix",
+              "title": "메시지 매트릭스",
+              "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+            },
+            {
+              "name": "haven-positioning",
+              "title": "포지셔닝",
+              "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "brief.create",
+          "title": "브리프 만들기",
+          "agent": "cmo",
+          "requires": [],
+          "produces": [
+            "brief"
+          ],
+          "steps": [
+            {
+              "key": "draft",
+              "title": "브리프 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "브리프 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [],
+          "start": "chat"
+        },
+        {
+          "id": "research.run",
+          "title": "리서치",
+          "agent": "researcher",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "research"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "scope",
+              "title": "조사 질문 확정",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "fetch",
+              "title": "출처 읽기",
+              "type": "call",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "extract",
+              "title": "사실·추론 정리",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "verify",
+              "title": "인용구 대조",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "save",
+              "title": "저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-audience-research",
+              "title": "오디언스 조사",
+              "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+            },
+            {
+              "name": "haven-competitor-research",
+              "title": "경쟁사 조사",
+              "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "copy.write",
+          "title": "카피·원고",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "content_plan",
+              "state": "effective",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "copy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "기획 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "format",
+              "title": "형식 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "frame",
+              "title": "구조 프레임 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "write",
+              "title": "변형 작성과 검사",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 선별 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-copywriting",
+              "title": "카피·원고",
+              "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": "「가을 출시」 파이프라인으로 전략 만들기부터 시작해 주세요.",
+      "editable": true,
+      "max_length": 2000,
+      "current": null,
+      "revisions": [],
+      "recent": []
+    },
+    "picked": {
+      "id": "custom-8ce33c6c86e991f7b4993479d63cd73039fc874227fd64a5e1f2b4fd",
+      "name": "주간 콘텐츠",
+      "description": "매주 콘텐츠를 기획하고 카피를 씁니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 1,
+      "archived": false,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "content.plan",
+          "title": "콘텐츠 기획",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "strategy",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "content_plan"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "전략과 브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "angles",
+              "title": "앵글 후보",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "score",
+              "title": "선정 기준 점수표",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "select",
+              "title": "앵글 선정",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "outline",
+              "title": "구성안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-content-plan",
+              "title": "콘텐츠 기획",
+              "description": "콘텐츠 기획: Haven 플레이북 content.plan 로 가는 안내. 콘텐츠의 목적, 앵글, 구성을 정해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "copy.write",
+          "title": "카피·원고",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "content_plan",
+              "state": "effective",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "copy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "기획 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "format",
+              "title": "형식 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "frame",
+              "title": "구조 프레임 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "write",
+              "title": "변형 작성과 검사",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 선별 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-copywriting",
+              "title": "카피·원고",
+              "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": "「주간 콘텐츠」 파이프라인으로 콘텐츠 기획부터 시작해 주세요.",
+      "editable": true,
+      "max_length": 2000,
+      "current": null,
+      "revisions": [],
+      "recent": []
+    },
+    "instructed": {
+      "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+      "name": "가을 출시",
+      "description": "가을 신제품을 알립니다.",
+      "status": "있음",
+      "custom": true,
+      "definition_revision": 4,
+      "archived": false,
+      "definition_editable": true,
+      "uses_instructions": true,
+      "playbooks": [
+        {
+          "id": "strategy.build",
+          "title": "전략 만들기",
+          "agent": "cmo",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            },
+            {
+              "type": "research",
+              "state": "effective",
+              "optional": true
+            }
+          ],
+          "produces": [
+            "strategy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프·리서치 읽기",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "draft",
+              "title": "전략 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "전략 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-message-matrix",
+              "title": "메시지 매트릭스",
+              "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+            },
+            {
+              "name": "haven-positioning",
+              "title": "포지셔닝",
+              "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "brief.create",
+          "title": "브리프 만들기",
+          "agent": "cmo",
+          "requires": [],
+          "produces": [
+            "brief"
+          ],
+          "steps": [
+            {
+              "key": "draft",
+              "title": "브리프 초안",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "계약 검사와 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "approve",
+              "title": "브리프 승인",
+              "type": "gate",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [],
+          "start": "chat"
+        },
+        {
+          "id": "research.run",
+          "title": "리서치",
+          "agent": "researcher",
+          "requires": [
+            {
+              "type": "brief",
+              "state": "approved",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "research"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "브리프 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "scope",
+              "title": "조사 질문 확정",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "fetch",
+              "title": "출처 읽기",
+              "type": "call",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "extract",
+              "title": "사실·추론 정리",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "verify",
+              "title": "인용구 대조",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "save",
+              "title": "저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-audience-research",
+              "title": "오디언스 조사",
+              "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+            },
+            {
+              "name": "haven-competitor-research",
+              "title": "경쟁사 조사",
+              "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        },
+        {
+          "id": "copy.write",
+          "title": "카피·원고",
+          "agent": "content",
+          "requires": [
+            {
+              "type": "content_plan",
+              "state": "effective",
+              "optional": false
+            }
+          ],
+          "produces": [
+            "copy"
+          ],
+          "steps": [
+            {
+              "key": "load",
+              "title": "기획 확인",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "format",
+              "title": "형식 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "frame",
+              "title": "구조 프레임 선택",
+              "type": "code",
+              "has_fixed_instruction": false
+            },
+            {
+              "key": "write",
+              "title": "변형 작성과 검사",
+              "type": "judge",
+              "has_fixed_instruction": true
+            },
+            {
+              "key": "save",
+              "title": "검사와 선별 저장",
+              "type": "code",
+              "has_fixed_instruction": false
+            }
+          ],
+          "uses_instructions": true,
+          "skills": [
+            {
+              "name": "haven-copywriting",
+              "title": "카피·원고",
+              "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+            }
+          ],
+          "start": "chat"
+        }
+      ],
+      "request": "「가을 출시」 파이프라인으로 전략 만들기부터 시작해 주세요.",
+      "editable": true,
+      "max_length": 2000,
+      "current": {
+        "revision": 1,
+        "text": "영문명을 함께 적어 주세요."
+      },
+      "revisions": [
+        1
+      ],
+      "recent": []
+    },
+    "instruction_conflict": {
+      "error": "내 지침이 다른 화면에서 1판으로 바뀌었습니다. 다시 읽어 주세요.",
+      "current_revision": 1
+    }
+  },
+  "agents": {
+    "agents": [
+      {
+        "id": "cmo",
+        "profile": "haven-cmo",
+        "name": "CMO 에이전트",
+        "description": "Haven CMO. 브리프와 전략을 쓰고 플레이북을 고른다. 1인 모드에서는 모든 실행을 맡는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": true,
+        "model": "some-model",
+        "active_runs": 3,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "researcher",
+        "profile": "haven-researcher",
+        "name": "리서치 에이전트",
+        "description": "Haven 리서처. 시장·경쟁사·오디언스를 조사하고 사실과 추론을 나눠 적는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": true,
+        "model": "some-model",
+        "active_runs": 0,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "read"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "read"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "read"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "performance",
+        "profile": "haven-performance",
+        "name": "퍼포먼스 에이전트",
+        "description": "Haven 퍼포먼스. 미디어믹스, 증분 설계·분석과 네이밍·UTM 표를 맡는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": true,
+        "model": "some-model",
+        "active_runs": 0,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "content",
+        "profile": "haven-content",
+        "name": "콘텐츠 에이전트",
+        "description": "Haven 콘텐츠. 콘텐츠 기획, 카피, 소재 브리프와 이미지 소재를 만든다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": true,
+        "model": "some-model",
+        "active_runs": 0,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "team_mode": "team",
+    "response_format": {
+      "conclusion_first": true,
+      "key_summary": true,
+      "cite_sources": true,
+      "separate_fact_inference": true,
+      "custom_instructions": ""
+    }
+  },
+  "starters": {
+    "pipelines": [
+      {
+        "id": "planning",
+        "name": "기획",
+        "description": "브리프와 전략을 세우고 콘텐츠를 기획합니다.",
+        "status": "있음",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "brief.create",
+            "title": "브리프 만들기",
+            "agent": "cmo",
+            "requires": [],
+            "produces": [
+              "brief"
+            ],
+            "steps": [
+              {
+                "key": "draft",
+                "title": "브리프 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "브리프 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [],
+            "start": "chat"
+          },
+          {
+            "id": "strategy.build",
+            "title": "전략 만들기",
+            "agent": "cmo",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              },
+              {
+                "type": "research",
+                "state": "effective",
+                "optional": true
+              }
+            ],
+            "produces": [
+              "strategy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프·리서치 읽기",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "draft",
+                "title": "전략 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "전략 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-message-matrix",
+                "title": "메시지 매트릭스",
+                "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+              },
+              {
+                "name": "haven-positioning",
+                "title": "포지셔닝",
+                "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "content.plan",
+            "title": "콘텐츠 기획",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "strategy",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "content_plan"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "전략과 브리프 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "angles",
+                "title": "앵글 후보",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "score",
+                "title": "선정 기준 점수표",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "select",
+                "title": "앵글 선정",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "outline",
+                "title": "구성안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-content-plan",
+                "title": "콘텐츠 기획",
+                "description": "콘텐츠 기획: Haven 플레이북 content.plan 로 가는 안내. 콘텐츠의 목적, 앵글, 구성을 정해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "기획을 위해 브리프부터 시작해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "research",
+        "name": "리서치",
+        "description": "경쟁사와 대상 고객을 조사해 사실·추론·미확인을 나눠 정리합니다.",
+        "status": "있음",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "research.run",
+            "title": "리서치",
+            "agent": "researcher",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "research"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "scope",
+                "title": "조사 질문 확정",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "fetch",
+                "title": "출처 읽기",
+                "type": "call",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "extract",
+                "title": "사실·추론 정리",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "verify",
+                "title": "인용구 대조",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-audience-research",
+                "title": "오디언스 조사",
+                "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+              },
+              {
+                "name": "haven-competitor-research",
+                "title": "경쟁사 조사",
+                "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "경쟁사와 대상 고객을 조사해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "media",
+        "name": "미디어믹스",
+        "description": "매체 예산을 배분하고 홀드아웃 실험과 추적 표를 준비합니다.",
+        "status": "있음",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "mix.plan",
+            "title": "미디어 플랜 만들기",
+            "agent": "performance",
+            "requires": [
+              {
+                "type": "strategy",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "media_plan"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "입력 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "assume",
+                "title": "비중과 가정",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "compute",
+                "title": "계산",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "미디어 플랜 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-media-mix",
+                "title": "미디어믹스",
+                "description": "미디어믹스: Haven 플레이북 mix.plan 로 가는 안내. 채널별 예산 배분과 예상 성과를 내 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "lift.design",
+            "title": "홀드아웃 설계",
+            "agent": "performance",
+            "requires": [
+              {
+                "type": "media_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "incrementality"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "입력 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "compute",
+                "title": "표본과 기간 계산",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": false,
+            "skills": [
+              {
+                "name": "haven-holdout-design",
+                "title": "홀드아웃 설계",
+                "description": "홀드아웃 설계: Haven 플레이북 lift.design 로 가는 안내. 광고 효과를 재려는 실험의 표본과 기간을 정해 달라는 요청."
+              }
+            ],
+            "start": "form"
+          },
+          {
+            "id": "tracking.build",
+            "title": "네이밍·UTM 표 만들기",
+            "agent": "performance",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "naming_table",
+              "utm_table"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프 읽기",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "compose",
+                "title": "이름 조합과 UTM 생성",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "lint",
+                "title": "규칙 검사",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "표 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "추적 표 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": false,
+            "skills": [
+              {
+                "name": "haven-naming-utm",
+                "title": "네이밍·UTM",
+                "description": "네이밍·UTM: Haven 플레이북 tracking.build 로 가는 안내. 캠페인·광고 이름과 UTM 주소 표를 만들어 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "미디어 플랜부터 만들어 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "production",
+        "name": "컨텐츠 제작",
+        "description": "카피와 소재 브리프를 쓰고 소재를 합성하거나 가져옵니다.",
+        "status": "있음",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "copy.write",
+            "title": "카피·원고",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "content_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "copy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "기획 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "format",
+                "title": "형식 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "frame",
+                "title": "구조 프레임 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "write",
+                "title": "변형 작성과 검사",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 선별 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-copywriting",
+                "title": "카피·원고",
+                "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "creative.brief",
+            "title": "소재 브리프",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "content_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "creative_brief"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "기획과 카피 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "direction",
+                "title": "비주얼 디렉션",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "templates",
+                "title": "템플릿 지정",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-creative-brief",
+                "title": "소재 브리프",
+                "description": "소재 브리프: Haven 플레이북 creative.brief 로 가는 안내. 이미지 소재를 만들기 전에 비주얼 방향과 원본 조건을 정해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "asset.compose",
+            "title": "소재 합성",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "creative_brief",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "asset"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "원본과 템플릿 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "합성과 검사·저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "소재 묶음 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": false,
+            "skills": [],
+            "start": "chat"
+          },
+          {
+            "id": "asset.import",
+            "title": "소재 가져오기",
+            "agent": "content",
+            "requires": [],
+            "produces": [
+              "asset"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "가져올 원본 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "이미지 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "소재 묶음 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": false,
+            "skills": [],
+            "start": "chat"
+          }
+        ],
+        "request": "카피 작성부터 시작해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "analysis",
+        "name": "분석",
+        "description": "증분 효과를 분석합니다. 매체 성과 분석은 아직 없습니다.",
+        "status": "일부",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "lift.analyze",
+            "title": "증분 분석",
+            "agent": "performance",
+            "requires": [],
+            "produces": [
+              "incrementality"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "가져온 파일 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "compute",
+                "title": "증분 계산",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "interpret",
+                "title": "해석",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-lift-readout",
+                "title": "증분 결과 해석",
+                "description": "증분 결과 해석: Haven 플레이북 lift.analyze 로 가는 안내. 끝난 실험의 결과 파일로 증분 효과와 불확실성을 설명해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "실험 결과로 증분 효과를 분석해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "dashboard",
+        "name": "대시보드",
+        "description": "아직 제공하지 않습니다.",
+        "status": "없음",
+        "custom": false,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": false,
+        "uses_instructions": false,
+        "playbooks": [],
+        "request": null,
+        "editable": false,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "custom-07397d633f25a7101990a75864ae03d5a3b9ac07c4ed6accbc52cbfd",
+        "name": "실험 설계",
+        "description": "첫 출시",
+        "status": "있음",
+        "custom": true,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": true,
+        "uses_instructions": false,
+        "playbooks": [
+          {
+            "id": "lift.design",
+            "title": "홀드아웃 설계",
+            "agent": "performance",
+            "requires": [
+              {
+                "type": "media_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "incrementality"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "입력 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "compute",
+                "title": "표본과 기간 계산",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": false,
+            "skills": [
+              {
+                "name": "haven-holdout-design",
+                "title": "홀드아웃 설계",
+                "description": "홀드아웃 설계: Haven 플레이북 lift.design 로 가는 안내. 광고 효과를 재려는 실험의 표본과 기간을 정해 달라는 요청."
+              }
+            ],
+            "start": "form"
+          }
+        ],
+        "request": null,
+        "editable": false,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
+        "name": "가을 출시",
+        "description": "가을 신제품을 알립니다.",
+        "status": "있음",
+        "custom": true,
+        "definition_revision": 4,
+        "archived": false,
+        "definition_editable": true,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "strategy.build",
+            "title": "전략 만들기",
+            "agent": "cmo",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              },
+              {
+                "type": "research",
+                "state": "effective",
+                "optional": true
+              }
+            ],
+            "produces": [
+              "strategy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프·리서치 읽기",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "draft",
+                "title": "전략 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "전략 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-message-matrix",
+                "title": "메시지 매트릭스",
+                "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+              },
+              {
+                "name": "haven-positioning",
+                "title": "포지셔닝",
+                "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "brief.create",
+            "title": "브리프 만들기",
+            "agent": "cmo",
+            "requires": [],
+            "produces": [
+              "brief"
+            ],
+            "steps": [
+              {
+                "key": "draft",
+                "title": "브리프 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "브리프 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [],
+            "start": "chat"
+          },
+          {
+            "id": "research.run",
+            "title": "리서치",
+            "agent": "researcher",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "research"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "scope",
+                "title": "조사 질문 확정",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "fetch",
+                "title": "출처 읽기",
+                "type": "call",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "extract",
+                "title": "사실·추론 정리",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "verify",
+                "title": "인용구 대조",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "save",
+                "title": "저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-audience-research",
+                "title": "오디언스 조사",
+                "description": "오디언스 조사: Haven 플레이북 research.run 로 가는 안내. 누가 사는지, 어떤 문제와 동기로 사는지를 출처와 함께 정리해 달라는 요청."
+              },
+              {
+                "name": "haven-competitor-research",
+                "title": "경쟁사 조사",
+                "description": "경쟁사 조사: Haven 플레이북 research.run 로 가는 안내. 경쟁 제품·브랜드의 주장, 가격, 포지션을 출처와 함께 정리해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "copy.write",
+            "title": "카피·원고",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "content_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "copy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "기획 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "format",
+                "title": "형식 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "frame",
+                "title": "구조 프레임 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "write",
+                "title": "변형 작성과 검사",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 선별 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-copywriting",
+                "title": "카피·원고",
+                "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "「가을 출시」 파이프라인으로 전략 만들기부터 시작해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": {
+          "revision": 1,
+          "text": "영문명을 함께 적어 주세요."
+        },
+        "revisions": [
+          1
+        ],
+        "recent": []
+      },
+      {
+        "id": "custom-6f5a6034e770acbfb3f797e6a7eb7948d470d45f9928f92b7d72dc7c",
+        "name": "여름 기획",
+        "description": "브리프와 전략을 세우고 콘텐츠를 기획합니다.",
+        "status": "있음",
+        "custom": true,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": true,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "brief.create",
+            "title": "브리프 만들기",
+            "agent": "cmo",
+            "requires": [],
+            "produces": [
+              "brief"
+            ],
+            "steps": [
+              {
+                "key": "draft",
+                "title": "브리프 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "브리프 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [],
+            "start": "chat"
+          },
+          {
+            "id": "strategy.build",
+            "title": "전략 만들기",
+            "agent": "cmo",
+            "requires": [
+              {
+                "type": "brief",
+                "state": "approved",
+                "optional": false
+              },
+              {
+                "type": "research",
+                "state": "effective",
+                "optional": true
+              }
+            ],
+            "produces": [
+              "strategy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "브리프·리서치 읽기",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "draft",
+                "title": "전략 초안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "계약 검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "approve",
+                "title": "전략 승인",
+                "type": "gate",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-message-matrix",
+                "title": "메시지 매트릭스",
+                "description": "메시지 매트릭스: Haven 플레이북 strategy.build 로 가는 안내. 고객군별 메시지와 근거, 채널을 표로 정리해 달라는 요청. 결과는 전략 산출물의 메시지 매트릭스 섹션이다."
+              },
+              {
+                "name": "haven-positioning",
+                "title": "포지셔닝",
+                "description": "포지셔닝: Haven 플레이북 strategy.build 로 가는 안내. 제품이 누구에게 무엇으로 자리 잡을지를 정해 달라는 요청. 결과는 전략 산출물의 포지셔닝 섹션이다."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "content.plan",
+            "title": "콘텐츠 기획",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "strategy",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "content_plan"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "전략과 브리프 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "angles",
+                "title": "앵글 후보",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "score",
+                "title": "선정 기준 점수표",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "select",
+                "title": "앵글 선정",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "outline",
+                "title": "구성안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-content-plan",
+                "title": "콘텐츠 기획",
+                "description": "콘텐츠 기획: Haven 플레이북 content.plan 로 가는 안내. 콘텐츠의 목적, 앵글, 구성을 정해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "「여름 기획」 파이프라인으로 브리프 만들기부터 시작해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "custom-8ce33c6c86e991f7b4993479d63cd73039fc874227fd64a5e1f2b4fd",
+        "name": "주간 콘텐츠",
+        "description": "매주 콘텐츠를 기획하고 카피를 씁니다.",
+        "status": "있음",
+        "custom": true,
+        "definition_revision": 1,
+        "archived": false,
+        "definition_editable": true,
+        "uses_instructions": true,
+        "playbooks": [
+          {
+            "id": "content.plan",
+            "title": "콘텐츠 기획",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "strategy",
+                "state": "approved",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "content_plan"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "전략과 브리프 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "angles",
+                "title": "앵글 후보",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "score",
+                "title": "선정 기준 점수표",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "select",
+                "title": "앵글 선정",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "outline",
+                "title": "구성안",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-content-plan",
+                "title": "콘텐츠 기획",
+                "description": "콘텐츠 기획: Haven 플레이북 content.plan 로 가는 안내. 콘텐츠의 목적, 앵글, 구성을 정해 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          },
+          {
+            "id": "copy.write",
+            "title": "카피·원고",
+            "agent": "content",
+            "requires": [
+              {
+                "type": "content_plan",
+                "state": "effective",
+                "optional": false
+              }
+            ],
+            "produces": [
+              "copy"
+            ],
+            "steps": [
+              {
+                "key": "load",
+                "title": "기획 확인",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "format",
+                "title": "형식 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "frame",
+                "title": "구조 프레임 선택",
+                "type": "code",
+                "has_fixed_instruction": false
+              },
+              {
+                "key": "write",
+                "title": "변형 작성과 검사",
+                "type": "judge",
+                "has_fixed_instruction": true
+              },
+              {
+                "key": "save",
+                "title": "검사와 선별 저장",
+                "type": "code",
+                "has_fixed_instruction": false
+              }
+            ],
+            "uses_instructions": true,
+            "skills": [
+              {
+                "name": "haven-copywriting",
+                "title": "카피·원고",
+                "description": "카피·원고: Haven 플레이북 copy.write 로 가는 안내. 기획에 맞는 광고 문안이나 원고를 써 달라는 요청."
+              }
+            ],
+            "start": "chat"
+          }
+        ],
+        "request": "「주간 콘텐츠」 파이프라인으로 콘텐츠 기획부터 시작해 주세요.",
+        "editable": true,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      },
+      {
+        "id": "custom-f526795c95399cea27c055c842c3d6ab018ed0fa4f66f701c28ab22d",
+        "name": "읽을 수 없는 파이프라인",
+        "description": "",
+        "status": "없음",
+        "custom": true,
+        "definition_error": "파이프라인 정의를 읽지 못했습니다.",
+        "definition_revision": null,
+        "archived": null,
+        "definition_editable": false,
+        "uses_instructions": false,
+        "playbooks": [],
+        "request": null,
+        "editable": false,
+        "max_length": 2000,
+        "current": null,
+        "revisions": [],
+        "recent": []
+      }
+    ],
+    "can_create": true,
+    "limits": {
+      "name": 40,
+      "description": 200,
+      "playbooks": 12
+    }
+  },
+  "catalog": {
+    "playbooks": [
+      {
+        "id": "brief.create",
+        "version": "1.0.1",
+        "title": "브리프 만들기",
+        "agent": "cmo",
+        "produces": [
+          "brief"
+        ],
+        "requires": [],
+        "args_schema": {
+          "type": "object",
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string",
+              "minLength": 1,
+              "description": "사용자가 한 요청과 대화에서 확인한 사실(목표, 기간, 예산, 제약)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "브리프 제목. 없으면 목표 문장을 쓴다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 브리프 산출물. 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "draft",
+            "type": "judge",
+            "title": "브리프 초안",
+            "prompt": "brief.create.draft.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "계약 검사와 저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "브리프 승인"
+          }
+        ]
+      },
+      {
+        "id": "research.run",
+        "version": "1.1.0",
+        "title": "리서치",
+        "agent": "researcher",
+        "produces": [
+          "research"
+        ],
+        "requires": [
+          {
+            "type": "brief",
+            "state": "approved"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string",
+              "minLength": 1,
+              "description": "조사할 것(경쟁사, 오디언스, 레퍼런스)과 사용자가 대화에서 정한 범위"
+            },
+            "urls": {
+              "type": "array",
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              },
+              "description": "사용자가 준 출처 주소. 먼저 읽는다"
+            },
+            "brief_id": {
+              "type": "string",
+              "description": "따를 브리프. 승인된 브리프가 하나면 생략한다"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "리서치 제목. 없으면 첫 조사 질문을 쓴다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 리서치 산출물. 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "브리프 확인"
+          },
+          {
+            "key": "scope",
+            "type": "judge",
+            "title": "조사 질문 확정",
+            "prompt": "research.run.scope.md"
+          },
+          {
+            "key": "fetch",
+            "type": "call",
+            "title": "출처 읽기",
+            "skippable": true
+          },
+          {
+            "key": "extract",
+            "type": "judge",
+            "title": "사실·추론 정리",
+            "prompt": "research.run.extract.md"
+          },
+          {
+            "key": "verify",
+            "type": "code",
+            "title": "인용구 대조"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "저장"
+          }
+        ]
+      },
+      {
+        "id": "strategy.build",
+        "version": "1.0.0",
+        "title": "전략 만들기",
+        "agent": "cmo",
+        "produces": [
+          "strategy"
+        ],
+        "requires": [
+          {
+            "type": "brief",
+            "state": "approved"
+          },
+          {
+            "type": "research",
+            "state": "effective",
+            "optional": true
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string",
+              "minLength": 1,
+              "description": "사용자가 대화에서 정한 방향(강조할 것, 피할 것)"
+            },
+            "brief_id": {
+              "type": "string",
+              "description": "따를 브리프. 승인된 브리프가 하나면 생략한다"
+            },
+            "research_id": {
+              "type": "string",
+              "description": "참고할 리서치. 생략하면 그 브리프 아래에서 가장 나중에 만든 것을 쓴다(없으면 리서치 없이 쓴다)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "전략 제목. 없으면 브리프 제목을 쓴다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 전략 산출물. 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "브리프·리서치 읽기"
+          },
+          {
+            "key": "draft",
+            "type": "judge",
+            "title": "전략 초안",
+            "prompt": "strategy.build.draft.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "계약 검사와 저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "전략 승인"
+          }
+        ]
+      },
+      {
+        "id": "mix.plan",
+        "version": "1.0.0",
+        "title": "미디어 플랜 만들기",
+        "agent": "performance",
+        "produces": [
+          "media_plan"
+        ],
+        "requires": [
+          {
+            "type": "strategy",
+            "state": "approved"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string",
+              "minLength": 1,
+              "description": "사용자가 대화에서 정한 방향(어느 채널에 무게를 둘지)"
+            },
+            "strategy_id": {
+              "type": "string",
+              "description": "따를 전략. 승인된 전략이 하나면 생략한다"
+            },
+            "total_budget": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "x-haven-user-only": true,
+              "description": "총예산. 생략하면 브리프의 예산을 쓴다. 사용자만 넣는다"
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$",
+              "description": "통화 코드. 브리프 예산의 통화와 같아야 한다(환산하지 않는다). 생략하면 브리프의 통화다"
+            },
+            "channels": {
+              "type": "array",
+              "description": "사용자가 정한 채널별 비중과 상·하한. 비중은 모든 채널에 주거나 전부 생략한다(생략하면 담당자가 제안한다)",
+              "items": {
+                "type": "object",
+                "required": [
+                  "channel"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "description": "채널 코드 (channel_vocab.channels)"
+                  },
+                  "share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "x-haven-user-only": true,
+                    "description": "사용자가 정한 비중. 사용자만 넣는다"
+                  },
+                  "min_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "x-haven-user-only": true,
+                    "description": "하한. 사용자만 넣는다"
+                  },
+                  "max_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "x-haven-user-only": true,
+                    "description": "상한. 사용자만 넣는다"
+                  }
+                }
+              }
+            },
+            "assumptions": {
+              "type": "array",
+              "x-haven-user-only": true,
+              "description": "사용자가 준 가정치. 출처는 user_input(기본) 또는 benchmark 다. 사용자만 넣는다(에이전트가 시작하는 실행은 줄 수 없다)",
+              "items": {
+                "type": "object",
+                "required": [
+                  "channel",
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "enum": [
+                      "cpm",
+                      "ctr",
+                      "cvr",
+                      "aov",
+                      "incrementality"
+                    ]
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "source": {
+                    "enum": [
+                      "user_input",
+                      "benchmark"
+                    ]
+                  }
+                }
+              }
+            },
+            "import_evidence_id": {
+              "type": "string",
+              "description": "가정치의 근거로 쓸 성과 CSV 의 증거. 생략하면 가장 나중에 가져온 것을 쓴다(없으면 쓰지 않는다)"
+            },
+            "date_from": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "성과 CSV 에서 쓸 기간의 첫날"
+            },
+            "date_to": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "성과 CSV 에서 쓸 기간의 끝날"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "x-haven-user-only": true,
+              "description": "미디어 플랜 제목. 사용자만 넣는다. 없으면 코드가 브리프의 기간으로 만든다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 미디어 플랜 산출물. 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "입력 확인"
+          },
+          {
+            "key": "assume",
+            "type": "judge",
+            "title": "비중과 가정",
+            "prompt": "mix.plan.assume.md"
+          },
+          {
+            "key": "compute",
+            "type": "code",
+            "title": "계산"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "미디어 플랜 승인"
+          }
+        ]
+      },
+      {
+        "id": "lift.design",
+        "version": "1.0.0",
+        "title": "홀드아웃 설계",
+        "$comment": "설계 값(전환율, 효과, 표본, 대상 수)은 사용자만 넣는다: 화면에서 시작하는 플레이북이다. 채팅의 에이전트는 사용자를 화면으로 안내한다.",
+        "agent": "performance",
+        "produces": [
+          "incrementality"
+        ],
+        "requires": [
+          {
+            "type": "media_plan",
+            "state": "effective"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "required": [
+            "channel",
+            "baseline_rate",
+            "daily_users"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "실험할 채널 코드 (channel_vocab.channels). 미디어 플랜에 있는 채널이어야 한다"
+            },
+            "media_plan_id": {
+              "type": "string",
+              "description": "따를 미디어 플랜. 유효한 플랜이 하나면 생략한다"
+            },
+            "baseline_rate": {
+              "x-haven-user-only": true,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "지금의 전환율(0~1)"
+            },
+            "mde_relative": {
+              "x-haven-user-only": true,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "검출하려는 상대 효과(10%는 0.1). sample_per_group 과 둘 중 하나만 준다"
+            },
+            "sample_per_group": {
+              "x-haven-user-only": true,
+              "type": "integer",
+              "minimum": 2,
+              "description": "집단당 표본. 주면 그 표본으로 검출할 수 있는 최소 효과를 낸다"
+            },
+            "daily_users": {
+              "x-haven-user-only": true,
+              "type": "integer",
+              "minimum": 1,
+              "description": "실험에 들어오는 일평균 대상 수(두 집단의 합)"
+            },
+            "alpha": {
+              "x-haven-user-only": true,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "유의수준. 기본 0.05"
+            },
+            "power": {
+              "x-haven-user-only": true,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "검정력. 기본 0.8"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "x-haven-user-only": true,
+              "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 증분 분석 산출물(같은 채널의 실험이어야 한다). 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "입력 확인"
+          },
+          {
+            "key": "compute",
+            "type": "code",
+            "title": "표본과 기간 계산"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 저장"
+          }
+        ]
+      },
+      {
+        "id": "lift.analyze",
+        "version": "1.0.0",
+        "title": "증분 분석",
+        "agent": "performance",
+        "produces": [
+          "incrementality"
+        ],
+        "requires": [],
+        "args_schema": {
+          "type": "object",
+          "required": [
+            "import_evidence_id",
+            "channel"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "import_evidence_id": {
+              "type": "string",
+              "description": "가져온 증분 CSV 의 증거(2집단 홀드아웃 또는 지역 전후 비교)"
+            },
+            "channel": {
+              "type": "string",
+              "description": "어느 채널의 실험인가 (channel_vocab.channels). CSV 에는 채널이 없다"
+            },
+            "media_plan_id": {
+              "type": "string",
+              "description": "이 실험이 따르는 미디어 플랜(연결만 한다)"
+            },
+            "alpha": {
+              "x-haven-user-only": true,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "유의수준. 기본 0.05"
+            },
+            "design_days": {
+              "x-haven-user-only": true,
+              "type": "integer",
+              "minimum": 1,
+              "description": "설계한 기간(일). 2집단 분석에서 관측 기간과 견준다"
+            },
+            "observed_days": {
+              "x-haven-user-only": true,
+              "type": "integer",
+              "minimum": 1,
+              "description": "실제로 관측한 기간(일)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "x-haven-user-only": true,
+              "description": "제목. 사용자만 넣는다. 없으면 코드가 만든다"
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "고칠 증분 분석 산출물(같은 채널의 실험이어야 한다). 없으면 새로 만든다"
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "가져온 파일 확인"
+          },
+          {
+            "key": "compute",
+            "type": "code",
+            "title": "증분 계산"
+          },
+          {
+            "key": "interpret",
+            "type": "judge",
+            "title": "해석",
+            "prompt": "lift.analyze.interpret.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 저장"
+          }
+        ]
+      },
+      {
+        "id": "content.plan",
+        "version": "1.0.0",
+        "title": "콘텐츠 기획",
+        "agent": "content",
+        "produces": [
+          "content_plan"
+        ],
+        "requires": [
+          {
+            "type": "strategy",
+            "state": "approved"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string"
+            },
+            "strategy_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "angle_type": {
+              "enum": [
+                "problem",
+                "benefit",
+                "proof",
+                "comparison",
+                "story",
+                "offer",
+                "how_to",
+                "trend"
+              ]
+            },
+            "artifact_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "전략과 브리프 확인"
+          },
+          {
+            "key": "angles",
+            "type": "judge",
+            "title": "앵글 후보",
+            "prompt": "content.plan.angles.md"
+          },
+          {
+            "key": "score",
+            "type": "judge",
+            "title": "선정 기준 점수표",
+            "prompt": "content.plan.score.md"
+          },
+          {
+            "key": "select",
+            "type": "code",
+            "title": "앵글 선정"
+          },
+          {
+            "key": "outline",
+            "type": "judge",
+            "title": "구성안",
+            "prompt": "content.plan.outline.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 저장"
+          }
+        ]
+      },
+      {
+        "id": "copy.write",
+        "version": "1.0.0",
+        "title": "카피·원고",
+        "agent": "content",
+        "produces": [
+          "copy"
+        ],
+        "requires": [
+          {
+            "type": "content_plan",
+            "state": "effective"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string"
+            },
+            "plan_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "x-haven-user-only": true
+            },
+            "frame": {
+              "enum": [
+                "PAS",
+                "AIDA",
+                "BAB",
+                "FAB",
+                "4U"
+              ]
+            },
+            "artifact_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "기획 확인"
+          },
+          {
+            "key": "format",
+            "type": "code",
+            "title": "형식 선택"
+          },
+          {
+            "key": "frame",
+            "type": "code",
+            "title": "구조 프레임 선택"
+          },
+          {
+            "key": "write",
+            "type": "judge",
+            "title": "변형 작성과 검사",
+            "prompt": "copy.write.write.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 선별 저장"
+          }
+        ]
+      },
+      {
+        "id": "creative.brief",
+        "version": "1.0.0",
+        "title": "소재 브리프",
+        "agent": "content",
+        "produces": [
+          "creative_brief"
+        ],
+        "requires": [
+          {
+            "type": "content_plan",
+            "state": "effective"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": {
+              "type": "string"
+            },
+            "plan_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "copy_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "artifact_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "기획과 카피 확인"
+          },
+          {
+            "key": "direction",
+            "type": "judge",
+            "title": "비주얼 디렉션",
+            "prompt": "creative.brief.direction.md"
+          },
+          {
+            "key": "templates",
+            "type": "judge",
+            "title": "템플릿 지정",
+            "prompt": "creative.brief.templates.md"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "검사와 저장"
+          }
+        ]
+      },
+      {
+        "id": "asset.compose",
+        "version": "1.0.0",
+        "title": "소재 합성",
+        "agent": "content",
+        "produces": [
+          "asset"
+        ],
+        "requires": [
+          {
+            "type": "creative_brief",
+            "state": "effective"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id"
+          ],
+          "properties": {
+            "creative_brief_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "maxLength": 64
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "원본과 템플릿 선택"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "합성과 검사·저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "소재 묶음 승인"
+          }
+        ]
+      },
+      {
+        "id": "asset.import",
+        "version": "1.0.0",
+        "title": "소재 가져오기",
+        "agent": "content",
+        "produces": [
+          "asset"
+        ],
+        "requires": [],
+        "args_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_ids"
+          ],
+          "properties": {
+            "source_ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "가져올 원본 선택"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "이미지 검사와 저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "소재 묶음 승인"
+          }
+        ]
+      },
+      {
+        "id": "tracking.build",
+        "version": "1.0.0",
+        "title": "네이밍·UTM 표 만들기",
+        "agent": "performance",
+        "produces": [
+          "naming_table",
+          "utm_table"
+        ],
+        "requires": [
+          {
+            "type": "brief",
+            "state": "approved"
+          }
+        ],
+        "args_schema": {
+          "type": "object",
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "brief_id": {
+              "type": "string",
+              "description": "따를 브리프. 승인된 브리프가 하나면 생략한다"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "level",
+                  "tokens"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "level": {
+                    "type": "string",
+                    "description": "이름 단계 (naming_rules.levels)"
+                  },
+                  "tokens": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "토큰 이름 → 값"
+                  },
+                  "creative_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "landing_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "있으면 이 줄의 UTM 을 만든다"
+                  },
+                  "utm_source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "utm_medium": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "utm_campaign": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "없으면 캠페인 단계 줄은 그 이름을 쓴다"
+                  },
+                  "utm_content": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "없으면 소재 단계 줄은 그 이름을 쓴다"
+                  },
+                  "utm_term": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "steps": [
+          {
+            "key": "load",
+            "type": "code",
+            "title": "브리프 읽기"
+          },
+          {
+            "key": "compose",
+            "type": "code",
+            "title": "이름 조합과 UTM 생성"
+          },
+          {
+            "key": "lint",
+            "type": "code",
+            "title": "규칙 검사"
+          },
+          {
+            "key": "save",
+            "type": "code",
+            "title": "표 저장"
+          },
+          {
+            "key": "approve",
+            "type": "gate",
+            "title": "추적 표 승인"
+          }
+        ]
+      }
+    ]
+  },
+  "readonly": false
 }

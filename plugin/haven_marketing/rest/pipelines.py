@@ -59,8 +59,10 @@ def _recent(project: str | None, key: str, pipe: definitions.Pipeline) -> list[d
         condition += f" OR (r.pipeline_id IS NULL AND r.playbook_id IN ({marks}))"
         params.extend(members)
     with Workspace(project).read() as db:
+        # 이 묶음을 읽은 뒤에 고른 줄이라 기록이 있으면 정의도 읽힌다.
         return [{**dict(row), "pipeline_name": pipe.name if row["pipeline_id"] else None,
-                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None} for row in db.execute(
+                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None,
+                 "pipeline_unreadable": False} for row in db.execute(
             "SELECT v.artifact_id, v.version, a.type, a.title, v.status, v.created_at, v.run_id,"
             " r.playbook_id, r.pipeline_id, r.definition_revision, r.instruction_revision FROM artifact_version v"
             " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
@@ -106,7 +108,9 @@ def list_pipelines(project: str | None = None, include_archived: bool = False):
         projects.load(project)
     rows = [_view(key, project) for key in definitions.keys()]
     return {"pipelines": [row for row in rows if include_archived or not row["archived"]],
-            "can_create": definitions.can_write()}
+            "can_create": definitions.can_write(),
+            "limits": {"name": definitions.MAX_NAME, "description": definitions.MAX_DESCRIPTION,
+                       "playbooks": definitions.MAX_PLAYBOOKS}}
 
 
 @router.get("/pipelines/{pipeline_id}")
@@ -119,9 +123,15 @@ def get_pipeline(pipeline_id: str, project: str | None = None):
 @router.put("/pipelines/{pipeline_id}/instructions")
 def put_instruction(pipeline_id: str, body: dict = Body(...)):
     body = as_object(body)
-    if set(body) != {"text"}:
-        raise ValueError("본문에는 text 하나만 넣는다")
-    return pipelines.save(pipeline_id, body["text"])
+    if "text" not in body or not set(body) <= {"text", "base_revision"}:
+        raise ValueError("본문에는 text와 선택 항목 base_revision만 넣는다")
+    base = body.get("base_revision")
+    if "base_revision" in body and (type(base) is not int or base < 0):
+        raise ValueError("base_revision은 0 이상의 정수다")
+    try:
+        return pipelines.save(pipeline_id, body["text"], base)
+    except pipelines.Conflict as conflict:
+        return error(409, str(conflict), current_revision=conflict.revision)
 
 
 @router.get("/pipelines/{pipeline_id}/instructions/{revision}")

@@ -7,8 +7,8 @@ import { card, workspace } from './workspace'
 // 실제 Hermes e2e(scripts/e2e-ui.sh --pipeline)에서 받은 파이프라인 응답만 쓴다.
 const agents = [['cmo', 'CMO 에이전트'], ['researcher', '리서치 에이전트'], ['performance', '퍼포먼스 에이전트'],
   ['content', '콘텐츠 에이전트']].map(([id, name]) => ({ id, name, profile: 'haven-' + id, installed: true, access: [], builtin: true }))
-async function screen(extra: Record<string, unknown> = {}, list: object = real.list, team_mode = 'team') {
-  const app = await workspace({ '/pipelines?project=p': list, '/agents': { agents }, '/settings': { team_mode }, ...extra })
+async function screen(extra: Record<string, unknown> = {}, list: object = real.list, team_mode = 'team', options = {}) {
+  const app = await workspace({ '/pipelines?project=p&include_archived=true': list, '/agents': { agents }, '/settings': { team_mode }, ...extra }, options)
   await app.click('파이프라인')
   return app
 }
@@ -17,7 +17,7 @@ const internal = /brief\.create|research\.run|mix\.plan|lift\.|tracking\.build|c
 
 it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기능은 없다고 보인다', async () => {
   const { el } = await screen()
-  const cards = [...el.querySelectorAll('.hv-pipelines > *')]
+  const cards = [...el.querySelectorAll('[aria-label="Haven 기본"] > *')]
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['기획', '리서치', '미디어믹스', '컨텐츠 제작', '분석', '대시보드'])
   expect(cards[2].textContent).toBe('미디어믹스미디어 플랜 만들기 · 홀드아웃 설계 · 네이밍·UTM 표 만들기퍼포먼스 에이전트 · 최근 결과 없음')
   expect(cards[4].textContent).toContain('증분 분석만 있음 · 성과 분석은 아직 없음')
@@ -30,7 +30,7 @@ it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기�
 
 it('1인 모드에서는 모든 파이프라인의 담당을 CMO 에이전트로 보인다', async () => {
   const { el } = await screen({}, real.list, 'solo')
-  for (const c of [...el.querySelectorAll('.hv-pipelines button')]) expect(c.textContent).toContain('CMO 에이전트 · 최근')
+  for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) expect(c.textContent).toContain('CMO 에이전트 · 최근')
 })
 
 it('상세는 고정 순서·Haven 고정 지시 표시·작업 시작 안내·내 지침과 적용된 판을 실제 자료로 보인다', async () => {
@@ -56,7 +56,7 @@ it('상세는 고정 순서·Haven 고정 지시 표시·작업 시작 안내·�
 
 it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 값을 보인다', async () => {
   const { el, click, change, request } = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': real.saved,
     '/pipelines/research': real.after
   })
@@ -72,7 +72,7 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
   expect(review.textContent).toContain('다음에 시작하는 일부터 적용됩니다.')
   expect(document.activeElement?.textContent).toBe('이렇게 바꿀까요?')
   await click('저장', panel(el))
-  expect(request).toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', { text: real.saved.text })
+  expect(request).toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', { text: real.saved.text, base_revision: 0 })
   expect(request).toHaveBeenCalledWith('/pipelines/research')
   const status = panel(el).querySelector('[role=status]')!
   expect(status.textContent).toBe('1판으로 저장했습니다. 다시 읽은 내용:' + real.after.current!.text)
@@ -80,7 +80,7 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
 
 it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알린다', async () => {
   const { el, click, change } = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': Object.assign(Error('이 파이프라인의 내 지침은 읽기 전용이다'), { status: 403 }),
     '/pipelines/research': real.before
   })
@@ -90,14 +90,14 @@ it('저장이 거부되면 다시 읽어 바뀌지 않았다고 사실대로 알
   await click('바뀌는 내용 확인', panel(el))
   await click('저장', panel(el))
   expect(panel(el).querySelector('[role=alert]')!.textContent).toBe(
-    '저장하지 못했습니다. 이 파이프라인의 내 지침은 읽기 전용이다 다시 읽어 보니 내 지침은 바뀌지 않았습니다.')
-  expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.')
+    '저장하지 못했습니다. 이 파이프라인의 내 지침은 읽기 전용이다 다시 읽어 보니 내 지침은 바뀌지 않았습니다. 적던 내용은 그대로 두었습니다.')
+  expect(panel(el).querySelector('textarea')!.value).toBe('바꿔 보려는 지침')
 })
 
 // 브리지가 응답 하나를 잃는 경우: 저장 결과는 다시 읽은 값으로 판정한다.
 async function saveResearch(put: unknown, reread: unknown) {
   const app = await screen({
-    '/pipelines?project=p': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
     'PUT /pipelines/research/instructions': put,
     '/pipelines/research': reread
   })
@@ -108,6 +108,7 @@ async function saveResearch(put: unknown, reread: unknown) {
   await app.click('저장', panel(app.el))
   return panel(app.el).querySelector('[role=status], [role=alert]')!
 }
+const draftOf = (shown: Element) => shown.closest('[aria-label="파이프라인 상세"]')!.querySelector('textarea')?.value
 const lostOnce = (answer: unknown) => {
   let calls = 0
   return () => {
@@ -122,13 +123,149 @@ it('저장 뒤 첫 다시 읽기만 실패하면 한 번 더 읽어 저장했다
   expect(shown.textContent).toBe('1판으로 저장했습니다. 다시 읽은 내용:' + real.after.current!.text)
 })
 
-it('저장 응답을 잃으면 다시 읽은 현재 판만 알리고 이 요청이 저장했다고 단정하지 않는다', async () => {
+it('저장 응답을 잃거나 서버 오류여도 다시 읽은 판으로 가른다: 보낸 글로 한 판 오름, 그대로, 다른 판', async () => {
   const lost = () => Error('응답을 받지 못했습니다')
-  const newer = await saveResearch(lost(), real.after)
-  expect(newer.getAttribute('role')).toBe('alert')
-  expect(newer.textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 지금은 1판입니다. 이 요청으로 저장됐는지는 알 수 없습니다. 지금 내용:'
-    + real.after.current!.text)
-  expect((await saveResearch(lost(), real.before)).textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 내 지침은 바뀌지 않았습니다.')
+  const failed = () => Object.assign(Error('Bad Gateway'), { status: 502 })
+  for (const [put, lead] of [[lost(), '저장 응답을 받지 못했지만'], [failed(), '서버가 오류를 알렸지만']] as const) {
+    const applied = await saveResearch(put, real.after)
+    expect(applied.getAttribute('role')).toBe('status')
+    expect(applied.textContent).toBe(lead + ' 다시 읽어 보니 보낸 내용대로 1판으로 저장돼 있습니다. 다시 읽은 내용:' + real.after.current!.text)
+    expect(applied.textContent).not.toContain('저장하지 못했습니다')
+    expect(draftOf(applied)).toBeUndefined()
+  }
+  const unchanged = await saveResearch(failed(), real.before)
+  expect(unchanged.textContent).toBe('서버가 오류를 알렸습니다. 다시 읽어 보니 내 지침은 바뀌지 않았습니다. 적던 내용은 그대로 두었습니다.')
+  expect(draftOf(unchanged)).toBe(real.saved.text)
+  const other = { ...real.after, current: { revision: 1, text: '해외 브랜드도 넣어 주세요.' } }
+  const moved = await saveResearch(lost(), other)
+  expect(moved.getAttribute('role')).toBe('alert')
+  expect(moved.textContent).toBe('저장 응답을 받지 못했습니다. 다시 읽어 보니 지금은 1판입니다. 이 요청으로 저장됐는지는 알 수 없습니다.'
+    + ' 적던 내용은 그대로 두었습니다. 지금 내용:해외 브랜드도 넣어 주세요.')
+  expect(draftOf(moved)).toBe(real.saved.text)
+})
+
+it('다른 화면이 먼저 다른 글을 저장해 409면 덮어쓰지 않고 지금 판과 글을 보이며 적던 글을 남겨 그 판 기준으로 다시 저장한다', async () => {
+  const other = { ...real.after, current: { revision: 1, text: '해외 브랜드도 넣어 주세요.' } }
+  let puts = 0
+  const put = () => {
+    if (++puts === 1) throw Object.assign(Error('내 지침이 다른 화면에서 1판으로 바뀌었습니다. 다시 읽어 주세요.'), { status: 409 })
+    return { revision: 2, text: real.saved.text }
+  }
+  let reads = 0
+  const reread = () => (++reads === 1 ? other : { ...real.after, current: { revision: 2, text: real.saved.text }, revisions: [2, 1] })
+  const { el, click, request } = await screen({
+    '/pipelines?project=p&include_archived=true': { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) },
+    'PUT /pipelines/research/instructions': put,
+    '/pipelines/research': reread
+  })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  const field = panel(el).querySelector('textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, real.saved.text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('바뀌는 내용 확인', panel(el))
+  await click('저장', panel(el))
+  const alert = panel(el).querySelector('[role=alert]')!
+  expect(alert.textContent).toBe('다른 화면에서 1판으로 바뀌었습니다. 덮어쓰지 않았습니다. 적던 내용은 그대로 두었습니다. 지금 내용:해외 브랜드도 넣어 주세요.')
+  expect(panel(el).querySelector('textarea')!.value).toBe(real.saved.text)
+  await click('바뀌는 내용 확인', panel(el))
+  expect(panel(el).querySelector('del')!.textContent).toBe('해외 브랜드도 넣어 주세요.')
+  await click('저장', panel(el))
+  expect(request.mock.calls.filter((c) => c[1] === 'PUT').map((c) => c[2])).toEqual([
+    { text: real.saved.text, base_revision: 0 }, { text: real.saved.text, base_revision: 1 }])
+  expect(panel(el).querySelector('[role=status]')!.textContent).toBe('2판으로 저장했습니다. 다시 읽은 내용:' + real.saved.text)
+})
+
+it('고치기를 연 뒤 목록이 새로 읽혀도 기준 판은 연 때의 판이고, 비운 판도 그 판 번호를 기준으로 보낸다', async () => {
+  let notify = () => {}
+  const emptied = { ...real.before, current: null, revisions: [2, 1] }
+  let state: object = emptied
+  const { el, click, change, request } = await screen({
+    '/pipelines?project=p&include_archived=true': () => ({ pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? state : p)) }),
+    'PUT /pipelines/research/instructions': Object.assign(Error('내 지침이 다른 화면에서 3판으로 바뀌었습니다. 다시 읽어 주세요.'), { status: 409 }),
+    '/pipelines/research': () => state
+  }, real.list, 'team', { subscribe(event: () => void) { notify = event; return () => {} } })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  await change(panel(el).querySelector('textarea')!, '내 글')
+  state = { ...emptied, current: { revision: 3, text: '다른 화면의 글' }, revisions: [3, 2, 1] }
+  await act(async () => { notify(); await new Promise((r) => setTimeout(r, 200)) })
+  await click('바뀌는 내용 확인', panel(el))
+  await click('저장', panel(el))
+  expect(request).toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', { text: '내 글', base_revision: 2 })
+  expect(panel(el).querySelector('[role=alert]')!.textContent).toBe(
+    '다른 화면에서 3판으로 바뀌었습니다. 덮어쓰지 않았습니다. 적던 내용은 그대로 두었습니다. 지금 내용:다른 화면의 글')
+  expect(panel(el).querySelector('textarea')!.value).toBe('내 글')
+})
+
+it('저장 뒤 목록이 지침 읽기 오류를 알리면 앞서 다시 읽은 값으로 가리지 않는다', async () => {
+  let notify = () => {}
+  let broken = false
+  const { el, click, change } = await screen({
+    '/pipelines?project=p&include_archived=true': () => ({ pipelines: real.list.pipelines.map((p) => (p.id !== 'research' ? p : broken
+      ? { ...real.before, instruction_error: '내 지침을 읽지 못했습니다.', editable: false, current: null, revisions: [] } : real.before)) }),
+    'PUT /pipelines/research/instructions': real.saved,
+    '/pipelines/research': real.after
+  }, real.list, 'team', { subscribe(event: () => void) { notify = event; return () => {} } })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  await change(panel(el).querySelector('textarea')!, real.saved.text)
+  await click('바뀌는 내용 확인', panel(el))
+  await click('저장', panel(el))
+  broken = true
+  await act(async () => { notify(); await new Promise((r) => setTimeout(r, 200)) })
+  expect(panel(el).textContent).toContain('내 지침을 읽지 못했습니다. 고칠 수 없음')
+  expect([...panel(el).querySelectorAll('button')].some((b) => b.textContent === '고치기')).toBe(false)
+})
+
+it('응답을 잃은 뒤 다시 읽은 값에 지침 읽기 오류가 있으면 0판으로 보지 않고 확인하지 못했다고 알린다', async () => {
+  const broken = { ...real.before, instruction_error: '내 지침을 읽지 못했습니다.', editable: false, current: null, revisions: [] }
+  const shown = await saveResearch(Error('응답을 받지 못했습니다'), broken)
+  expect(shown.textContent).toBe('저장 응답을 받지 못했습니다. 바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요. 적던 내용은 그대로 두었습니다.')
+})
+
+it('저장 뒤 목록 다시 읽기만 실패해도 다시 읽은 판의 글과 판을 보인다', async () => {
+  let lists = 0
+  const list = () => {
+    if (++lists > 1) throw Error('응답을 받지 못했습니다')
+    return { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? real.before : p)) }
+  }
+  const { el, click, change } = await screen({
+    '/pipelines?project=p&include_archived=true': list,
+    'PUT /pipelines/research/instructions': real.saved,
+    '/pipelines/research': real.after
+  })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  await change(panel(el).querySelector('textarea')!, real.saved.text)
+  await click('바뀌는 내용 확인', panel(el))
+  await click('저장', panel(el))
+  expect(el.textContent).toContain('목록을 다시 읽지 못했습니다.')
+  expect(panel(el).textContent).not.toContain('아직 내 지침이 없습니다.')
+  expect(panel(el).querySelector('.hv-sheet + .hv-meta')?.textContent ?? panel(el).textContent).toContain('1판')
+  expect([...panel(el).querySelectorAll('.hv-sheet')].at(-1)!.textContent).toBe(real.after.current!.text)
+})
+
+it('확인 중에 다른 화면 때문에 고칠 수 없게 되면 저장 버튼을 막고 까닭을 보인다', async () => {
+  let notify = () => {}
+  let locked = false
+  const research = { pipelines: real.list.pipelines.map((p) => (p.id === 'research' ? { ...real.before, editable: !locked } : p)) }
+  const { el, click, change, request } = await screen({
+    '/pipelines?project=p&include_archived=true': () => ({ pipelines: research.pipelines.map((p) => (p.id === 'research' ? { ...p, editable: !locked } : p)) })
+  }, real.list, 'team', { subscribe(event: () => void) { notify = event; return () => {} } })
+  await act(async () => card(el, '리서치').click())
+  await click('고치기', panel(el))
+  await change(panel(el).querySelector('textarea')!, '확인 중인 글')
+  await click('바뀌는 내용 확인', panel(el))
+  locked = true
+  await act(async () => { notify(); await new Promise((r) => setTimeout(r, 200)) })
+  const save = [...panel(el).querySelectorAll('button')].find((b) => b.textContent === '저장')!
+  expect(save.disabled).toBe(true)
+  expect(panel(el).textContent).toContain('고칠 수 없음')
+  expect(panel(el).querySelector('ins')!.textContent).toBe('확인 중인 글')
+  expect(request).not.toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', expect.anything())
 })
 
 it('다시 읽은 판이 저장한 판과 다르면 본문을 견주지 않고, 같은 판에서 본문이 다를 때만 다르다고 알린다', async () => {
@@ -144,9 +281,9 @@ it('다시 읽은 판이 저장한 판과 다르면 본문을 견주지 않고, 
   const ahead = { revision: 2, text: real.saved.text }
   const lower = await saveResearch(ahead, real.after)
   expect(lower.getAttribute('role')).toBe('alert')
-  expect(lower.textContent).toBe('2판으로 저장했습니다. 저장한 판을 다시 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+  expect(lower.textContent).toBe('서버가 2판으로 저장했다고 답했지만 다시 읽어 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.')
   expect((await saveResearch(ahead, real.before)).textContent).toBe(
-    '2판으로 저장했습니다. 저장한 판을 다시 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+    '서버가 2판으로 저장했다고 답했지만 다시 읽어 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.')
   // 같은 판인데 본문이 다를 때만 다르다고 알린다.
   const odd = await saveResearch(real.saved, { ...real.after, current: { revision: 1, text: '다른 내용' } })
   expect(odd.getAttribute('role')).toBe('alert')
@@ -156,22 +293,23 @@ it('다시 읽은 판이 저장한 판과 다르면 본문을 견주지 않고, 
 it('저장은 됐지만 다시 읽기가 연달아 실패하면 그렇다고 알리고, 둘 다 모르면 확인하지 못했다고 알린다', async () => {
   const gone = () => { throw Error('응답을 받지 못했습니다') }
   expect((await saveResearch(real.saved, gone)).textContent).toBe(
-    '1판으로 저장했습니다. 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+    '서버가 1판으로 저장했다고 답했지만 다시 읽어 확인하지 못했습니다. 화면을 새로 고쳐 확인하세요.')
   const unknown = await saveResearch(Error('응답을 받지 못했습니다'), gone)
   expect(unknown.getAttribute('role')).toBe('alert')
-  expect(unknown.textContent).toBe('저장 응답을 받지 못했습니다. 바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요.')
+  expect(unknown.textContent).toBe('저장 응답을 받지 못했습니다. 바뀌었는지 다시 읽지 못했습니다. 화면을 새로 고쳐 확인하세요. 적던 내용은 그대로 두었습니다.')
+  expect(draftOf(unknown)).toBe(real.saved.text)
 })
 
 it('비운 판은 판 없음과 구분해 내 지침 없이 실행한다고 보인다', async () => {
   const research = real.list.pipelines.find((p) => p.id === 'research')!
-  const { el } = await screen({ '/pipelines?project=p': { pipelines: [{ ...research, current: null, revisions: [2, 1] }] } })
+  const { el } = await screen({ '/pipelines?project=p&include_archived=true': { pipelines: [{ ...research, current: null, revisions: [2, 1] }] } })
   await act(async () => card(el, '리서치').click())
   expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.2판(비움) · 내 지침 없이 실행 · 이전 지침 1개')
 })
 
 it('운영 방식 설정을 읽지 못하면 팀 담당으로 추측하지 않고 확인 불가로 보인다', async () => {
   const { el } = await screen({ '/settings': Error('응답을 받지 못했습니다') })
-  for (const c of [...el.querySelectorAll('.hv-pipelines button')]) {
+  for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) {
     expect(c.textContent).toContain('담당 확인 불가 · 최근')
     expect(c.textContent).not.toMatch(/리서치 에이전트|퍼포먼스 에이전트|콘텐츠 에이전트/)
   }

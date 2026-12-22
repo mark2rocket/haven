@@ -249,7 +249,7 @@ try {
     await embedded.locator('.hv-board').waitFor()
     await capture('board', 'embedded', embedded)
     await top.getByRole('button', { name: '파이프라인', exact: true }).press('Enter')
-    await embedded.locator('.hv-pipelines').waitFor()
+    await embedded.locator('.hv-pipelines').first().waitFor()
     await capture('pipeline', 'embedded', embedded)
     console.log('실패한 브리프는 멈춘 검수 열에 "실패"로 남고 내 차례가 아니다 · 손상된 내 지침은 고칠 수 없음 · 두 화면 연달아 저장은 최신 판과 내용을 알림')
   }

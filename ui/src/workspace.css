@@ -321,3 +321,30 @@
   border-left: 3px solid var(--hv-line);
   padding-left: var(--hv-sm);
 }
+/* 내 파이프라인: 권장 순서 목록과 저장 전 확인의 바뀌는 내용 */
+.hv-order {
+  display: grid;
+  gap: var(--hv-xs);
+  margin: var(--hv-xs) 0;
+  padding-left: var(--hv-lg);
+}
+.hv-order li {
+  display: list-item;
+}
+.hv-order li > span + span {
+  margin-left: var(--hv-xs);
+}
+.hv-order .hv-actions {
+  display: inline-flex;
+}
+.hv-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--hv-xs) var(--hv-sm);
+}
+.hv-facts dt {
+  color: var(--hv-muted);
+}
+.hv-order .hv-owner {
+  color: var(--hv-muted);
+}

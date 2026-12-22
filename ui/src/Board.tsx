@@ -5,8 +5,9 @@ import type { Enums } from './enums'
 import type { Agent } from './Connectors'
 import { agentMessage, names, type Input, type Approval, type Project, type Artifact } from './model'
 import { Inbox } from './Inbox'
+import { startedWith, type Attribution } from './pipeline'
 
-export interface Card {
+export interface Card extends Attribution {
   run_id: string
   playbook_id: string
   agent: string
@@ -99,6 +100,7 @@ function Drawer({
           </h2>
           <button onClick={close}>닫기</button>
         </div>
+        {startedWith(card) && <p className="hv-meta">{startedWith(card)}</p>}
         {actions.length > 0 ? (
           <Inbox project={project} items={actions} open={open} />
         ) : (
@@ -215,6 +217,7 @@ export function Board(props: Props) {
                               : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage,
                             when(card.updated_at)].filter(Boolean).join(' · ')}
                       </span>
+                      {startedWith(card) && <span className="hv-meta">{startedWith(card)}</span>}
                       {card.artifacts.length > 0 && (
                         <span className="hv-chip">
                           {[...new Set(card.artifacts.map((v) => names[v.type] || '산출물'))].join(' · ')}

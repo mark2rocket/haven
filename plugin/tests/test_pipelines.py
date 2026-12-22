@@ -204,6 +204,7 @@ def test_legacy_versions_keep_unknown_revision_after_replay(api, acme):
     version = api.get(f"/artifacts/{artifact}/versions/1")
     for record in (run, recent):
         assert record["definition_revision"] is record["pipeline_name"] is record["pipeline_archived"] is None
+        assert record["pipeline_unreadable"] is False
     for record in (run, recent, version):
         assert record["pipeline_id"] is None and record["instruction_revision"] is None
     assert path.read_bytes() == original

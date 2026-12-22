@@ -233,8 +233,10 @@ def select(playbook_id: str, name: str | None) -> str | None:
 
 
 def attribution(key: str | None) -> dict:
+    """기록이 없으면 셋 다 비우고, 기록은 있는데 정의를 읽지 못하면 pipeline_unreadable만 true로 둔다."""
     try:
         pipe = definition(key) if key else None
     except StateError:
         pipe = None
-    return {"pipeline_name": pipe.name if pipe else None, "pipeline_archived": pipe.archived if pipe else None}
+    return {"pipeline_name": pipe.name if pipe else None, "pipeline_archived": pipe.archived if pipe else None,
+            "pipeline_unreadable": bool(key) and pipe is None}

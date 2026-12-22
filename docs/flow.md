@@ -166,6 +166,15 @@ flowchart LR
 4. 사이드바 “작업 보드”의 개수와 [보드](captures/board/planning-light.png)에서 카드가 실제 상태대로 옮겨 간다. 예: 리서치는 기획(조사 질문 확정) → 진행중(출처 읽기·사실 정리) → 완료, 브리프는 진행중(초안) → [검수(내 차례 · 승인 대기)](captures/board/my-turn-light.png) → 승인 → 완료. 검사·저장처럼 짧은 단계는 순간이라 거의 보이지 않는다.
 5. 카드를 누르면 단계·산출물·대화가 열리고 내 차례를 그 자리에서 처리한다. 실패한 일은 [멈춘 열에 “실패”](captures/board/failed-light.png)로 남는다. 다시 하려면 새로 위임한다.
 
+### 8.2 내 파이프라인 만들고 고치기
+
+1. 파이프라인 화면은 [“Haven 기본”과 “내 파이프라인”](captures/custom/cards-light.png) 두 묶음이다. 기본 여섯 개는 고치지 않는다. 기본 카드 상세의 “복사해서 내 것 만들기”로 이름을 정하거나, “+ 새 파이프라인”에서 Haven에 있는 작업을 골라 만든다. 복사는 설명과 작업 순서만 가져오고 [내 지침은 새로 적는다](captures/custom/copy-confirm-light.png). 설정을 쓸 수 없는 설치에서는 둘 다 이유와 함께 막힌다.
+2. “이름·작업 고치기”에서 이름·한 줄 설명·작업(제목과 담당 에이전트)·순서를 바꾼다. 순서는 **권장 순서**로 CMO 에이전트에게 전달된다. 앞서 필요한 결과가 뒤에 있거나 만드는 작업이 없으면 그 작업 옆에 [사실만 적는다](captures/custom/edit-light.png). 막지 않으며, 실제로 필요한 앞 결과가 없으면 앱이 그 작업의 시작을 거절한다.
+3. [바뀌는 내용을 확인](captures/custom/save-confirm-light.png)한 뒤 저장한다. 진행 중인 작업은 시작할 때의 것 그대로 끝나고 새로 시작하는 작업부터 적용된다. 알림은 [다시 읽은 값](captures/custom/saved-light.png)으로만 한다. 다른 화면이 먼저 고쳤으면 [덮어쓰지 않고](captures/custom/conflict-light.png) 지금 판과 내용을 보이며 적던 내용은 남는다. 쓰기 응답을 잃으면 [다시 읽어 실제 상태를 알리고](captures/custom/lost-response-light.png), 다시 읽지도 못하면 확인하지 못했다고 쓴다. 내 지침 저장도 같다. 같은 판을 본 다른 화면이 [다른 글을 먼저 저장했으면](captures/custom/instruction-conflict-light.png) 덮어쓰지 않고 적던 글을 남기며, 서버 오류가 와도 [다시 읽은 판과 글로](captures/custom/instruction-502-light.png) 알린다.
+4. 내 지침은 기본 파이프라인과 같은 화면으로 고친다. 내 지침이 쓰이는 작업이 없는 묶음은 [칸을 막고 이유를 보인다](captures/custom/no-instructions-light.png).
+5. “CMO 에이전트에게 위임하기”는 「이름」 파이프라인 위임 문장으로 입력 칸만 채운다. 보내면 CMO 에이전트가 그 이름으로 일을 시작하고, [작업 보드 카드](captures/custom/board-name-light.png)와 최근 결과에 시작한 파이프라인 이름이 붙는다. CMO 에이전트가 이름 없이 시작하면 실행은 기본 파이프라인으로 기록되고 화면은 기록된 대로만 보인다.
+6. 없앨 때는 [확인 뒤 보관한다](captures/custom/archive-confirm-light.png). 목록에서 사라지지만 기록과 지침 판은 남고, 진행 중인 작업은 끝까지 간다. [“보관한 파이프라인”](captures/custom/archived-list-light.png)에서 확인 뒤 되살린다. 완전히 지우는 버튼은 없다.
+
 ## 9. 연동 연결과 권한
 
 - **시작**: 에이전트 → 관리 → 연동.
