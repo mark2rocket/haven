@@ -16,6 +16,7 @@ extraResources:
     to: haven/plugin
 mac:
   target: dir
+  icon: icon/icon.icns         # scripts/build-icon.sh 가 icon/icon.svg 에서 만든다. DMG 볼륨 아이콘도 이것을 쓴다
   category: public.app-category.business
   # --- 서명·공증 자리. 인증서가 없어 서명하지 않는다(미검증: 서명 필요). ---
   identity: null                  # 이 줄을 지우고 CSC_LINK·CSC_KEY_PASSWORD(Developer ID Application 인증서)를 준다
