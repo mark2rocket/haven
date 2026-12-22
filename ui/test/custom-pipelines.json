@@ -1949,6 +1949,9 @@
       "revisions": [],
       "recent": []
     },
+    "archived_refusal": {
+      "error": "이 파이프라인의 내 지침은 읽기 전용이다"
+    },
     "restored": {
       "id": "custom-3b21278178ed3463f3bde3a35f088caf6d99ff1b2f647d9a0c2b8de5",
       "name": "가을 출시",

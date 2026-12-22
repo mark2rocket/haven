@@ -302,6 +302,7 @@ def test_custom_ui_responses(api, acme, profiles, monkeypatch):
                                            "playbooks": ["brief.create"]}, status=409)
     api.post(flow_path + "/archive", {"base_revision": 2})
     flow["archived"] = reread()
+    flow["archived_refusal"] = api.put(flow_path + "/instructions", {"text": "보관 중 저장", "base_revision": 0}, status=409)
     api.post(flow_path + "/restore", {"base_revision": 3})
     flow["restored"] = reread()
     picked = api.post("/pipelines", {"request_key": "pick", "name": "주간 콘텐츠", "description": "매주 콘텐츠를 기획하고 카피를 씁니다.",

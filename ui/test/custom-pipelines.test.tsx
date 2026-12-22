@@ -351,3 +351,31 @@ it('운영 방식 설정을 읽지 못하면 내 파이프라인의 작업 담�
   await app.click('이름·작업 고치기', panel(app.el))
   expect([...panel(app.el).querySelectorAll('select option')].slice(1).every((o) => o.textContent!.endsWith(' · 담당 확인 불가'))).toBe(true)
 })
+
+it('내 지침 저장도 다른 화면의 보관·다른 글을 덮어쓰지 않고 적던 글을 남기며, 보관되면 확인 버튼을 막는다', async () => {
+  const restored = { ...real.list, pipelines: [...real.list.pipelines, flow.restored] }
+  for (const [refusal, after, expected] of [
+    [flow.archived_refusal, flow.archived,
+      '저장하지 못했습니다. ' + flow.archived_refusal.error + ' 다시 읽어 보니 내 지침은 바뀌지 않았습니다. 적던 내용은 그대로 두었습니다.'],
+    [flow.instruction_conflict, flow.instructed,
+      '다른 화면에서 1판으로 바뀌었습니다. 덮어쓰지 않았습니다. 적던 내용은 그대로 두었습니다. 지금 내용:' + flow.instructed.current!.text]
+  ] as const) {
+    let sent = false
+    const app = await screen({
+      [LIST]: () => (sent ? { ...real.list, pipelines: [...real.list.pipelines, after] } : restored),
+      [`PUT /pipelines/${id}/instructions`]: () => { sent = true; throw refused(refusal) },
+      [`/pipelines/${id}`]: after
+    })
+    await act(async () => card(app.el, flow.restored.name).click())
+    await app.click('고치기', panel(app.el))
+    await app.change(panel(app.el).querySelector('textarea')!, '내가 적던 지침')
+    await app.click('바뀌는 내용 확인', panel(app.el))
+    await app.click('저장', panel(app.el))
+    expect(app.request).toHaveBeenCalledWith(`/pipelines/${id}/instructions`, 'PUT', { text: '내가 적던 지침', base_revision: 0 })
+    expect(panel(app.el).querySelector('[role=alert]')!.textContent).toBe(expected)
+    expect(panel(app.el).querySelector('textarea')!.value).toBe('내가 적던 지침')
+    const check = [...panel(app.el).querySelectorAll('button')].find((b) => b.textContent === '바뀌는 내용 확인')!
+    expect(check.disabled).toBe(after.archived)
+    if (after.archived) expect(panel(app.el).textContent).toContain('보관된 파이프라인입니다. 되살리면 고칠 수 있습니다.')
+  }
+})
