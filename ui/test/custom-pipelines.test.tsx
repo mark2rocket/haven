@@ -97,7 +97,7 @@ it('복사는 이름을 묻고 내 지침을 가져오지 않는다고 확인한
   expect(request).toHaveBeenCalledWith(reread)
   expect(panel(el).querySelector('h2')!.textContent).toBe('가을 기획')
   expect(panel(el).querySelector('[role=status]')!.textContent)
-    .toBe('만들었습니다. 다시 읽은 내용:가을 기획 · 1판 · 작업: 브리프 만들기 → 전략 만들기 → 콘텐츠 기획')
+    .toBe('만들었습니다. 다시 읽은 내용:가을 기획 · 1판 · 설명: 브리프와 전략을 세우고 콘텐츠를 기획합니다. · 작업: 브리프 만들기 → 전략 만들기 → 콘텐츠 기획')
   expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.')
 })
 
@@ -125,7 +125,7 @@ it('만들기 응답을 두 번 잃으면 단정하지 않고 같은 요청으�
   expect(posts).toHaveLength(3)
   expect(posts.every((b) => JSON.stringify(b) === JSON.stringify(posts[0]))).toBe(true)
   expect(panel(el).querySelector('[role=status]')!.textContent).toBe(
-    '만들었습니다. 다시 읽은 내용:주간 콘텐츠 · 1판 · 작업: 콘텐츠 기획 → 카피·원고')
+    '만들었습니다. 다시 읽은 내용:주간 콘텐츠 · 1판 · 설명: 매주 콘텐츠를 기획하고 카피를 씁니다. · 작업: 콘텐츠 기획 → 카피·원고')
 })
 
 it('고치기는 권장 순서와 필요한 앞 작업을 사실대로 알리고, 바뀌는 내용을 확인한 뒤에만 저장한다', async () => {
@@ -152,7 +152,7 @@ it('고치기는 권장 순서와 필요한 앞 작업을 사실대로 알리고
   expect(sent(app.request, 'PUT')[0][2]).toEqual({ base_revision: 1, name: '가을 출시', description: flow.edited.description,
     playbooks: ['strategy.build', 'brief.create', 'research.run', 'copy.write'] })
   expect(panel(app.el).querySelector('[role=status]')!.textContent).toBe(
-    '저장했습니다. 다시 읽은 내용:가을 출시 · 2판 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '저장했습니다. 다시 읽은 내용:가을 출시 · 2판 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   expect(app.el.textContent).not.toMatch(internal)
 })
 
@@ -174,7 +174,7 @@ it('다른 화면이 먼저 고쳤으면 덮어쓰지 않고 지금 판과 내�
   await app.click('바뀌는 내용 확인', panel(app.el))
   await app.click('저장', panel(app.el))
   expect(panel(app.el).querySelector('[role=alert]')!.textContent).toBe('다른 화면에서 2판으로 바뀌었습니다. 덮어쓰지 않았습니다. 적던 내용은 그대로 두었습니다. 지금 내용:' +
-    '가을 출시 · 2판 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '가을 출시 · 2판 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   expect(panel(app.el).querySelector('input')!.value).toBe('내가 적던 이름')
   await app.click('바뀌는 내용 확인', panel(app.el))
   expect(panel(app.el).querySelector('[aria-label="저장 전 확인"]')!.textContent).toContain('이름가을 출시 → 내가 적던 이름')
@@ -192,7 +192,7 @@ it('고치기 응답을 잃으면 다시 읽은 판으로만 알린다: 보낸 �
     return panel(app.el)
   }
   expect((await run(flow.edited)).querySelector('[role=status]')!.textContent).toBe(
-    '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 2판으로 바뀌어 있습니다.가을 출시 · 2판 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 2판으로 바뀌어 있습니다.가을 출시 · 2판 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   const same = await run(flow.created)
   expect(same.querySelector('[role=alert]')!.textContent).toBe('응답을 받지 못했습니다. 다시 읽어 보니 바뀌지 않았습니다. 적던 내용은 그대로 두었습니다.')
   expect(same.querySelector('input')!.value).toBe('가을 출시')
@@ -201,7 +201,7 @@ it('고치기 응답을 잃으면 다시 읽은 판으로만 알린다: 보낸 �
   // 응답을 잃었는데 두 판 넘게 올라 있으면 이 요청이 반영됐는지 모른다고 쓰고, 다음 확인은 그 판을 기준으로 한다.
   const moved = await run(flow.archived)
   expect(moved.querySelector('[role=alert]')!.textContent).toBe('응답을 받지 못했습니다. 다시 읽어 보니 지금은 3판입니다. ' +
-    '이 요청이 반영됐는지는 알 수 없습니다. 적던 내용은 그대로 두었습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '이 요청이 반영됐는지는 알 수 없습니다. 적던 내용은 그대로 두었습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   expect(moved.querySelector('input')!.value).toBe('가을 출시')
 })
 
@@ -233,7 +233,7 @@ it('보관은 확인 뒤 보낸 판으로 하고 다시 읽은 값을 알리며,
   await app.click('보관하기 확인', panel(app.el))
   expect(sent(app.request, 'POST')[0].slice(1)).toEqual(['POST', { base_revision: 2 }])
   expect(panel(app.el).querySelector('[role=status]')!.textContent).toBe(
-    '보관했습니다. 다시 읽은 내용:가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '보관했습니다. 다시 읽은 내용:가을 출시 · 3판 · 보관됨 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
 
   const spring = real.list.pipelines.find((p) => p.name === '봄 출시')!
   const restore = await screen({ [`POST /pipelines/${spring.id}/restore`]: refused(real.duplicate),
@@ -315,17 +315,17 @@ it('보관·되살리기도 응답 유실과 다른 화면의 변경을 다시 �
     return panel(app.el).querySelector('[role=status], [role=alert]')!
   }
   expect((await archive(lost(), flow.archived)).textContent).toBe(
-    '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '응답을 받지 못했지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   // 서버 오류(5xx)가 와도 다시 읽은 판이 보낸 내용대로면 바뀐 사실을 알린다.
   expect((await archive(Object.assign(Error('요청을 처리하지 못했습니다 (502).'), { status: 502 }), flow.archived)).textContent).toBe(
-    '서버가 오류를 알렸지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '서버가 오류를 알렸지만 다시 읽어 보니 보낸 내용대로 3판으로 바뀌어 있습니다.가을 출시 · 3판 · 보관됨 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   // 거절(409)은 다시 읽은 값이 보낸 내용과 같아도 이 요청이 바꾼 것이 아니다: 다른 화면이 먼저 보관했다.
   expect((await archive(refused(flow.conflict), flow.archived)).textContent).toBe(
-    '다른 화면에서 3판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '다른 화면에서 3판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 3판 · 보관됨 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   expect((await archive(lost(), lost())).textContent).toBe('보관됐는지 확인하지 못했습니다. 새로 고쳐 확인하세요.')
   // 다른 화면이 그 사이 되살리기까지 마쳤다(4판): 보관하지 않았고 지금 판을 보인다.
   expect((await archive(refused(flow.conflict), flow.restored)).textContent).toBe(
-    '다른 화면에서 4판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 4판 · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
+    '다른 화면에서 4판으로 바뀌었습니다. 덮어쓰지 않았습니다. 지금 내용:가을 출시 · 4판 · 설명: 가을 신제품을 알립니다. · 작업: 전략 만들기 → 브리프 만들기 → 리서치 → 카피·원고')
   const restore = await screen({ [LIST]: { ...real.list, pipelines: [...real.list.pipelines, flow.archived] },
     [`POST /pipelines/${id}/restore`]: lost(), [reread]: flow.archived })
   await act(async () => restore.el.querySelector<HTMLButtonElement>('[aria-label="보관한 파이프라인"] button:last-child')!.click())

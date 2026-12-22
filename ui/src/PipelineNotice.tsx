@@ -14,7 +14,8 @@ const lead = (server: boolean) => server ? '서버가 오류를 알렸습니다.
 
 export function summary(pipe: Pipeline) {
   if (pipe.definition_error) return pipe.definition_error
-  return [pipe.name, pipe.definition_revision + '판', pipe.archived ? '보관됨' : '', '작업: ' + flow(pipe.playbooks)]
+  return [pipe.name, pipe.definition_revision + '판', pipe.archived ? '보관됨' : '',
+    pipe.description ? '설명: ' + pipe.description : '', '작업: ' + flow(pipe.playbooks)]
     .filter(Boolean).join(' · ')
 }
 
