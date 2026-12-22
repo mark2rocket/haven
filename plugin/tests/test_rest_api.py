@@ -391,7 +391,7 @@ def test_the_dashboard_manifest_points_at_files_that_exist():
     assert manifest["name"] == "haven-marketing"
     assert (DASHBOARD / manifest["entry"]).is_file()
     assert (DASHBOARD / manifest["api"]).is_file()
-    for page_file in ("haven.html", "haven.js", "haven.css", "haven-app.js"):
+    for page_file in ("haven.html", "haven.js", "haven.css", "haven-app.js", "haven-icon.svg"):
         assert (DASHBOARD / "dist" / page_file).is_file()
 
 
