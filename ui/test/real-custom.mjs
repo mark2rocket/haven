@@ -44,7 +44,8 @@ const pause = (ms = 3800) => page.waitForTimeout(videoDir ? ms : 60)
 const started = new Map()
 const marks = {}
 const mark = name => { marks[name] = (Date.now() - started.get(page)) / 1000 }
-// 데스크톱 셸과 같은 다리: 실패는 상태와 문구를 데이터로 넘긴다(desktop/src/main.js). drop에 맞는 쓰기는 서버에 기록한 뒤 응답만 잃는다.
+// 데스크톱 셸과 같은 다리: 실패는 상태와 문구를 데이터로 넘긴다(desktop/src/main.js). drop에 맞는 쓰기는 서버에 기록한 뒤 응답만 잃는다
+// (status를 주면 응답 대신 그 서버 오류를 넘긴다).
 let drop, embeddedVideo
 async function openApp(embedded) {
   const before = Date.now()
@@ -53,7 +54,9 @@ async function openApp(embedded) {
   await tab.exposeFunction('requestHaven', async (path, method = 'GET', body) => {
     const response = await raw(path, method, body)
     if (drop && drop.method === method && path.endsWith(drop.suffix)) {
+      const status = drop.status
       drop = undefined
+      if (status) return { havenFailure: { status, error: 'Bad Gateway' } }
       throw Error('응답을 받지 못했습니다')
     }
     if (response.status < 200 || response.status >= 300) return { havenFailure: { status: response.status, error: response.json?.error } }
@@ -249,6 +252,34 @@ try {
   await capture('conflict', embedded)
   await pause()
   await button('취소', other).press('Enter')
+  // 내 지침도 같은 판을 본 두 화면이 다른 글을 저장하면 뒤의 화면은 덮어쓰지 않는다. 다시 확인해 저장할 때 서버 오류가 와도
+  // 다시 읽은 판과 글로 알린다.
+  const mine = 'embedded 화면에서 적던 지침'
+  const theirs = '데스크톱 화면에서 먼저 저장한 지침'
+  await button('고치기', other).press('Enter')
+  await other.getByLabel('내 지침').fill(mine)
+  await button('고치기', detail).press('Enter')
+  await detail.getByLabel('내 지침').fill(theirs)
+  await button('바뀌는 내용 확인', detail).press('Enter')
+  await button('저장', detail).press('Enter')
+  await detail.getByText('2판으로 저장했습니다. 다시 읽은 내용:').waitFor()
+  await button('바뀌는 내용 확인', other).press('Enter')
+  await button('저장', other).press('Enter')
+  await other.getByText('다른 화면에서 2판으로 바뀌었습니다. 덮어쓰지 않았습니다. 적던 내용은 그대로 두었습니다. 지금 내용:').waitFor()
+  assert.equal(await other.getByLabel('내 지침').inputValue(), mine)
+  assert.deepEqual((await api('/pipelines/' + made.id)).revisions, [2, 1])
+  assert.equal((await api('/pipelines/' + made.id + '/instructions/2')).text, theirs)
+  await capture('instruction-conflict', embedded)
+  await pause()
+  await button('바뀌는 내용 확인', other).press('Enter')
+  assert.equal(await other.locator('del').innerText(), theirs)
+  drop = { method: 'PUT', suffix: '/instructions', status: 502 }
+  await button('저장', other).press('Enter')
+  await other.getByText('서버가 오류를 알렸지만 다시 읽어 보니 보낸 내용대로 3판으로 저장돼 있습니다. 다시 읽은 내용:').waitFor()
+  assert.equal(await other.getByText('저장하지 못했습니다', { exact: false }).count(), 0)
+  assert.deepEqual((await api('/pipelines/' + made.id)).current, { revision: 3, text: mine })
+  await capture('instruction-502', embedded)
+  await pause()
   await button('닫기', other).press('Enter')
   await capture('embedded', embedded)
   await pause()
