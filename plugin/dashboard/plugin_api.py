@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import time
 from pathlib import Path
 
 from fastapi import Body, WebSocket, WebSocketDisconnect
@@ -36,7 +37,7 @@ from haven_marketing.rest import pipelines as rest_pipelines  # noqa: E402
 from haven_marketing.rest import plans as rest_plans  # noqa: E402
 from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
-from haven_marketing.runner.reconcile import reconcile  # noqa: E402
+from haven_marketing.runner.reconcile import reconcile, review_clock  # noqa: E402
 from haven_marketing.state import layout, projects, versions  # noqa: E402
 from haven_marketing.state.workspace import Ctx, Workspace, guard_path  # noqa: E402
 
@@ -45,6 +46,7 @@ USER = rest.USER
 logger = logging.getLogger("haven_marketing")
 
 EVENT_POLL_SECONDS = 1.0
+REVIEW_CLOCK_SECONDS = 5.0
 WS_POLICY_VIOLATION = 1008
 router = rest.new_router()
 for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_pipelines, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
@@ -333,6 +335,7 @@ async def events(websocket: WebSocket) -> None:
     # Hermes가 인증하며 고른 하위 프로토콜이 있으면 그대로 돌려준다(티켓을 하위 프로토콜로 낸 브라우저는 응답에 그것이 없으면 끊는다).
     await websocket.accept(subprotocol=getattr(websocket, "_hermes_ws_subprotocol", None))
     tail = event_stream.LogTail()
+    clocked = 0.0
     try:
         while True:
             try:
@@ -341,10 +344,21 @@ async def events(websocket: WebSocket) -> None:
                     return
             except asyncio.TimeoutError:
                 pass
+            if time.monotonic() - clocked >= REVIEW_CLOCK_SECONDS:
+                # 앱이 열려 있는 동안 CMO 검수의 한도를 잰다(부록 C.6). 넘긴 검수는 의견 없음으로 닫히고 그 줄이 아래에서 나간다.
+                clocked = time.monotonic()
+                await asyncio.to_thread(_review_clock)
             for event in await asyncio.to_thread(tail.poll):
                 await websocket.send_json(event)
     except WebSocketDisconnect:
         return
+
+
+def _review_clock() -> None:
+    try:
+        review_clock(rest.board())
+    except Exception:  # 이벤트 연결을 끊지 않는다. 다음 읽기·다음 틱이 다시 잰다
+        logger.exception("검수 한도를 재지 못했다")
 
 
 def _finish_pending_contract_changes() -> None:

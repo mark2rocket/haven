@@ -25,7 +25,7 @@
 - CMO 검수 세션(도구 목록에 haven_review_read 가 있음): 첫 차례에 haven_review_read 를 부르고, 받은 자료의 round 번째
   판정을 --review-plan 파일(공백으로 나눈 pass|redo|idle, 없거나 모자라면 pass)에서 골라 haven_review_submit 으로 낸다.
   idle 이면 도구를 부르지 않고 글만 낸다(판정 없이 끝나는 검수 세션). hang 이면 파일의 그 자리가 hang 인 동안 응답을 붙잡았다가
-  그대로 올림을 낸다(한도를 넘긴 뒤 늦게 도착하는 판정). 의견 글은 REVIEW_COMMENTS 한 곳에 있다.
+  바뀐 자리의 판정(pass|redo)을 낸다(한도를 넘긴 뒤 늦게 도착하는 판정). 의견 글은 REVIEW_COMMENTS 한 곳에 있다.
   judge 지시의 feedback 에 검수 의견(review_comment)이 있으면 제약에 그 의견을 더해 낸다(다시 요청 반영).
 - 그 밖에는 짧은 글로 끝낸다.
 """
@@ -187,10 +187,12 @@ def decide(body: dict) -> dict:
             verdict = review_verdict(int(result.get("round") or 1))
             if verdict == "idle":
                 return {"text": "검수를 잠시 미룹니다."}
-            if verdict == "hang":  # 응답 없는 검수 모델: 계획 파일이 바뀔 때까지 붙잡았다가 그대로 올림을 늦게 낸다
-                return {"tool": ("haven_review_submit", {"verdict": "pass", "comment": REVIEW_COMMENTS["pass"]}),
+            if verdict == "hang":  # 응답 없는 검수 모델: 계획 파일이 바뀔 때까지 붙잡았다가 바뀐 판정을 늦게 낸다
+                return {"tool": ("haven_review_submit", {"verdict": "pass", "comment": REVIEW_COMMENTS["pass"],
+                                                         "read_token": result.get("read_token")}),
                         "hold_round": int(result.get("round") or 1)}
-            return {"tool": ("haven_review_submit", {"verdict": verdict, "comment": REVIEW_COMMENTS[verdict]})}
+            return {"tool": ("haven_review_submit", {"verdict": verdict, "comment": REVIEW_COMMENTS[verdict],
+                                                     "read_token": result.get("read_token")})}
         return {"text": f"검수 끝. 마지막 도구 결과: {_text(last)[:400]}"}
 
     if last.get("role") == "tool":
@@ -351,6 +353,10 @@ class Handler(BaseHTTPRequestHandler):
             while review_verdict(decision["hold_round"]) == "hang" and waited < HANG_LIMIT_SECONDS:
                 time.sleep(0.5)
                 waited += 0.5
+            released = review_verdict(decision["hold_round"])  # 풀어 준 계획의 판정을 늦게 낸다(pass 또는 redo)
+            if released in ("pass", "redo"):
+                name, arguments = decision["tool"]
+                decision = {**decision, "tool": (name, {**arguments, "verdict": released, "comment": REVIEW_COMMENTS[released]})}
         full = completion(body, decision)
         try:
             if not body.get("stream"):

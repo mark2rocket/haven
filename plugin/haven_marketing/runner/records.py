@@ -116,14 +116,25 @@ def get(project: str, run_id: str) -> dict:
         for key in order
     ]
     # CMO 검수(6단계): 기록만으로 준다. 옛 실행은 recorded=false("검수 기록 없음").
-    return {**run, **attribution(run["pipeline_id"]), "review": reviews.summary(made), "reviews": made}
+    return {**run, **attribution(run["pipeline_id"]), "review": reviews.summary(made, redo_open=redo_open(run)), "reviews": made}
 
 
 def review_of_version(project: str, run_id: str | None, artifact_id: str, version: int) -> dict:
     """그 버전에 묶인 검수(승인 카드 상세). 다른 판의 의견은 붙이지 않는다(current 는 그 판을 담은 검수뿐)."""
     with Workspace(project).read() as db:
         made = reviews.of_run(db, project, run_id) if run_id else []
-    return reviews.summary(made, artifact_id, version)
+        row = db.execute("SELECT * FROM run WHERE project_id=? AND id=?", (project, run_id)).fetchone() if run_id else None
+    return reviews.summary(made, artifact_id, version, redo_open=row is not None and redo_open(as_run(row)))
+
+
+def redo_open(run: dict) -> bool:
+    """CMO 검수의 다시 요청을 지금 받을 수 있는 실행인가: 끝나지 않았고, 돌아갈 판단 단계가 있다(검수 중이면 그 검수 기준)."""
+    playbook = playbooks.find(run["playbook_id"])
+    if run["status"] in ENDED_RUN or playbook is None:
+        return False
+    if run["status"] == "reviewing":
+        return playbook.redo_judge(run["current_step"]) is not None
+    return any(step.type == "judge" for step in playbook.steps)
 
 
 def list_runs(project: str, *, active_only: bool = False, with_reviews: bool = False) -> list[dict]:
@@ -136,7 +147,7 @@ def list_runs(project: str, *, active_only: bool = False, with_reviews: bool = F
                 made.setdefault(row["run_id"], []).append(reviews.as_dict(row))
     labels = {key: attribution(key) for key in {row["pipeline_id"] for row in rows}}
     runs = [{**as_run(row), **labels[row["pipeline_id"]],
-             **({"review": reviews.summary(made.get(row["id"], []))} if with_reviews else {})} for row in rows]
+             **({"review": reviews.summary(made.get(row["id"], []), redo_open=redo_open(as_run(row)))} if with_reviews else {})} for row in rows]
     return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
 
 

@@ -59,7 +59,8 @@ REVIEW_REDO_LIMIT = 1
 REVIEW_COMMENT_LIMIT = 2000
 # 검수가 끝나지 않은 채 이만큼 지나면 의견 없이 위로 올린다(초). settings.json 의 review_seconds 가 덮어쓴다.
 REVIEW_SECONDS = 600
-# 그 값의 하한(초). 0·음수로 검수를 사실상 끄는 길은 없다(검수는 항상 켠다).
+# 그 값의 하한·상한(초). 0·음수로 검수를 사실상 끄는 길은 없다(검수는 항상 켠다). 범위 밖이거나 정수가 아니면 기본값을 쓴다.
 REVIEW_SECONDS_MIN = 60
+REVIEW_SECONDS_MAX = 86_400
 # 정체 임계치(부록 C.1): 단계 유형 → 기척 없이 지나도 되는 초. settings.json 의 stall_seconds 가 덮어쓴다.
 STALL_SECONDS = {"code": 120, "call": 300, "judge": 600}

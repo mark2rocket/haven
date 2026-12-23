@@ -22,7 +22,7 @@
           "current": null,
           "redo": null,
           "redo_used": 0,
-          "redo_left": 1
+          "redo_left": 0
         },
         "kanban_task_id": "t-cancelled",
         "artifacts": [],

@@ -21,10 +21,12 @@ port_file="$HAVEN_HOME/e2e-review-llm.port"
 plan_file="$HAVEN_HOME/e2e-review.plan"
 project="e2e$(date +%s)"
 fake_pid=""
+events_pid=""
 save_config "$HAVEN_HOME/config/settings.json"
 cleanup() {
     "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
     [ -z "$fake_pid" ] || kill "$fake_pid" 2>/dev/null || true
+    [ -z "$events_pid" ] || kill "$events_pid" 2>/dev/null || true
     restore_config
     rm -f "${port_file:?}" "${plan_file:?}"
 }
@@ -160,7 +162,7 @@ print("검수 세션이 받은 자료: redo_left=0,", read[0]["redo_unavailable"
 PYTHON
 approve_all
 
-say "4. 검수가 끝나지 못함: 응답 없는 검수 세션 → 작업 보드 읽기만으로 한도(60초) 뒤 의견 없이 올라간다 → 늦은 판정은 거절"
+say "4. 검수가 끝나지 못함: 응답 없는 검수 세션 → 앱의 이벤트 연결만으로(REST 조회 없이) 한도(60초) 뒤 의견 없이 올라간다 → 늦은 판정은 거절"
 python3 - "$HAVEN_HOME/config/settings.json" <<'PYTHON'
 import json, sys, pathlib
 path = pathlib.Path(sys.argv[1])
@@ -168,11 +170,21 @@ stored = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 stored["review_seconds"] = 60  # 설정 파일에만 있는 조정값. 하한이 60초라 검수를 끄는 값은 없다
 path.write_text(json.dumps(stored, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYTHON
+state_log="$HAVEN_HOME/workspaces/$project/state_log.jsonl"
+# 로그 파일만 본다(REST 를 부르면 그 읽기가 한도를 재 버린다): logged <action> <run> [<그 밖에 들어 있어야 할 글>]
+logged() { grep "\"action\":\"$1\"" "$state_log" | grep "$2" | grep -q "${3:-}"; }
 plan "hang"
 lapse_items="${items//261215/261216}"  # 앞의 표와 다른 판이어야 사람에게 새로 올라간다(이미 승인된 판은 검수하지 않는다)
 lapse_run="$(start_run tracking.build "{\"items\": $lapse_items}")"
-board_moved() { api GET "/projects/$project/board" >/dev/null; run_is "$lapse_run" waiting_human; }
-wait_for 300 "보드 읽기로 한도 뒤 승인 대기" board_moved
+wait_for 120 "검수 열림(로그)" logged review.opened "$lapse_run"
+events="$HAVEN_HOME/e2e-review-events.jsonl"
+node "$E2E_SCRIPTS/e2e-events.js" >"$events" 2>"$events.err" &  # 열린 앱처럼 이벤트 연결만 붙인다
+events_pid=$!
+wait_for 150 "이벤트 연결만으로 한도 뒤 의견 없음(timeout)" logged review.closed "$lapse_run" '"kind":"timeout"'
+wait_for 10 "그 줄이 이벤트로 나감" grep -q '"review.closed"' "$events"
+kill "$events_pid" 2>/dev/null || true
+wait "$events_pid" 2>/dev/null || true
+echo "REST 조회 없이 이벤트 연결만으로 한도 뒤 닫힘 · 이벤트 review.closed 수신"
 lapsed="$(api GET "/runs/$lapse_run" | pick reviews)"
 python3 -c '
 import json, sys
@@ -180,6 +192,7 @@ import json, sys
 assert review["status"] == "lapsed" and review["verdict"] is None and review["comment"] is None, review
 assert review["close_reason"]["kind"] == "timeout", review
 print("의견 없음 · 까닭:", review["close_reason"]["message"])' "$lapsed"
+run_is "$lapse_run" waiting_human || fail "한도 뒤 승인 대기가 아니다: $(run_status "$lapse_run")"
 late_approval="$(approvals)"
 plan "pass"   # 붙잡았던 검수 모델이 이제 그대로 올림을 낸다(한도 뒤 도착)
 late_refused() { grep -q "이 검수는 이미 끝났다" "$log"; }
@@ -195,6 +208,21 @@ assert card["status"] == "pending" and card["review"]["current"]["status"] == "l
         || fail "늦은 판정이 승인 카드를 바꿨다"
 done
 echo "늦은 판정: 거절 · 검수 기록·실행·승인 카드 그대로"
+approve_all
+
+say "4b. 아무도 읽지 않는 사이 한도가 지난 뒤 도착한 판정(다시 요청)도 받지 않는다"
+plan "hang"
+silent_items="${items//261215/261217}"
+silent_run="$(start_run tracking.build "{\"items\": $silent_items}")"
+wait_for 120 "검수 열림(로그)" logged review.opened "$silent_run"
+sleep 65  # REST·이벤트 연결 없이 한도를 넘긴다
+logged review.closed "$silent_run" && fail "읽는 쪽이 없는데 검수가 닫혔다(시험 조건이 아니다)"
+plan "redo"
+wait_for 120 "늦은 판정이 판정 시각에 거절됨" logged review.closed "$silent_run" '"kind":"timeout"'
+logged review.decided "$silent_run" && fail "한도 뒤 도착한 판정이 기록됐다"
+run_is "$silent_run" waiting_human || fail "늦은 판정 뒤 승인 대기가 아니다: $(run_status "$silent_run")"
+[ "$(api GET "/runs/$silent_run" | pick review.redo_used)" = 0 ] || fail "늦은 다시 요청이 횟수를 썼다"
+
 approve_all
 python3 - "$HAVEN_HOME/config/settings.json" <<'PYTHON'
 import json, sys, pathlib

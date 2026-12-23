@@ -98,15 +98,17 @@ _REVIEW_READ_SCHEMA = {
 _REVIEW_SUBMIT_SCHEMA = {
     "name": "haven_review_submit",
     "description": (
-        "CMO 검수 카드의 판정을 낸다. verdict 는 pass(그대로 올림) 또는 redo(다시 요청, 실행 하나에 1회). comment 는 필수다. "
+        "CMO 검수 카드의 판정을 낸다. 먼저 haven_review_read 로 자료를 받는다. verdict 는 pass(그대로 올림) 또는 redo(다시 요청, "
+        "실행 하나에 1회). comment 와 read_token 은 필수다. "
         "승인이 아니다: 승인·거절은 사용자만 한다."
     ),
     "parameters": {
         "type": "object",
-        "required": ["verdict", "comment"],
+        "required": ["verdict", "comment", "read_token"],
         "properties": {
             "verdict": {"type": "string", "enum": ["pass", "redo"]},
             "comment": {"type": "string", "description": "판정의 까닭. 원문과 결과를 대조한 의견"},
+            "read_token": {"type": "string", "description": "haven_review_read 가 준 read_token. 자료를 먼저 읽어야 판정할 수 있다"},
         },
     },
 }
@@ -251,6 +253,8 @@ def register(ctx, roster: Roster) -> None:
 
     def review_submit(args: dict, session_id: str | None) -> dict:
         project, item = own_review(session_id)
+        if args.get("read_token") != review.read_token(item):
+            raise engine.RunError("먼저 haven_review_read 로 결과·검사 요약·사용자 원문을 받고, 그 응답의 read_token 을 함께 낸다")
         reply = controls.decide_review(project, item["id"], args.get("verdict"), args.get("comment"), caller(), board)
         return {**reply, "next": _STOP}
 

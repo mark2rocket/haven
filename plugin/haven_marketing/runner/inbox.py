@@ -82,7 +82,7 @@ def unread(project: str | None = None) -> list[dict]:
                 " ORDER BY v.created_at, v.artifact_id, v.version",
                 (slug, *types),
             ).fetchall()
-            back = review.sent_back(db, slug, {row["run_id"] for row in rows if row["run_id"]})
+            back = review.not_gone_up(db, slug, {row["run_id"] for row in rows if row["run_id"]})
         found.extend({"project_id": slug, "artifact_id": row["artifact_id"], "version": row["version"], "type": row["type"],
                       "title": row["title"], "run_id": row["run_id"], "since": row["created_at"]}
                      for row in rows if (row["artifact_id"], row["version"]) not in back)

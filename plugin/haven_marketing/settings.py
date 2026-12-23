@@ -9,7 +9,7 @@ import json
 
 from .state import layout, lock, projects
 from .state.atomic import atomic_write
-from .state.transitions import REVIEW_SECONDS, REVIEW_SECONDS_MIN, STALL_SECONDS
+from .state.transitions import REVIEW_SECONDS, REVIEW_SECONDS_MAX, REVIEW_SECONDS_MIN, STALL_SECONDS
 from .state.workspace import StateError
 
 DEFAULT_RESPONSE_FORMAT = {
@@ -61,10 +61,11 @@ def stall_seconds() -> dict[str, int]:
 
 
 def review_seconds() -> int:
-    """CMO 검수 한도(초): 넘기면 의견 없이 위로 올린다. `settings.json` 의 `review_seconds` 가 기본값을 덮어쓴다. 끄는 값은 없다."""
+    """CMO 검수 한도(초): 넘기면 의견 없이 위로 올린다. `settings.json` 의 `review_seconds` 가 기본값을 덮어쓴다.
+    끄는 값은 없다: 정수가 아니거나 하한·상한 밖이면 기본값(REVIEW_SECONDS)을 쓴다(잘못 적은 값이 조회를 막지 않는다)."""
     stored = _read().get("review_seconds", REVIEW_SECONDS)
-    if isinstance(stored, bool) or not isinstance(stored, int) or stored < REVIEW_SECONDS_MIN:
-        raise ValueError(f"settings.json 의 review_seconds 는 {REVIEW_SECONDS_MIN} 이상의 초(정수)여야 한다")
+    if isinstance(stored, bool) or not isinstance(stored, int) or not REVIEW_SECONDS_MIN <= stored <= REVIEW_SECONDS_MAX:
+        return REVIEW_SECONDS
     return stored
 
 

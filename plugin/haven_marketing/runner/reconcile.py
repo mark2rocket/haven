@@ -9,13 +9,16 @@ from ..state import projects, reviews
 from ..state.log import LogCorrupt
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import StateError, Workspace
-from .controls import cancel, lapse_review, sync_gate
+from . import review
+from .controls import cancel, carry_on_after_review, lapse_review, sync_gate
 from .records import Board, Caller, approval_wait, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
 
 # 칸반 카드 없는 실행이 이만큼 움직이지 않으면 끊긴 것으로 본다(부록 C.4).
 NO_PROGRESS = timedelta(minutes=10)
+# 검수가 끝난 뒤 게이트 앞(또는 마지막 단계 뒤)에 이만큼 머문 실행은 잇는 도중 끊긴 것이다(카드 정리 오류 등). 다시 잇는다.
+AFTER_REVIEW = timedelta(seconds=60)
 
 
 def reconcile(board: Board | None = None, *, now: datetime | None = None) -> list[dict]:
@@ -38,6 +41,20 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
     return changed
 
 
+def review_clock(board: Board | None, now: datetime | None = None) -> list[dict]:
+    """검수 한도만 잰다(열린 앱의 이벤트 연결이 몇 초마다 부른다). 화면이 아무것도 읽지 않아도 한도 뒤 결과가 위로 올라가고,
+    그때 생긴 로그 줄이 이벤트로 나가 화면이 다시 읽는다. 다른 끊김 판정은 하지 않는다."""
+    changed: list[dict] = []
+    for meta in projects.list_all():
+        try:
+            for run in list_runs(meta["slug"], active_only=True):
+                if run["status"] == "reviewing" and (lapsed := _review_lapse(meta["slug"], run, board, now)) is not None:
+                    changed.append(lapsed)
+        except Exception:  # 한 프로젝트의 오류가 이벤트 연결이나 다른 프로젝트를 막지 않는다
+            log.exception("검수 한도를 재지 못했다: 프로젝트 %s", meta["slug"])
+    return changed
+
+
 def _reconcile_project(project: str, board: Board | None, now: datetime) -> list[dict]:
     changed = []
     for run in list_runs(project, active_only=True):
@@ -46,6 +63,9 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
             lapsed = _review_lapse(project, run, board, now)
             if lapsed is not None:
                 changed.append(lapsed)
+            continue
+        if _left_after_review(project, run, now):
+            changed.append(carry_on_after_review(project, run["id"], board))
             continue
         if gate := approval_wait(run):
             ids = gate["approval_ids"]
@@ -78,15 +98,14 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
     return changed
 
 
-def _review_lapse(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:
+def _review_lapse(project: str, run: dict, board: Board | None, now: datetime | None) -> dict | None:
     """검수가 끝나지 못한 실행(6단계): 검수 카드가 포기·닫힘이거나 한도(settings.review_seconds)를 넘겼으면 의견 없이 위로 올린다.
-    시간은 이 판정이 잰다(REST 의 인박스·작업 보드·실행 상세 읽기가 부른다. 따로 도는 시계는 없다). 검수가 사람을 막지 않게 하는 것이 목적이다."""
+    한도는 REST 의 인박스·작업 보드·실행 상세 읽기와 이벤트 연결(열린 앱)이 재고, 판정이 들어올 때도 잰다. 검수가 사람을 막지 않게 하는 것이 목적이다."""
     wanted = (run["reason"] or {}).get("review_id")
     with Workspace(project).read() as db:
         found = next((item for item in reviews.of_run(db, project, run["id"]) if item["id"] == wanted and item["status"] == "open"), None)
     if found is None:
         return None
-    limit = settings.review_seconds()
     lapse = None
     if board is not None and found["task_id"]:
         card = board.card_status(found["task_id"])
@@ -94,11 +113,24 @@ def _review_lapse(project: str, run: dict, board: Board | None, now: datetime) -
             lapse = ("card_closed", "검수 카드가 판정 없이 닫혔다")
         elif card["status"] == "blocked" and not card.get("block_kind"):
             lapse = ("worker_gave_up", "검수 작업자가 판정을 내지 못하고 끝나기를 반복했다")
-    if lapse is None and now - datetime.fromisoformat(found["opened_at"]) > timedelta(seconds=limit):
-        lapse = ("timeout", f"검수가 {limit}초 안에 끝나지 않았다")
+    if lapse is None and (late := review.overdue(found, now)) is not None:
+        lapse = ("timeout", late)
     if lapse is None:
         return None
     return lapse_review(project, run["id"], found["id"], *lapse, board=board)
+
+
+def _left_after_review(project: str, run: dict, now: datetime) -> bool:
+    """검수가 끝났는데(판정·의견 없음) 실행이 `running` 으로 게이트 앞이나 마지막 단계 뒤에 머물러 있다."""
+    if run["status"] != "running" or now - datetime.fromisoformat(run["updated_at"]) <= AFTER_REVIEW:
+        return False
+    playbook = playbooks.find(run["playbook_id"])
+    step = playbook.step(run["current_step"]) if playbook and run["current_step"] else None
+    if run["current_step"] is not None and (step is None or step.type != "gate"):
+        return False
+    with Workspace(project).read() as db:
+        done = reviews.of_run(db, project, run["id"])
+    return bool(done) and done[-1]["outcome"] == "forwarded"
 
 
 def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:

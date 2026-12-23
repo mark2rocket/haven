@@ -209,6 +209,9 @@ def _open_review(tx, run: dict) -> dict | None:
                 None)
 
 
+ENDED = "이 검수는 이미 끝났다(판정, 의견 없음, 취소). 더 부르지 않는다"
+
+
 def decide_review(project: str, review_id: str, verdict: object, comment: object, caller: Caller,
                   board: Board | None = None) -> dict:
     """검수 세션의 판정. 판정은 그 검수 카드의 작업자만 낸다(호출자가 맡은 카드가 그 검수의 카드여야 한다).
@@ -230,28 +233,38 @@ def decide_review(project: str, review_id: str, verdict: object, comment: object
         current = run_in(tx.db, project, run["id"])
         found = _open_review(tx, current)
         if found is None or found["id"] != review_id:
-            raise RunError("이 검수는 이미 끝났다(판정, 의견 없음, 취소). 더 부르지 않는다")
+            raise RunError(ENDED)
         if caller.worker_task is None or caller.worker_task != found["task_id"]:
             raise RunError("이 검수의 카드를 맡은 검수 세션만 판정할 수 있다")
-        judge = review.redo_target(playbook, current["current_step"])
-        refusal = None
-        if verdict == "redo" and judge is None:
-            refusal = review.NO_JUDGE
-        elif verdict == "redo" and reviews.redo_used(tx.db, project, run["id"]) >= review.REVIEW_REDO_LIMIT:
-            refusal = review.LIMIT_REACHED
-        returned = verdict == "redo" and refusal is None
-        tx.emit("review.decided", {"kind": "review", "id": review_id}, detail={
-            "run_id": run["id"], "verdict": verdict, "outcome": "returned" if returned else "forwarded", "comment": text,
-            "refusal": refusal})
-        if returned:
-            reset_steps_from(tx, current, playbook, judge.key)
-            mark_step(tx, current, judge, "running", attempt=1, error=review.feedback(review_id, text))
-            move_run(tx, current, "review_returned", step=judge.key)
-        else:
+        late = review.overdue(found)
+        if late is not None:  # 한도 뒤 도착한 판정: 그 사이 조회가 없었어도 의견 없음으로 닫고 판정은 받지 않는다
+            review.close_line(tx, current, review_id, "lapsed", "timeout", late)
             move_run(tx, current, "review_forwarded", step=current["current_step"])
-    if board is not None and caller.worker_task == found["task_id"]:
-        board.complete_own_card("Haven 검수: 다시 요청" if returned else "Haven 검수: 그대로 올림")
-    reply = _carry_on(project, run["id"], caller, board)
+        else:
+            judge = playbook.redo_judge(current["current_step"])
+            refusal = None
+            if verdict == "redo" and judge is None:
+                refusal = review.NO_JUDGE
+            elif verdict == "redo" and reviews.redo_used(tx.db, project, run["id"]) >= review.REVIEW_REDO_LIMIT:
+                refusal = review.LIMIT_REACHED
+            returned = verdict == "redo" and refusal is None
+            tx.emit("review.decided", {"kind": "review", "id": review_id}, detail={
+                "run_id": run["id"], "verdict": verdict, "outcome": "returned" if returned else "forwarded", "comment": text,
+                "refusal": refusal})
+            if returned:
+                reset_steps_from(tx, current, playbook, judge.key)
+                mark_step(tx, current, judge, "running", attempt=1, error=review.feedback(review_id, text))
+                move_run(tx, current, "review_returned", step=judge.key)
+            else:
+                move_run(tx, current, "review_forwarded", step=current["current_step"])
+    if late is not None:
+        _carry_on(project, run["id"], caller, board)
+        if board is not None:
+            review.tidy_card(board.close_card, found["task_id"], f"Haven 검수: 의견 없음 ({late})")
+        raise RunError(ENDED)
+    reply = _carry_on(project, run["id"], caller, board)  # 실행을 먼저 잇는다: 카드 정리 실패가 게이트를 막지 않는다
+    if board is not None:
+        review.tidy_card(board.complete_own_card, "Haven 검수: 다시 요청" if returned else "Haven 검수: 그대로 올림")
     return {**reply, "review": {"id": review_id, "verdict": verdict, "outcome": "returned" if returned else "forwarded",
                                 "refusal": refusal}}
 
@@ -266,9 +279,15 @@ def lapse_review(project: str, run_id: str, review_id: str, kind: str, message: 
             return None
         review.close_line(tx, current, review_id, "lapsed", kind, message)
         move_run(tx, current, "review_forwarded", step=current["current_step"])
+    reply = _carry_on(project, run_id, caller, board)
     if board is not None and found["task_id"]:
-        board.close_card(found["task_id"], f"Haven 검수: 의견 없음 ({message})")
-    return _carry_on(project, run_id, caller, board)
+        review.tidy_card(board.close_card, found["task_id"], f"Haven 검수: 의견 없음 ({message})")
+    return reply
+
+
+def carry_on_after_review(project: str, run_id: str, board: Board | None) -> dict:
+    """검수가 끝난 뒤 잇다 끊긴 실행을 다시 잇는다(끊김 판정). 검수를 마친 판은 다시 검수하지 않는다."""
+    return _carry_on(project, run_id, Caller(actor="system"), board)
 
 
 def run_in_project(project: str, run_id: str) -> dict:

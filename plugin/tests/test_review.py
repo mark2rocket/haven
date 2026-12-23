@@ -1,8 +1,9 @@
-"""CMO 검수(6단계): 엔진이 거는 검수 단계, 판정 둘, 다시 요청 1회, 의견 없음, 판에 묶인 의견, 읽기."""
+"""CMO 검수(6단계): 엔진이 거는 검수 단계, 판정 둘, 다시 요청 1회, 판에 묶인 의견.
+의견 없음은 test_review_lapse.py, 읽기는 test_review_reads.py 에 있다."""
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from conftest import approved_brief, brief_data, read_log
@@ -12,8 +13,7 @@ from haven_marketing.approvals import cards
 from haven_marketing.runner import controls, engine
 from haven_marketing.runner.engine import Caller, RunError
 from haven_marketing.runner.playbook import Playbook, Step
-from haven_marketing.runner.reconcile import reconcile
-from haven_marketing.state import layout, versions
+from haven_marketing.state import versions
 from haven_marketing.state.transitions import REVIEW_COMMENT_LIMIT
 from haven_marketing.state.workspace import Ctx, StateError, Workspace
 
@@ -219,89 +219,16 @@ def test_review_tools_show_only_in_the_review_session_and_judge_only_its_own_run
     assert (material["round"], material["redo_left"], material["redo_unavailable"]) == (1, 1, None)
     assert "승인" in material["instruction"] and material["checks"]
     assert "검수 카드" in tools("haven_next")["error"]  # 숨긴 도구를 불러도 실행을 몰 수 없다
-    assert tools("haven_review_submit", {"verdict": "pass", "comment": PASS})["status"] == "waiting_human"
+    # 자료를 받은 표(read_token) 없이는 판정하지 않는다
+    for token in (None, "guess"):
+        assert "haven_review_read" in tools("haven_review_submit", {"verdict": "pass", "comment": PASS, "read_token": token})["error"]
+    assert engine.get("acme", queued["run_id"])["status"] == "reviewing"
+    assert tools("haven_review_submit", {"verdict": "pass", "comment": PASS, "read_token": material["read_token"]})[
+        "status"] == "waiting_human"
     assert "이미 끝났다" in tools("haven_review_read")["error"]
 
     hermes.profile, hermes.worker_task = "haven-cmo", None  # 채팅의 CMO
     assert tools.visible("haven_start") and not tools.visible("haven_review_read") and not tools.visible("haven_review_submit")
-
-
-# ---- 의견 없음 ----
-
-
-def test_a_review_that_does_not_finish_in_time_goes_up_with_no_opinion_and_a_late_verdict_changes_nothing(acme, board):
-    run = to_review(board)
-    review = open_review(run)
-    assert reconcile(board, now=datetime.now(timezone.utc) + timedelta(seconds=30)) == []  # 한도 전에는 그대로
-
-    (moved,) = reconcile(board, now=datetime.now(timezone.utc) + timedelta(seconds=601))
-
-    assert (moved["status"], moved["reason"]["kind"]) == ("waiting_human", "approval")
-    lapsed = engine.get("acme", run["id"])["reviews"][0]
-    assert (lapsed["status"], lapsed["outcome"], lapsed["verdict"], lapsed["comment"]) == ("lapsed", "forwarded", None, None)
-    assert lapsed["close_reason"]["kind"] == "timeout" and board.cards[review["task_id"]]["status"] == "done"
-    before = (read_log()[-1]["seq"], cards.open_cards(acme))
-    with pytest.raises(RunError, match="이미 끝났다"):
-        controls.decide_review("acme", review["id"], "redo", REDO,
-                               Caller(actor="agent", agent="haven-cmo", worker_task=review["task_id"]), board)
-    assert (read_log()[-1]["seq"], cards.open_cards(acme)) == before
-    assert engine.get("acme", run["id"])["review"]["redo_used"] == 0
-
-
-def test_a_review_card_given_up_or_closed_goes_up_with_no_opinion_at_once(acme, board):
-    run = to_review(board)
-    board.cards[open_review(run)["task_id"]].update(status="blocked", block_kind=None)  # Hermes가 검수 작업자를 포기했다
-    (moved,) = reconcile(board)
-    assert moved["status"] == "waiting_human"
-    assert engine.get("acme", run["id"])["reviews"][0]["close_reason"]["kind"] == "worker_gave_up"
-
-
-def test_with_the_cmo_turned_off_the_result_goes_up_with_no_opinion(acme, board, monkeypatch):
-    from haven_marketing import agents
-
-    def off(agent_id):
-        raise StateError("담당 에이전트(cmo)가 꺼져 있다")
-
-    queued = engine.start("brief.create", "acme", {"request": ORIGINAL}, CMO, board=board)
-    caller = worker(board, queued["kanban_task_id"])
-    engine.next_step("acme", queued["run_id"], caller, board)
-    monkeypatch.setattr(agents, "require_enabled", off)
-    up = engine.submit("acme", queued["run_id"], DRAFT, caller, board)
-    assert up["status"] == "waiting_human"
-    (item,) = engine.get("acme", queued["run_id"])["reviews"]
-    assert (item["status"], item["close_reason"]["kind"], item["task_id"]) == ("lapsed", "no_reviewer", None)
-
-
-def test_a_run_without_a_kanban_card_records_that_no_reviewer_was_started(acme):
-    """설치 샘플·판단 없는 예약 실행: 카드도 모델 호출도 없다(AC14). 검수 의견 없음과 까닭을 사실대로 남긴다."""
-    approved_brief(acme)
-    waiting = engine.start("tracking.build", "acme", {"items": ITEMS}, Caller(actor="system"), origin="routine")
-    assert waiting["status"] == "waiting_human" and waiting["kanban_task_id"] is None
-    (item,) = engine.get("acme", waiting["run_id"])["reviews"]
-    assert (item["status"], item["close_reason"]["kind"]) == ("lapsed", "unattended")
-    assert "review_opened" not in [line["detail"].get("cause") for line in read_log() if line["action"] == "run.updated"]
-
-
-def test_a_run_under_review_can_be_cancelled_and_its_review_card_closes(acme, board):
-    run = to_review(board)
-    review = open_review(run)
-    done = controls.cancel("acme", run["id"], board)
-    assert done["status"] == "cancelled" and board.cards[review["task_id"]]["status"] == "done"
-    (item,) = engine.get("acme", run["id"])["reviews"]
-    assert (item["status"], item["outcome"], item["close_reason"]["kind"]) == ("cancelled", None, "run_cancelled")
-
-
-def test_review_seconds_has_a_floor_so_review_cannot_be_turned_off(acme):
-    from haven_marketing import settings
-
-    path = layout.settings_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for value in (0, -1, 59, True, "600"):
-        path.write_text(json.dumps({"review_seconds": value}), encoding="utf-8")
-        with pytest.raises(ValueError, match="60 이상"):
-            settings.review_seconds()
-    path.write_text(json.dumps({"review_seconds": 60}), encoding="utf-8")
-    assert settings.review_seconds() == 60
 
 
 # ---- 판에 묶인 의견, 판단 없는 작업, 게이트 없는 작업, 1인 모드 ----
@@ -333,11 +260,12 @@ def test_a_playbook_without_a_judge_tells_the_reviewer_redo_is_unavailable_and_d
     material = tools("haven_review_read")
     assert material["redo_left"] == 0 and "판단 단계가 없는" in material["redo_unavailable"]
 
-    up = tools("haven_review_submit", {"verdict": "redo", "comment": "표를 다시 보세요."})
+    up = tools("haven_review_submit", {"verdict": "redo", "comment": "표를 다시 보세요.", "read_token": material["read_token"]})
 
     assert up["status"] == "waiting_human" and up["review"]["outcome"] == "forwarded"
     summary = engine.get("acme", queued["run_id"])["review"]
     assert summary["redo"] is None and summary["redo_used"] == 0 and summary["current"]["comment"] == "표를 다시 보세요."
+    assert summary["redo_left"] == 0  # 검수 자료·실행·보드·승인 카드가 같은 값이다(판단 단계가 없다)
 
 
 def _gateless(monkeypatch) -> None:
@@ -374,6 +302,20 @@ def test_a_playbook_without_a_gate_is_reviewed_before_it_ends(acme, board, monke
     assert [{"artifact_id": item["artifact_id"], "version": item["version"]} for item in inbox.unread("acme")] == passed
 
 
+def test_a_gateless_result_cancelled_under_review_never_shows_as_finished(acme, board, monkeypatch, loose_types):
+    from haven_marketing.runner import inbox
+
+    _gateless(monkeypatch)
+    run = to_review(board, playbook="test.flow", args={}, profile="haven-content", result={"n": 1})
+    found = open_review(run)
+    controls.cancel("acme", run["id"], board)
+    assert inbox.unread("acme") == []
+    with pytest.raises(RunError, match="이미 끝났다"):  # 늦은 판정도 거절된다
+        controls.decide_review("acme", found["id"], "pass", PASS,
+                               Caller(actor="agent", agent="haven-cmo", worker_task=found["task_id"]), board)
+    assert inbox.unread("acme") == []
+
+
 @pytest.mark.parametrize(("mode", "profile", "own"), [("solo", "haven-cmo", True), ("team", "haven-performance", False)])
 def test_solo_mode_review_is_recorded_as_the_cmo_rereading_its_own_result(acme, board, mode, profile, own):
     from haven_marketing import settings
@@ -384,3 +326,32 @@ def test_solo_mode_review_is_recorded_as_the_cmo_rereading_its_own_result(acme, 
     assert run["agent"] == ("cmo" if own else "performance")
     assert open_review(run)["self_review"] is own and open_review(run)["reviewer"] == "haven-cmo"
 
+
+@pytest.mark.parametrize(("mode", "profile"), [("team", "haven-content"), ("solo", "haven-cmo")])
+@pytest.mark.parametrize("book", ["content.plan", "copy.write", "creative.brief"])
+def test_a_redo_of_an_edit_to_an_existing_result_saves_the_next_version_of_it(acme, board, mode, profile, book):
+    """게이트 없는 기존 산출물 수정: 다시 요청 뒤 다시 저장은 이 실행이 앞서 저장한 판의 다음 판이다(다른 작성자와의 경합 검사는 그대로)."""
+    from planning import approved_strategy
+    from test_content import produce
+
+    from haven_marketing import settings
+
+    approved_strategy(acme)
+    made = {name: produce(acme, name) for name in ("content.plan", "copy.write", "creative.brief")}
+    settings.save_global({"team_mode": mode})
+    queued = engine.start(book, "acme", {"artifact_id": made[book]}, engine.USER, board=board)
+    caller = worker(board, queued["kanban_task_id"], profile)
+    fixtures = json.loads((Path(__file__).resolve().parents[2] / "evals/judge-fixtures.json").read_text(encoding="utf-8"))
+    reply = engine.next_step("acme", queued["run_id"], caller, board)
+    while reply["status"] == "running":
+        reply = engine.submit("acme", queued["run_id"], fixtures[book + "/" + reply["step"]], caller, board)
+    assert reply["status"] == "reviewing", reply
+    back = decide(board, engine.get("acme", queued["run_id"]), "redo", REDO)
+    caller = worker(board, queued["kanban_task_id"], profile)
+    reply = engine.next_step("acme", queued["run_id"], caller, board) if back["status"] == "running" else back
+    while reply["status"] == "running":
+        reply = engine.submit("acme", queued["run_id"], fixtures[book + "/" + reply["step"]], caller, board)
+    assert reply["status"] == "reviewing", reply  # 예전에는 자기 v2 와 번호가 부딪혀 waiting_human/save 에 멈췄다
+    run = engine.get("acme", queued["run_id"])
+    assert [ref["artifact_id"] for ref in open_review(run)["versions"]] == [made[book]]
+    assert decide(board, run, "pass", PASS)["status"] == "succeeded"

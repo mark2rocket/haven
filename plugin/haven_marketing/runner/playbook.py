@@ -131,3 +131,9 @@ class Playbook:
         """그 단계의 입력을 만든 judge: 앞쪽에서 가장 가까운 judge 단계."""
         keys = [step.key for step in self.steps]
         return next((step for step in reversed(self.steps[: keys.index(key)]) if step.type == "judge"), None)
+
+    def redo_judge(self, key: str | None) -> Step | None:
+        """CMO 검수의 다시 요청이 돌아갈 판단 단계: 게이트 앞(key) 또는 마지막 단계 뒤(None)에서 가장 가까운 judge."""
+        if key is None:
+            return next((step for step in reversed(self.steps) if step.type == "judge"), None)
+        return self.judge_before(key)

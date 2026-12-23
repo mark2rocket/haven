@@ -6,7 +6,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from conftest import approved_brief
+from conftest import BASE, approved_brief
 from test_board_lanes import _fixed
 from test_review import CMO, DRAFT, ITEMS, ORIGINAL, PASS, REDO, decide, open_review, to_review, worker
 
@@ -32,7 +32,7 @@ def test_reads_board_lane_team_flow_and_old_runs(acme, board):
     flow = [item for item in page["items"] if item["kind"] == "review"]
     assert [(item["status"], item.get("verdict")) for item in reversed(flow)] == [("open", None), ("decided", "redo")]
     assert flow[0]["comment"] == REDO and flow[0]["self_review"] is True
-    assert reviews.summary([])["recorded"] is False
+    assert reviews.summary([], redo_open=True)["recorded"] is False
 
 
 # ui/test/review-states.json 은 이 플러그인이 실제로 낸 응답이다(ID·시각·해시만 고정 값으로 바꾼다). 응답이 바뀌면 여기서 실패한다.
@@ -81,6 +81,7 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
         ("lapsed", next(c for c in cards.open_cards(acme) if c["artifact_id"] == open_or_last(lapsed))))}
     for label, card in approvals.items():
         names[card["id"]] = label
+    names[material["read_token"]] = "read-token"  # 검수 ID 로 만든 표라 실행마다 다르다
     with acme.read() as db:  # 그 밖의 카드·산출물은 만든 순서로 이름을 붙인다
         for i, row in enumerate(db.execute("SELECT id FROM approval WHERE project_id='acme' ORDER BY created_at, rowid")):
             names.setdefault(row["id"], f"a-{i}")
@@ -107,3 +108,24 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
 
 def open_or_last(run: dict) -> str:
     return engine.get("acme", run["id"])["reviews"][-1]["versions"][0]["artifact_id"]
+
+
+def test_an_open_app_closes_an_overdue_review_with_no_other_read(api, acme, board, monkeypatch):
+    """화면이 아무것도 다시 읽지 않아도, 열린 이벤트 연결이 한도를 재고 의견 없음으로 닫은 줄을 이벤트로 낸다."""
+    from test_review_lapse import _Later
+
+    from haven_marketing import hermes_host, rest
+
+    run = to_review(board)
+    monkeypatch.setattr(hermes_host, "ws_authorized", lambda _ws: True)
+    monkeypatch.setattr(rest, "board", lambda: board)
+    _Later(monkeypatch, 601)
+    with api.raw.websocket_connect(f"{BASE}/events") as socket:
+        seen = []
+        for _ in range(40):  # 한도를 잰 줄들이 다 나올 때까지(시간 제한은 pytest 쪽)
+            seen.append(json.loads(socket.receive_text()))
+            if any(event["type"] == "approval.created" for event in seen):
+                break
+    assert [event["type"] for event in seen][:2] == ["review.closed", "run.updated"]
+    assert seen[0]["payload"]["detail"]["reason"]["kind"] == "timeout"
+    assert engine.get("acme", run["id"])["status"] == "waiting_human"

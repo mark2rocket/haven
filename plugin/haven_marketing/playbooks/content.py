@@ -53,7 +53,9 @@ def _save(context, kind, data, load, view):
     basis = loaded["basis"]
     previous = context.previous or {}
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type=kind, data=data, deps=list(basis), basis=basis,
-                                expected_version=loaded.get("expected_version", previous.get("version", 0) + 1),
+                                # 이 실행이 이미 저장한 판이 있으면(검수 다시 요청 뒤 다시 저장) 그 다음 번호다. 아니면 읽은 때의 다음 번호.
+                                expected_version=previous["version"] + 1 if previous.get("version") else loaded.get(
+                                    "expected_version", 1),
                                 title=find(data["playbook_version"].split("@")[0]).title,
                                 artifact_id=context.args.get("artifact_id") or previous.get("artifact_id"),
                                 view_md=view, recheck=recheck)

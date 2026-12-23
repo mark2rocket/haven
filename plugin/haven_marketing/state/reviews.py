@@ -141,11 +141,12 @@ def open_for_task(db: sqlite3.Connection, project: str, task_id: str) -> dict | 
     return as_dict(row) if row else None
 
 
-def summary(reviews: list[dict], artifact_id: str | None = None, version: int | None = None) -> dict:
+def summary(reviews: list[dict], artifact_id: str | None = None, version: int | None = None, *, redo_open: bool) -> dict:
     """읽기 응답의 `review`. 기록만으로 만든다: 없으면 recorded=false("검수 기록 없음"), 지어내지 않는다.
 
-    current: 그 판(artifact_id·version 을 주면 그 버전을 담은 검수, 아니면 실행의 마지막 검수).
-    redo: 이 실행에서 다시 요청으로 돌려보낸 검수(있으면). 판이 달라도 다시 요청의 의견은 실행의 사실이라 함께 준다."""
+    artifact_id·version 을 주면 그 판의 요약이다: recorded·current 는 그 판을 담은 검수만 본다(옛 판에 검수가 없으면 false).
+    redo: 이 실행에서 다시 요청으로 돌려보낸 검수(있으면). 판이 달라도 다시 요청의 의견은 실행의 사실이라 함께 준다.
+    redo_left: 지금 실제로 받을 수 있는 다시 요청 수. redo_open(돌아갈 판단 단계가 있고 실행이 끝나지 않았다)이 거짓이면 0."""
     if artifact_id is not None:
         mine = [item for item in reviews
                 if any(ref["artifact_id"] == artifact_id and ref["version"] == version for ref in item["versions"])]
@@ -154,6 +155,6 @@ def summary(reviews: list[dict], artifact_id: str | None = None, version: int | 
     returned = [item for item in reviews if item["outcome"] == "returned"]
     used = len(returned)
     return {
-        "recorded": bool(reviews), "current": mine[-1] if mine else None, "redo": returned[-1] if returned else None,
-        "redo_used": used, "redo_left": max(transitions.REVIEW_REDO_LIMIT - used, 0),
+        "recorded": bool(mine), "current": mine[-1] if mine else None, "redo": returned[-1] if returned else None,
+        "redo_used": used, "redo_left": max(transitions.REVIEW_REDO_LIMIT - used, 0) if redo_open else 0,
     }

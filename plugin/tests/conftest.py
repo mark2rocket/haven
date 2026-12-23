@@ -304,7 +304,8 @@ def tools(hermes, board, monkeypatch):
 
         (item,) = [item for item in engine.get(engine.locate(run_id), run_id)["reviews"] if item["status"] == "open"]
         as_worker("haven-cmo", item["task_id"])
-        return call("haven_review_submit", {"verdict": verdict, "comment": comment})
+        token = call("haven_review_read", {})["read_token"]
+        return call("haven_review_submit", {"verdict": verdict, "comment": comment, "read_token": token})
 
     call.visible = lambda name: ctx.tools[name]["check_fn"]()
     call.as_worker = as_worker
