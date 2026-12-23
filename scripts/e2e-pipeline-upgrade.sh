@@ -126,4 +126,4 @@ run = json.load(sys.stdin)["body"]
 assert run["reviews"] == [] and "review_opened" not in json.dumps(run), run["reviews"]
 print("승인 대기 실행: 검수로 돌아가지 않고 사람 승인으로 완료")'
 fi
-echo "v$previous 실행 열기·이어 하기, 색인 13과 두 판 보존, 신규 실행에만 새 지침 적용, 옛 실행은 검수 기록 없음 확인"
+echo "v$previous 실행 열기·이어 하기, 시도 순번 재생과 두 판 보존, 신규 실행에만 새 지침 적용, 옛 실행은 검수 기록 없음 확인"
