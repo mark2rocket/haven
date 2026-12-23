@@ -10,15 +10,15 @@ from ..state.log import LogCorrupt
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import StateError, Workspace
 from . import review
-from .controls import cancel, carry_on_after_review, lapse_review, sync_gate
+from .controls import cancel, recover_continuation, lapse_review, sync_gate
 from .records import Board, Caller, approval_wait, gate_statuses, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
 
 # 칸반 카드 없는 실행이 이만큼 움직이지 않으면 끊긴 것으로 본다(부록 C.4).
 NO_PROGRESS = timedelta(minutes=10)
-# 검수가 끝난 뒤 게이트 앞(또는 마지막 단계 뒤)에 이만큼 머문 실행은 잇는 도중 끊긴 것이다(카드 정리 오류 등). 다시 잇는다.
-AFTER_REVIEW = timedelta(seconds=60)
+# 판정·결정·재시도 뒤 진행이나 작업자 호출이 없으면 끊긴 것으로 보고 다시 잇는다.
+CONTINUATION_GRACE = timedelta(seconds=60)
 
 
 def reconcile(board: Board | None = None, *, now: datetime | None = None) -> list[dict]:
@@ -42,7 +42,7 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
 
 
 def review_clock(board: Board | None, now: datetime | None = None) -> list[dict]:
-    """검수 한도와 검수 뒤 잇기만 본다(열린 앱의 이벤트 연결이 몇 초마다 부른다). 화면이 아무것도 읽지 않아도 한도 뒤 결과가 위로 올라가고,
+    """검수 한도와 미완료 잇기만 본다(열린 앱의 이벤트 연결이 몇 초마다 부른다). 화면이 아무것도 읽지 않아도 한도 뒤 결과가 위로 올라가고,
     그때 생긴 로그 줄이 이벤트로 나가 화면이 다시 읽는다. 다른 끊김 판정은 하지 않는다."""
     changed: list[dict] = []
     for meta in projects.list_all():
@@ -83,8 +83,8 @@ def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) 
             found.append(lapsed)
         return found
     if run["pending_review"]:  # 판정 뒤 진행·호출 기록이 없는 시도만 복구한다.
-        if now - datetime.fromisoformat(run["updated_at"]) > AFTER_REVIEW:
-            found.append(carry_on_after_review(project, run, board))
+        if now - datetime.fromisoformat(run["updated_at"]) > CONTINUATION_GRACE:
+            found.append(recover_continuation(project, run, board))
         return found
     if gate := approval_wait(run):
         with Workspace(project).read() as db:

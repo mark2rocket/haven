@@ -69,16 +69,15 @@ def _kick(project: str, run: dict, caller: Caller, board: Board | None, *, recla
           returning: bool = False) -> dict:
     """카드 호출은 실행마다 한 곳만 맡는다. 칸반을 기다리는 동안 프로젝트·색인 잠금은 잡지 않는다."""
     run_id = run["id"]
-    if board is None or run["kanban_task_id"] is None:
-        if returning and board is None:
-            raise RunError("칸반 연결을 확인하고 다시 시도하세요.")
-        reply = drive(project, run_id, caller, None, expected=run)
+    if run["kanban_task_id"] is None:
+        reply = drive(project, run, caller, None)
         if board is None or reply.get("type") != "judge":
             return reply
-        run = run_in_project(project, run_id)
     try:
+        if board is None:
+            raise RunError("칸반 연결을 확인하고 다시 시도하세요.")
         with lock.locked(layout.run_dir(project, run_id), wait=False) as claimed:
-            if not claimed:
+            if not claimed:  # 이 시도의 호출 기록은 남아 있어 잠금이 풀린 뒤 다시 잇는다.
                 return attempts.current_reply(project, run_id)
             return _wake(project, run, caller, board, reclaim)
     except AttemptMoved:
@@ -336,7 +335,7 @@ def lapse_review(project: str, run_id: str, review_id: str, kind: str, message: 
     return reply
 
 
-def carry_on_after_review(project: str, run: dict, board: Board | None) -> dict:
+def recover_continuation(project: str, run: dict, board: Board | None) -> dict:
     return _carry_on_logged(project, run, Caller(actor="system"), board, recovering=True)
 
 
@@ -349,9 +348,9 @@ def _carry_on_logged(project: str, run: dict, caller: Caller, board: Board | Non
     except StateError as error:
         return _pause(project, run, caller, str(error))
     except Exception:
-        logging.getLogger(__name__).exception("검수 뒤 실행을 잇지 못했다: %s", run["id"])
+        logging.getLogger(__name__).exception("실행을 잇지 못했다: %s", run["id"])
         if recovering:
-            return _pause(project, run, caller, "검수 뒤 작업을 잇지 못했습니다. 다시 시도하세요.")
+            return _pause(project, run, caller, "작업을 잇지 못했습니다. 다시 시도하세요.")
         return attempts.current_reply(project, run["id"])
 
 
@@ -361,9 +360,9 @@ def run_in_project(project: str, run_id: str) -> dict:
 
 
 def _carry_on(project: str, run: dict, caller: Caller, board: Board | None) -> dict:
-    """검수 뒤 실행을 잇는다. 그대로 올림·의견 없음은 이 프로세스에서 게이트를 열거나 끝낸다(모델을 부르지 않는다).
-    다시 요청처럼 판단 단계에 닿으면 실행 카드의 작업자를 다시 부른다."""
-    reply = drive(project, run["id"], Caller(actor=caller.actor, agent=caller.agent), board, expected=run)
-    if (reply["status"], reply.get("type")) == ("running", "judge"):
+    """게이트와 완료는 여기서 처리한다. 그 사이 수정 요청을 반영했으면 새로 확정한 시도의 작업자를 부른다."""
+    local = Caller(actor=caller.actor, agent=caller.agent)
+    reply = drive(project, run, local, board, local_only=True)
+    if reply["status"] == "running" and reply.get("type"):
         return _kick(project, run, caller, board, returning=True)
     return reply

@@ -213,6 +213,9 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     sources, to = RUN_TRANSITIONS[cause]
     if run["status"] not in sources:
         raise RunError(f"실행 {run['id']} 은 {run['status']} 상태라 이 동작을 할 수 없다 ({cause})")
+    # 작업자를 다시 불러야 하는 전이에 호출 의무를 함께 남긴다. 옛 로그에 없던 호출을 추측하지 않는다.
+    if run.get("kanban_task_id") and cause in ("changes_requested", "gate_approved", "retried", "resumed", "skipped"):
+        extra["needs_continuation"] = True
     line = tx.emit("run.updated", {"kind": "run", "id": run["id"]},
             detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
     run.update(status=to, current_step=step, reason=reason, attempt_seq=line["seq"])

@@ -452,7 +452,8 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
              detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision"), line["seq"]),
         )
         return
-    pending = cause if cause in ("review_forwarded", "review_returned") else None
+    # 검수 판정은 항상 잇는다. 이후 사람의 결정·재시도도 해당 전이에 잇기가 명시되면 같은 방식으로 복구한다.
+    pending = cause if cause in ("review_forwarded", "review_returned") or detail.get("needs_continuation") else None
     connection.execute(
         "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=?, attempt_seq=?, pending_review=?"
         " WHERE project_id=? AND id=?",

@@ -127,7 +127,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
                      **pipelines.snapshot(tx, run_id, playbook, origin, pipeline_id))
     uses_card = board is not None and (origin == "user" or playbook.has_judge)
     if not uses_card:
-        return drive(project, run_id, caller, None)
+        return drive(project, run, caller, None)
     try:
         task_id = board.create_card(title=f"[Haven] {playbook.title} · {run_id}", body=card_body(run_id, playbook, original),
                                     assignee=owner.profile, idempotency_key=run_id)
@@ -156,20 +156,20 @@ def next_step(project: str, run_id: str, caller: Caller, board: Board | None = N
             if current["attempt_seq"] != run["attempt_seq"]:
                 return run_reply(current)
             apply_gate_decision(tx, run)
-    return drive(project, run_id, caller, board, expected=run)
+    return drive(project, run, caller, board)
 
 
-def drive(project: str, run_id: str, caller: Caller, board: Board | None = None, *, expected: dict | None = None) -> dict:
-    """자기가 확정한 마지막 순번에서만 계속한다. 다른 처리가 먼저 진행했으면 읽기만 하고 끝낸다."""
+def drive(project: str, run: dict, caller: Caller, board: Board | None, *, local_only: bool = False) -> dict:
+    """호출자가 넘긴 run에 직접 확정한 순번을 잇는다. 다른 처리의 순번은 넘겨받지 않는다."""
     workspace = Workspace(project)
+    run_id = run["id"]
     try:
         while True:
             with workspace.read() as db:
-                run = run_in(db, project, run_id)
-                if expected is not None:
-                    attempts.require_same(run, expected)
+                current = run_in(db, project, run_id)
+                attempts.require_same(current, run)
+                run.update(current)
                 recorded = steps_in(db, project, run_id)
-            expected = run  # 이번 쓰기의 mark_step·move_run이 다음 순번을 돌려준다.
             if run["status"] in ("queued", "interrupted"):
                 with workspace.write(attempts.context(caller, run)) as tx:
                     if run["status"] == "queued":
@@ -185,6 +185,8 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None,
                 _fail(project, run, caller, f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다")
                 continue
             step = playbook.step(run["current_step"])
+            if local_only and step is not None and step.type != "gate":
+                return run_reply(run, type=step.type)  # 같은 시도를 작업자에게 인계한다.
             context = _context(project, run, playbook, step.key, caller, recorded) if step else None
             if step is None or step.type == "gate":
                 if review.hold(project, run, playbook, step, context, caller, board):
@@ -345,11 +347,11 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
             path = write_output(project, run_id, step.key, None, result)
             mark_step(tx, run, step, "succeeded", attempt=row["attempt"], output_path=path)
             _advance(tx, run, playbook, step.key)
-        return drive(project, run_id, caller, board, expected=run)
+        return drive(project, run, caller, board)
     if row["attempt"] > RETRY_BUDGET["judge"]:
         _needs_input(project, run, step, caller, "budget_exhausted", "검사를 통과하지 못했고 자동 재시도를 다 썼다",
                      violations, row["attempt"], judged=True)
-        return drive(project, run_id, caller, board, expected=run)
+        return drive(project, run, caller, board)
     failure = {"message": "검사를 통과하지 못했다", "violations": violations}
     with workspace.write(caller.ctx(run)) as tx:
         attempts.require_judge(tx, run)
@@ -397,7 +399,8 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
         if not waiting:
             path = write_output(project, run["id"], step.key, None, {"approval_ids": []})
             mark_step(tx, run, step, "succeeded", attempt=1, output_path=path)
-            _advance(tx, run, playbook, step.key)
+            # 이미 승인된 게이트를 건너도 완료나 다음 작업자 호출까지는 잇기가 끝나지 않았다.
+            move_run(tx, run, "step_changed", step=playbook.after(step.key), needs_continuation=bool(run["pending_review"]))
             return
         mark_step(tx, run, step, "running", attempt=1)
         artifact_ids = [card["artifact_id"] for card in waiting]
