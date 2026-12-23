@@ -26,7 +26,7 @@ def get_board(project_id: str):
     with Workspace(project_id).read() as db:
         started = {row["run_id"] for row in db.execute(
             "SELECT DISTINCT run_id FROM step_result WHERE project_id=? AND status!='pending'", (project_id,))}
-    runs = engine.list_runs(project_id)
+    runs = engine.list_runs(project_id, with_reviews=True)
     # 카드 상태(막힘 사유)는 끝나지 않은 실행만 읽는다.
     cards = {run["id"]: kanban.card_status(run["kanban_task_id"]) for run in runs
              if run["kanban_task_id"] and run["status"] in ("queued", "running")}
@@ -35,7 +35,7 @@ def get_board(project_id: str):
          "pipeline_name": run["pipeline_name"], "pipeline_archived": run["pipeline_archived"],
          "pipeline_unreadable": run["pipeline_unreadable"],
          "origin": run["origin"], "status": run["status"], "step": run["current_step"], "reason": run["reason"],
-         "tag": tags.get(run["id"]), "kanban_task_id": run["kanban_task_id"], "artifacts": made.get(run["id"], []),
+         "tag": tags.get(run["id"]), "review": run["review"], "kanban_task_id": run["kanban_task_id"], "artifacts": made.get(run["id"], []),
          "started_at": run["started_at"], "updated_at": run["updated_at"], "ended_at": run["ended_at"],
          **board_lanes.place(run, card=cards.get(run["id"]), tag=tags.get(run["id"]), started=run["id"] in started)}
         for run in runs]}

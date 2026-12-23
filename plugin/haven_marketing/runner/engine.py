@@ -21,15 +21,15 @@ from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
 from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
-from . import threads
+from . import review, threads
 from .delegation import card_body, request_origin
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
     USER, Board, Caller, RunError, apply_gate_decision, check_revision_target, find_by_task, get, link_task, list_runs, locate, mark_step, move_run, read_output,
-    resume_interrupted, run_in, run_reply, steps_in, write_output,
+    resume_interrupted, review_of_version, run_in, run_reply, steps_in, write_output,
 )
 
-__all__ = ["USER", "Board", "Caller", "RunError", "find_by_task", "get", "list_runs", "locate"]  # records 에서 온 공개 이름
+__all__ = ["USER", "Board", "Caller", "RunError", "find_by_task", "get", "list_runs", "locate", "review_of_version"]  # records 에서 온 공개 이름
 
 def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Caller, recorded: dict[str, dict]) -> StepContext:
     """그 단계가 받는 입력: 인자와 앞 단계들의 출력."""
@@ -180,6 +180,10 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
             _fail(project, run, caller, f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다")
             continue
         step = playbook.step(run["current_step"])
+        if step is None or step.type == "gate":  # 사람에게 올리기 전(게이트, 게이트 없는 실행의 완료)에 CMO 검수를 건다
+            context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+            if review.hold(project, run, playbook, step, context, caller, board):
+                continue
         if step is None:  # 마지막 단계까지 끝났다
             with workspace.write(caller.ctx(run)) as tx:
                 run = run_in(tx.db, project, run_id)
@@ -308,7 +312,8 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
             mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1)
         row = {"attempt": 1, "error": None}
     return run_reply(
-        run, type="judge", title=step.title, request_origin=run["request_origin"], instruction=_prompt(step) + pipelines.suffix(run),
+        run, type="judge", title=step.title, request_origin=run["request_origin"],
+        instruction=_prompt(step) + pipelines.suffix(run) + review.section(row["error"]),
         input=step.inputs(context) if step.inputs else {},
         schema=step.schema(context) if step.schema else {"type": "object"}, attempt=row["attempt"],
         attempts_left=RETRY_BUDGET["judge"] + 2 - row["attempt"], feedback=row["error"],

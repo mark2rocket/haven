@@ -53,6 +53,8 @@ def place(run: dict, *, card: dict | None, tag: str | None, started: bool) -> di
         return put(stopped, "failed", by_step=started)
     if status == "interrupted":
         return put(stopped, "interrupted", turn=True, by_step=started)
+    if status == "reviewing":  # CMO 검수 중(6단계): 사람의 차례가 아니다
+        return put("review")
     if status == "waiting_human":
         approval = (run["reason"] or {}).get("kind") == "approval"
         return put("review" if approval else "planning", turn=True)
@@ -69,4 +71,13 @@ def place(run: dict, *, card: dict | None, tag: str | None, started: bool) -> di
         return put("planning", turn=True)
     if (card or {}).get("status") == "review":
         return put("review", turn=True)
+    if redoing(run):  # 검수의 다시 요청으로 다시 만드는 중: 단계와 무관하게 진행중이다
+        return put("working")
     return put(here, by_step=True)
+
+
+def redoing(run: dict) -> bool:
+    """마지막 검수가 다시 요청으로 돌려보냈고 실행이 아직 다음 검수에 닿지 않았다(run["review"] 는 records.get 의 요약)."""
+    summary = run.get("review") or {}
+    current = summary.get("current") or {}
+    return run["status"] == "running" and current.get("outcome") == "returned"

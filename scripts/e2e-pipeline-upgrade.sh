@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # git archive v0.3.2 | HOME=$(scripts/new-home.sh) scripts/e2e-pipeline-upgrade.sh
-# v0.3.3도 같은 방식으로 별도 HOME에서 확인한다.
+# v0.3.3·v0.3.4도 같은 방식으로 별도 HOME에서 확인한다.
+# v0.3.4(색인 12)에서는 CMO 검수(6단계)가 생기기 전의 실행도 본다: 승인을 기다리던 실행은 검수로 돌아가지 않고 그대로 승인되며,
+# 판단 중이던 실행은 멈추지 않고 이어 가고, 끝난 실행은 "검수 기록 없음"으로 읽힌다.
 # 현재 작업 사본도 git archive에서 펼쳐 실행한다. 이전 설치는 표준 입력으로 받는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +18,8 @@ previous="$(node -p 'require(process.argv[1]).version' "$old/desktop/package.jso
 case "$previous" in
     0.3.2) export OLD_SCHEMA=10 ;;
     0.3.3) export OLD_SCHEMA=11 ;;
-    *) fail "v0.3.2 또는 v0.3.3 사본이 아니다" ;;
+    0.3.4) export OLD_SCHEMA=12 ;;
+    *) fail "v0.3.2, v0.3.3, v0.3.4 사본이 아니다" ;;
 esac
 plugin_python() {
     PYTHONPATH="$1/plugin" uv run --no-project --python 3.14 --with-requirements plugin/tests/requirements.txt python -
@@ -32,15 +35,24 @@ from haven_marketing.state.workspace import Ctx, Workspace
 
 projects.create("before", "기존 프로젝트", Ctx(actor="user"))
 schema = int(os.environ["OLD_SCHEMA"])
-if schema == 11:
+if schema >= 11:
     from haven_marketing import pipelines
     pipelines.save("planning", "첫 지침")
 opened = engine.start("brief.create", "before", {"request": "기존 요청"}, engine.USER)
 assert opened["type"] == "judge"
 with Workspace("before").read() as db:
     assert db.execute("pragma user_version").fetchone()[0] == schema
-if schema == 11:
+if schema >= 11:
     assert opened["instruction"].endswith("첫 지침")
+if schema == 12:  # 승인을 기다리는 실행과 끝난 실행(검수가 없던 판)
+    import json
+    draft = json.loads(Path("evals/judge-fixtures.json").read_text(encoding="utf-8"))["brief.create/draft"]
+    gated = engine.start("brief.create", "before", {"request": "승인 대기"}, engine.USER)
+    waiting = engine.submit("before", gated["run_id"], draft, engine.USER)
+    assert waiting["status"] == "waiting_human" and waiting["reason"]["kind"] == "approval", waiting
+    (Path.home() / "gated-id").write_text(gated["run_id"])
+    (Path.home() / "approval-id").write_text(waiting["reason"]["approval_ids"][0])
+if schema >= 11:
     pipelines.save("planning", "둘째 지침")
 (Path.home() / "run-id").write_text(opened["run_id"])
 PY
@@ -64,7 +76,8 @@ api GET "/runs/$run" | python3 -c '
 import json, os, sys
 run = json.load(sys.stdin)["body"]
 assert run["id"] == sys.argv[1] and run["args"] == {"request": "기존 요청"}
-assert run["definition_revision"] is None
+assert run["definition_revision"] == (1 if os.environ["OLD_SCHEMA"] == "12" else None)
+assert run["review"] == {"recorded": False, "current": None, "redo": None, "redo_used": 0, "redo_left": 1}, run["review"]
 if os.environ["OLD_SCHEMA"] == "10":
     assert run["pipeline_id"] is None and run["instruction_revision"] is None
 else:
@@ -78,7 +91,7 @@ from haven_marketing.runner import engine
 from haven_marketing.state.workspace import Workspace
 
 with Workspace("before").read() as db:
-    assert db.execute("pragma user_version").fetchone()[0] == 12
+    assert db.execute("pragma user_version").fetchone()[0] == 13
 continued = engine.next_step("before", (Path.home() / "run-id").read_text(), engine.USER)
 if os.environ["OLD_SCHEMA"] == "10":
     assert "사용자 지침" not in continued["instruction"]
@@ -86,4 +99,25 @@ else:
     assert continued["instruction"].endswith("첫 지침")
 assert engine.start("brief.create", "before", {"request": "새 요청"}, engine.USER)["instruction"].endswith("둘째 지침")
 PY
-echo "v$previous 실행 열기·이어 하기, 색인 12와 두 판 보존, 신규 실행에만 새 지침 적용 확인"
+if [ "$OLD_SCHEMA" = 12 ]; then
+    gated="$(cat "$HOME/gated-id")"
+    approval="$(cat "$HOME/approval-id")"
+    api GET "/approvals/$approval" | python3 -c '
+import json, sys
+card = json.load(sys.stdin)["body"]
+assert card["status"] == "pending" and card["review"]["recorded"] is False and card["review"]["current"] is None, card["review"]
+print("업데이트 전 승인 카드: pending 그대로 · 검수 기록 없음")'
+    run_is "$gated" waiting_human || fail "승인을 기다리던 실행이 그대로가 아니다: $(run_status "$gated")"
+    api GET "/projects/before/board" | python3 -c '
+import json, sys
+(card,) = [c for c in json.load(sys.stdin)["body"]["cards"] if c["run_id"] == sys.argv[1]]
+assert (card["status"], card["lane"], card["turn"], card["review"]["recorded"]) == ("waiting_human", "review", True, False), card
+print("작업 보드: 검수 열·내 차례 그대로, 검수 기록 없음")' "$gated"
+    [ "$(api POST "/approvals/$approval/approve" | pick run.status)" = succeeded ] || fail "업데이트 전 승인 대기 실행이 끝나지 않았다"
+    api GET "/runs/$gated" | python3 -c '
+import json, sys
+run = json.load(sys.stdin)["body"]
+assert run["reviews"] == [] and "review_opened" not in json.dumps(run), run["reviews"]
+print("승인 대기 실행: 검수로 돌아가지 않고 사람 승인으로 완료")'
+fi
+echo "v$previous 실행 열기·이어 하기, 색인 13과 두 판 보존, 신규 실행에만 새 지침 적용, 옛 실행은 검수 기록 없음 확인"

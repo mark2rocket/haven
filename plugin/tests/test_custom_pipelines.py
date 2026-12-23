@@ -284,7 +284,8 @@ def test_custom_ui_responses(api, acme, profiles, monkeypatch):
         "duplicate": api.post("/pipelines", {**CREATE, "request_key": "again", "name": "여름 기획"}, status=409),
         "no_judge": api.put(f"/pipelines/{form['id']}/instructions", {"text": "붙지 않음"}, status=409),
     }, {run["run_id"]: "r-launch", reason["artifact_ids"][0]: "brief-launch", reason["approval_ids"][0]: "a-launch",
-        legacy["run_id"]: "r-legacy", lost["run_id"]: "r-broken"})
+        legacy["run_id"]: "r-legacy", lost["run_id"]: "r-broken",
+        engine.get("acme", run["run_id"])["reviews"][0]["id"]: "rev-launch"})
     cards = {card["run_id"]: card for card in data["board"]["cards"]}
     assert cards["r-legacy"]["pipeline_name"] is None and cards["r-legacy"]["pipeline_unreadable"] is False
     assert cards["r-broken"]["pipeline_name"] is None and cards["r-broken"]["pipeline_unreadable"] is True

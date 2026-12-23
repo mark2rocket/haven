@@ -20,7 +20,7 @@ from ..roster import Roster, load_roster
 from ..state import versions
 from ..state.log import LogCorrupt
 from ..state.workspace import Ctx, StateError, Workspace
-from . import engine, threads
+from . import controls, engine, review, threads
 
 TOOLSET = "haven"
 LINK_WAIT = (0.2, 0.5, 1.0)  # 카드에 실행이 아직 이어지지 않았을 때 다시 보기 전에 쉬는 초(engine.start 의 카드 생성과 연결 사이)
@@ -90,7 +90,28 @@ _RESEARCH_SCHEMA = {
         },
     },
 }
-_AFTER_START = "실행이 시작됐다. 담당 에이전트가 이어서 하고, 승인이 필요하면 사용자의 내 차례에 카드가 뜬다. 사용자에게 한 줄로 알린다."
+_REVIEW_READ_SCHEMA = {
+    "name": "haven_review_read",
+    "description": "CMO 검수 카드의 작업자만 쓴다. 검수할 결과, 검사 요약, 사용자 원문을 받는다. 인자는 없다.",
+    "parameters": {"type": "object", "properties": {}},
+}
+_REVIEW_SUBMIT_SCHEMA = {
+    "name": "haven_review_submit",
+    "description": (
+        "CMO 검수 카드의 판정을 낸다. verdict 는 pass(그대로 올림) 또는 redo(다시 요청, 실행 하나에 1회). comment 는 필수다. "
+        "승인이 아니다: 승인·거절은 사용자만 한다."
+    ),
+    "parameters": {
+        "type": "object",
+        "required": ["verdict", "comment"],
+        "properties": {
+            "verdict": {"type": "string", "enum": ["pass", "redo"]},
+            "comment": {"type": "string", "description": "판정의 까닭. 원문과 결과를 대조한 의견"},
+        },
+    },
+}
+_AFTER_START = ("실행이 시작됐다. 담당 에이전트가 이어서 하고, 앱 검사를 통과한 결과는 CMO 검수(별도 검수 세션)를 거쳐 사용자에게 올라간다. "
+                "승인이 필요하면 사용자의 내 차례에 카드가 뜬다. 이 대화에서 결과를 다시 시키지 않는다. 사용자에게 한 줄로 알린다.")
 _STOP = "더 부르지 말고 지금 상태를 한 줄로 알린 뒤 끝낸다."
 
 
@@ -134,6 +155,13 @@ def register(ctx, roster: Roster) -> None:
     def is_haven_worker() -> bool:
         return is_haven_agent() and hermes_host.kanban_worker_task() is not None
 
+    def is_review_session() -> bool:
+        """CMO 프로필의 작업자가 맡은 카드가 검수 카드다. 이 세션은 실행을 몰지 못하고 검수만 한다."""
+        return is_cmo() and is_haven_worker() and review.review_task(hermes_host.kanban_worker_task()) is not None
+
+    def is_run_worker() -> bool:
+        return is_haven_worker() and review.review_task(hermes_host.kanban_worker_task()) is None
+
     def is_cmo_chat() -> bool:
         """일을 맡기는 것은 채팅의 CMO다. 카드를 맡은 작업자는(CMO 자신이어도) 맡은 실행만 한다."""
         return is_cmo() and hermes_host.kanban_worker_task() is None
@@ -145,6 +173,8 @@ def register(ctx, roster: Roster) -> None:
         """호출한 작업자가 맡은 실행. 카드와 프로필이 실행의 담당과 맞아야 한다."""
         if not is_haven_worker():
             raise engine.RunError("Haven 에이전트의 칸반 작업자 세션에서만 쓸 수 있다.")
+        if review.review_task(hermes_host.kanban_worker_task()) is not None:
+            raise engine.RunError("이 카드는 CMO 검수 카드다. 실행을 몰 수 없다. haven_review_read 로 검수한다.")
         found = engine.find_by_task(hermes_host.kanban_worker_task())
         for pause in LINK_WAIT:  # 카드를 만든 직후 작업자가 먼저 뜬 경우: 실행과 잇는 줄이 곧 붙는다
             if found is not None:
@@ -197,6 +227,33 @@ def register(ctx, roster: Roster) -> None:
         reply = engine.submit(project, run["id"], args.get("result"), caller(), board)
         return reply if reply["status"] in ("running", "rejected") else {**reply, "next": _STOP}
 
+    def own_review(session_id: str | None) -> tuple[str, dict]:
+        """호출한 검수 세션이 맡은 열린 검수. 인자로 실행을 고를 수 없다: 카드가 정한다."""
+        if not is_review_session():
+            raise engine.RunError("CMO 검수 카드의 작업자 세션에서만 쓸 수 있다.")
+        found = review.review_task(hermes_host.kanban_worker_task())
+        for pause in LINK_WAIT:  # 카드를 만든 직후 작업자가 먼저 뜬 경우
+            if found is not None:
+                break
+            time.sleep(pause)
+            found = review.review_task(hermes_host.kanban_worker_task())
+        if found is None:
+            raise engine.RunError("이 카드에 연결된 검수가 없다.")
+        project, item = found
+        if item["status"] != "open":
+            raise engine.RunError("이 검수는 이미 끝났다(판정, 의견 없음, 취소). 더 부르지 말고 끝낸다.")
+        threads.link(project, session_id, Ctx(actor="agent", agent=hermes_host.active_profile(), run_id=item["run_id"]))
+        return project, item
+
+    def review_read(args: dict, session_id: str | None) -> dict:
+        project, item = own_review(session_id)
+        return review.materials(project, item)
+
+    def review_submit(args: dict, session_id: str | None) -> dict:
+        project, item = own_review(session_id)
+        reply = controls.decide_review(project, item["id"], args.get("verdict"), args.get("comment"), caller(), board)
+        return {**reply, "next": _STOP}
+
     def read_(args: dict, session_id: str | None) -> dict:
         if not is_haven_agent():
             raise engine.RunError("Haven 에이전트만 쓸 수 있다.")
@@ -231,10 +288,12 @@ def register(ctx, roster: Roster) -> None:
 
     for schema, handler, visible in (
         (_START_SCHEMA, start, is_cmo_chat),
-        (_NEXT_SCHEMA, next_, is_haven_worker),
-        (_SUBMIT_SCHEMA, submit, is_haven_worker),
+        (_NEXT_SCHEMA, next_, is_run_worker),
+        (_SUBMIT_SCHEMA, submit, is_run_worker),
         (_READ_SCHEMA, read_, is_haven_agent),
         (_RESEARCH_SCHEMA, research_open, is_haven_agent),
+        (_REVIEW_READ_SCHEMA, review_read, is_review_session),
+        (_REVIEW_SUBMIT_SCHEMA, review_submit, is_review_session),
     ):
         ctx.register_tool(
             name=schema["name"],

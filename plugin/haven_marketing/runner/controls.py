@@ -7,9 +7,10 @@ from __future__ import annotations
 import jsonschema
 
 from .. import agents, playbooks
-from ..state import layout
+from ..state import layout, reviews
 from ..state.transitions import ENDED_RUN
 from ..state.workspace import StateError, Workspace, new_id
+from . import review
 from .delegation import card_body
 from .engine import drive, settle_card
 from .playbook import Playbook, refuse_user_only
@@ -185,7 +186,100 @@ def cancel(project: str, run_id: str, board: Board | None = None, *, message: st
         run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
+        open_review = _open_review(tx, current)
+        if open_review is not None:  # 검수 중인 실행의 취소: 검수는 의견 없이 닫고 검수 카드도 닫는다
+            review.close_line(tx, current, open_review["id"], "cancelled", "run_cancelled", message or "사용자가 취소")
         move_run(tx, current, "cancelled", step=current["current_step"],
               reason={"kind": kind, "message": message or "사용자가 취소"})
     settle_card(current, caller, board)
+    if open_review is not None and open_review["task_id"] and board is not None:
+        board.close_card(open_review["task_id"], "Haven 검수: 실행이 취소됐다")
     return run_reply(current)
+
+
+# ---- CMO 검수의 판정과 의견 없음(6단계) ----
+
+
+def _open_review(tx, run: dict) -> dict | None:
+    """그 실행이 기다리는 열린 검수(실행이 reviewing 이고 사유의 review_id 가 가리키는 것)."""
+    if run["status"] != "reviewing":
+        return None
+    wanted = (run["reason"] or {}).get("review_id")
+    return next((item for item in reviews.of_run(tx.db, tx.project, run["id"]) if item["id"] == wanted and item["status"] == "open"),
+                None)
+
+
+def decide_review(project: str, review_id: str, verdict: object, comment: object, caller: Caller,
+                  board: Board | None = None) -> dict:
+    """검수 세션의 판정. 판정은 그 검수 카드의 작업자만 낸다(호출자가 맡은 카드가 그 검수의 카드여야 한다).
+    다시 요청은 실행 하나에 REVIEW_REDO_LIMIT 번, 돌아갈 판단 단계가 있을 때만 받는다. 아니면 의견과 함께 그대로 올린다.
+    승인 카드와 버전 상태는 바꾸지 않는다: 그대로 올림은 게이트를 열거나(사람이 결정) 게이트 없는 실행을 끝낸다."""
+    if verdict not in ("pass", "redo"):
+        raise RunError("판정은 pass(그대로 올림) 또는 redo(다시 요청)다")
+    try:
+        text = reviews.check_comment(comment)
+    except ValueError as refused:
+        raise RunError(str(refused)) from None
+    with Workspace(project).read() as db:
+        row = db.execute("SELECT run_id FROM review WHERE project_id=? AND id=?", (project, review_id)).fetchone()
+    if row is None:
+        raise RunError(f"없는 검수: {review_id}")
+    run = get(project, row["run_id"])
+    playbook = _playbook_of(run)
+    with Workspace(project).write(caller.ctx(run)) as tx:
+        current = run_in(tx.db, project, run["id"])
+        found = _open_review(tx, current)
+        if found is None or found["id"] != review_id:
+            raise RunError("이 검수는 이미 끝났다(판정, 의견 없음, 취소). 더 부르지 않는다")
+        if caller.worker_task is None or caller.worker_task != found["task_id"]:
+            raise RunError("이 검수의 카드를 맡은 검수 세션만 판정할 수 있다")
+        judge = review.redo_target(playbook, current["current_step"])
+        refusal = None
+        if verdict == "redo" and judge is None:
+            refusal = review.NO_JUDGE
+        elif verdict == "redo" and reviews.redo_used(tx.db, project, run["id"]) >= review.REVIEW_REDO_LIMIT:
+            refusal = review.LIMIT_REACHED
+        returned = verdict == "redo" and refusal is None
+        tx.emit("review.decided", {"kind": "review", "id": review_id}, detail={
+            "run_id": run["id"], "verdict": verdict, "outcome": "returned" if returned else "forwarded", "comment": text,
+            "refusal": refusal})
+        if returned:
+            reset_steps_from(tx, current, playbook, judge.key)
+            mark_step(tx, current, judge, "running", attempt=1, error=review.feedback(review_id, text))
+            move_run(tx, current, "review_returned", step=judge.key)
+        else:
+            move_run(tx, current, "review_forwarded", step=current["current_step"])
+    if board is not None and caller.worker_task == found["task_id"]:
+        board.complete_own_card("Haven 검수: 다시 요청" if returned else "Haven 검수: 그대로 올림")
+    reply = _carry_on(project, run["id"], caller, board)
+    return {**reply, "review": {"id": review_id, "verdict": verdict, "outcome": "returned" if returned else "forwarded",
+                                "refusal": refusal}}
+
+
+def lapse_review(project: str, run_id: str, review_id: str, kind: str, message: str, board: Board | None = None,
+                 caller: Caller = Caller(actor="system")) -> dict | None:
+    """검수가 끝나지 못했다: 의견 없이(까닭을 적고) 결과를 그대로 위로 올린다. 이미 끝난 검수면 None."""
+    with Workspace(project).write(caller.ctx(run_in_project(project, run_id))) as tx:
+        current = run_in(tx.db, project, run_id)
+        found = _open_review(tx, current)
+        if found is None or found["id"] != review_id:
+            return None
+        review.close_line(tx, current, review_id, "lapsed", kind, message)
+        move_run(tx, current, "review_forwarded", step=current["current_step"])
+    if board is not None and found["task_id"]:
+        board.close_card(found["task_id"], f"Haven 검수: 의견 없음 ({message})")
+    return _carry_on(project, run_id, caller, board)
+
+
+def run_in_project(project: str, run_id: str) -> dict:
+    with Workspace(project).read() as db:
+        return run_in(db, project, run_id)
+
+
+def _carry_on(project: str, run_id: str, caller: Caller, board: Board | None) -> dict:
+    """검수 뒤 실행을 잇는다. 그대로 올림·의견 없음은 이 프로세스에서 게이트를 열거나 끝낸다(모델을 부르지 않는다).
+    다시 요청처럼 판단 단계에 닿으면 실행 카드의 작업자를 다시 부른다."""
+    reply = drive(project, run_id, Caller(actor=caller.actor, agent=caller.agent), board)
+    if (reply["status"], reply.get("type")) == ("running", "judge"):
+        return _kick(project, run_id, caller, board)
+    return reply

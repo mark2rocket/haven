@@ -266,7 +266,8 @@ def get_approval(approval_id: str):
     return {**card, "project_id": project, "artifact": artifact, "changes": drift.diff(workspace, approval_id),
             "evidence_counts": claims.counts(project, card["artifact_id"], card["version"]),
             "checks": claims.checks(project, artifact["run_id"]),
-            "warnings": artifact_types.warnings(artifact["type"], versions.read_data(workspace, card["artifact_id"], card["version"]))}
+            "warnings": artifact_types.warnings(artifact["type"], versions.read_data(workspace, card["artifact_id"], card["version"])),
+            "review": engine.review_of_version(project, artifact["run_id"], card["artifact_id"], card["version"])}
 
 
 @router.post("/approvals/{approval_id}/approve")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import enums, playbooks, settings
 from ..state import projects
 from ..state.workspace import Workspace
-from . import records
+from . import records, review
 
 
 def items(project: str | None = None) -> list[dict]:
@@ -76,11 +76,16 @@ def unread(project: str | None = None) -> list[dict]:
                 "SELECT v.artifact_id, v.version, v.run_id, v.created_at, a.type, a.title FROM artifact_version v"
                 " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
                 " WHERE v.project_id=? AND v.status='checked' AND v.read_at IS NULL AND a.archived=0"
-                f" AND a.type IN ({','.join('?' * len(types))}) ORDER BY v.created_at, v.artifact_id, v.version",
+                f" AND a.type IN ({','.join('?' * len(types))})"
+                # CMO 검수(부록 C.6): 검수 중인 실행의 결과는 아직 사람에게 올라오지 않았다.
+                " AND NOT EXISTS (SELECT 1 FROM run r WHERE r.project_id=v.project_id AND r.id=v.run_id AND r.status='reviewing')"
+                " ORDER BY v.created_at, v.artifact_id, v.version",
                 (slug, *types),
             ).fetchall()
+            back = review.sent_back(db, slug, {row["run_id"] for row in rows if row["run_id"]})
         found.extend({"project_id": slug, "artifact_id": row["artifact_id"], "version": row["version"], "type": row["type"],
-                      "title": row["title"], "run_id": row["run_id"], "since": row["created_at"]} for row in rows)
+                      "title": row["title"], "run_id": row["run_id"], "since": row["created_at"]}
+                     for row in rows if (row["artifact_id"], row["version"]) not in back)
     return sorted(found, key=lambda item: item["since"])
 
 

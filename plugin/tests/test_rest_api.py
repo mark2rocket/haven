@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from appendix import section, table_rows
-from conftest import BASE, DASHBOARD, approved_brief, brief_data, read_log
+from conftest import BASE, DASHBOARD, approved_brief, brief_data, pass_review, read_log
 from starlette.websockets import WebSocketDisconnect
 
 from haven_marketing import enums, hermes_host, playbooks
@@ -131,6 +131,7 @@ def test_one_stem_runs_end_to_end_over_rest(api, board):
     worker = engine.Caller(actor="agent", agent="haven-cmo", worker_task=started["kanban_task_id"])
     engine.next_step("fall", started["run_id"], worker, board)
     engine.submit("fall", started["run_id"], DRAFT, worker, board)
+    pass_review("fall", started["run_id"], board)  # CMO 검수(6단계)가 그대로 올린다
 
     (item,) = api.get("/inbox")["items"]
     assert (item["tag"], item["ref"]["kind"], item["type"], item["origin"], item["run_id"]) == (
@@ -147,6 +148,7 @@ def test_one_stem_runs_end_to_end_over_rest(api, board):
     board.claim(tracking["kanban_task_id"])
     engine.next_step("fall", tracking["run_id"], engine.Caller(actor="agent", agent="haven-performance",
                                                               worker_task=tracking["kanban_task_id"]), board)
+    pass_review("fall", tracking["run_id"], board)
     run = api.get(f"/runs/{tracking['run_id']}")
     assert (run["status"], run["current_step"], [step["status"] for step in run["steps"]]) == (
         "waiting_human", "approve", ["succeeded", "succeeded", "succeeded", "succeeded", "running"])
@@ -493,14 +495,15 @@ def test_the_payloads_have_the_keys_the_appendix_lists(api, acme, board):
     same(saved, named["Instruction"], "저장한 지침")
     assert saved == previous == media["current"]
     same(project, named["Project"], "Project")
-    same(run, "{" + named["Run"][1:-1] + ", steps }", "Run")
+    same(run, "{" + named["Run"][1:-1] + ", steps, review, reviews }", "Run")
+    same(run["review"], named["ReviewSummary"], "ReviewSummary")
     same({key: value for key, value in runs["runs"][0].items()}, named["Run"], "Run 목록")
     same(run["steps"][0], named["Step"], "Step")
     same(started, named["RunReply"], "RunReply")
     version_keys, _ = _keys(named["Version"])
     card_keys, _ = _keys(named["Card"])
     assert set(version) == version_keys | {"project_id", "data", "view_md", "approval_id"}
-    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks", "warnings"}
+    assert set(card) == card_keys | {"project_id", "artifact", "changes", "evidence_counts", "checks", "warnings", "review"}
     assert set(card["artifact"]) == version_keys
     same(inbox["items"][0], named["InboxApproval"], "인박스 approval")
     same(next(item for item in waiting if item["tag"] == "input_needed"), named["InboxInput"], "인박스 input_needed")

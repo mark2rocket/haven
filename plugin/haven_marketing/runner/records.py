@@ -12,7 +12,7 @@ from typing import Protocol
 
 from .. import agents, playbooks
 from ..pipeline_definitions import attribution
-from ..state import artifacts, layout, projects
+from ..state import artifacts, layout, projects, reviews
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
 from ..state.workspace import Ctx, StateError, Tx, Workspace
@@ -106,6 +106,7 @@ def get(project: str, run_id: str) -> dict:
         run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
         agents.find(run["agent"])
         recorded = steps_in(db, project, run_id)
+        made = reviews.of_run(db, project, run_id)
     playbook = playbooks.find(run["playbook_id"])
     order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
     types = {step.key: step.type for step in playbook.steps} if playbook else {}
@@ -114,14 +115,28 @@ def get(project: str, run_id: str) -> dict:
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
-    return {**run, **attribution(run["pipeline_id"])}
+    # CMO 검수(6단계): 기록만으로 준다. 옛 실행은 recorded=false("검수 기록 없음").
+    return {**run, **attribution(run["pipeline_id"]), "review": reviews.summary(made), "reviews": made}
 
 
-def list_runs(project: str, *, active_only: bool = False) -> list[dict]:
+def review_of_version(project: str, run_id: str | None, artifact_id: str, version: int) -> dict:
+    """그 버전에 묶인 검수(승인 카드 상세). 다른 판의 의견은 붙이지 않는다(current 는 그 판을 담은 검수뿐)."""
+    with Workspace(project).read() as db:
+        made = reviews.of_run(db, project, run_id) if run_id else []
+    return reviews.summary(made, artifact_id, version)
+
+
+def list_runs(project: str, *, active_only: bool = False, with_reviews: bool = False) -> list[dict]:
+    """with_reviews: 실행마다 CMO 검수 요약(`review`)을 붙인다(작업 보드)."""
     with Workspace(project).read() as db:
         rows = db.execute("SELECT * FROM run WHERE project_id=? ORDER BY started_at DESC, id", (project,)).fetchall()
+        made: dict[str, list[dict]] = {}
+        if with_reviews:
+            for row in db.execute("SELECT * FROM review WHERE project_id=? ORDER BY run_id, round", (project,)):
+                made.setdefault(row["run_id"], []).append(reviews.as_dict(row))
     labels = {key: attribution(key) for key in {row["pipeline_id"] for row in rows}}
-    runs = [{**as_run(row), **labels[row["pipeline_id"]]} for row in rows]
+    runs = [{**as_run(row), **labels[row["pipeline_id"]],
+             **({"review": reviews.summary(made.get(row["id"], []))} if with_reviews else {})} for row in rows]
     return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
 
 

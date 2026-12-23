@@ -12,7 +12,7 @@
     "version_status": ["draft", "checked", "in_review", "approved", "superseded"],
     "approval_status": ["pending", "approved", "rejected", "superseded", "drifted"],
     "approval_status_reserved": ["executing", "executed", "uncertain"],
-    "run_status": ["queued", "running", "waiting_human", "interrupted", "succeeded", "failed", "cancelled"],
+    "run_status": ["queued", "running", "reviewing", "waiting_human", "interrupted", "succeeded", "failed", "cancelled"],
     "step_type": ["code", "call", "judge", "gate"],
     "step_status": ["pending", "running", "succeeded", "failed", "skipped"],
     "origin": ["user", "routine", "proactive", "sample"],
@@ -37,7 +37,7 @@
     "contract_scope": ["global", "project"],
     "event_type": [
       "run.updated", "step.updated", "artifact.version_created", "artifact.status_changed", "artifact.stale",
-      "approval.created", "approval.resolved", "inbox.changed", "task.stalled",
+      "approval.created", "approval.resolved", "inbox.changed", "task.stalled", "review.opened", "review.decided", "review.closed",
       "access.changed", "project.created", "project.updated", "sample.seeded", "artifact.read", "artifact.archived", "task.linked",
       "thread.linked", "contract.changed", "check.failed", "citation.broken", "tool.denied", "export.completed",
       "import.completed", "evidence.saved", "evidence.level_changed", "connector.connected", "connector.disconnected"
@@ -48,6 +48,7 @@
       "evidence.saved", "evidence.level_changed",
       "approval.created", "approval.resolved",
       "run.updated", "step.updated", "task.linked", "task.stalled", "thread.linked",
+      "review.opened", "review.decided", "review.closed",
       "contract.changed",
       "check.failed", "citation.broken", "tool.denied",
       "connector.connected", "connector.disconnected", "access.changed",
@@ -61,12 +62,16 @@
     "approval_event": ["approve", "request_changes", "new_card", "basis_changed", "approve_as_is"],
     "run_cause": [
       "created", "started", "step_changed", "gate_reached", "input_needed", "gate_approved", "changes_requested",
-      "changes_need_input", "retried", "skipped", "interrupted", "resumed", "completed", "failed", "cancelled"
+      "changes_need_input", "review_opened", "review_forwarded", "review_returned", "retried", "skipped", "interrupted", "resumed", "completed", "failed", "cancelled"
     ],
     "run_reason": [
-      "approval", "check_failed", "budget_exhausted", "call_failed", "changes_requested", "worker_gave_up",
+      "approval", "review", "check_failed", "budget_exhausted", "call_failed", "changes_requested", "worker_gave_up",
       "card_closed", "no_progress", "card_superseded", "error", "user"
-    ]
+    ],
+    "review_status": ["open", "decided", "lapsed", "cancelled"],
+    "review_verdict": ["pass", "redo"],
+    "review_outcome": ["forwarded", "returned"],
+    "review_close_reason": ["timeout", "worker_gave_up", "card_closed", "no_reviewer", "unattended", "error", "run_cancelled"]
   },
   "labels": {
     "draft": "초안",

@@ -13,10 +13,10 @@ import sqlite3
 from typing import Callable
 
 from .. import enums
-from . import layout, lock, log, team_flow, transitions
+from . import layout, lock, log, reviews, team_flow, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -152,7 +152,7 @@ CREATE TABLE task_extra (
     stall_retry_done INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project_id, kanban_task_id)
 );
-""" + team_flow.SCHEMA
+""" + reviews.SCHEMA + team_flow.SCHEMA
 
 
 class RejectedLine(Exception):
@@ -165,7 +165,7 @@ def _enum(name: str, value: object) -> None:
 
 
 _PROJECT_TABLES = ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run", "step_result",
-                   "task_extra", "team_event", "log_cursor")
+                   "task_extra", "review", "team_event", "log_cursor")
 
 
 def _dump(value: object) -> str:
@@ -507,6 +507,16 @@ def _task_stalled(connection: sqlite3.Connection, project_id: str, line: dict) -
         raise RejectedLine(f"정체를 적을 카드가 없다: {task_id} (실행 {detail.get('run_id')})")
 
 
+def _review(reducer: Callable[[sqlite3.Connection, str, dict], None]) -> Callable[[sqlite3.Connection, str, dict], None]:
+    def apply_review(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+        try:
+            reducer(connection, project_id, line)
+        except reviews.Rejected as rejected:
+            raise RejectedLine(str(rejected)) from rejected
+
+    return apply_review
+
+
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "project.created": _project,
     "project.updated": _project,
@@ -525,6 +535,9 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "step.updated": _step_updated,
     "task.linked": _task_linked,
     "task.stalled": _task_stalled,
+    "review.opened": _review(reviews.opened),
+    "review.decided": _review(reviews.decided),
+    "review.closed": _review(reviews.closed),
 }
 
 

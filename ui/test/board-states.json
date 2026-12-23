@@ -17,6 +17,13 @@
           "message": "사용자가 취소"
         },
         "tag": null,
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": "t-cancelled",
         "artifacts": [],
         "started_at": "2026-12-01T00:00:00+00:00",
@@ -41,6 +48,13 @@
         "step": "draft",
         "reason": null,
         "tag": "stalled",
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": "t-stalled",
         "artifacts": [],
         "started_at": "2026-12-01T00:00:00+00:00",
@@ -70,6 +84,13 @@
           "violations": []
         },
         "tag": "input_needed",
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": null,
         "artifacts": [],
         "started_at": "2026-12-01T00:00:00+00:00",
@@ -233,6 +254,14 @@
     ],
     "pipeline_name": "리서치",
     "pipeline_archived": false,
-    "pipeline_unreadable": false
+    "pipeline_unreadable": false,
+    "review": {
+      "recorded": false,
+      "current": null,
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    },
+    "reviews": []
   }
 }

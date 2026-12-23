@@ -161,7 +161,7 @@ path, brief, tracking, original, session, log = sys.argv[1:]
 page = json.load(open(path, encoding="utf-8"))
 items = page["items"]
 assert page["next_cursor"] is None
-assert {i["kind"] for i in items} == {"delegation", "reply", "progress", "result", "inbox"}
+assert {i["kind"] for i in items} == {"delegation", "reply", "progress", "review", "result", "inbox"}  # review: CMO 검수(6단계)
 assert all(i["ts"] and i["artifacts"] and i.get("cause") != "step_changed" for i in items)
 for run, owner in [(brief, "cmo"), (tracking, "performance")]:
     rows = [i for i in items if i["run_id"] == run]
@@ -182,7 +182,7 @@ for reply in [i for i in items if i["kind"] == "reply"]:
                reply["run_id"] in str(c["request"]["messages"][-1]) for c in calls)
 assert any(original in str(m.get("content")) and "사용자 원문(바꾸지 말 것)" in str(m.get("content"))
            for c in calls for m in c["request"]["messages"])
-print("팀 흐름 다섯 종류, 작업자에게 전달된 원문과 실제 첫 응답 확인")
+print("팀 흐름 여섯 종류(CMO 검수 포함), 작업자에게 전달된 원문과 실제 첫 응답 확인")
 PYTHON
 
 say "직접 연결 밖의 위임은 거절하고, 같은 프로젝트에서는 링크의 포트와 조사까지 지킨다"
@@ -227,6 +227,11 @@ import json, sys
 items = [item for item in json.load(sys.stdin)["body"]["items"] if item["run_id"] == sys.argv[1]]
 assert [(item["tag"], item["origin"], item["type"]) for item in items] == [("approval", "routine", "naming_table"), ("approval", "routine", "utm_table")], items
 print("실행", sys.argv[1], "· waiting_human · 칸반 카드 없음 · 모델 호출 0번 · 승인 카드 2장 origin=routine")' "$routine_run"
+api GET "/runs/$routine_run" | python3 -c '
+import json, sys
+(review,) = json.load(sys.stdin)["body"]["reviews"]
+assert (review["status"], review["close_reason"]["kind"], review["task_id"]) == ("lapsed", "unattended", None), review
+print("CMO 검수: 카드 없는 실행이라 검수 작업자를 띄우지 않았다(의견 없음 · unattended)")'
 for approval in $(approvals); do
     api POST "/approvals/$approval/approve" | pick run.status
 done
@@ -245,7 +250,10 @@ assert all(i["agent"] == "cmo" for i in items)
 assert items[-1]["origin"]["text"] == sys.argv[1]
 reply, = [i for i in items if i["kind"] == "reply"]
 assert reply["text"] and reply["session_id"] != items[-1]["session_id"]
-assert any(i["kind"] == "result" and i["status"] == "in_review" for i in items)' "$original"
+assert any(i["kind"] == "result" and i["status"] == "in_review" for i in items)
+(review,) = [i for i in items if i["kind"] == "review" and i["status"] == "decided"]
+assert review["self_review"] is True and review["reviewer"] == "haven-cmo" and review["outcome"] == "forwarded", review
+print("1인 모드 검수: CMO가 자기 결과를 다시 읽은 것으로 기록(self_review)")' "$original"
 api POST "/approvals/$(approvals)/approve" | pick run.status
 run_is "$solo" succeeded || fail "1인 모드 실행이 승인 뒤에 끝나지 않았다"
 api PUT /settings '{"team_mode":"team"}' | pick team_mode
@@ -340,14 +348,15 @@ banned = {"terminal", "process_manage", "execute_code", "read_file", "write_file
           "delegate_task", "cronjob_manage", "memory", "desktop_project", "manage_catalog"}
 # Haven이 카드를 막거나 끝낸 뒤에 Hermes가 작업자를 다시 깨워 보내는 재촉 문구
 nudge = "A plain-text reply is NOT a terminal state"
-seen = {"cmo": None, "worker": None, "app": None}
+seen = {"cmo": None, "worker": None, "app": None, "review": None}
 refused = {}
 idle_nudges = 0
 for line in open(sys.argv[1], encoding="utf-8"):
     entry = json.loads(line)
     request, decision = entry["request"], entry["decision"]
     tools = {tool["function"]["name"] for tool in request.get("tools") or []}
-    role = "worker" if "haven_next" in tools else "cmo" if "haven_start" in tools else None
+    role = ("worker" if "haven_next" in tools else "cmo" if "haven_start" in tools
+            else "review" if "haven_review_submit" in tools else None)
     if role:
         assert not (tools & banned), f"{role} 에게 금지 도구가 보였다: {sorted(tools & banned)}"
         seen[role] = tools
@@ -364,9 +373,11 @@ for line in open(sys.argv[1], encoding="utf-8"):
         name = previous["tool_calls"][0]["function"]["name"]
         if name in ("skill_manage", "delegate_task", "terminal", "kanban_complete", "read_terminal"):
             refused[name] = str(last.get("content"))[:160]
-assert seen["cmo"] and seen["worker"] and seen["app"], "CMO 채팅·앱 채팅·작업자의 모델 요청이 기록되지 않았다"
+assert seen["cmo"] and seen["worker"] and seen["app"] and seen["review"], "CMO 채팅·앱 채팅·작업자·검수 세션의 모델 요청이 기록되지 않았다"
 assert {"haven_start", "haven_read"} <= seen["cmo"] and not ({"haven_next", "haven_submit"} & seen["cmo"])
 assert {"haven_next", "haven_submit", "haven_read"} <= seen["worker"] and "haven_start" not in seen["worker"]
+assert not ({"haven_review_read", "haven_review_submit"} & (seen["cmo"] | seen["worker"] | seen["app"])), "검수 도구가 검수 세션 밖에 보였다"
+assert {"haven_review_read", "haven_review_submit"} <= seen["review"] and not ({"haven_start", "haven_next", "haven_submit"} & seen["review"])
 assert set(refused) == {"skill_manage", "delegate_task", "terminal", "kanban_complete", "read_terminal"}, sorted(refused)
 assert "쓸 수 없다" in refused["skill_manage"] and "쓸 수 없다" in refused["read_terminal"], refused
 assert "직접 부를 수 없다" in refused["kanban_complete"], refused

@@ -22,6 +22,11 @@
   파일에 단계 키를 적으면(줄마다 하나) 그 단계의 judge 지시만 붙잡는다(작업 보드의 열 확인용). 비어 있으면 모두 붙잡는다.
   E2E_PIPELINE_PROJECT 가 있으면 파이프라인의 위임 문장(브리프·리서치)을 받은 CMO가 그 프로젝트에 haven_start 를 부른다.
 - 도구 결과가 반려(rejected)면 고정 결과를 다시 낸다.
+- CMO 검수 세션(도구 목록에 haven_review_read 가 있음): 첫 차례에 haven_review_read 를 부르고, 받은 자료의 round 번째
+  판정을 --review-plan 파일(공백으로 나눈 pass|redo|idle, 없거나 모자라면 pass)에서 골라 haven_review_submit 으로 낸다.
+  idle 이면 도구를 부르지 않고 글만 낸다(판정 없이 끝나는 검수 세션). hang 이면 파일의 그 자리가 hang 인 동안 응답을 붙잡았다가
+  그대로 올림을 낸다(한도를 넘긴 뒤 늦게 도착하는 판정). 의견 글은 REVIEW_COMMENTS 한 곳에 있다.
+  judge 지시의 feedback 에 검수 의견(review_comment)이 있으면 제약에 그 의견을 더해 낸다(다시 요청 반영).
 - 그 밖에는 짧은 글로 끝낸다.
 """
 from __future__ import annotations
@@ -37,7 +42,12 @@ from pathlib import Path
 
 MODEL = "haven-fake"
 JUDGE_FIXTURES = Path(__file__).resolve().parent.parent / "evals" / "judge-fixtures.json"
-FLAGS = {"idle": "", "skip": "", "hang": ""}
+FLAGS = {"idle": "", "skip": "", "hang": "", "review": ""}
+# 검수 세션이 내는 의견 글(e2e 가 작업자에게 나간 요청 본문에서 이 글을 찾는다).
+REVIEW_COMMENTS = {
+    "pass": "원문의 대상·기간·예산과 할인 문구 금지를 결과와 대조했고 맞습니다. 그대로 올립니다.",
+    "redo": "핵심 메시지가 원문의 '할인 문구 금지'를 지키는지 문장마다 분명히 해 주세요. 원래 요청은 그대로입니다.",
+}
 SOURCE = "@source:"
 HANG_LIMIT_SECONDS = 900
 
@@ -108,9 +118,18 @@ def _held(messages: list[dict]) -> bool:
 PIPELINE_REQUESTS = {"기획을 위해 브리프부터 시작해 주세요.": "brief.create", "경쟁사와 대상 고객을 조사해 주세요.": "research.run"}
 
 
+def review_verdict(round_: int) -> str:
+    try:
+        plan = open(FLAGS["review"], encoding="utf-8").read().split() if FLAGS["review"] else []
+    except OSError:
+        plan = []
+    return plan[round_ - 1] if 0 < round_ <= len(plan) else "pass"
+
+
 def _submission(instruction: dict) -> dict:
     result = judge_result(f"{instruction['playbook']}/{instruction['step']}")
-    comment = (instruction.get("feedback") or {}).get("comment")
+    feedback = instruction.get("feedback") or {}
+    comment = feedback.get("comment") or feedback.get("review_comment")
     if comment and "constraints" in result:
         result = {**result, "constraints": [*result["constraints"], comment]}
     return result
@@ -162,6 +181,18 @@ def decide(body: dict) -> dict:
         result = judge_result(body["user"].removeprefix("haven-eval:"), rejected=bool(instruction.get("feedback")))
         return {"text": json.dumps(bind(result, sources_of(instruction)), ensure_ascii=False)}
 
+    if last.get("role") == "tool" and "haven_review_read" in tools:
+        result = _tool_result(last)
+        if result.get("review_id") and result.get("instruction"):
+            verdict = review_verdict(int(result.get("round") or 1))
+            if verdict == "idle":
+                return {"text": "검수를 잠시 미룹니다."}
+            if verdict == "hang":  # 응답 없는 검수 모델: 계획 파일이 바뀔 때까지 붙잡았다가 그대로 올림을 늦게 낸다
+                return {"tool": ("haven_review_submit", {"verdict": "pass", "comment": REVIEW_COMMENTS["pass"]}),
+                        "hold_round": int(result.get("round") or 1)}
+            return {"tool": ("haven_review_submit", {"verdict": verdict, "comment": REVIEW_COMMENTS[verdict]})}
+        return {"text": f"검수 끝. 마지막 도구 결과: {_text(last)[:400]}"}
+
     if last.get("role") == "tool":
         result = _tool_result(last)
         if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
@@ -191,6 +222,8 @@ def decide(body: dict) -> dict:
                     "utm_source": "naver", "utm_medium": "cpc"}
             return {"tool": ("haven_start", {"project": "autumn", "playbook": "tracking.build",
                                              "args": {"items": [item]}})}
+        if "haven_review_read" in tools:
+            return {"tool": ("haven_review_read", {})}
         if "어떤 기준으로 이름을 지었나요" in text:
             return {"text": "브랜드, 채널, 목표, 날짜 순으로 캠페인 이름을 정했습니다."}
         if "haven_next" in tools:
@@ -313,6 +346,11 @@ class Handler(BaseHTTPRequestHandler):
             while _held(body.get("messages") or []) and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
                 time.sleep(0.2)
                 waited += 0.2
+        if "hold_round" in decision:
+            waited = 0.0
+            while review_verdict(decision["hold_round"]) == "hang" and waited < HANG_LIMIT_SECONDS:
+                time.sleep(0.5)
+                waited += 0.5
         full = completion(body, decision)
         try:
             if not body.get("stream"):
@@ -345,13 +383,14 @@ def main() -> None:
     parser.add_argument("--idle-flag", default="")
     parser.add_argument("--skip-flag", default="")
     parser.add_argument("--hang-flag", default="")
+    parser.add_argument("--review-plan", default="", help="검수 세션의 판정 순서 파일(pass|redo|idle)")
     parser.add_argument("--key", default="")
     parser.add_argument("--model", action="append", help="목록에 넣을 이름. 여러 번 줄 수 있다")
     parser.add_argument("--reject-model", help="목록에는 있지만 시험 호출이 거부되는 모델")
     options = parser.parse_args()
     Handler.models = options.model or [MODEL]
     Handler.reject_model = options.reject_model
-    FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag)
+    FLAGS.update(idle=options.idle_flag, skip=options.skip_flag, hang=options.hang_flag, review=options.review_plan)
     Handler.log_path = options.log
     Handler.key = options.key
     server = Server(("127.0.0.1", 0), Handler)

@@ -22,7 +22,7 @@ def links(project: str) -> list[tuple]:
 
 
 def test_the_tools_are_registered_in_the_haven_toolset(tools):
-    assert set(tools.ctx.tools) == {*ALL, "haven_research_open"} == set(HAVEN_TOOLS)
+    assert set(tools.ctx.tools) == {*ALL, "haven_research_open", "haven_review_read", "haven_review_submit"} == set(HAVEN_TOOLS)
     assert {tool["toolset"] for tool in tools.ctx.tools.values()} == {"haven"}
     assert all(tool["schema"]["name"] == name for name, tool in tools.ctx.tools.items())
     assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == [
@@ -72,7 +72,9 @@ def test_the_cmo_hands_a_playbook_to_its_agent_and_that_agent_carries_it_to_the_
     assert tools("haven_next") == {"error": "이 실행의 담당 에이전트가 아니다."}
 
     tools.as_worker("haven-performance", task_id)
-    waiting = tools("haven_next", session="worker-1")
+    reviewing = tools("haven_next", session="worker-1")
+    assert (reviewing["status"], reviewing["step"]) == ("reviewing", "approve") and "next" in reviewing  # CMO 검수를 기다린다
+    waiting = tools.review(started["run_id"])
     assert (waiting["status"], waiting["step"]) == ("waiting_human", "approve") and "next" in waiting
     assert tools.board.cards[task_id]["status"] == "blocked"
     lines = [line for line in read_log() if line["run_id"] == started["run_id"] and line["action"] == "artifact.version_created"]
@@ -97,8 +99,9 @@ def test_the_worker_gets_the_judge_instruction_and_its_rejections_through_the_to
 
     rejected = tools("haven_submit", {"result": {"goal": {}}})
     assert rejected["status"] == "rejected" and rejected["violations"] and rejected["attempts_left"] == 2
-    waiting = tools("haven_submit", {"result": DRAFT})
-    assert waiting["status"] == "waiting_human" and tools.board.cards[started["kanban_task_id"]]["status"] == "blocked"
+    reviewing = tools("haven_submit", {"result": DRAFT})
+    assert reviewing["status"] == "reviewing" and tools.board.cards[started["kanban_task_id"]]["status"] == "blocked"
+    assert tools.review(started["run_id"])["status"] == "waiting_human"
 
 
 def test_a_start_that_the_runner_refuses_tells_the_agent_why(tools, hermes, acme):
@@ -169,7 +172,8 @@ def test_direct_session_keeps_both_runs_and_cards_when_replaying_old_links(api, 
         tools.as_worker("haven-cmo", started["kanban_task_id"])
         session = f"worker-{i}"
         tools("haven_next", session=session)
-        assert tools("haven_submit", {"result": DRAFT}, session=session)["status"] == "waiting_human"
+        assert tools("haven_submit", {"result": DRAFT}, session=session)["status"] == "reviewing"
+        assert tools.review(started["run_id"])["status"] == "waiting_human"
         tools("haven_read", {"project": "acme"}, session=session)
 
     def snapshot():

@@ -5,11 +5,11 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from .. import playbooks, settings
-from ..state import projects
+from ..state import projects, reviews
 from ..state.log import LogCorrupt
 from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import StateError, Workspace
-from .controls import cancel, sync_gate
+from .controls import cancel, lapse_review, sync_gate
 from .records import Board, Caller, approval_wait, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
@@ -42,6 +42,11 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
     changed = []
     for run in list_runs(project, active_only=True):
         system = Caller(actor="system")
+        if run["status"] == "reviewing":
+            lapsed = _review_lapse(project, run, board, now)
+            if lapsed is not None:
+                changed.append(lapsed)
+            continue
         if gate := approval_wait(run):
             ids = gate["approval_ids"]
             marks = ",".join("?" for _ in ids)
@@ -71,6 +76,29 @@ def _reconcile_project(project: str, board: Board | None, now: datetime) -> list
                 move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
                 changed.append(run_reply(current))
     return changed
+
+
+def _review_lapse(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:
+    """검수가 끝나지 못한 실행(6단계): 검수 카드가 포기·닫힘이거나 한도(settings.review_seconds)를 넘겼으면 의견 없이 위로 올린다.
+    시간은 이 판정이 잰다(REST 의 인박스·작업 보드·실행 상세 읽기가 부른다. 따로 도는 시계는 없다). 검수가 사람을 막지 않게 하는 것이 목적이다."""
+    wanted = (run["reason"] or {}).get("review_id")
+    with Workspace(project).read() as db:
+        found = next((item for item in reviews.of_run(db, project, run["id"]) if item["id"] == wanted and item["status"] == "open"), None)
+    if found is None:
+        return None
+    limit = settings.review_seconds()
+    lapse = None
+    if board is not None and found["task_id"]:
+        card = board.card_status(found["task_id"])
+        if card is None or card["status"] in ("done", "archived"):
+            lapse = ("card_closed", "검수 카드가 판정 없이 닫혔다")
+        elif card["status"] == "blocked" and not card.get("block_kind"):
+            lapse = ("worker_gave_up", "검수 작업자가 판정을 내지 못하고 끝나기를 반복했다")
+    if lapse is None and now - datetime.fromisoformat(found["opened_at"]) > timedelta(seconds=limit):
+        lapse = ("timeout", f"검수가 {limit}초 안에 끝나지 않았다")
+    if lapse is None:
+        return None
+    return lapse_review(project, run["id"], found["id"], *lapse, board=board)
 
 
 def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:

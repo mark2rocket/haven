@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import delete_index, dump_index, read_log
+from conftest import delete_index, dump_index, pass_review, read_log
 
 from haven_marketing import sample
 from haven_marketing.approvals import cards
@@ -148,7 +148,8 @@ def test_changes_asked_for_on_the_sample_card_reach_a_worker(home, hermes, board
     assert asked["step"] == "assume" and "예산을 다시 나눠 주세요" in json.dumps(asked, ensure_ascii=False)
     revised = fixed["mix"]["assume"]
     revised["channels"][0]["share"], revised["channels"][1]["share"] = 0.5, 0.5
-    again = engine.submit(slug, back["run_id"], revised, performance, board)
+    assert engine.submit(slug, back["run_id"], revised, performance, board)["status"] == "reviewing"
+    again = pass_review(slug, back["run_id"], board)  # 수정 요청 뒤 판도 CMO 검수를 거친다
     assert (again["status"], again["reason"]["kind"]) == ("waiting_human", "approval"), again["reason"]
     (plan,) = [item for item in versions.list_versions(Workspace(slug)) if item["type"] == "media_plan" and item["status"] == "in_review"]
     assert plan["version"] == 2 and [item["type"] for item in inbox.items(slug)] == ["media_plan"]

@@ -9,7 +9,7 @@ import json
 
 from .state import layout, lock, projects
 from .state.atomic import atomic_write
-from .state.transitions import STALL_SECONDS
+from .state.transitions import REVIEW_SECONDS, REVIEW_SECONDS_MIN, STALL_SECONDS
 from .state.workspace import StateError
 
 DEFAULT_RESPONSE_FORMAT = {
@@ -58,6 +58,14 @@ def stall_seconds() -> dict[str, int]:
             for key, value in stored.items()):
         raise ValueError(f"settings.json 의 stall_seconds 는 {', '.join(STALL_SECONDS)} 의 초(양의 정수)여야 한다")
     return {**STALL_SECONDS, **stored}
+
+
+def review_seconds() -> int:
+    """CMO 검수 한도(초): 넘기면 의견 없이 위로 올린다. `settings.json` 의 `review_seconds` 가 기본값을 덮어쓴다. 끄는 값은 없다."""
+    stored = _read().get("review_seconds", REVIEW_SECONDS)
+    if isinstance(stored, bool) or not isinstance(stored, int) or stored < REVIEW_SECONDS_MIN:
+        raise ValueError(f"settings.json 의 review_seconds 는 {REVIEW_SECONDS_MIN} 이상의 초(정수)여야 한다")
+    return stored
 
 
 def _team_mode(stored: dict) -> str:
