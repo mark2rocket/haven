@@ -21,6 +21,8 @@ from .records import (
     apply_gate_decision, approval_wait, gate_statuses, resume_interrupted, stall_in, steps_in, waiting_for,
 )
 
+DISPATCH_FAILURE = "작업자를 부르지 못했습니다. 칸반 연결을 확인하고 다시 시도하세요."
+
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
 INPUT_REASONS = frozenset({"check_failed", "budget_exhausted", "call_failed", "changes_requested", "error"})
 
@@ -55,7 +57,7 @@ def sync_gate(project: str, run: dict, board: Board | None, caller: Caller) -> d
     return run_reply(current)
 
 
-def _pause(project: str, run: dict, caller: Caller, message: str) -> dict:
+def pause_attempt(project: str, run: dict, caller: Caller, message: str) -> dict:
     """뒤늦게 도착한 실패로 다른 시도를 멈추지 않는다."""
     with Workspace(project).write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
@@ -86,28 +88,15 @@ def _kick(project: str, run: dict, caller: Caller, board: Board | None, *, recla
         if returning:  # 검수 직후의 일시 장애는 끊김 판정에서 한 번 더 시도한다.
             raise
         logging.getLogger(__name__).exception("작업자를 부르지 못했다: %s", run_id)
-        return _pause(project, run, caller, "작업자를 부르지 못했습니다. 칸반 연결을 확인하고 다시 시도하세요.")
+        return pause_attempt(project, run, caller, DISPATCH_FAILURE)
 
 
 def _wake(project: str, run: dict, caller: Caller, board: Board, reclaim: bool) -> dict:
     run_id, task = run["id"], run["kanban_task_id"]
     workspace = Workspace(project)
     ctx = attempts.context(caller, run)
-    owner = agents.find(run["agent"])
     status = (board.card_status(task) or {}).get("status") if task else None
-    with workspace.write(ctx) as tx:
-        current = run_in(tx.db, project, run_id)
-    # 해제 직후 끊겼다면 이미 호출된 카드를 다시 깨우지 않고 연결만 확정한다.
-    if status in (None, "done", "archived"):
-        playbook = _playbook_of(current)
-        task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}",
-                                 body=card_body(run_id, playbook, current["request_origin"]), assignee=owner.profile,
-                                 idempotency_key=f"{run_id}-card-{current['attempt_seq']}")
-    elif reclaim:
-        if not board.reclaim_card(task, "Haven: 정체된 실행을 사용자가 다시 시켰다"):
-            raise RunError("정체된 작업자를 다시 부르지 못했습니다.")
-    elif status not in ("todo", "ready", "running") and not board.release_card(task):
-        raise RunError("칸반 카드를 다시 열 수 없습니다.")
+    current, task = dispatch_card(project, run, caller, board, status, reclaim=reclaim)
     if task != current["kanban_task_id"] or current["pending_review"]:
         with workspace.write(ctx) as tx:
             gate = approval_wait(current)
@@ -115,6 +104,27 @@ def _wake(project: str, run: dict, caller: Caller, board: Board, reclaim: bool) 
                       gate["approval_ids"][0] if gate else None)
             current["kanban_task_id"] = task
     return run_reply(current)
+
+
+def dispatch_card(project: str, run: dict, caller: Caller, board: Board, status: str | None, *,
+                  reclaim: bool = False) -> tuple[dict, str]:
+    """실행별 호출 잠금을 가진 쪽이 부른다. 칸반 호출 직전에 시작한 시도를 다시 확인한다."""
+    run_id, task = run["id"], run["kanban_task_id"]
+    owner = agents.find(run["agent"])
+    with Workspace(project).write(attempts.context(caller, run)) as tx:
+        run = run_in(tx.db, project, run_id)
+    # 해제 직후 끊겼다면 이미 호출된 카드를 다시 깨우지 않고 연결만 확정한다.
+    if status in (None, "done", "archived"):
+        playbook = _playbook_of(run)
+        task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}",
+                                 body=card_body(run_id, playbook, run["request_origin"]), assignee=owner.profile,
+                                 idempotency_key=f"{run_id}-card-{run['attempt_seq']}")
+    elif reclaim:
+        if not board.reclaim_card(task, "Haven: 정체된 실행을 사용자가 다시 시켰다"):
+            raise RunError("정체된 작업자를 다시 부르지 못했습니다.")
+    elif status not in ("todo", "ready", "running") and not board.release_card(task):
+        raise RunError("칸반 카드를 다시 열 수 없습니다.")
+    return run, task
 
 
 # ---- 사람이 누르는 것: 재개, 재시도, 건너뛰기, 취소 ----
@@ -346,11 +356,11 @@ def _carry_on_logged(project: str, run: dict, caller: Caller, board: Board | Non
     except AttemptMoved:
         return attempts.current_reply(project, run["id"])
     except StateError as error:
-        return _pause(project, run, caller, str(error))
+        return pause_attempt(project, run, caller, str(error))
     except Exception:
         logging.getLogger(__name__).exception("실행을 잇지 못했다: %s", run["id"])
         if recovering:
-            return _pause(project, run, caller, "작업을 잇지 못했습니다. 다시 시도하세요.")
+            return pause_attempt(project, run, caller, "작업을 잇지 못했습니다. 다시 시도하세요.")
         return attempts.current_reply(project, run["id"])
 
 
