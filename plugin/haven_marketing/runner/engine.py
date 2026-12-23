@@ -193,10 +193,14 @@ def drive(project: str, run_id: str, caller: Caller, board: Board | None = None)
         context = _context(project, run, playbook, step.key, caller, recorded)
         if step.type == "judge":
             return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
-        if step.type == "gate":
-            _open_gate(project, run, playbook, step, context, caller)
-        else:
-            _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
+        try:
+            if step.type == "gate":
+                _open_gate(project, run, playbook, step, context, caller)
+            else:
+                _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
+        except _Moved:  # 늦은 처리: 지금 상태를 만든 쪽이 실행을 이어 간다. 여기서는 다시 몰지 않는다
+            with workspace.read() as db:
+                return run_reply(run_in(db, project, run_id))
 
 
 def settle_card(run: dict, caller: Caller, board: Board | None) -> None:
@@ -222,6 +226,18 @@ def _fail(project: str, run: dict, caller: Caller, message: str) -> None:
             move_run(tx, run, "failed", step=run["current_step"], reason={"kind": "error", "message": message})
 
 
+class _Moved(Exception):
+    """잠금 밖에서 단계를 도는 사이 실행이 다른 곳에서 움직였다(사람의 결정, 다른 프로세스의 잇기). 이 처리는 아무것도 적지 않는다."""
+
+
+def _still_at(tx: Tx, run_id: str, step: Step) -> dict:
+    """code·call·gate 단계의 결과·오류를 적기 전에 잠금 안에서 다시 본다: 실행이 아직 그 단계에서 running 이어야 한다."""
+    current = run_in(tx.db, tx.project, run_id)
+    if current["status"] != "running" or current["current_step"] != step.key:
+        raise _Moved
+    return current
+
+
 def _advance(tx: Tx, run: dict, playbook: Playbook, done: str) -> None:
     move_run(tx, run, "step_changed", step=playbook.after(done))
 
@@ -237,7 +253,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
     saved = read_output(project, run["id"], step.key)
     if row and row["input_hash"] == input_hash and saved and saved["input_hash"] == input_hash:
         with workspace.write(caller.ctx(run)) as tx:
-            run = run_in(tx.db, project, run["id"])
+            run = _still_at(tx, run["id"], step)
             mark_step(tx, run, step, "succeeded", attempt=max(row["attempt"], 1), input_hash=input_hash,
                   output_path=row["output_path"])
             _advance(tx, run, playbook, step.key)
@@ -246,7 +262,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
     while True:
         attempt += 1
         with workspace.write(caller.ctx(run)) as tx:
-            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=attempt, input_hash=input_hash)
+            mark_step(tx, _still_at(tx, run["id"], step), step, "running", attempt=attempt, input_hash=input_hash)
         try:
             output = step.run(context)
         except Transient as error:
@@ -260,7 +276,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
                                 [], attempt, input_hash)
         path = write_output(project, run["id"], step.key, input_hash, output)
         with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
+            current = _still_at(tx, run["id"], step)
             mark_step(tx, current, step, "succeeded", attempt=attempt, input_hash=input_hash, output_path=path)
             _advance(tx, current, playbook, step.key)
         return None
@@ -269,7 +285,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
 def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str, message: str, violations: list[dict],
                  attempt: int, input_hash: str | None = None, *, judged: bool = False) -> None:
     with Workspace(project).write(caller.ctx(run)) as tx:
-        current = _still_judging(tx, run["id"], step, attempt) if judged else run_in(tx.db, project, run["id"])
+        current = _still_judging(tx, run["id"], step, attempt) if judged else _still_at(tx, run["id"], step)
         error = {"message": message, "violations": violations}
         mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
@@ -288,7 +304,7 @@ def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller
         kind = "check_failed" if judge is None else "budget_exhausted"
         return _needs_input(project, run, step, caller, kind, message, violations, attempt, input_hash)
     with Workspace(project).write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
+        current = _still_at(tx, run["id"], step)
         failure = {"message": message, "violations": violations, "step": step.key}
         mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=failure)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=failure)
@@ -402,7 +418,7 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     except StateError as error:
         return _needs_input(project, run, step, caller, "error", str(error), [], 1)
     with workspace.write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
+        current = _still_at(tx, run["id"], step)
         if not waiting:
             path = write_output(project, run["id"], step.key, None, {"approval_ids": []})
             mark_step(tx, current, step, "succeeded", attempt=1, output_path=path)

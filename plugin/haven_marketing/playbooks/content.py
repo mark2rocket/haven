@@ -52,12 +52,17 @@ def _save(context, kind, data, load, view):
 
     basis = loaded["basis"]
     previous = context.previous or {}
+    target = context.args.get("artifact_id") or previous.get("artifact_id")
+    # 이 실행이 같은 산출물을 이미 저장했으면(검수 다시 요청 뒤 다시 저장) 그 판의 다음 번호다. 대상이 바뀌었거나 처음이면
+    # 대상을 읽은 때의 다음 번호다. 어느 쪽이든 그 사이 다른 작성자가 저장했으면 save_draft 가 멈춘다.
+    if previous.get("version") and previous.get("artifact_id") == target:
+        expected = previous["version"] + 1
+    else:
+        expected = loaded.get("expected_version", 1)
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type=kind, data=data, deps=list(basis), basis=basis,
-                                # 이 실행이 이미 저장한 판이 있으면(검수 다시 요청 뒤 다시 저장) 그 다음 번호다. 아니면 읽은 때의 다음 번호.
-                                expected_version=previous["version"] + 1 if previous.get("version") else loaded.get(
-                                    "expected_version", 1),
+                                expected_version=expected,
                                 title=find(data["playbook_version"].split("@")[0]).title,
-                                artifact_id=context.args.get("artifact_id") or previous.get("artifact_id"),
+                                artifact_id=target,
                                 view_md=view, recheck=recheck)
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"], recheck=recheck)
     return {"artifact_id": saved["artifact_id"], "version": saved["version"]}

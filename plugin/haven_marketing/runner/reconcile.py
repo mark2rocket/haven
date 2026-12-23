@@ -47,55 +47,71 @@ def review_clock(board: Board | None, now: datetime | None = None) -> list[dict]
     changed: list[dict] = []
     for meta in projects.list_all():
         try:
-            for run in list_runs(meta["slug"], active_only=True):
-                if run["status"] == "reviewing" and (lapsed := _review_lapse(meta["slug"], run, board, now)) is not None:
-                    changed.append(lapsed)
+            runs = [run for run in list_runs(meta["slug"], active_only=True) if run["status"] == "reviewing"]
         except Exception:  # 한 프로젝트의 오류가 이벤트 연결이나 다른 프로젝트를 막지 않는다
             log.exception("검수 한도를 재지 못했다: 프로젝트 %s", meta["slug"])
+            continue
+        for run in runs:
+            try:
+                if (lapsed := _review_lapse(meta["slug"], run, board, now)) is not None:
+                    changed.append(lapsed)
+            except Exception:  # 한 검수의 오류가 다른 검수를 막지 않는다
+                log.exception("검수 한도를 재지 못했다: 실행 %s", run["id"])
     return changed
 
 
 def _reconcile_project(project: str, board: Board | None, now: datetime) -> list[dict]:
     changed = []
     for run in list_runs(project, active_only=True):
-        system = Caller(actor="system")
-        if run["status"] == "reviewing":
-            lapsed = _review_lapse(project, run, board, now)
-            if lapsed is not None:
-                changed.append(lapsed)
-            continue
-        if _left_after_review(project, run, now):
-            changed.append(carry_on_after_review(project, run["id"], board))
-            continue
-        if gate := approval_wait(run):
-            ids = gate["approval_ids"]
-            marks = ",".join("?" for _ in ids)
-            with Workspace(project).read() as db:
-                statuses = [row["status"] for row in db.execute(
-                    f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
-            if "superseded" in statuses:
-                changed.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
-                                      caller=system, kind="card_superseded"))
-                continue
-            if run["status"] == "waiting_human" and ("rejected" in statuses or set(statuses) == {"approved"}):
-                changed.append(sync_gate(project, run, board, system))
-                continue
-        reason = _lost(project, run, board, now)
-        if reason is None:
-            stalled = _stall(project, run, board, now)
-            if stalled is not None:
-                changed.append(stalled)
-            continue
-        with Workspace(project).write(system.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            if current["kanban_task_id"] != run["kanban_task_id"]:
-                continue
-            if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
-                if gate := approval_wait(current):
-                    reason["approval"] = gate
-                move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
-                changed.append(run_reply(current))
+        try:
+            changed += _reconcile_run(project, run, board, now)
+        except LogCorrupt:
+            raise
+        except Exception:  # 한 실행의 오류(칸반 장애 등)가 같은 프로젝트의 다른 실행과 읽기를 막지 않는다
+            log.exception("끊김 판정을 건너뛴다: 실행 %s", run["id"])
     return changed
+
+
+def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) -> list[dict]:
+    found: list[dict] = []
+    system = Caller(actor="system")
+    if run["status"] == "reviewing":
+        lapsed = _review_lapse(project, run, board, now)
+        if lapsed is not None:
+            found.append(lapsed)
+        return found
+    if _left_after_review(project, run, board, now):
+        found.append(carry_on_after_review(project, run["id"], board))
+        return found
+    if gate := approval_wait(run):
+        ids = gate["approval_ids"]
+        marks = ",".join("?" for _ in ids)
+        with Workspace(project).read() as db:
+            statuses = [row["status"] for row in db.execute(
+                f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
+        if "superseded" in statuses:
+            found.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
+                                caller=system, kind="card_superseded"))
+            return found
+        if run["status"] == "waiting_human" and ("rejected" in statuses or set(statuses) == {"approved"}):
+            found.append(sync_gate(project, run, board, system))
+            return found
+    reason = _lost(project, run, board, now)
+    if reason is None:
+        stalled = _stall(project, run, board, now)
+        if stalled is not None:
+            found.append(stalled)
+        return found
+    with Workspace(project).write(system.ctx(run)) as tx:
+        current = run_in(tx.db, project, run["id"])
+        if current["kanban_task_id"] != run["kanban_task_id"]:
+            return found
+        if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
+            if gate := approval_wait(current):
+                reason["approval"] = gate
+            move_run(tx, current, "interrupted", step=current["current_step"], reason=reason)
+            found.append(run_reply(current))
+    return found
 
 
 def _review_lapse(project: str, run: dict, board: Board | None, now: datetime | None) -> dict | None:
@@ -107,30 +123,42 @@ def _review_lapse(project: str, run: dict, board: Board | None, now: datetime | 
     if found is None:
         return None
     lapse = None
-    if board is not None and found["task_id"]:
-        card = board.card_status(found["task_id"])
+    if (late := review.overdue(found, now)) is not None:  # 한도는 카드 조회 없이 판정한다(칸반 장애가 사람을 막지 않게)
+        lapse = ("timeout", late)
+    elif board is not None and found["task_id"]:
+        try:
+            card = board.card_status(found["task_id"])
+        except Exception:
+            log.exception("검수 카드를 읽지 못했다: %s (한도가 지나면 의견 없이 올린다)", found["task_id"])
+            return None
         if card is None or card["status"] in ("done", "archived"):
             lapse = ("card_closed", "검수 카드가 판정 없이 닫혔다")
         elif card["status"] == "blocked" and not card.get("block_kind"):
             lapse = ("worker_gave_up", "검수 작업자가 판정을 내지 못하고 끝나기를 반복했다")
-    if lapse is None and (late := review.overdue(found, now)) is not None:
-        lapse = ("timeout", late)
     if lapse is None:
         return None
     return lapse_review(project, run["id"], found["id"], *lapse, board=board)
 
 
-def _left_after_review(project: str, run: dict, now: datetime) -> bool:
-    """검수가 끝났는데(판정·의견 없음) 실행이 `running` 으로 게이트 앞이나 마지막 단계 뒤에 머물러 있다."""
+def _left_after_review(project: str, run: dict, board: Board | None, now: datetime) -> bool:
+    """검수가 끝났는데 잇기가 끊겨 `running` 으로 머문 실행(AFTER_REVIEW 넘게 그대로).
+    - 그대로 올림·의견 없음(forwarded): 게이트 앞이나 마지막 단계 뒤에 있다.
+    - 다시 요청(returned): 돌아간 판단 단계에 있는데 실행 카드가 Haven 이 막아 둔 채다(작업자를 다시 부르지 못했다).
+      카드를 풀면 이 조건이 사라지므로 한 번만 다시 부른다. 작업자가 포기한 카드(사유 없는 blocked)는 끊김(_lost)이 맡는다."""
     if run["status"] != "running" or now - datetime.fromisoformat(run["updated_at"]) <= AFTER_REVIEW:
-        return False
-    playbook = playbooks.find(run["playbook_id"])
-    step = playbook.step(run["current_step"]) if playbook and run["current_step"] else None
-    if run["current_step"] is not None and (step is None or step.type != "gate"):
         return False
     with Workspace(project).read() as db:
         done = reviews.of_run(db, project, run["id"])
-    return bool(done) and done[-1]["outcome"] == "forwarded"
+    if not done or done[-1]["status"] == "open":
+        return False
+    playbook = playbooks.find(run["playbook_id"])
+    step = playbook.step(run["current_step"]) if playbook and run["current_step"] else None
+    if done[-1]["outcome"] == "forwarded":
+        return run["current_step"] is None or (step is not None and step.type == "gate")
+    if done[-1]["outcome"] != "returned" or step is None or step.type != "judge" or board is None or not run["kanban_task_id"]:
+        return False
+    card = board.card_status(run["kanban_task_id"])
+    return card is not None and card["status"] == "blocked" and bool(card.get("block_kind"))
 
 
 def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:

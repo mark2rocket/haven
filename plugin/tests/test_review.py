@@ -355,3 +355,41 @@ def test_a_redo_of_an_edit_to_an_existing_result_saves_the_next_version_of_it(ac
     run = engine.get("acme", queued["run_id"])
     assert [ref["artifact_id"] for ref in open_review(run)["versions"]] == [made[book]]
     assert decide(board, run, "pass", PASS)["status"] == "succeeded"
+
+
+@pytest.mark.parametrize("other_writer", [True, False])
+def test_after_a_redo_switching_the_edit_target_checks_the_new_target_as_read(acme, board, other_writer):
+    """다시 요청 뒤 대상을 바꿔 이어 하면(resume 의 artifact_id) 새 대상을 읽은 때의 다음 판을 기대한다: 다른 작성자가 먼저
+    저장했으면 덮지 않고 멈추고, 없으면 정상으로 저장한다."""
+    from planning import approved_strategy
+    from test_content import produce
+
+    from haven_marketing.state import versions as stored
+
+    approved_strategy(acme)
+    produce(acme, "content.plan")
+    first, second = produce(acme, "copy.write"), produce(acme, "copy.write")
+    fixtures = json.loads((Path(__file__).resolve().parents[2] / "evals/judge-fixtures.json").read_text(encoding="utf-8"))
+    queued = engine.start("copy.write", "acme", {"artifact_id": first}, engine.USER, board=board)
+    caller = worker(board, queued["kanban_task_id"], "haven-content")
+    reply = engine.next_step("acme", queued["run_id"], caller, board)
+    while reply["status"] == "running":
+        reply = engine.submit("acme", queued["run_id"], fixtures["copy.write/" + reply["step"]], caller, board)
+    decide(board, engine.get("acme", queued["run_id"]), "redo", REDO)
+    caller = worker(board, queued["kanban_task_id"], "haven-content")
+    engine.next_step("acme", queued["run_id"], caller, board)
+    for _ in range(3):
+        reply = engine.submit("acme", queued["run_id"], {}, caller, board)
+    assert (reply["status"], reply["reason"]["kind"]) == ("waiting_human", "budget_exhausted")
+    controls.resume("acme", queued["run_id"], board, args={"artifact_id": second})
+    caller = worker(board, queued["kanban_task_id"], "haven-content")
+    reply = engine.next_step("acme", queued["run_id"], caller, board)  # 새 대상(second v1)을 읽었다
+    if other_writer:
+        produce(acme, "copy.write", artifact_id=second)  # 그 사이 다른 실행이 second v2 를 저장했다
+    while reply["status"] == "running":
+        reply = engine.submit("acme", queued["run_id"], fixtures["copy.write/" + reply["step"]], caller, board)
+    latest = [item["version"] for item in stored.list_versions(acme, second)]
+    if other_writer:
+        assert reply["status"] == "waiting_human" and latest == [1, 2]  # 다른 작성자의 v2 를 덮지 않았다
+    else:
+        assert reply["status"] == "reviewing" and latest == [1, 2]  # 정상으로 second v2 를 저장했다

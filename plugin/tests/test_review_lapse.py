@@ -14,7 +14,7 @@ from haven_marketing.runner import controls, engine
 from haven_marketing.runner.engine import Caller, RunError
 from haven_marketing.runner.reconcile import reconcile
 from haven_marketing.state import layout
-from haven_marketing.state.workspace import StateError
+from haven_marketing.state.workspace import Ctx, StateError
 
 
 def test_a_review_that_does_not_finish_in_time_goes_up_with_no_opinion_and_a_late_verdict_changes_nothing(acme, board):
@@ -167,3 +167,77 @@ def test_review_seconds_has_a_floor_so_review_cannot_be_turned_off_and_a_bad_val
     for value in (60, 86_400):
         path.write_text(json.dumps({"review_seconds": value}), encoding="utf-8")
         assert settings.review_seconds() == value
+
+
+def test_a_late_carry_on_writes_nothing_over_a_persons_request_for_changes(acme, board, monkeypatch):
+    """판정 뒤 게이트를 열던 처리가 카드 생성 직전에 멈춘 사이, 끊김 판정이 게이트를 열고 사람이 수정 요청을 했다.
+    늦게 풀린 처리는 예전 판의 결과·오류를 적지 않는다(사람의 수정 요청이 그대로 남는다)."""
+    from haven_marketing.runner import engine as engine_module
+
+    run = to_review(board)
+    real = cards.create
+    held = {"first": True}
+
+    def create(*args, **kwargs):
+        if held.pop("first", False):  # 이 처리가 멈춘 사이 다른 쪽이 일어난다
+            (opened,) = reconcile(board, now=datetime.now(timezone.utc) + timedelta(hours=1))
+            approval = opened["reason"]["approval_ids"][0]
+            cards.request_changes(acme, Ctx(actor="user"), approval, "경쟁사 언급 금지")
+            controls.after_decision("acme", approval, board)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(engine_module.cards, "create", create)
+    decide(board, run, "pass", PASS)
+    after = engine.get("acme", run["id"])
+    assert (after["status"], after["current_step"]) == ("running", "draft")  # 사람의 수정 요청으로 다시 쓰는 중 그대로
+    assert (after["reason"] or {}).get("kind") != "error"
+    with acme.read() as db:
+        assert [row["status"] for row in db.execute("SELECT status FROM approval WHERE project_id='acme'")] == ["rejected"]
+
+
+@pytest.mark.parametrize("break_at", ["before_carry_on", "release_card"])
+def test_a_redo_whose_worker_was_not_woken_is_woken_once_by_reconcile(acme, board, monkeypatch, break_at):
+    """다시 요청을 기록한 뒤 작업자를 다시 부르지 못했다(잇기 전에 끝남, 칸반 카드 풀기 오류 한 번). 끊김 판정이 한 번만 다시 부른다."""
+    run = to_review(board)
+    with monkeypatch.context() as patched:
+        if break_at == "before_carry_on":
+            patched.setattr(controls, "_carry_on", lambda *_args: engine.get("acme", run["id"]))
+        else:
+            def broken(_task_id):
+                raise RuntimeError("칸반 오류")
+            patched.setattr(board, "release_card", broken)
+        decide(board, run, "redo", REDO)  # 판정은 기록된다(오류가 판정 도구로 새지 않는다)
+    after = engine.get("acme", run["id"])
+    assert (after["status"], after["current_step"], after["review"]["redo_used"]) == ("running", "draft", 1)
+    assert board.cards[run["kanban_task_id"]]["status"] == "blocked"
+    assert reconcile(board, now=datetime.now(timezone.utc) + timedelta(seconds=30)) == []
+    (woken,) = reconcile(board, now=datetime.now(timezone.utc) + timedelta(hours=1))
+    assert board.cards[run["kanban_task_id"]]["status"] == "ready" and woken["status"] == "running"
+    assert reconcile(board, now=datetime.now(timezone.utc) + timedelta(hours=2)) == []  # 한 번만
+    caller = worker(board, run["kanban_task_id"])
+    assert engine.next_step("acme", run["id"], caller, board)["step"] == "draft"  # 작업자가 다시 쓴다
+
+
+def test_a_failing_card_lookup_does_not_hold_other_reviews_or_reads(api, acme, board, monkeypatch):
+    """한 검수 카드의 조회가 계속 실패해도 한도를 넘긴 검수들은 카드 조회 없이 올라가고, 다른 실행·읽기는 막히지 않는다."""
+    from haven_marketing import rest
+    from haven_marketing.runner.reconcile import review_clock
+
+    first, second = to_review(board), to_review(board)
+    broken_card = open_review(first)["task_id"]
+    real = board.card_status
+
+    def card_status(task_id):
+        if task_id == broken_card:
+            raise RuntimeError("칸반 오류")
+        return real(task_id)
+
+    monkeypatch.setattr(board, "card_status", card_status)
+    monkeypatch.setattr(rest, "board", lambda: board)
+    assert review_clock(board, now=datetime.now(timezone.utc) + timedelta(seconds=30)) == []  # 한도 전: 조회 오류는 건너뛴다
+    api.get("/inbox")  # 읽기가 막히지 않는다
+    moved = review_clock(board, now=datetime.now(timezone.utc) + timedelta(hours=24))
+    assert {item["run_id"] for item in moved} == {first["id"], second["id"]}
+    assert {engine.get("acme", item)["status"] for item in (first["id"], second["id"])} == {"waiting_human"}
+    api.get("/projects/acme/board")
+    api.get(f"/runs/{first['id']}")

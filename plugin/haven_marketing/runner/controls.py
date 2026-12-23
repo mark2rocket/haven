@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import jsonschema
 
 from .. import agents, playbooks
@@ -193,7 +195,7 @@ def cancel(project: str, run_id: str, board: Board | None = None, *, message: st
               reason={"kind": kind, "message": message or "사용자가 취소"})
     settle_card(current, caller, board)
     if open_review is not None and open_review["task_id"] and board is not None:
-        board.close_card(open_review["task_id"], "Haven 검수: 실행이 취소됐다")
+        review.tidy_card(board.close_card, open_review["task_id"], "Haven 검수: 실행이 취소됐다")
     return run_reply(current)
 
 
@@ -258,11 +260,11 @@ def decide_review(project: str, review_id: str, verdict: object, comment: object
             else:
                 move_run(tx, current, "review_forwarded", step=current["current_step"])
     if late is not None:
-        _carry_on(project, run["id"], caller, board)
+        _carry_on_logged(project, run["id"], caller, board)
         if board is not None:
             review.tidy_card(board.close_card, found["task_id"], f"Haven 검수: 의견 없음 ({late})")
         raise RunError(ENDED)
-    reply = _carry_on(project, run["id"], caller, board)  # 실행을 먼저 잇는다: 카드 정리 실패가 게이트를 막지 않는다
+    reply = _carry_on_logged(project, run["id"], caller, board)  # 실행을 먼저 잇는다: 카드 정리 실패가 게이트를 막지 않는다
     if board is not None:
         review.tidy_card(board.complete_own_card, "Haven 검수: 다시 요청" if returned else "Haven 검수: 그대로 올림")
     return {**reply, "review": {"id": review_id, "verdict": verdict, "outcome": "returned" if returned else "forwarded",
@@ -279,15 +281,25 @@ def lapse_review(project: str, run_id: str, review_id: str, kind: str, message: 
             return None
         review.close_line(tx, current, review_id, "lapsed", kind, message)
         move_run(tx, current, "review_forwarded", step=current["current_step"])
-    reply = _carry_on(project, run_id, caller, board)
+    reply = _carry_on_logged(project, run_id, caller, board)
     if board is not None and found["task_id"]:
         review.tidy_card(board.close_card, found["task_id"], f"Haven 검수: 의견 없음 ({message})")
     return reply
 
 
 def carry_on_after_review(project: str, run_id: str, board: Board | None) -> dict:
-    """검수가 끝난 뒤 잇다 끊긴 실행을 다시 잇는다(끊김 판정). 검수를 마친 판은 다시 검수하지 않는다."""
+    """검수가 끝난 뒤 잇다 끊긴 실행을 다시 잇는다(끊김 판정). 검수를 마친 판은 다시 검수하지 않는다.
+    다시 요청으로 판단 단계에 돌아가 있으면 실행 카드를 풀어 작업자를 다시 부른다."""
     return _carry_on(project, run_id, Caller(actor="system"), board)
+
+
+def _carry_on_logged(project: str, run_id: str, caller: Caller, board: Board | None) -> dict:
+    """판정·의견 없음을 기록한 뒤의 잇기. 칸반 오류 등으로 잇지 못해도 기록은 그대로이고, 끊김 판정이 다시 잇는다."""
+    try:
+        return _carry_on(project, run_id, caller, board)
+    except Exception:
+        logging.getLogger(__name__).exception("검수 뒤 실행을 잇지 못했다: %s (끊김 판정이 다시 잇는다)", run_id)
+        return run_reply(run_in_project(project, run_id))
 
 
 def run_in_project(project: str, run_id: str) -> dict:
