@@ -155,3 +155,29 @@ def test_judge_attempt_one_after_redo_refuses_the_previous_submit(acme, board):
         before = snapshot(acme, board, run)
     assert snapshot(acme, board, run) == before
     assert open_review(resubmit(board, run, "새 판"))["round"] == 2
+
+
+@pytest.mark.parametrize("forwarded", [False, True])
+def test_superseded_gate_cannot_cancel_a_new_review_or_approval(api, acme, board, forwarded):
+    from haven_marketing.runner import reconcile as recovery
+
+    target = approved_brief(acme)
+
+    def revise(text):
+        run = to_review(board, args={"request": text, "artifact_id": target}, result=dict(DRAFT, constraints=[text]))
+        decide(board, run, "pass", PASS)
+        return run
+
+    first = revise("두 번째 판")
+    revise("세 번째 판")
+    with paused(recovery, "cancel", lambda: reconcile(board)):
+        assert api.post(f"/runs/{first['id']}/retry-step")["status"] == "running"
+        newest = resubmit(board, first, "네 번째 판")
+        if forwarded:
+            decide(board, newest, "pass", PASS)
+            reconcile(board)  # 세 번째 판의 대기는 정상적으로 취소한다.
+        before = snapshot(acme, board, first)
+    assert snapshot(acme, board, first) == before
+    if not forwarded:
+        decide(board, newest, "pass", PASS)
+    finish(acme, board, first, 4)

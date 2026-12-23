@@ -11,7 +11,7 @@ from ..state.transitions import RUN_TRANSITIONS
 from ..state.workspace import StateError, Workspace
 from . import review
 from .controls import cancel, carry_on_after_review, lapse_review, sync_gate
-from .records import Board, Caller, approval_wait, list_runs, move_run, run_in, run_reply, stall_in
+from .records import Board, Caller, approval_wait, gate_statuses, list_runs, move_run, run_in, run_reply, stall_in
 
 log = logging.getLogger("haven_marketing")
 
@@ -87,16 +87,13 @@ def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) 
             found.append(carry_on_after_review(project, run, board))
         return found
     if gate := approval_wait(run):
-        ids = gate["approval_ids"]
-        marks = ",".join("?" for _ in ids)
         with Workspace(project).read() as db:
-            statuses = [row["status"] for row in db.execute(
-                f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))]
+            statuses = gate_statuses(db, project, gate)
         if "superseded" in statuses:
-            found.append(cancel(project, run["id"], board, message="기다리던 승인 카드가 새 카드로 대체됐다",
-                                caller=system, kind="card_superseded"))
+            if result := cancel(project, run["id"], board, caller=system, superseded=run):
+                found.append(result)
             return found
-        if run["status"] == "waiting_human" and ("rejected" in statuses or set(statuses) == {"approved"}):
+        if run["status"] == "waiting_human" and ("rejected" in statuses or statuses == {"approved"}):
             found.append(sync_gate(project, run, board, system))
             return found
     reason = _lost(project, run, board, now)

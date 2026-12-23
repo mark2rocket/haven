@@ -18,7 +18,7 @@ from .engine import drive, settle_card
 from .playbook import Playbook, refuse_user_only
 from .records import (
     USER, Board, Caller, RunError, check_revision_target, is_stalled, link_task, mark_step, move_run, reset_steps_from, run_in, run_reply,
-    apply_gate_decision, approval_wait, resume_interrupted, stall_in, steps_in, waiting_for,
+    apply_gate_decision, approval_wait, gate_statuses, resume_interrupted, stall_in, steps_in, waiting_for,
 )
 
 # 사람의 입력을 기다리는 사유(승인 대기가 아닌 것). 재시도·건너뛰기·인자 고쳐 재개가 되는 상태다.
@@ -224,13 +224,19 @@ def skip_step(project: str, run_id: str, board: Board | None = None, *, caller: 
 
 
 def cancel(project: str, run_id: str, board: Board | None = None, *, message: str | None = None, caller: Caller = USER,
-           kind: str = "user") -> dict:
+           superseded: dict | None = None) -> dict | None:
     # 담당이 사라진 실행도 취소할 수 있다.
     workspace = Workspace(project)
-    with workspace.read() as db:
-        run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
+    run = superseded or run_in_project(project, run_id)
+    kind = "user"
     with workspace.write(caller.ctx(run)) as tx:
         current = run_in(tx.db, project, run_id)
+        if superseded is not None:
+            gate = approval_wait(current)
+            if (current["attempt_seq"] != run["attempt_seq"] or not gate or gate != approval_wait(run)
+                    or "superseded" not in gate_statuses(tx.db, project, gate)):
+                return None
+            kind, message = "card_superseded", "기다리던 승인 카드가 새 카드로 대체됐다"
         open_review = _open_review(tx, current)
         if open_review is not None:  # 검수 중인 실행의 취소: 검수는 의견 없이 닫고 검수 카드도 닫는다
             review.close_line(tx, current, open_review["id"], "cancelled", "run_cancelled", message or "사용자가 취소")

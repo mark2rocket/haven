@@ -89,6 +89,13 @@ def approval_wait(run: dict) -> dict | None:
     return None
 
 
+def gate_statuses(db: sqlite3.Connection, project: str, gate: dict) -> set[str]:
+    ids = gate["approval_ids"]
+    marks = ",".join("?" for _ in ids)
+    return {row["status"] for row in db.execute(
+        f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))}
+
+
 def waiting_for(db: sqlite3.Connection, project: str, approval_ids: set[str]) -> list[dict]:
     """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 통지가 같은 대상을 본다."""
     return [run for run in stopped_in(db, project)
