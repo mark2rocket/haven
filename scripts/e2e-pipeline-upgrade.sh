@@ -91,7 +91,8 @@ from haven_marketing.runner import engine
 from haven_marketing.state.workspace import Workspace
 
 with Workspace("before").read() as db:
-    assert db.execute("pragma user_version").fetchone()[0] == 13
+    assert db.execute("pragma user_version").fetchone()[0] == 14
+    assert db.execute("SELECT attempt_seq FROM run WHERE id=?", ((Path.home() / "run-id").read_text(),)).fetchone()[0] > 0
 continued = engine.next_step("before", (Path.home() / "run-id").read_text(), engine.USER)
 if os.environ["OLD_SCHEMA"] == "10":
     assert "사용자 지침" not in continued["instruction"]

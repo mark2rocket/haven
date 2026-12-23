@@ -100,6 +100,10 @@ def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dic
     return {row["step_key"]: as_step(row) for row in rows}
 
 
+def _public(run: dict) -> dict:
+    return {k: v for k, v in run.items() if k not in ("attempt_seq", "pending_review")}
+
+
 def get(project: str, run_id: str) -> dict:
     """실행 하나와 그 단계들(플레이북 순서)."""
     with Workspace(project).read() as db:
@@ -116,7 +120,7 @@ def get(project: str, run_id: str) -> dict:
         for key in order
     ]
     # CMO 검수(6단계): 기록만으로 준다. 옛 실행은 recorded=false("검수 기록 없음").
-    return {**run, **attribution(run["pipeline_id"]), "review": reviews.summary(made, redo_open=redo_open(run)), "reviews": made}
+    return {**_public(run), **attribution(run["pipeline_id"]), "review": reviews.summary(made, redo_open=redo_open(run)), "reviews": made}
 
 
 def review_of_version(project: str, run_id: str | None, artifact_id: str, version: int) -> dict:
@@ -148,7 +152,7 @@ def list_runs(project: str, *, active_only: bool = False, with_reviews: bool = F
     labels = {key: attribution(key) for key in {row["pipeline_id"] for row in rows}}
     runs = [{**as_run(row), **labels[row["pipeline_id"]],
              **({"review": reviews.summary(made.get(row["id"], []), redo_open=redo_open(as_run(row)))} if with_reviews else {})} for row in rows]
-    return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
+    return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else [_public(run) for run in runs]
 
 
 def stall_in(db: sqlite3.Connection, project: str, run_id: str) -> dict | None:
@@ -202,9 +206,9 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     sources, to = RUN_TRANSITIONS[cause]
     if run["status"] not in sources:
         raise RunError(f"실행 {run['id']} 은 {run['status']} 상태라 이 동작을 할 수 없다 ({cause})")
-    tx.emit("run.updated", {"kind": "run", "id": run["id"]},
+    line = tx.emit("run.updated", {"kind": "run", "id": run["id"]},
             detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
-    run.update(status=to, current_step=step, reason=reason)
+    run.update(status=to, current_step=step, reason=reason, attempt_seq=line["seq"])
 
 
 def resume_interrupted(tx: Tx, run: dict) -> None:
@@ -255,10 +259,11 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
 
 def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,
           input_hash: str | None = None, output_path: str | None = None) -> None:
-    tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
+    line = tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
             hashes={"input_hash": input_hash} if input_hash else None,
             detail={"type": step.type, "status": status, "agent": run["agent"], "attempt": attempt, "output_path": output_path,
                     "error": error})
+    run["attempt_seq"] = line["seq"]
 
 
 def reset_steps_from(tx: Tx, run: dict, playbook: Playbook, first: str) -> None:

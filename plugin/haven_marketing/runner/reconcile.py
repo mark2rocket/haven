@@ -81,7 +81,7 @@ def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) 
             found.append(lapsed)
         return found
     if _left_after_review(project, run, board, now):
-        found.append(carry_on_after_review(project, run["id"], board))
+        found.append(carry_on_after_review(project, run, board))
         return found
     if gate := approval_wait(run):
         ids = gate["approval_ids"]

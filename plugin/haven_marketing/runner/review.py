@@ -18,6 +18,7 @@ from .. import agents, settings
 from ..state import projects, reviews, versions
 from ..state.transitions import REVIEW_REDO_LIMIT
 from ..state.workspace import StateError, Tx, Workspace, new_id
+from . import attempts
 from .playbook import Playbook, Step, StepContext
 from .records import Board, Caller, move_run, run_in, steps_in
 
@@ -114,51 +115,34 @@ def close_line(tx: Tx, run: dict, review_id: str, status: str, kind: str, messag
 
 def hold(project: str, run: dict, playbook: Playbook, step: Step | None, context: StepContext | None, caller: Caller,
          board: Board | None) -> bool:
-    """게이트(step) 또는 완료(step=None) 앞에서 검수를 건다. 실행을 `reviewing` 으로 옮겼거나 그 사이에 실행이 바뀌었으면 True
-    (실행기가 다시 읽는다). 검수할 판이 없거나 검수자를 띄우지 못해 의견 없이 기록했으면 False(그대로 진행한다)."""
+    """같은 시도 안에서만 검수 카드를 걸고 실행에 연결한다. 의견 없이 닫으면 게이트로 바로 간다."""
     refs = targets(project, run, step, context)
-    workspace = Workspace(project)
-    with workspace.write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
-        if current["status"] != "running" or current["current_step"] != run["current_step"]:
-            return True
+    with Workspace(project).write(attempts.context(caller, run)) as tx:
         refs = pending(tx, run["id"], refs)
         if not refs:
             return False
-        lapse = None
-        if current["kanban_task_id"] is None:
+        if run["kanban_task_id"] is None:
             lapse = ("unattended", "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다")
         elif board is None:
             lapse = ("no_reviewer", "칸반에 닿을 수 없어 검수 작업자를 띄우지 못했다")
         else:
             try:
-                agents.require_enabled(REVIEWER)
+                reviewer = agents.require_enabled(REVIEWER)
             except StateError as off:
                 lapse = ("no_reviewer", str(off))
-        if lapse is not None:
-            close_line(tx, current, _open_line(tx, current, refs, None), "lapsed", *lapse)
-            return False
-    reviewer = reviewer_profile()
-    try:
-        task_id = board.create_card(title=f"[Haven 검수] {playbook.title} · {run['id']}", body=card_body(run, playbook),
-                                    assignee=reviewer, idempotency_key=f"{run['id']}-{new_id('review')}")
-    except Exception as error:  # 카드를 못 만들어도 결과는 사람에게 간다
-        with workspace.write(caller.ctx(run)) as tx:
-            current = run_in(tx.db, project, run["id"])
-            if current["status"] != "running" or current["current_step"] != run["current_step"]:
-                return True
-            close_line(tx, current, _open_line(tx, current, refs, None), "lapsed", "error",
-                       f"검수 카드를 만들지 못했다: {type(error).__name__}")
+            else:
+                try:
+                    task_id = board.create_card(title=f"[Haven 검수] {playbook.title} · {run['id']}", body=card_body(run, playbook),
+                                                assignee=reviewer.profile, idempotency_key=f"{run['id']}-review-{run['attempt_seq']}")
+                except Exception as error:
+                    lapse = ("error", f"검수 카드를 만들지 못했다: {type(error).__name__}")
+                else:
+                    review_id = _open_line(tx, run, refs, task_id)
+                    move_run(tx, run, "review_opened", step=run["current_step"], reason={
+                        "kind": "review", "review_id": review_id, "artifact_ids": [ref["artifact_id"] for ref in refs], "message": WAITING})
+                    return True
+        close_line(tx, run, _open_line(tx, run, refs, None), "lapsed", *lapse)
         return False
-    with workspace.write(caller.ctx(run)) as tx:
-        current = run_in(tx.db, project, run["id"])
-        if current["status"] != "running" or current["current_step"] != run["current_step"]:
-            board.close_card(task_id, "Haven 검수: 실행이 그 사이에 바뀌어 검수하지 않는다")
-            return True
-        review_id = _open_line(tx, current, refs, task_id)
-        move_run(tx, current, "review_opened", step=current["current_step"], reason={
-            "kind": "review", "review_id": review_id, "artifact_ids": [ref["artifact_id"] for ref in refs], "message": WAITING})
-    return True
 
 
 def card_body(run: dict, playbook: Playbook) -> str:

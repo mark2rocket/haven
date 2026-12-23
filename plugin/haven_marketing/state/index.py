@@ -16,7 +16,7 @@ from .. import enums
 from . import layout, lock, log, reviews, team_flow, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -126,6 +126,8 @@ CREATE TABLE run (
     updated_at TEXT NOT NULL,
     ended_at TEXT,
     active_at TEXT,
+    attempt_seq INTEGER NOT NULL,
+    pending_review TEXT,
     PRIMARY KEY (project_id, id)
 );
 CREATE TABLE step_result (
@@ -443,17 +445,19 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
         _enum("origin", line["origin"])
         connection.execute(
             "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, request_origin, agent, status,"
-            " current_step, started_at, updated_at, pipeline_id, definition_revision, instruction_revision)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " current_step, started_at, updated_at, pipeline_id, definition_revision, instruction_revision, attempt_seq)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (project_id, run_id, detail["playbook_id"], detail["playbook_version"], _dump(detail["args"]), line["origin"],
              _dump(detail.get("origin")), detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"],
-             detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision")),
+             detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision"), line["seq"]),
         )
         return
+    pending = cause if cause in ("review_forwarded", "review_returned") else None
     connection.execute(
-        "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=? WHERE project_id=? AND id=?",
+        "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=?, attempt_seq=?, pending_review=?"
+        " WHERE project_id=? AND id=?",
         (to, detail.get("current_step"), None if reason is None else _dump(reason), line["ts"],
-         line["ts"] if to in transitions.ENDED_RUN else None, project_id, run_id),
+         line["ts"] if to in transitions.ENDED_RUN else None, line["seq"], pending, project_id, run_id),
     )
     if "args" in detail:  # 인자를 고쳐 재개
         connection.execute("UPDATE run SET args_json=? WHERE project_id=? AND id=?", (_dump(detail["args"]), project_id, run_id))
@@ -479,7 +483,8 @@ def _step_updated(connection: sqlite3.Connection, project_id: str, line: dict) -
         (project_id, run_id, step_key, detail["type"], detail["status"], detail.get("agent"), line["hashes"].get("input_hash"),
          detail.get("output_path"), detail.get("attempt", 0), None if error is None else _dump(error)),
     )
-    connection.execute("UPDATE run SET updated_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, run_id))
+    connection.execute("UPDATE run SET updated_at=?, attempt_seq=?, pending_review=NULL WHERE project_id=? AND id=?",
+                       (line["ts"], line["seq"], project_id, run_id))
 
 
 def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
@@ -493,7 +498,8 @@ def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) ->
     )
     if detail.get("run_id"):
         connection.execute(
-            "UPDATE run SET kanban_task_id=? WHERE project_id=? AND id=?", (task_id, project_id, detail["run_id"])
+            "UPDATE run SET kanban_task_id=?, attempt_seq=?, pending_review=NULL WHERE project_id=? AND id=?",
+            (task_id, line["seq"], project_id, detail["run_id"])
         )
 
 

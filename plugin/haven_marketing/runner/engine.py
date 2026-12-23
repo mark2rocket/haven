@@ -20,8 +20,8 @@ from ..browser import research
 from ..contracts import artifact_types, store
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET
-from ..state.workspace import Ctx, StateError, Tx, Workspace, new_id
-from . import review, threads
+from ..state.workspace import AttemptMoved, Ctx, StateError, Tx, Workspace, new_id
+from . import attempts, review, threads
 from .delegation import card_body, request_origin
 from .playbook import Playbook, Step, StepContext, StepFailed, Transient, refuse_user_only
 from .records import (  # 읽기와 호출자 형은 실행기의 표면으로 그대로 내보낸다
@@ -41,7 +41,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
         outputs[step.key] = saved["output"] if saved else None
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
-    return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=caller.ctx(run),
+    return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=attempts.context(caller, run),
                        request_origin=run["request_origin"], outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 
@@ -152,55 +152,55 @@ def next_step(project: str, run_id: str, caller: Caller, board: Board | None = N
     agents.find(run["agent"])
     if run["status"] == "waiting_human" and (run["reason"] or {}).get("kind") == "approval":
         with workspace.write(caller.ctx(run)) as tx:
-            apply_gate_decision(tx, run_in(tx.db, project, run_id))
-    return drive(project, run_id, caller, board)
+            current = run_in(tx.db, project, run_id)
+            if current["attempt_seq"] != run["attempt_seq"]:
+                return run_reply(current)
+            apply_gate_decision(tx, run)
+    return drive(project, run_id, caller, board, expected=run)
 
 
-def drive(project: str, run_id: str, caller: Caller, board: Board | None = None) -> dict:
-    """현재 단계부터, 에이전트나 사람이 필요한 곳 또는 끝까지 돌린다. 호출자에게 줄 응답을 돌려준다."""
+def drive(project: str, run_id: str, caller: Caller, board: Board | None = None, *, expected: dict | None = None) -> dict:
+    """자기가 확정한 마지막 순번에서만 계속한다. 다른 처리가 먼저 진행했으면 읽기만 하고 끝낸다."""
     workspace = Workspace(project)
-    while True:
-        with workspace.read() as db:
-            run = run_in(db, project, run_id)
-            recorded = steps_in(db, project, run_id)
-        agents.find(run["agent"])
-        playbook = playbooks.find(run["playbook_id"])
-        if run["status"] in ("queued", "interrupted"):
-            with workspace.write(caller.ctx(run)) as tx:
-                run = run_in(tx.db, project, run_id)
-                if run["status"] == "queued":
-                    move_run(tx, run, "started", step=run["current_step"])
-                elif run["status"] == "interrupted":
-                    resume_interrupted(tx, run)
-            continue
-        if run["status"] != "running":
-            settle_card(run, caller, board)
-            return run_reply(run)
-        if playbook is None or playbook.version != run["playbook_version"]:
-            _fail(project, run, caller, f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다")
-            continue
-        step = playbook.step(run["current_step"])
-        if step is None or step.type == "gate":  # 사람에게 올리기 전(게이트, 게이트 없는 실행의 완료)에 CMO 검수를 건다
-            context = _context(project, run, playbook, step.key, caller, recorded) if step else None
-            if review.hold(project, run, playbook, step, context, caller, board):
-                continue
-        if step is None:  # 마지막 단계까지 끝났다
-            with workspace.write(caller.ctx(run)) as tx:
-                run = run_in(tx.db, project, run_id)
-                if run["status"] == "running" and run["current_step"] is None:
-                    move_run(tx, run, "completed", step=None)
-            continue
-        context = _context(project, run, playbook, step.key, caller, recorded)
-        if step.type == "judge":
-            return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
-        try:
-            if step.type == "gate":
-                _open_gate(project, run, playbook, step, context, caller)
-            else:
-                _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
-        except _Moved:  # 늦은 처리: 지금 상태를 만든 쪽이 실행을 이어 간다. 여기서는 다시 몰지 않는다
+    try:
+        while True:
             with workspace.read() as db:
-                return run_reply(run_in(db, project, run_id))
+                run = run_in(db, project, run_id)
+                if expected is not None:
+                    attempts.require_same(run, expected)
+                recorded = steps_in(db, project, run_id)
+            expected = run  # 이번 쓰기의 mark_step·move_run이 다음 순번을 돌려준다.
+            if run["status"] in ("queued", "interrupted"):
+                with workspace.write(attempts.context(caller, run)) as tx:
+                    if run["status"] == "queued":
+                        move_run(tx, run, "started", step=run["current_step"])
+                    else:
+                        resume_interrupted(tx, run)
+                continue
+            if run["status"] != "running":
+                settle_card(run, caller, board)
+                return run_reply(run)
+            playbook = playbooks.find(run["playbook_id"])
+            if playbook is None or playbook.version != run["playbook_version"]:
+                _fail(project, run, caller, f"플레이북 {run['playbook_id']}@{run['playbook_version']} 의 정의가 없다")
+                continue
+            step = playbook.step(run["current_step"])
+            context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+            if step is None or step.type == "gate":
+                if review.hold(project, run, playbook, step, context, caller, board):
+                    continue
+                if step is None:
+                    with workspace.write(attempts.context(caller, run)) as tx:
+                        move_run(tx, run, "completed", step=None)
+                else:
+                    _open_gate(project, run, playbook, step, context, caller)
+                continue
+            agents.find(run["agent"])
+            if step.type == "judge":
+                return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
+            _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
+    except AttemptMoved:
+        return attempts.current_reply(project, run_id)
 
 
 def settle_card(run: dict, caller: Caller, board: Board | None) -> None:
@@ -210,32 +210,19 @@ def settle_card(run: dict, caller: Caller, board: Board | None) -> None:
         return
     reason = run["reason"] or {}
     summary = {"succeeded": "Haven 실행 완료", "cancelled": f"Haven 실행 취소: {reason.get('message') or '사용자가 취소'}"}
-    if caller.worker_task == task_id:
-        if run["status"] in summary:
-            board.complete_own_card(summary[run["status"]])
-        else:
-            board.block_own_card(f"Haven: {reason.get('message') or run['status']}")
-    elif run["status"] in summary:
-        board.close_card(task_id, summary[run["status"]])
+    with Workspace(run["project_id"]).write(attempts.context(caller, run)):
+        if caller.worker_task == task_id:
+            if run["status"] in summary:
+                board.complete_own_card(summary[run["status"]])
+            else:
+                board.block_own_card(f"Haven: {reason.get('message') or run['status']}")
+        elif run["status"] in summary:
+            board.close_card(task_id, summary[run["status"]])
 
 
 def _fail(project: str, run: dict, caller: Caller, message: str) -> None:
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        run = run_in(tx.db, project, run["id"])
-        if run["status"] == "running":
-            move_run(tx, run, "failed", step=run["current_step"], reason={"kind": "error", "message": message})
-
-
-class _Moved(Exception):
-    """잠금 밖에서 단계를 도는 사이 실행이 다른 곳에서 움직였다(사람의 결정, 다른 프로세스의 잇기). 이 처리는 아무것도 적지 않는다."""
-
-
-def _still_at(tx: Tx, run_id: str, step: Step) -> dict:
-    """code·call·gate 단계의 결과·오류를 적기 전에 잠금 안에서 다시 본다: 실행이 아직 그 단계에서 running 이어야 한다."""
-    current = run_in(tx.db, tx.project, run_id)
-    if current["status"] != "running" or current["current_step"] != step.key:
-        raise _Moved
-    return current
+    with Workspace(project).write(attempts.context(caller, run)) as tx:
+        move_run(tx, run, "failed", step=run["current_step"], reason={"kind": "error", "message": message})
 
 
 def _advance(tx: Tx, run: dict, playbook: Playbook, done: str) -> None:
@@ -252,8 +239,7 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
         return _step_failed(project, run, playbook, step, caller, error, attempt=(row or {}).get("attempt", 0) + 1)
     saved = read_output(project, run["id"], step.key)
     if row and row["input_hash"] == input_hash and saved and saved["input_hash"] == input_hash:
-        with workspace.write(caller.ctx(run)) as tx:
-            run = _still_at(tx, run["id"], step)
+        with workspace.write(attempts.context(caller, run)) as tx:
             mark_step(tx, run, step, "succeeded", attempt=max(row["attempt"], 1), input_hash=input_hash,
                   output_path=row["output_path"])
             _advance(tx, run, playbook, step.key)
@@ -261,10 +247,13 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
     attempt = 0
     while True:
         attempt += 1
-        with workspace.write(caller.ctx(run)) as tx:
-            mark_step(tx, _still_at(tx, run["id"], step), step, "running", attempt=attempt, input_hash=input_hash)
+        with workspace.write(attempts.context(caller, run)) as tx:
+            mark_step(tx, run, step, "running", attempt=attempt, input_hash=input_hash)
         try:
+            context.ctx = attempts.context(caller, run)
             output = step.run(context)
+        except AttemptMoved:
+            raise
         except Transient as error:
             if step.type == "call" and attempt <= RETRY_BUDGET["call"]:
                 continue
@@ -274,22 +263,22 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
         except Exception as error:  # 단계 코드의 오류: 스스로 다시 하지 않고 사람에게 넘긴다(고친 뒤 재시도하거나 취소한다)
             return _needs_input(project, run, step, caller, "error", f"{step.key} 단계가 오류로 끝났다: {type(error).__name__}: {error}",
                                 [], attempt, input_hash)
-        path = write_output(project, run["id"], step.key, input_hash, output)
-        with workspace.write(caller.ctx(run)) as tx:
-            current = _still_at(tx, run["id"], step)
-            mark_step(tx, current, step, "succeeded", attempt=attempt, input_hash=input_hash, output_path=path)
-            _advance(tx, current, playbook, step.key)
+        with workspace.write(attempts.context(caller, run)) as tx:
+            path = write_output(project, run["id"], step.key, input_hash, output)
+            mark_step(tx, run, step, "succeeded", attempt=attempt, input_hash=input_hash, output_path=path)
+            _advance(tx, run, playbook, step.key)
         return None
 
 
 def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str, message: str, violations: list[dict],
                  attempt: int, input_hash: str | None = None, *, judged: bool = False) -> None:
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = _still_judging(tx, run["id"], step, attempt) if judged else _still_at(tx, run["id"], step)
+    with Workspace(project).write(caller.ctx(run) if judged else attempts.context(caller, run)) as tx:
+        if judged:
+            attempts.require_judge(tx, run)
         error = {"message": message, "violations": violations}
-        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
+        mark_step(tx, run, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
-        move_run(tx, current, "input_needed", step=step.key,
+        move_run(tx, run, "input_needed", step=step.key,
               reason={"kind": kind, "step": step.key, "message": message, "violations": violations})
 
 
@@ -303,13 +292,12 @@ def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller
     if judge is None or judged is None or judged["attempt"] > RETRY_BUDGET["judge"]:
         kind = "check_failed" if judge is None else "budget_exhausted"
         return _needs_input(project, run, step, caller, kind, message, violations, attempt, input_hash)
-    with Workspace(project).write(caller.ctx(run)) as tx:
-        current = _still_at(tx, run["id"], step)
+    with Workspace(project).write(attempts.context(caller, run)) as tx:
         failure = {"message": message, "violations": violations, "step": step.key}
-        mark_step(tx, current, step, "failed", attempt=attempt, input_hash=input_hash, error=failure)
+        mark_step(tx, run, step, "failed", attempt=attempt, input_hash=input_hash, error=failure)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=failure)
-        mark_step(tx, current, judge, "running", attempt=judged["attempt"] + 1, error=failure)
-        move_run(tx, current, "step_changed", step=judge.key)
+        mark_step(tx, run, judge, "running", attempt=judged["attempt"] + 1, error=failure)
+        move_run(tx, run, "step_changed", step=judge.key)
     return None
 
 
@@ -324,8 +312,8 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
                 row: dict | None) -> dict:
     """judge 단계의 지시를 돌려준다. 결과는 에이전트가 `submit` 으로 낸다."""
     if row is None or row["status"] != "running":
-        with Workspace(project).write(caller.ctx(run)) as tx:
-            mark_step(tx, run_in(tx.db, project, run["id"]), step, "running", attempt=1)
+        with Workspace(project).write(attempts.context(caller, run)) as tx:
+            mark_step(tx, run, step, "running", attempt=1)
         row = {"attempt": 1, "error": None}
     return run_reply(
         run, type="judge", title=step.title, request_origin=run["request_origin"],
@@ -335,20 +323,6 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
         attempts_left=RETRY_BUDGET["judge"] + 2 - row["attempt"], feedback=row["error"],
         how="지시와 입력으로 schema 에 맞는 결과를 만들어 haven_submit 의 result 로 낸다. feedback 이 있으면 그것부터 고친다.",
     )
-
-
-_NOT_JUDGING = "지금은 결과를 받는 단계가 아니다. haven_next 로 현재 단계를 확인한다."
-
-
-def _still_judging(tx: Tx, run_id: str, step: Step, attempt: int) -> dict:
-    """검사는 잠금 밖에서 한다. 결과를 적기 전에 잠금 안에서 다시 본다: 그 사이 다른 submit 이 이 단계를 넘겼거나
-    시도 수를 올렸으면 이 결과는 받지 않는다(반려 하나가 시도 하나다. 늦은 결과가 저장된 출력을 덮지 않는다)."""
-    current = run_in(tx.db, tx.project, run_id)
-    row = steps_in(tx.db, tx.project, run_id).get(step.key)
-    if (current["status"] != "running" or current["current_step"] != step.key or row is None or row["status"] != "running"
-            or row["attempt"] != attempt):
-        raise RunError(_NOT_JUDGING)
-    return current
 
 
 def submit(project: str, run_id: str, result: object, caller: Caller, board: Board | None = None) -> dict:
@@ -362,25 +336,25 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     step = playbook.step(run["current_step"]) if playbook else None
     row = recorded.get(step.key) if step else None
     if run["status"] != "running" or step is None or step.type != "judge" or row is None or row["status"] != "running":
-        raise RunError(_NOT_JUDGING)
+        raise RunError(attempts.NOT_JUDGING)
     context = _context(project, run, playbook, step.key, caller, recorded)
     violations = _judge_violations(step, context, result)
     if not violations:
         with workspace.write(caller.ctx(run)) as tx:
-            current = _still_judging(tx, run_id, step, row["attempt"])
+            attempts.require_judge(tx, run)
             path = write_output(project, run_id, step.key, None, result)
-            mark_step(tx, current, step, "succeeded", attempt=row["attempt"], output_path=path)
-            _advance(tx, current, playbook, step.key)
-        return drive(project, run_id, caller, board)
+            mark_step(tx, run, step, "succeeded", attempt=row["attempt"], output_path=path)
+            _advance(tx, run, playbook, step.key)
+        return drive(project, run_id, caller, board, expected=run)
     if row["attempt"] > RETRY_BUDGET["judge"]:
         _needs_input(project, run, step, caller, "budget_exhausted", "검사를 통과하지 못했고 자동 재시도를 다 썼다",
                      violations, row["attempt"], judged=True)
-        return drive(project, run_id, caller, board)
+        return drive(project, run_id, caller, board, expected=run)
     failure = {"message": "검사를 통과하지 못했다", "violations": violations}
     with workspace.write(caller.ctx(run)) as tx:
-        current = _still_judging(tx, run_id, step, row["attempt"])
+        attempts.require_judge(tx, run)
         tx.emit("check.failed", {"kind": "step", "id": f"{run_id}/{step.key}"}, result="failed", detail=failure)
-        mark_step(tx, current, step, "running", attempt=row["attempt"] + 1, error=failure)
+        mark_step(tx, run, step, "running", attempt=row["attempt"] + 1, error=failure)
     return run_reply(run, status="rejected", violations=violations, attempts_left=RETRY_BUDGET["judge"] + 1 - row["attempt"],
                   how="violations 를 고쳐 haven_submit 으로 다시 낸다.")
 
@@ -410,28 +384,30 @@ def _open_gate(project: str, run: dict, playbook: Playbook, step: Step, context:
     grouped = playbook.produces == ("asset",)
     try:
         if grouped or len(wanted) > 1:
-            batch = cards.create_batch(workspace, caller.ctx(run), wanted, grouped=grouped)
+            batch = cards.create_batch(workspace, context.ctx, wanted, grouped=grouped)
             waiting = batch["cards"]
         else:
-            card = cards.create(workspace, caller.ctx(run), *wanted[0], latest_only=True, reuse=True)
+            card = cards.create(workspace, context.ctx, *wanted[0], latest_only=True, reuse=True)
             waiting = [] if card["status"] == "approved" else [card]
+    except AttemptMoved:
+        raise
     except StateError as error:
         return _needs_input(project, run, step, caller, "error", str(error), [], 1)
-    with workspace.write(caller.ctx(run)) as tx:
-        current = _still_at(tx, run["id"], step)
+    with workspace.write(context.ctx) as tx:
         if not waiting:
             path = write_output(project, run["id"], step.key, None, {"approval_ids": []})
-            mark_step(tx, current, step, "succeeded", attempt=1, output_path=path)
-            _advance(tx, current, playbook, step.key)
+            mark_step(tx, run, step, "succeeded", attempt=1, output_path=path)
+            _advance(tx, run, playbook, step.key)
             return
-        mark_step(tx, current, step, "running", attempt=1)
+        mark_step(tx, run, step, "running", attempt=1)
         artifact_ids = [card["artifact_id"] for card in waiting]
         approval_ids = [card["id"] for card in waiting]
-        move_run(tx, current, "gate_reached", step=step.key, reason={
+        move_run(tx, run, "gate_reached", step=step.key, reason={
             "kind": "approval", "step": step.key, "approval_ids": approval_ids, "artifact_ids": artifact_ids,
             "message": "승인을 기다린다",
         })
-        if current["kanban_task_id"]:
-            link_task(tx, current["kanban_task_id"], run["id"], step.key, artifact_ids, approval_ids[0])
+        if run["kanban_task_id"]:
+            link_task(tx, run["kanban_task_id"], run["id"], step.key, artifact_ids, approval_ids[0])
         # 카드 생성 직후 사람이 결정하면 통지 시점에는 이 실행이 아직 running 이다.
-        apply_gate_decision(tx, current)
+        apply_gate_decision(tx, run)
+        run["attempt_seq"] = tx.lines[-1]["seq"]
