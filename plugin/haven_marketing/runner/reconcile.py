@@ -42,18 +42,20 @@ def reconcile(board: Board | None = None, *, now: datetime | None = None) -> lis
 
 
 def review_clock(board: Board | None, now: datetime | None = None) -> list[dict]:
-    """검수 한도만 잰다(열린 앱의 이벤트 연결이 몇 초마다 부른다). 화면이 아무것도 읽지 않아도 한도 뒤 결과가 위로 올라가고,
+    """검수 한도와 검수 뒤 잇기만 본다(열린 앱의 이벤트 연결이 몇 초마다 부른다). 화면이 아무것도 읽지 않아도 한도 뒤 결과가 위로 올라가고,
     그때 생긴 로그 줄이 이벤트로 나가 화면이 다시 읽는다. 다른 끊김 판정은 하지 않는다."""
     changed: list[dict] = []
     for meta in projects.list_all():
         try:
-            runs = [run for run in list_runs(meta["slug"], active_only=True) if run["status"] == "reviewing"]
+            runs = [run for run in list_runs(meta["slug"], active_only=True) if run["status"] == "reviewing" or run["pending_review"]]
         except Exception:  # 한 프로젝트의 오류가 이벤트 연결이나 다른 프로젝트를 막지 않는다
             log.exception("검수 한도를 재지 못했다: 프로젝트 %s", meta["slug"])
             continue
         for run in runs:
             try:
-                if (lapsed := _review_lapse(meta["slug"], run, board, now)) is not None:
+                if run["pending_review"]:
+                    changed += _reconcile_run(meta["slug"], run, board, now or datetime.now(timezone.utc))
+                elif (lapsed := _review_lapse(meta["slug"], run, board, now)) is not None:
                     changed.append(lapsed)
             except Exception:  # 한 검수의 오류가 다른 검수를 막지 않는다
                 log.exception("검수 한도를 재지 못했다: 실행 %s", run["id"])
@@ -80,8 +82,9 @@ def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) 
         if lapsed is not None:
             found.append(lapsed)
         return found
-    if _left_after_review(project, run, board, now):
-        found.append(carry_on_after_review(project, run, board))
+    if run["pending_review"]:  # 판정 뒤 진행·호출 기록이 없는 시도만 복구한다.
+        if now - datetime.fromisoformat(run["updated_at"]) > AFTER_REVIEW:
+            found.append(carry_on_after_review(project, run, board))
         return found
     if gate := approval_wait(run):
         ids = gate["approval_ids"]
@@ -104,7 +107,7 @@ def _reconcile_run(project: str, run: dict, board: Board | None, now: datetime) 
         return found
     with Workspace(project).write(system.ctx(run)) as tx:
         current = run_in(tx.db, project, run["id"])
-        if current["kanban_task_id"] != run["kanban_task_id"]:
+        if current["attempt_seq"] != run["attempt_seq"]:
             return found
         if current["status"] in RUN_TRANSITIONS["interrupted"][0]:
             if gate := approval_wait(current):
@@ -138,27 +141,6 @@ def _review_lapse(project: str, run: dict, board: Board | None, now: datetime | 
     if lapse is None:
         return None
     return lapse_review(project, run["id"], found["id"], *lapse, board=board)
-
-
-def _left_after_review(project: str, run: dict, board: Board | None, now: datetime) -> bool:
-    """검수가 끝났는데 잇기가 끊겨 `running` 으로 머문 실행(AFTER_REVIEW 넘게 그대로).
-    - 그대로 올림·의견 없음(forwarded): 게이트 앞이나 마지막 단계 뒤에 있다.
-    - 다시 요청(returned): 돌아간 판단 단계에 있는데 실행 카드가 Haven 이 막아 둔 채다(작업자를 다시 부르지 못했다).
-      카드를 풀면 이 조건이 사라지므로 한 번만 다시 부른다. 작업자가 포기한 카드(사유 없는 blocked)는 끊김(_lost)이 맡는다."""
-    if run["status"] != "running" or now - datetime.fromisoformat(run["updated_at"]) <= AFTER_REVIEW:
-        return False
-    with Workspace(project).read() as db:
-        done = reviews.of_run(db, project, run["id"])
-    if not done or done[-1]["status"] == "open":
-        return False
-    playbook = playbooks.find(run["playbook_id"])
-    step = playbook.step(run["current_step"]) if playbook and run["current_step"] else None
-    if done[-1]["outcome"] == "forwarded":
-        return run["current_step"] is None or (step is not None and step.type == "gate")
-    if done[-1]["outcome"] != "returned" or step is None or step.type != "judge" or board is None or not run["kanban_task_id"]:
-        return False
-    card = board.card_status(run["kanban_task_id"])
-    return card is not None and card["status"] == "blocked" and bool(card.get("block_kind"))
 
 
 def _lost(project: str, run: dict, board: Board | None, now: datetime) -> dict | None:
@@ -205,7 +187,7 @@ def _stall(project: str, run: dict, board: Board | None, now: datetime) -> dict 
         current = run_in(tx.db, project, run["id"])
         stall = stall_in(tx.db, project, run["id"])
         card = board.card_status(task_id)
-        if card is None or card["status"] != "running" or current["kanban_task_id"] != task_id:
+        if card is None or card["status"] != "running" or current["attempt_seq"] != run["attempt_seq"]:
             return None
         if (current["status"] != "running" or current["current_step"] != step.key or (stall and stall["stall_retry_done"])
                 or _silence(current, card, now) <= timedelta(seconds=threshold)):

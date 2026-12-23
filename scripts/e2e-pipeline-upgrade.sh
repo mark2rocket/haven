@@ -92,7 +92,12 @@ from haven_marketing.state.workspace import Workspace
 
 with Workspace("before").read() as db:
     assert db.execute("pragma user_version").fetchone()[0] == 14
-    assert db.execute("SELECT attempt_seq FROM run WHERE id=?", ((Path.home() / "run-id").read_text(),)).fetchone()[0] > 0
+    import json
+    from haven_marketing.state import layout
+    history = [json.loads(line) for line in layout.state_log_file("before").read_text().splitlines()]
+    for row in db.execute("SELECT id, attempt_seq FROM run WHERE project_id='before'"):
+        assert row["attempt_seq"] == max(line["seq"] for line in history if line["run_id"] == row["id"]
+                                         and line["action"] in ("run.updated", "step.updated", "task.linked"))
 continued = engine.next_step("before", (Path.home() / "run-id").read_text(), engine.USER)
 if os.environ["OLD_SCHEMA"] == "10":
     assert "사용자 지침" not in continued["instruction"]
