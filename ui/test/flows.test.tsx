@@ -6,6 +6,7 @@ import { Service } from '../src/state'
 import { Inbox } from '../src/Inbox'
 import type { Approval, Host, Project } from '../src/model'
 import contract from '../../plugin/haven_marketing/enums.json'
+import folders from './folder-states.json'
 import fixture from '../../evals/judge-fixtures.json'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -42,6 +43,7 @@ const version = {
 const approval = { id: 'ap1', version: 1, artifact: version, status: 'pending', origin: 'user', changes: [] }
 const responses: Record<string, unknown> = {
   '/health': { ok: true, version: '0.1.0', hermes: { version: '1.0.2' }, problems: [] },
+  '/folders': folders.initial,
   '/projects': { projects: [project] },
   '/enums': contract,
   '/projects/fall/runs': { runs: [] },

@@ -21,6 +21,7 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell: desktop } = require('e
 
 const autostart = require('./autostart')
 const { recordE2e, updateProbe } = require('./e2e-record')
+const { folderActions } = require('./folders')
 const { apiRequest } = require('./gateway-attach')
 const { signInService } = require('./signin')
 const { connect, havenPaths, runScript, samplePending } = require('./runtime')
@@ -178,6 +179,25 @@ function createWindow(connection, choice) {
     requirePage(event)
     return chat(connection.hermesHome, turn)
   })
+  const folders = folderActions(
+    (path, method, body) => apiRequest(connection.hermesHome, { path: apiPath(path, method), method, body }),
+    async () => {
+      const result = await dialog.showOpenDialog(window, {
+        title: '프로젝트 폴더 위치 바꾸기',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      return result.canceled ? null : result.filePaths[0]
+    },
+    path => desktop.openPath(path)
+  )
+  ipcMain.handle('haven:change-folder', event => {
+    requirePage(event)
+    return folders.changeFolder()
+  })
+  ipcMain.handle('haven:open-folder', (event, project) => {
+    requirePage(event)
+    return folders.openFolder(project)
+  })
   ipcMain.handle('haven:request', async (event, requestPath, method = 'GET', body, file) => {
     requirePage(event)
     const response = await apiRequest(connection.hermesHome, { path: apiPath(requestPath, method), method, body, file })
@@ -222,6 +242,8 @@ function createWindow(connection, choice) {
     ipcMain.removeHandler('haven:team-pending')
     ipcMain.removeHandler('haven:chat')
     ipcMain.removeHandler('haven:request')
+    ipcMain.removeHandler('haven:open-folder')
+    ipcMain.removeHandler('haven:change-folder')
   })
 
   return window.loadURL(origin + PAGE_PATH).then(() => window)

@@ -1,3 +1,4 @@
+import { displayFolders } from './folder-display.mjs'
 import { exerciseTeam } from './real-team.mjs'
 import { exerciseM4 } from './real-content.mjs'
 import { exerciseM3 } from './real-planning.mjs'
@@ -16,6 +17,11 @@ const page = await browser.newPage({
   colorScheme: 'light'
 })
 page.setDefaultTimeout(90000)
+await page.route('**/api/plugins/haven-marketing/folders', async route => {
+  const response = await route.fetch()
+  assert.equal(response.status(), 200)
+  await route.fulfill({ response, json: displayFolders(await response.json()) })
+})
 const slug = 'ui-' + Date.now()
 const root = page.locator('.hv-app')
 let receivedEvents = 0

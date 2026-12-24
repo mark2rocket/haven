@@ -1,3 +1,4 @@
+import { displayFolders } from './folder-display.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -68,7 +69,10 @@ const request = '가을 신제품 광고의 추적 표를 만들어 주세요.\n
 let stop
 try {
   // 실제 앱 번들에 데스크톱의 읽기·전송 경로를 연결한다. 격리 게이트웨이 티켓은 Node에만 남는다.
-  await page.exposeFunction('requestHaven', api)
+  await page.exposeFunction('requestHaven', async (...args) => {
+    const data = await api(...args)
+    return args[0] === '/folders' ? displayFolders(data, '~') : data
+  })
   await page.exposeFunction('chatHaven', turn => chat(home, turn))
   await page.addInitScript(() => {
     window.havenShell = {

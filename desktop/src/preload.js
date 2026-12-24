@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('havenShell', {
   begin: (on) => ipcRenderer.invoke('haven:begin', on),
   teamPending: () => ipcRenderer.invoke('haven:team-pending'),
   mode: process.argv.includes('--haven-attached') ? 'Attached' : 'Managed',
+  changeFolder: () => ipcRenderer.invoke('haven:change-folder'),
+  openFolder: project => ipcRenderer.invoke('haven:open-folder', project),
   chat: (turn) => ipcRenderer.invoke('haven:chat', turn),
   request: (path, method, body, file) => ipcRenderer.invoke('haven:request', path, method, body, file),
   subscribe: (changed, connected, account) => {

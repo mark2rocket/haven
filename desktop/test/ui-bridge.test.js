@@ -9,7 +9,10 @@ test('화면 요청을 Haven API에만 연결한다', () => {
     ['/approvals/app-1/request-changes', 'POST'],
     ['/projects/fall/exports/utm_table-ut1-v1.csv', 'GET'],
     ['/projects/fall', 'PATCH'],
-    ['/settings', 'PUT']
+    ['/settings', 'PUT'],
+    ['/folders', 'GET'],
+    ['/folders', 'PUT'],
+    ['/folders/refill', 'POST']
   ]) {
     assert.equal(apiPath(path, method), '/api/plugins/haven-marketing' + path)
   }
