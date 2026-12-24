@@ -264,6 +264,9 @@ def test_repeating_refill_keeps_file_bytes_and_never_claims_a_user_file(acme, ap
     path.write_text("내 글")
     approved_brief(acme)
     assert state(api)["last_error"] and path.read_text() == "내 글"
+    api.post("/folders/refill")
+    assert state(api)["last_error"] and path.read_text() == "내 글"
+    assert "1 기획/브리프 v1.md" in state(api)["preserved"]
     path.unlink()
     first = api.post("/folders/refill")
     assert "승인됨" in path.read_text()

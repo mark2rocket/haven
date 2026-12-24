@@ -210,9 +210,15 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
                 entry["files"][key] = found
                 return False
             entry["preserved"].append(key)
-            if entry.get("recover") or key in entry["previously_preserved"]:
+            # 목록 복구 때 소유를 확인하지 못한 파일만 경고로 남긴다. 일반 충돌은 해소될 때까지 오류다.
+            if key in entry.get("unmatched", []):
+                return False
+            if entry.get("recover"):
+                entry.setdefault("unmatched", []).append(key)
                 return False
             raise StateError(f"같은 이름의 항목을 보존했습니다. {key}")
+        if key in entry.get("unmatched", []):
+            entry["unmatched"].remove(key)
         if found and found != expected:
             entry["preserved"].append(key)
             return False

@@ -74,7 +74,6 @@ def _outputs(meta, item, base, kind):
 def _fill(fd, meta, entry):
     rows, sections, used, stems = [], {}, {}, {}
     changed = False
-    entry["previously_preserved"] = entry.get("preserved", [])
     entry["preserved"] = []
     errors = []
     for item in list_results(meta):
@@ -139,7 +138,7 @@ def _refresh(root, slug):
                     _fill(fd, meta, entry)
         except Exception as error:
             entry["last_error"] = dict(at=log.now(), message=_message(error))
-        for transient in ("intent", "previously_preserved", "reserved"):
+        for transient in ("intent", "reserved"):
             entry.pop(transient, None)
         records.remember(directory, entry)
         with records.catalog(root) as (path, entries):

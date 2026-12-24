@@ -29,9 +29,10 @@ def _valid(entries):
         if any(not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
                for digest in entry.get("files", {}).values()):
             return False
-        preserved = entry.get("preserved", [])
-        if not isinstance(preserved, list) or not all(isinstance(key, str) for key in preserved):
-            return False
+        for field in ("preserved", "unmatched"):
+            paths = entry.get(field, [])
+            if not isinstance(paths, list) or not all(isinstance(key, str) for key in paths):
+                return False
         cursor = entry.get("cursor", [0, 0])
         if not isinstance(cursor, list) or len(cursor) != 2 or not all(isinstance(n, int) and n >= 0 for n in cursor):
             return False
