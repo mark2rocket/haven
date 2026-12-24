@@ -60,3 +60,52 @@ def test_explain_and_recover_from_directory_replacement(acme, api):
     api.post("/folders/refill")
     assert not state(api)["last_error"] and (target / "목차.md").is_file()
     assert (other / "메모").read_text() == "내 글"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_two_interruptions_keep_ownership_only_of_unchanged_guides(api, monkeypatch, existing):
+    from conftest import approved_brief
+
+    from haven_marketing.folders import records
+    from haven_marketing.state.workspace import Workspace
+
+    folders.follow.stop()
+    monkeypatch.setattr(folders, "schedule", lambda slug: None)
+    if existing:
+        projects.create("acme", NAME, USER)
+        approved_brief(Workspace("acme"))
+
+    def stop(*args, **kwargs):
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "remember", stop)
+        patch.setattr(folders.log, "now", lambda: "2030-01-01T01:00:00.000+00:00")
+        with pytest.raises(SystemExit):
+            if existing:
+                folders.refresh("acme")
+            else:
+                projects.create("acme", NAME, USER)
+
+    replace = storage.os.replace
+
+    def stop_before_index(src, dst, **kwargs):
+        if dst == "목차.md":
+            stop()
+        return replace(src, dst, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "replace", stop_before_index)
+        patch.setattr(folders.log, "now", lambda: "2030-01-01T02:00:00.000+00:00")
+        with pytest.raises(SystemExit):
+            folders.refresh("acme")
+    guide = folder() / "읽어보기.md"
+    if existing:
+        guide.write_text("내가 수정")
+    approved_brief(Workspace("acme"))
+    for _ in range(2):
+        item, = api.post("/folders/refill")["projects"]
+        assert not item["last_error"] and item["preserved"] == ([guide.name] if existing else [])
+        if existing:
+            assert guide.read_text() == "내가 수정"
+        assert (folder() / "목차.md").read_text().count("1 기획/브리프") == 1 + existing

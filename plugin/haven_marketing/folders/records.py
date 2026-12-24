@@ -149,15 +149,18 @@ class Intent:
         path = self._path(key)
         if path.exists():
             digest, _, rest = read_regular(path).decode().partition(" ")
-            temp, _, phase = rest.partition(" ")
+            temp, _, rest = rest.partition(" ")
+            phase, _, prior = rest.partition(" ")
             if re.fullmatch("[0-9a-f]{64}", digest) and re.fullmatch(r"\.haven-[0-9a-f]{24}", temp):
-                return digest, temp, phase or "ready"
-        return None, None, None
+                return digest, temp, phase or "ready", prior or None
+        return None, None, None, None
 
-    def prepare(self, key, digest, temp, phase):
+    def prepare(self, key, digest, temp, phase, prior=None):
         path = self._path(key)
         guard_path(path)
-        atomic_write(path, f"{digest} {temp} {phase}".encode())
+        # 목록 저장과 다음 교체가 연달아 끊겨도, 교체 전 확인한 파일을 알아본다.
+        data = f"{digest} {temp} {phase}" + (f" {prior}" if prior else "")
+        atomic_write(path, data.encode())
 
     def cancel(self, key):
         self._path(key).unlink(missing_ok=True)

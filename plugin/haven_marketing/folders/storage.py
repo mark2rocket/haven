@@ -171,7 +171,7 @@ def _publish(fd, temp, path, digest, intent):
 
 def _resume(fd, path, entry):
     key = str(path)
-    pending, temp, phase = entry["intent"].previous(key)
+    pending, temp, phase, prior = entry["intent"].previous(key)
     try:
         found = _existing(fd, path.name)
     except StateError:
@@ -192,7 +192,7 @@ def _resume(fd, path, entry):
     elif leftover is not None and (leftover == pending or phase == "writing"):
         # 쓰다 끊긴 임시 파일은 해시가 다르다. 완료된 뒤 내용이 달라진 것은 그대로 둔다.
         os.unlink(temp, dir_fd=fd)
-    if phase != "writing" and pending == found:
+    if found and (found == prior or (phase != "writing" and pending == found)):
         entry["files"][key] = found
     return found
 
@@ -225,7 +225,7 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
         if found == digest:
             return False
         temp = ".haven-" + secrets.token_hex(12)
-        intent.prepare(key, digest, temp, "writing")
+        intent.prepare(key, digest, temp, "writing", found)
         try:
             handle = os.open(temp, _EXCLUSIVE, 0o600, dir_fd=fd)
         except OSError:
@@ -239,7 +239,7 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
                 os.fsync(handle)
             finally:
                 os.close(handle)
-            intent.prepare(key, digest, temp, "ready")
+            intent.prepare(key, digest, temp, "ready", found)
             if found is None:
                 try:
                     temp = _publish(fd, temp, path, digest, intent)
