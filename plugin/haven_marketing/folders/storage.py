@@ -123,15 +123,27 @@ def _existing(fd: int, name: str):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _publish(fd, temp, name):
-    """새 파일을 한 번에 공개한다. 먼저 생긴 사용자 파일이 있으면 두 방법 모두 실패한다."""
+_EMPTY = hashlib.sha256(b"").hexdigest()
+_EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+
+
+def _replace_empty(fd, name, temp, handle):
+    # 같은 마운트에서 교체 직전에만 열린 파일과 경로를 대조한다. 재연결 뒤의 번호는 신뢰하지 않는다.
+    current = _entry(fd, name)
+    if (not current or not stat.S_ISREG(current.st_mode) or current.st_size
+            or current.st_ino != os.fstat(handle).st_ino):
+        raise StateError("사본을 만드는 동안 같은 이름의 항목이 바뀌어 보존했습니다.")
+    os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+
+
+def _publish(fd, temp, path, digest, intent):
+    name = path.name
     try:
         os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
         return temp
     except OSError as error:
         if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS, errno.EXDEV, errno.EINVAL):
             raise
-    # 하드링크를 지원하지 않는 볼륨. os.rename은 기존 파일을 덮어쓰므로 배타적 이름 변경을 요청한다.
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin":
         rename, flag = libc.renameatx_np, 4  # RENAME_EXCL
@@ -139,33 +151,66 @@ def _publish(fd, temp, name):
         rename, flag = libc.renameat2, 1  # RENAME_NOREPLACE
     else:
         raise StateError("이 위치에서는 같은 이름의 파일을 안전하게 보호할 수 없습니다.")
-    if rename(fd, os.fsencode(temp), fd, os.fsencode(name), flag) != 0:
-        code = ctypes.get_errno()
+    if rename(fd, os.fsencode(temp), fd, os.fsencode(name), flag) == 0:
+        return None
+    code = ctypes.get_errno()
+    if code not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL):
         raise OSError(code, os.strerror(code))
+
+    # exFAT처럼 두 방법을 모두 거부한 디스크에 한한다. 일반 rename은 남이 먼저 만든 파일을 덮는다.
+    if _entry(fd, name) is not None:
+        raise FileExistsError(errno.EEXIST, name)
+    intent.prepare(str(path), digest, temp, "claim")
+    handle = os.open(name, _EXCLUSIVE, 0o600, dir_fd=fd)
+    try:
+        _replace_empty(fd, name, temp, handle)
+    finally:
+        os.close(handle)
     return None
 
 
-def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
-    """목록에 없던 이름은 원자적으로 새로 만들기만 한다. 고정 임시 이름도 사용자 파일일 수 있다."""
+def _resume(fd, path, entry):
     key = str(path)
-    expected = entry["files"].get(key)
+    pending, temp, phase = entry["intent"].previous(key)
+    try:
+        found = _existing(fd, path.name)
+    except StateError:
+        entry["preserved"].append(key)
+        raise
+    if not temp:
+        return found
+    leftover = None
+    with suppress(StateError):
+        leftover = _existing(fd, temp)
+    if phase == "claim" and found == _EMPTY and leftover == pending:
+        handle = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        try:
+            _replace_empty(fd, path.name, temp, handle)
+            found = pending
+        finally:
+            os.close(handle)
+    elif leftover is not None and (leftover == pending or phase == "writing"):
+        # 쓰다 끊긴 임시 파일은 해시가 다르다. 완료된 뒤 내용이 달라진 것은 그대로 둔다.
+        os.unlink(temp, dir_fd=fd)
+    if phase != "writing" and pending == found:
+        entry["files"][key] = found
+    return found
+
+
+def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
+    """목록에 없는 파일을 덮지 않는다. 중단된 쓰기부터 마친 뒤 새 내용을 대조한다."""
+    key = str(path)
     digest = hashlib.sha256(content).hexdigest()
     with directory(path.parent, parent) as fd:
-        found = _existing(fd, path.name)
         intent = entry["intent"]
-        pending, leftover = intent.previous(key)
-        if leftover:
-            with suppress(StateError):
-                if _existing(fd, leftover) == pending:
-                    os.unlink(leftover, dir_fd=fd)
-        if found and found != expected and pending == found:
-            entry["files"][key] = expected = found
+        found = _resume(fd, path, entry)
+        expected = entry["files"].get(key)
         if found and not expected:
+            if entry.get("recover") and found == digest:
+                entry["files"][key] = found
+                return False
+            entry["preserved"].append(key)
             if entry.get("recover") or key in entry["previously_preserved"]:
-                if entry.get("recover") and found == digest:
-                    entry["files"][key] = found
-                else:
-                    entry["preserved"].append(key)
                 return False
             raise StateError(f"같은 이름의 항목을 보존했습니다. {key}")
         if found and found != expected:
@@ -174,8 +219,12 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
         if found == digest:
             return False
         temp = ".haven-" + secrets.token_hex(12)
-        intent.prepare(key, digest, temp)
-        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        intent.prepare(key, digest, temp, "writing")
+        try:
+            handle = os.open(temp, _EXCLUSIVE, 0o600, dir_fd=fd)
+        except OSError:
+            intent.cancel(key)
+            raise
         try:
             try:
                 remaining = memoryview(content)
@@ -184,8 +233,15 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
                 os.fsync(handle)
             finally:
                 os.close(handle)
+            intent.prepare(key, digest, temp, "ready")
             if found is None:
-                temp = _publish(fd, temp, path.name)
+                try:
+                    temp = _publish(fd, temp, path, digest, intent)
+                except FileExistsError:
+                    # 사용자 파일이 선점했다. 빈 파일이어도 다음 시도에서 이어받지 않는다.
+                    intent.cancel(key)
+                    entry["preserved"].append(key)
+                    raise
             elif _existing(fd, path.name) == expected:
                 os.replace(temp, path.name, src_dir_fd=fd, dst_dir_fd=fd)
                 temp = None
@@ -194,6 +250,6 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
             entry["files"][key] = digest
             os.fsync(fd)
         finally:
-            if temp:
+            if temp and intent.previous(key)[2] != "claim":
                 os.unlink(temp, dir_fd=fd)
     return True

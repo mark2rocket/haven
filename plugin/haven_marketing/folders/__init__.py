@@ -27,7 +27,9 @@ def _message(error):
         return {errno.ENOSPC: "디스크에 여유 공간이 없습니다.", errno.EROFS: "읽기 전용 위치입니다.",
                 errno.EACCES: "쓰기 권한이 없습니다.", errno.EPERM: "쓰기 권한이 없습니다.",
                 errno.ENOENT: "상위 폴더가 없습니다.", errno.EEXIST: "같은 이름의 항목이 있습니다.",
-                errno.ELOOP: "경로에 심볼릭 링크가 있습니다."}.get(error.errno, f"파일을 쓸 수 없습니다. 오류 {error.errno}")
+                errno.ENOTSUP: "이 디스크는 필요한 파일 작업을 지원하지 않습니다. 다른 위치를 선택해 주세요.",
+                errno.ELOOP: "경로에 심볼릭 링크가 있습니다."}.get(
+                    error.errno, "파일을 쓸 수 없습니다. 디스크 연결과 쓰기 권한을 확인한 뒤 다시 채워 주세요.")
     return f"사본을 만들 수 없습니다. {type(error).__name__}"
 
 

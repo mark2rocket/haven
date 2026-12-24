@@ -146,17 +146,20 @@ class Intent:
 
     def previous(self, key):
         path = self._path(key)
-        if not path.exists():
-            return None, None
-        digest, _, temp = read_regular(path).decode().partition(" ")
-        if not re.fullmatch("[0-9a-f]{64}", digest):
-            return None, None
-        return digest, temp if re.fullmatch(r"\.haven-[0-9a-f]{24}", temp) else None
+        if path.exists():
+            digest, _, rest = read_regular(path).decode().partition(" ")
+            temp, _, phase = rest.partition(" ")
+            if re.fullmatch("[0-9a-f]{64}", digest) and re.fullmatch(r"\.haven-[0-9a-f]{24}", temp):
+                return digest, temp, phase or "ready"
+        return None, None, None
 
-    def prepare(self, key, digest, temp):
+    def prepare(self, key, digest, temp, phase):
         path = self._path(key)
         guard_path(path)
-        atomic_write(path, f"{digest} {temp}".encode())
+        atomic_write(path, f"{digest} {temp} {phase}".encode())
+
+    def cancel(self, key):
+        self._path(key).unlink(missing_ok=True)
 
     def finish(self):
         (self.directory / "created").unlink(missing_ok=True)
