@@ -12,7 +12,7 @@ from typing import Protocol
 
 from .. import agents, playbooks
 from ..pipeline_definitions import attribution
-from ..state import artifacts, layout, projects
+from ..state import artifacts, layout, projects, reviews
 from ..state.atomic import atomic_write
 from ..state.transitions import ENDED_RUN, RUN_TRANSITIONS
 from ..state.workspace import Ctx, StateError, Tx, Workspace
@@ -89,6 +89,13 @@ def approval_wait(run: dict) -> dict | None:
     return None
 
 
+def gate_statuses(db: sqlite3.Connection, project: str, gate: dict) -> set[str]:
+    ids = gate["approval_ids"]
+    marks = ",".join("?" for _ in ids)
+    return {row["status"] for row in db.execute(
+        f"SELECT status FROM approval WHERE project_id=? AND id IN ({marks})", (project, *ids))}
+
+
 def waiting_for(db: sqlite3.Connection, project: str, approval_ids: set[str]) -> list[dict]:
     """카드 하나를 여러 실행이 기다릴 수 있다. 결정 전 확인과 결정 후 통지가 같은 대상을 본다."""
     return [run for run in stopped_in(db, project)
@@ -100,12 +107,17 @@ def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dic
     return {row["step_key"]: as_step(row) for row in rows}
 
 
+def _public(run: dict) -> dict:
+    return {k: v for k, v in run.items() if k not in ("attempt_seq", "pending_review")}
+
+
 def get(project: str, run_id: str) -> dict:
     """실행 하나와 그 단계들(플레이북 순서)."""
     with Workspace(project).read() as db:
         run = run_in(db, project, layout.check_id(run_id, "실행 ID"))
         agents.find(run["agent"])
         recorded = steps_in(db, project, run_id)
+        made = reviews.of_run(db, project, run_id)
     playbook = playbooks.find(run["playbook_id"])
     order = [step.key for step in playbook.steps] if playbook else sorted(recorded)
     types = {step.key: step.type for step in playbook.steps} if playbook else {}
@@ -114,15 +126,40 @@ def get(project: str, run_id: str) -> dict:
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
-    return {**run, **attribution(run["pipeline_id"])}
+    # CMO 검수(6단계): 기록만으로 준다. 옛 실행은 recorded=false("검수 기록 없음").
+    return {**_public(run), **attribution(run["pipeline_id"]), "review": reviews.summary(made, redo_open=redo_open(run)), "reviews": made}
 
 
-def list_runs(project: str, *, active_only: bool = False) -> list[dict]:
+def review_of_version(project: str, run_id: str | None, artifact_id: str, version: int) -> dict:
+    """그 버전에 묶인 검수(승인 카드 상세). 다른 판의 의견은 붙이지 않는다(current 는 그 판을 담은 검수뿐)."""
+    with Workspace(project).read() as db:
+        made = reviews.of_run(db, project, run_id) if run_id else []
+        row = db.execute("SELECT * FROM run WHERE project_id=? AND id=?", (project, run_id)).fetchone() if run_id else None
+    return reviews.summary(made, artifact_id, version, redo_open=row is not None and redo_open(as_run(row)))
+
+
+def redo_open(run: dict) -> bool:
+    """CMO 검수의 다시 요청을 지금 받을 수 있는 실행인가: 끝나지 않았고, 돌아갈 판단 단계가 있다(검수 중이면 그 검수 기준)."""
+    playbook = playbooks.find(run["playbook_id"])
+    if run["status"] in ENDED_RUN or playbook is None:
+        return False
+    if run["status"] == "reviewing":
+        return playbook.redo_judge(run["current_step"]) is not None
+    return any(step.type == "judge" for step in playbook.steps)
+
+
+def list_runs(project: str, *, active_only: bool = False, with_reviews: bool = False) -> list[dict]:
+    """with_reviews: 실행마다 CMO 검수 요약(`review`)을 붙인다(작업 보드)."""
     with Workspace(project).read() as db:
         rows = db.execute("SELECT * FROM run WHERE project_id=? ORDER BY started_at DESC, id", (project,)).fetchall()
+        made: dict[str, list[dict]] = {}
+        if with_reviews:
+            for row in db.execute("SELECT * FROM review WHERE project_id=? ORDER BY run_id, round", (project,)):
+                made.setdefault(row["run_id"], []).append(reviews.as_dict(row))
     labels = {key: attribution(key) for key in {row["pipeline_id"] for row in rows}}
-    runs = [{**as_run(row), **labels[row["pipeline_id"]]} for row in rows]
-    return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else runs
+    runs = [{**as_run(row), **labels[row["pipeline_id"]],
+             **({"review": reviews.summary(made.get(row["id"], []), redo_open=redo_open(as_run(row)))} if with_reviews else {})} for row in rows]
+    return [run for run in runs if run["status"] not in ENDED_RUN] if active_only else [_public(run) for run in runs]
 
 
 def stall_in(db: sqlite3.Connection, project: str, run_id: str) -> dict | None:
@@ -176,9 +213,12 @@ def move_run(tx: Tx, run: dict, cause: str, *, step: str | None, reason: dict | 
     sources, to = RUN_TRANSITIONS[cause]
     if run["status"] not in sources:
         raise RunError(f"실행 {run['id']} 은 {run['status']} 상태라 이 동작을 할 수 없다 ({cause})")
-    tx.emit("run.updated", {"kind": "run", "id": run["id"]},
+    # 작업자를 다시 불러야 하는 전이에 호출 의무를 함께 남긴다. 옛 로그에 없던 호출을 추측하지 않는다.
+    if run.get("kanban_task_id") and cause in ("changes_requested", "gate_approved", "retried", "resumed", "skipped"):
+        extra["needs_continuation"] = True
+    line = tx.emit("run.updated", {"kind": "run", "id": run["id"]},
             detail={"from": run["status"], "to": to, "cause": cause, "current_step": step, "reason": reason, **extra})
-    run.update(status=to, current_step=step, reason=reason)
+    run.update(status=to, current_step=step, reason=reason, attempt_seq=line["seq"])
 
 
 def resume_interrupted(tx: Tx, run: dict) -> None:
@@ -229,10 +269,11 @@ def apply_gate_decision(tx: Tx, run: dict) -> bool:
 
 def mark_step(tx: Tx, run: dict, step: Step, status: str, *, attempt: int, error: dict | None = None,
           input_hash: str | None = None, output_path: str | None = None) -> None:
-    tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
+    line = tx.emit("step.updated", {"kind": "step", "id": f"{run['id']}/{step.key}"},
             hashes={"input_hash": input_hash} if input_hash else None,
             detail={"type": step.type, "status": status, "agent": run["agent"], "attempt": attempt, "output_path": output_path,
                     "error": error})
+    run["attempt_seq"] = line["seq"]
 
 
 def reset_steps_from(tx: Tx, run: dict, playbook: Playbook, first: str) -> None:

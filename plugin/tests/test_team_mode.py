@@ -99,7 +99,8 @@ def test_a_mode_switch_keeps_worker_and_rewrite_on_the_same_run(acme, tools, her
 
     tools.as_worker("haven-" + owner, task)
     assert tools("haven_next")["step"] == "assume"
-    waiting = tools("haven_submit", {"result": plan_answer()})
+    assert tools("haven_submit", {"result": plan_answer()})["status"] == "reviewing"
+    waiting = tools.review(started["run_id"])
     approval = waiting["reason"]["approval_ids"][0]
     cards.request_changes(acme, USER, approval, "예산을 다시 나누세요")
     tools.board.close_card(task, "작업자 종료")
@@ -108,7 +109,8 @@ def test_a_mode_switch_keeps_worker_and_rewrite_on_the_same_run(acme, tools, her
     assert new_task != task and tools.board.cards[new_task]["assignee"] == "haven-" + owner
     tools.as_worker("haven-" + owner, new_task)
     assert tools("haven_next")["step"] == "assume"
-    rewritten = tools("haven_submit", {"result": plan_answer(summary="검색보다 도달을 중시한다")})
+    assert tools("haven_submit", {"result": plan_answer(summary="검색보다 도달을 중시한다")})["status"] == "reviewing"
+    rewritten = tools.review(started["run_id"])
     approval = rewritten["reason"]["approval_ids"][0]
     cards.approve(acme, USER, approval)
     assert controls.after_decision("acme", approval, tools.board)["status"] == "succeeded"
@@ -187,7 +189,8 @@ def test_missing_owner_refuses_the_whole_decision_before_writing(api, acme, tool
         queued = api.post("/runs", {"project": "acme", "playbook": "mix.plan"})
         tools.as_worker("haven-performance", queued["kanban_task_id"])
         assert tools("haven_next")["step"] == "assume"
-        run = tools("haven_submit", {"result": plan_answer()})
+        tools("haven_submit", {"result": plan_answer()})
+        run = tools.review(queued["run_id"])
         ids = run["reason"]["approval_ids"]
         path, body, owner = f"/approvals/{ids[0]}/{action}", {"comment": "예산 변경"}, "performance"
 
@@ -246,7 +249,8 @@ def test_recovery_if_owner_disappears_between_decision_and_notification(api, acm
     queued = api.post("/runs", {"project": "acme", "playbook": "mix.plan"})
     tools.as_worker("haven-performance", queued["kanban_task_id"])
     tools("haven_next")
-    waiting = tools("haven_submit", {"result": plan_answer()})
+    tools("haven_submit", {"result": plan_answer()})
+    waiting = tools.review(queued["run_id"])
     approval, = waiting["reason"]["approval_ids"]
     cards.request_changes(acme, USER, approval, "예산 변경")
     _only_cmo()

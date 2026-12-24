@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from conftest import approved_brief, brief_data, delete_index, dump_index, read_log
+from conftest import approved_brief, brief_data, delete_index, dump_index, pass_review, read_log
 
 from haven_marketing import playbooks
 from haven_marketing.approvals import cards
@@ -336,9 +336,11 @@ def test_a_user_run_rides_a_kanban_card_and_the_worker_drives_it(acme, board):
     assert queued["status"] == "queued" and board.cards[task_id]["assignee"] == "haven-performance"
     assert board.cards[task_id]["key"] == queued["run_id"] and "haven_next" in board.cards[task_id]["body"]
 
-    waiting = engine.next_step("acme", queued["run_id"], worker(board, task_id), board)
-    assert waiting["status"] == "waiting_human" and board.cards[task_id]["status"] == "blocked"
+    reviewing = engine.next_step("acme", queued["run_id"], worker(board, task_id), board)
+    assert reviewing["status"] == "reviewing" and board.cards[task_id]["status"] == "blocked"  # CMO 검수 동안 작업자 카드는 막힌다
     assert board.calls[-1][:2] == ("block", task_id)
+    waiting = pass_review("acme", queued["run_id"], board)
+    assert waiting["status"] == "waiting_human" and board.cards[task_id]["status"] == "blocked"
     with index.connect() as db:
         extra = dict(db.execute("SELECT * FROM task_extra WHERE kanban_task_id=?", (task_id,)).fetchone())
     assert (extra["run_id"], extra["stage"], extra["approval_id"]) == (queued["run_id"], "approve", waiting["reason"]["approval_ids"][0])
@@ -362,7 +364,8 @@ def test_after_approval_the_card_is_released_and_a_new_worker_finishes_the_remai
           Step("after", "code", run=lambda context: {"done": True}))
     queued = engine.start("test.flow", "acme", {}, CMO, board=board)
     task_id = queued["kanban_task_id"]
-    waiting = engine.next_step("acme", queued["run_id"], worker(board, task_id), board)
+    engine.next_step("acme", queued["run_id"], worker(board, task_id), board)
+    waiting = pass_review("acme", queued["run_id"], board)
 
     running = approve(acme, waiting, board)
 
@@ -457,16 +460,17 @@ def test_cancel_ends_the_run_and_closes_its_card(acme, board):
 def test_runs_steps_and_task_links_come_back_from_the_log_alone(acme, board):
     approved_brief(acme)
     queued = engine.start("tracking.build", "acme", {"items": ITEMS}, CMO, board=board)
-    waiting = engine.next_step("acme", queued["run_id"], worker(board, queued["kanban_task_id"]), board)
+    engine.next_step("acme", queued["run_id"], worker(board, queued["kanban_task_id"]), board)  # 열린 CMO 검수도 재생된다
     engine.start("brief.create", "acme", {"request": "x"}, CMO)
     before = dump_index()
-    assert before["run"] and before["step_result"] and before["task_extra"]
+    assert before["run"] and before["step_result"] and before["task_extra"] and before["review"]
 
     delete_index()
     index.reindex()
 
     assert dump_index() == before
     assert engine.find_by_task(queued["kanban_task_id"])[1]["id"] == queued["run_id"]
+    waiting = pass_review("acme", queued["run_id"], board)
     assert engine.locate(queued["run_id"]) == "acme" and approve(acme, waiting, board)["status"] == "succeeded"
 
 

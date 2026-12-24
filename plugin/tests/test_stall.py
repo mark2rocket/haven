@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from conftest import delete_index, dump_index, read_log
+from conftest import delete_index, dump_index, pass_review, read_log
 
 from haven_marketing import playbooks, settings
 from haven_marketing.runner import controls, engine, inbox
@@ -142,7 +142,8 @@ def test_progress_clears_the_stall_so_the_next_step_gets_its_own_retry(acme, boa
 
     draft = {"goal": {"statement": "전환을 늘린다"}, "period": {"start": "2026-12-15", "end": "2027-01-15"},
              "budget": {"amount": 30000000, "currency": "KRW"}, "market": "KR", "constraints": []}
-    waiting = engine.submit("acme", started["run_id"], draft, caller, board)  # 새 작업자가 결과를 냈다
+    assert engine.submit("acme", started["run_id"], draft, caller, board)["status"] == "reviewing"  # 새 작업자가 결과를 냈다
+    waiting = pass_review("acme", started["run_id"], board)
 
     assert waiting["status"] == "waiting_human"
     assert dump_index()["task_extra"][0][-2:] == (None, 0), "실행이 움직이면 정체 기록이 지워진다"

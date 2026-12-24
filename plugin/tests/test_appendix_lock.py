@@ -51,6 +51,10 @@ ANCHORS = {
     "approval_event": r"\*\*사건 키 Enum \(전부\)\*\*: `([^`]+)`",
     "run_cause": r"\*\*실행 원인 키 Enum \(전부\)\*\*: `([^`]+)`",
     "run_reason": r"\*\*사유 Enum \(전부\)\*\*: `([^`]+)`",
+    "review_status": r"\*\*검수 상태 Enum \(전부\)\*\*: `([^`]+)`",
+    "review_verdict": r"\*\*판정 Enum \(전부\)\*\*: `([^`]+)`",
+    "review_outcome": r"\*\*결과 Enum \(전부\)\*\*: `([^`]+)`",
+    "review_close_reason": r"\*\*의견 없음 까닭 Enum \(전부\)\*\*: `([^`]+)`",
 }
 
 
@@ -138,7 +142,8 @@ def test_index_tables_carry_the_appendix_fields(home):
     try:
         for entity, table in (("Project", "project"), ("Artifact", "artifact"), ("ArtifactVersion", "artifact_version"),
                               ("Approval", "approval"), ("ThreadLink", "thread_link"), ("Run", "run"),
-                              ("StepResult", "step_result"), ("TaskExtra", "task_extra"), ("Evidence", "evidence")):
+                              ("StepResult", "step_result"), ("TaskExtra", "task_extra"), ("Evidence", "evidence"),
+                              ("Review", "review")):
             line = re.search(rf"- \*\*{entity}\*\*: ([^\n]*)", model).group(1)
             documented = {re.match(r"\w+", item).group(0) for item in re.findall(r"`([^`]+)`", line) if "→" not in item}
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}

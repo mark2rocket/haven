@@ -128,15 +128,20 @@ try {
     await capture('pipeline', 'cards')
     await pause()
 
-    // 기획 파이프라인: 브리프 카드가 진행중 → 검수(내 차례) → 승인 → 완료
+    // 기획 파이프라인: 브리프 카드가 진행중 → 검수(CMO 검수 → 내 차례) → 승인 → 완료
     await hold('draft')
     await delegate('기획')
     const brief = await send('brief.create')
     seen.working = await inLane(brief, '브리프 만들기', '진행중', 'working')
     await pause()
     await release()
-    seen.review = await inLane(brief, '브리프 만들기', '검수', 'review')
-    assert.ok(seen.review.turn)
+    await inLane(brief, '브리프 만들기', '검수', 'review')
+    // 검수 열에서 먼저 CMO가 검수하고(6단계, 내 차례 아님) 그 뒤 승인 대기(내 차례)가 된다.
+    seen.review = await waitFor(async () => {
+      const card = await boardCard(brief)
+      return card.status === 'waiting_human' && card
+    }, '브리프가 CMO 검수 뒤 승인 대기가 되지 않았다')
+    assert.ok(seen.review.turn && seen.review.lane === 'review')
     await lane('검수').getByText('● 내 차례 · 승인 대기').waitFor()
     await capture('board', 'my-turn')
     await pause()
@@ -185,7 +190,7 @@ try {
     await inLane(research, '리서치', '완료', 'done')
     assert.equal((await api('/runs/' + research)).instruction_revision, 1)
     seen.list = await api('/pipelines?project=' + slug)
-    console.log('브리프: 진행중 → 검수(내 차례) → 승인 → 완료 · 리서치: 기획 → 진행중 → 완료 · 내 지침 1판 적용')
+    console.log('브리프: 진행중 → 검수(CMO 검수 → 내 차례) → 승인 → 완료 · 리서치: 기획 → 진행중 → 완료 · 내 지침 1판 적용')
   } else {
     const failed = (await api('/projects/' + slug + '/runs')).runs.find(r => r.status === 'failed')
     assert.ok(failed, '실패한 실행이 없다')

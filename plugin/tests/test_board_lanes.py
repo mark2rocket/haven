@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from conftest import approved_brief
+from conftest import approved_brief, pass_review
 from test_rest_m2 import DRAFT
 from test_research_run import web  # noqa: F401  (fixture)
 
@@ -66,6 +66,10 @@ def card(status: str, kind: str | None = None) -> dict:
     (run("running", "fetch"), card("blocked", "transient"), None, True, ("working", "blocked", False)),
     (run("running", "fetch"), card("blocked", "needs_input"), None, True, ("planning", None, True)),
     (run("running", "fetch"), card("review"), None, True, ("review", None, True)),
+    # CMO 검수(6단계): 검수 중은 검수 열(사람의 차례 아님, 실행 카드는 막혀 있다). 다시 요청으로 다시 만드는 중은 진행중이다.
+    (run("reviewing", "save"), card("blocked", "needs_input"), None, True, ("review", None, False)),
+    ({**run("running", "scope"), "review": {"current": {"outcome": "returned"}}}, card("running"), None, True, ("working", None, False)),
+    ({**run("running", "scope"), "review": {"current": {"outcome": "forwarded"}}}, card("running"), None, True, ("planning", None, False)),
 ])
 def test_a_run_is_placed_by_its_state_first_then_its_card(given, kanban, tag, started, expected):
     placed = board_lanes.place(given, card=kanban, tag=tag, started=started)
@@ -89,6 +93,10 @@ def test_the_board_places_real_runs_where_they_stopped(api, acme, board, monkeyp
     gated = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "승인을 기다리는 일"}})
     drive(gated)
     engine.submit("acme", gated["run_id"], DRAFT, worker(gated), board)
+    pass_review("acme", gated["run_id"], board)
+    reviewing = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "CMO가 검수하는 일"}})
+    drive(reviewing)
+    engine.submit("acme", reviewing["run_id"], DRAFT, worker(reviewing), board)
     closed = api.post("/runs", {"project": "acme", "playbook": "brief.create", "args": {"request": "카드가 닫힌 일"}})
     drive(closed)
     board.cards[closed["kanban_task_id"]]["status"] = "done"  # 실행 밖에서 닫혔다 → 중단
@@ -111,6 +119,7 @@ def test_the_board_places_real_runs_where_they_stopped(api, acme, board, monkeyp
         queued["run_id"]: ("queued", "ready", None, False, None),
         drafting["run_id"]: ("running", "working", None, False, None),
         gated["run_id"]: ("waiting_human", "review", None, True, None),
+        reviewing["run_id"]: ("reviewing", "review", None, False, None),  # CMO 검수 중: 사람의 차례가 아니다
         closed["run_id"]: ("interrupted", "working", "interrupted", True, None),
         cancelled["run_id"]: ("cancelled", "done", "cancelled", False, None),
         stuck["run_id"]: ("running", "working", "blocked", False, "capability"),

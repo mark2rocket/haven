@@ -109,7 +109,11 @@ export async function exerciseTeam({ root, page, slug, api, scratch, button, wai
   await root.getByRole('table', { name: '앵글 점수표' }).waitFor()
   await root.getByText('담당 · CMO 에이전트', { exact: true }).waitFor()
   await capture('content', root.getByRole('region', { name: '산출물 상세' }))
-  const all = await runs(project)
+  // 게이트 없는 결과는 저장 직후 화면에 보이고, 실행은 CMO 검수(6단계)를 거친 뒤 끝난다.
+  const all = await waitFor(async () => {
+    const listed = await runs(project)
+    return listed.every(r => r.status === 'succeeded') && listed
+  }, '1인 모드 실행이 모두 끝나지 않았다')
   assert.deepEqual(all.map(r => r.playbook_id).sort(), Object.keys(team).sort())
   assert.ok(all.every(r => r.agent === 'cmo' && r.status === 'succeeded'))
   await settings()

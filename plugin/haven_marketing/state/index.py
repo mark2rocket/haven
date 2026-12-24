@@ -13,10 +13,10 @@ import sqlite3
 from typing import Callable
 
 from .. import enums
-from . import layout, lock, log, team_flow, transitions
+from . import layout, lock, log, reviews, team_flow, transitions
 
 # 표 모양을 바꾸면 올린다. 다르면 DB 를 비우고 로그에서 다시 만든다.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE log_cursor (
@@ -126,6 +126,8 @@ CREATE TABLE run (
     updated_at TEXT NOT NULL,
     ended_at TEXT,
     active_at TEXT,
+    attempt_seq INTEGER NOT NULL,
+    pending_review TEXT,
     PRIMARY KEY (project_id, id)
 );
 CREATE TABLE step_result (
@@ -152,7 +154,7 @@ CREATE TABLE task_extra (
     stall_retry_done INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project_id, kanban_task_id)
 );
-""" + team_flow.SCHEMA
+""" + reviews.SCHEMA + team_flow.SCHEMA
 
 
 class RejectedLine(Exception):
@@ -165,7 +167,7 @@ def _enum(name: str, value: object) -> None:
 
 
 _PROJECT_TABLES = ("project", "artifact", "artifact_version", "evidence", "approval", "thread_link", "run", "step_result",
-                   "task_extra", "team_event", "log_cursor")
+                   "task_extra", "review", "team_event", "log_cursor")
 
 
 def _dump(value: object) -> str:
@@ -443,17 +445,20 @@ def _run_updated(connection: sqlite3.Connection, project_id: str, line: dict) ->
         _enum("origin", line["origin"])
         connection.execute(
             "INSERT INTO run (project_id, id, playbook_id, playbook_version, args_json, origin, request_origin, agent, status,"
-            " current_step, started_at, updated_at, pipeline_id, definition_revision, instruction_revision)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " current_step, started_at, updated_at, pipeline_id, definition_revision, instruction_revision, attempt_seq)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (project_id, run_id, detail["playbook_id"], detail["playbook_version"], _dump(detail["args"]), line["origin"],
              _dump(detail.get("origin")), detail.get("agent"), to, detail.get("current_step"), line["ts"], line["ts"],
-             detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision")),
+             detail.get("pipeline_id"), detail.get("definition_revision"), detail.get("instruction_revision"), line["seq"]),
         )
         return
+    # 검수 판정은 항상 잇는다. 이후 사람의 결정·재시도도 해당 전이에 잇기가 명시되면 같은 방식으로 복구한다.
+    pending = cause if cause in ("review_forwarded", "review_returned") or detail.get("needs_continuation") else None
     connection.execute(
-        "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=? WHERE project_id=? AND id=?",
+        "UPDATE run SET status=?, current_step=?, reason=?, updated_at=?, ended_at=?, attempt_seq=?, pending_review=?"
+        " WHERE project_id=? AND id=?",
         (to, detail.get("current_step"), None if reason is None else _dump(reason), line["ts"],
-         line["ts"] if to in transitions.ENDED_RUN else None, project_id, run_id),
+         line["ts"] if to in transitions.ENDED_RUN else None, line["seq"], pending, project_id, run_id),
     )
     if "args" in detail:  # 인자를 고쳐 재개
         connection.execute("UPDATE run SET args_json=? WHERE project_id=? AND id=?", (_dump(detail["args"]), project_id, run_id))
@@ -479,7 +484,8 @@ def _step_updated(connection: sqlite3.Connection, project_id: str, line: dict) -
         (project_id, run_id, step_key, detail["type"], detail["status"], detail.get("agent"), line["hashes"].get("input_hash"),
          detail.get("output_path"), detail.get("attempt", 0), None if error is None else _dump(error)),
     )
-    connection.execute("UPDATE run SET updated_at=? WHERE project_id=? AND id=?", (line["ts"], project_id, run_id))
+    connection.execute("UPDATE run SET updated_at=?, attempt_seq=?, pending_review=NULL WHERE project_id=? AND id=?",
+                       (line["ts"], line["seq"], project_id, run_id))
 
 
 def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
@@ -493,7 +499,8 @@ def _task_linked(connection: sqlite3.Connection, project_id: str, line: dict) ->
     )
     if detail.get("run_id"):
         connection.execute(
-            "UPDATE run SET kanban_task_id=? WHERE project_id=? AND id=?", (task_id, project_id, detail["run_id"])
+            "UPDATE run SET kanban_task_id=?, attempt_seq=?, pending_review=NULL WHERE project_id=? AND id=?",
+            (task_id, line["seq"], project_id, detail["run_id"])
         )
 
 
@@ -505,6 +512,16 @@ def _task_stalled(connection: sqlite3.Connection, project_id: str, line: dict) -
     ).rowcount
     if not detail.get("stalled_since") or changed != 1:
         raise RejectedLine(f"정체를 적을 카드가 없다: {task_id} (실행 {detail.get('run_id')})")
+
+
+def _review(reducer: Callable[[sqlite3.Connection, str, dict], None]) -> Callable[[sqlite3.Connection, str, dict], None]:
+    def apply_review(connection: sqlite3.Connection, project_id: str, line: dict) -> None:
+        try:
+            reducer(connection, project_id, line)
+        except reviews.Rejected as rejected:
+            raise RejectedLine(str(rejected)) from rejected
+
+    return apply_review
 
 
 REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
@@ -525,6 +542,9 @@ REDUCERS: dict[str, Callable[[sqlite3.Connection, str, dict], None]] = {
     "step.updated": _step_updated,
     "task.linked": _task_linked,
     "task.stalled": _task_stalled,
+    "review.opened": _review(reviews.opened),
+    "review.decided": _review(reviews.decided),
+    "review.closed": _review(reviews.closed),
 }
 
 

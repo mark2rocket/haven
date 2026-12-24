@@ -43,12 +43,24 @@ RUN_TRANSITIONS: dict[str, tuple[frozenset[str | None], str]] = {
     "skipped": (frozenset({"waiting_human", "running"}), "running"),
     "interrupted": (frozenset({"queued", "running", "waiting_human"}), "interrupted"),
     "resumed": (frozenset({"interrupted"}), "running"),
+    "review_opened": (frozenset({"running"}), "reviewing"),  # 앱 검사를 통과한 결과를 CMO 검수에 걸었다
+    "review_forwarded": (frozenset({"reviewing"}), "running"),  # 그대로 올림·다시 요청 거절·의견 없음: 게이트나 완료로 간다
+    "review_returned": (frozenset({"reviewing"}), "running"),  # 다시 요청: 가까운 앞 judge 로 돌아간다
     "completed": (frozenset({"running"}), "succeeded"),
     "failed": (frozenset({"queued", "running"}), "failed"),
-    "cancelled": (frozenset({"queued", "running", "waiting_human", "interrupted"}), "cancelled"),
+    "cancelled": (frozenset({"queued", "running", "reviewing", "waiting_human", "interrupted"}), "cancelled"),
 }
 ENDED_RUN = frozenset({"succeeded", "failed", "cancelled"})
 # 자동 재시도 예산(부록 C.4): 단계 유형 → 실패 뒤 실행기가 스스로 다시 시키는 횟수.
 RETRY_BUDGET = {"judge": 2, "call": 1, "code": 0}
+# CMO 검수(6단계). 다시 요청은 실행 하나에 이만큼만 엔진이 받는다(사람의 수정 요청·재시도로 되살아나지 않는다).
+REVIEW_REDO_LIMIT = 1
+# 검수 의견 글의 상한(자). 빈 글도 받지 않는다.
+REVIEW_COMMENT_LIMIT = 2000
+# 검수가 끝나지 않은 채 이만큼 지나면 의견 없이 위로 올린다(초). settings.json 의 review_seconds 가 덮어쓴다.
+REVIEW_SECONDS = 600
+# 그 값의 하한·상한(초). 0·음수로 검수를 사실상 끄는 길은 없다(검수는 항상 켠다). 범위 밖이거나 정수가 아니면 기본값을 쓴다.
+REVIEW_SECONDS_MIN = 60
+REVIEW_SECONDS_MAX = 86_400
 # 정체 임계치(부록 C.1): 단계 유형 → 기척 없이 지나도 되는 초. settings.json 의 stall_seconds 가 덮어쓴다.
 STALL_SECONDS = {"code": 120, "call": 300, "judge": 600}

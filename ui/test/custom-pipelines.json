@@ -1130,6 +1130,13 @@
         "step": "draft",
         "reason": null,
         "tag": null,
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": null,
         "artifacts": [],
         "started_at": "2026-12-01T00:00:00+00:00",
@@ -1164,6 +1171,37 @@
           "step": "approve"
         },
         "tag": "approval",
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-launch",
+            "run_id": "r-launch",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "brief-launch",
+                "version": 1
+              }
+            ],
+            "reviewer": null,
+            "self_review": true,
+            "task_id": null,
+            "status": "lapsed",
+            "verdict": null,
+            "outcome": "forwarded",
+            "comment": null,
+            "refusal": null,
+            "close_reason": {
+              "kind": "unattended",
+              "message": "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다"
+            },
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": null,
         "artifacts": [
           {
@@ -1196,6 +1234,13 @@
         "step": "draft",
         "reason": null,
         "tag": null,
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
         "kanban_task_id": null,
         "artifacts": [],
         "started_at": "2026-12-01T00:00:00+00:00",
@@ -1281,7 +1326,65 @@
     ],
     "pipeline_name": "봄 출시",
     "pipeline_archived": true,
-    "pipeline_unreadable": false
+    "pipeline_unreadable": false,
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "rev-launch",
+        "run_id": "r-launch",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "brief-launch",
+            "version": 1
+          }
+        ],
+        "reviewer": null,
+        "self_review": true,
+        "task_id": null,
+        "status": "lapsed",
+        "verdict": null,
+        "outcome": "forwarded",
+        "comment": null,
+        "refusal": null,
+        "close_reason": {
+          "kind": "unattended",
+          "message": "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다"
+        },
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    },
+    "reviews": [
+      {
+        "id": "rev-launch",
+        "run_id": "r-launch",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "brief-launch",
+            "version": 1
+          }
+        ],
+        "reviewer": null,
+        "self_review": true,
+        "task_id": null,
+        "status": "lapsed",
+        "verdict": null,
+        "outcome": "forwarded",
+        "comment": null,
+        "refusal": null,
+        "close_reason": {
+          "kind": "unattended",
+          "message": "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다"
+        },
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      }
+    ]
   },
   "first": {
     "definition_revision": 1,

@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from conftest import COMMON, approved_brief, brief_data, read_log
+from conftest import COMMON, approved_brief, brief_data, pass_review, read_log
 from test_rest_api import _documented_rows, _keys, _route_tables
 
 from haven_marketing import hermes_host
@@ -219,6 +219,7 @@ def test_an_approval_card_carries_evidence_counts_and_the_check_record_of_its_ru
     rejected = engine.submit("acme", opened["run_id"], {**DRAFT, "period": {"start": "2027-02-01", "end": "2027-01-01"}}, worker, board)
     assert rejected["status"] == "rejected"
     engine.submit("acme", opened["run_id"], DRAFT, worker, board)
+    pass_review("acme", opened["run_id"], board)
 
     (item,) = api.get("/inbox")["items"]
     card = api.get(f"/approvals/{item['ref']['id']}")
@@ -265,6 +266,7 @@ def test_the_board_lists_every_run_with_its_inbox_tag_and_what_it_made(api, web,
         engine.next_step("acme", started["run_id"], worker, board)
         if started is gated:
             engine.submit("acme", started["run_id"], DRAFT, worker, board)
+            pass_review("acme", started["run_id"], board)
     reconcile(board, now=datetime.now(timezone.utc) + timedelta(minutes=11))  # 한 번 다시 시킨다
     board.claim(stalled["kanban_task_id"])
     reconcile(board, now=datetime.now(timezone.utc) + timedelta(minutes=11))  # 그래도 그대로다

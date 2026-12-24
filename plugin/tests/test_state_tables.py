@@ -346,6 +346,22 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     from haven_marketing.runner import engine
 
     board = FakeBoard()
+    from haven_marketing.runner import controls
+
+    draft = {key: value for key, value in brief_data().items() if key not in ("schema_version", "playbook_version")}
+    for verdict in ("pass", None):  # review.opened·review.decided, 그리고 검수 중 취소의 review.closed
+        reviewed = engine.start("brief.create", "acme", {"request": "z"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)
+        board.claim(reviewed["kanban_task_id"])
+        maker = engine.Caller(actor="agent", agent="haven-cmo", worker_task=reviewed["kanban_task_id"])
+        engine.next_step("acme", reviewed["run_id"], maker, board)
+        engine.submit("acme", reviewed["run_id"], draft, maker, board)
+        (review,) = engine.get("acme", reviewed["run_id"])["reviews"]
+        if verdict is None:
+            controls.cancel("acme", reviewed["run_id"], board)
+            continue
+        board.claim(review["task_id"])
+        controls.decide_review("acme", review["id"], verdict, "맞다", engine.Caller(actor="agent", agent="haven-cmo",
+                                                                                     worker_task=review["task_id"]), board)
     carded = engine.start("brief.create", "acme", {"request": "x"}, engine.Caller(actor="agent", agent="haven-cmo"), board=board)  # run.updated, task.linked
     board.claim(carded["kanban_task_id"])
     engine.next_step("acme", carded["run_id"], engine.Caller(actor="agent", agent="haven-cmo", worker_task=carded["kanban_task_id"]), board)

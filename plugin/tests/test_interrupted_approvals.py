@@ -22,6 +22,8 @@ def close_at_gate(api, tools, book="mix.plan", **args):
     if book == "mix.plan":
         assert waiting["step"] == "assume"
         waiting = tools("haven_submit", {"result": plan_answer()})
+    if waiting["status"] == "reviewing":  # CMO 검수(6단계)를 그대로 올림으로 지나 게이트에 닿는다
+        waiting = tools.review(run["run_id"])
     assert waiting["reason"]["kind"] == "approval"
     tools.board.close_card(task, "외부 종료")
     return waiting
@@ -61,14 +63,15 @@ def test_decision_refused_before_and_after_inbox_and_reindex(api, acme, tools, a
     assert decision["run"]["status"] == "interrupted"
     resumed = api.post(f"/runs/{waiting['run_id']}/resume")
     if action == "approve":
-        assert resumed["status"] == "succeeded" and len(tools.board.cards) == 1
+        assert resumed["status"] == "succeeded" and len(tools.board.cards) == 2  # 실행 카드와 검수 카드뿐, 새 카드 없음
     else:
         task = resumed["kanban_task_id"]
         assert task != waiting["kanban_task_id"] and tools.board.cards[task]["assignee"] == "haven-performance"
         tools.as_worker("haven-performance", task)
         judge = tools("haven_next")
         assert judge["step"] == "assume" and judge["feedback"]["comment"] == "예산 변경"
-        rewritten = tools("haven_submit", {"result": plan_answer(summary="검색보다 도달을 중시한다")})
+        assert tools("haven_submit", {"result": plan_answer(summary="검색보다 도달을 중시한다")})["status"] == "reviewing"
+        rewritten = tools.review(waiting["run_id"])
         new_id, = rewritten["reason"]["approval_ids"]
         assert new_id != ids[0] and api.post(f"/approvals/{new_id}/approve")["run"]["status"] == "succeeded"
 

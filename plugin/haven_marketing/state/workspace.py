@@ -23,6 +23,10 @@ class StateError(Exception):
     """호출자에게 그대로 돌려줄 거부 사유(없는 대상, 허용되지 않는 전이 등)."""
 
 
+class AttemptMoved(StateError):
+    """쓰기 전에 실행이 다른 시도로 넘어갔다."""
+
+
 def guard_path(path: Path):
     if ".." in path.parts or not path.is_relative_to(layout.haven_home()) or any(p.is_symlink() for p in (path, *path.parents)):
         raise StateError("허용되지 않은 경로이거나 심볼릭 링크가 있다")
@@ -51,6 +55,7 @@ class Ctx:
     origin: str = "user"  # user | routine | proactive | sample(설치가 샘플 프로젝트를 만들 때만)
     agent: str | None = None  # actor 가 agent 일 때의 프로필 이름
     run_id: str | None = None
+    attempt_seq: int | None = None  # 쓰기 전제다. 로그에는 싣지 않는다.
 
 
 def new_id(prefix: str) -> str:
@@ -119,6 +124,11 @@ class Workspace:
                     last_seq, end = index.catch_up(db, self.project)
                     log.truncate(log_path, end)
                     tx = Tx(self.project, db, ctx, last_seq)
+                    if ctx.attempt_seq is not None:
+                        row = db.execute("SELECT attempt_seq FROM run WHERE project_id=? AND id=?",
+                                         (self.project, ctx.run_id)).fetchone()
+                        if row is None or row["attempt_seq"] != ctx.attempt_seq:
+                            raise AttemptMoved("실행이 다른 시도로 넘어갔다")
                     yield tx
                     if tx.lines:
                         size = log.append(log_path, tx.lines)

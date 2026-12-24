@@ -61,13 +61,15 @@ def test_chat_and_worker_are_independent_of_arguments_and_final_answer(api, tool
     assert text in body and "사용자 원문(바꾸지 말 것)" in body and "한두 문장" in body
     tools.as_worker("haven-cmo", start["kanban_task_id"])
     assert tools("haven_next", session="work")["request_origin"] == expected
-    gate = tools("haven_submit", {"result": DRAFT}, session="work")
+    assert tools("haven_submit", {"result": DRAFT}, session="work")["status"] == "reviewing"
+    gate = tools.review(rid)
     approval = gate["reason"]["approval_ids"][0]
     ref = api.get("/inbox", project="acme")["items"][0]["ref"]
     api.post(f"/approvals/{approval}/approve", {})
     items = api.get(FLOW)["items"]
-    assert {item["kind"] for item in items} == {"delegation", "reply", "progress", "result", "inbox"}
+    assert {item["kind"] for item in items} == {"delegation", "reply", "progress", "result", "inbox", "review"}
     assert all(item["agent"] == "cmo" and item["run_id"] == rid for item in items)
+    assert [(i["status"], i["verdict"]) for i in reversed(items) if i["kind"] == "review"] == [("open", None), ("decided", "pass")]
     assert items[0]["status"] == "succeeded"
     delegation, = [i for i in items if i["kind"] == "delegation"]
     assert delegation["origin"] == expected and delegation["request"] == "전환 브리프"
@@ -170,8 +172,10 @@ def test_solo_tracking_with_no_request_and_no_reply_timestamp(api, acme, tools, 
     queued = api.post("/runs", {"project": "acme", "playbook": "tracking.build", "args": args})
     tools.as_worker("haven-cmo", queued["kanban_task_id"])
     assert not tools.visible("haven_start")
-    assert tools("haven_next", session="worker")["status"] == "waiting_human"
+    assert tools("haven_next", session="worker")["status"] == "reviewing"  # 1인 모드: CMO가 자기 결과를 다시 읽는다
     items = api.get(FLOW, run_id=queued["run_id"])["items"]
+    (opened,) = [item for item in items if item["kind"] == "review"]
+    assert opened["status"] == "open" and opened["self_review"] is True
     assert all(item["agent"] == "cmo" for item in items)
     assert items[-1]["kind"] == "reply" and items[-1]["ts"] is None
     assert json.loads(items[-2]["origin"]["text"]) == args
@@ -240,7 +244,8 @@ def test_artifact_filter_excludes_other_results_of_the_same_run(api, acme, tools
                        "landing_url": "https://example.org/", "utm_source": "meta", "utm_medium": "paid_social"}]}
     queued = api.post("/runs", {"playbook": "tracking.build", "project": "acme", "args": args})
     tools.as_worker("haven-performance", queued["kanban_task_id"])
-    waiting = tools("haven_next")
+    tools("haven_next")
+    waiting = tools.review(queued["run_id"])
     first, second = waiting["reason"]["artifact_ids"]
     items = api.get(FLOW, artifact_id=first)["items"]
     assert {i["artifact_id"] for i in items} == {None, first}
@@ -249,7 +254,7 @@ def test_artifact_filter_excludes_other_results_of_the_same_run(api, acme, tools
     page = api.get(FLOW, artifact_id=first, limit=2)
     tail = api.get(FLOW, artifact_id=first, cursor=page["next_cursor"])
     assert page["items"] + tail["items"] == items
-    assert [i["status"] for i in reversed(items) if i["kind"] == "progress"] == ["running", "waiting_human"]
+    assert [i["status"] for i in reversed(items) if i["kind"] == "progress"] == ["running", "reviewing", "running", "waiting_human"]
 
 
 def test_reply_without_a_tool_is_taken_only_from_the_assigned_session(api, acme, tools, hermes, monkeypatch):
@@ -273,7 +278,8 @@ def test_new_card_keeps_original_even_after_a_change_request(api, acme, board, t
     task = started["kanban_task_id"]
     tools.as_worker("haven-cmo", task)
     tools("haven_next")
-    approval, = tools("haven_submit", {"result": DRAFT})["reason"]["approval_ids"]
+    tools("haven_submit", {"result": DRAFT})
+    approval, = tools.review(started["run_id"])["reason"]["approval_ids"]
     board.close_card(task, "종료")
     changed = api.post(f"/approvals/{approval}/request-changes", {"comment": "가을 행사로 수정"})
     replacement = changed["run"]["kanban_task_id"]

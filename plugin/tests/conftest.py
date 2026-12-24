@@ -298,8 +298,18 @@ def tools(hermes, board, monkeypatch):
         board.claim(task_id)
         hermes.profile, hermes.worker_task = profile, task_id
 
+    def review(run_id: str, verdict: str = "pass", comment: str = "원문과 대조했고 맞습니다.") -> dict:
+        """그 실행의 열린 CMO 검수 카드를 검수 세션이 잡아 도구로 판정한다(6단계)."""
+        from haven_marketing.runner import engine
+
+        (item,) = [item for item in engine.get(engine.locate(run_id), run_id)["reviews"] if item["status"] == "open"]
+        as_worker("haven-cmo", item["task_id"])
+        token = call("haven_review_read", {})["read_token"]
+        return call("haven_review_submit", {"verdict": verdict, "comment": comment, "read_token": token})
+
     call.visible = lambda name: ctx.tools[name]["check_fn"]()
     call.as_worker = as_worker
+    call.review = review
     call.board = board
     call.ctx = ctx
     return call
@@ -389,3 +399,15 @@ def before_save_write(monkeypatch, change, *, number=1):
         return write(workspace, ctx, **options)
 
     monkeypatch.setattr(Workspace, "write", interleave)
+
+
+def pass_review(project: str, run_id: str, board, comment: str = "원문과 대조했고 맞습니다.") -> dict:
+    """CMO 검수(6단계)에 걸린 실행을 검수 카드의 작업자가 '그대로 올림'으로 판정한다. 판정 뒤 실행의 응답을 돌려준다."""
+    from haven_marketing.runner import controls, engine
+
+    run = engine.get(project, run_id)
+    assert run["status"] == "reviewing", run["status"]
+    review = next(item for item in run["reviews"] if item["status"] == "open")
+    board.claim(review["task_id"])
+    reviewer = engine.Caller(actor="agent", agent="haven-cmo", worker_task=review["task_id"])
+    return controls.decide_review(project, review["id"], "pass", comment, reviewer, board)

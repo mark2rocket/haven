@@ -11,6 +11,8 @@ provides_tools:
   - haven_submit
   - haven_read
   - haven_research_open
+  - haven_review_read
+  - haven_review_submit
 provides_hooks:
   - pre_tool_call
   - on_session_start

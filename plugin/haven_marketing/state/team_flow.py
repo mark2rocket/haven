@@ -44,6 +44,8 @@ def apply(db: sqlite3.Connection, project: str, line: dict) -> None:
             (project, artifact_id, version),
         ).fetchone()
         run_id = source["run_id"] if source else run_id
+    elif action.startswith("review."):
+        run_id = detail["run_id"]
     elif action == "thread.linked" and detail.get("reply"):
         ts = detail["reply"]["ts"]
     else:
@@ -70,6 +72,13 @@ def apply(db: sqlite3.Connection, project: str, line: dict) -> None:
             add("progress", status=status, step=detail.get("current_step"), cause=detail["cause"])
         if status in ("waiting_human", "interrupted") and (detail.get("reason") or {}).get("kind") != "approval":
             add("inbox", tag="input_needed", ref={"kind": "run", "id": run_id})
+    elif action.startswith("review."):
+        # CMO 검수(6단계): 기록된 것만 싣는다. 판정·의견·의견 없음의 까닭, 1인 모드 여부(self_review).
+        row = db.execute("SELECT * FROM review WHERE project_id=? AND id=?", (project, target["id"])).fetchone()
+        add("review", review_id=target["id"], status=row["status"], round=row["round"], verdict=row["verdict"],
+            outcome=row["outcome"], comment=row["comment"], refusal=row["refusal"],
+            close_reason=json.loads(row["close_reason"]) if row["close_reason"] else None, self_review=bool(row["self_review"]),
+            reviewer=row["reviewer"], versions=json.loads(row["versions"]))
     elif action == "thread.linked":
         add("reply", session_id=target["id"], text=detail["reply"]["text"])
     elif action == "approval.created":
