@@ -1,0 +1,151 @@
+import { act } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import { handoffs, type Page } from '../src/TeamEvents'
+import { ReviewNotes, type ReviewSummary } from '../src/Review'
+import { workspace } from './workspace'
+import states from './review-states.json'
+
+const { content, runs, board, team_flow, inbox } = states
+const redo = states['approval-redo']
+const lapsed = states['approval-lapsed']
+const approvals = {
+  '/inbox?project=p': inbox,
+  '/approvals/approval-redo': redo,
+  '/approvals/approval-lapsed': lapsed,
+  '/artifacts/art-0/versions/2': states.review_read.results[0],
+}
+const progress = { '/projects/p/runs': { runs: Object.values(runs) } }
+
+it.each([content.reviewing, content.returning])('$card.status 실행의 판은 완료·안 읽음과 모두 읽음 대상에서 빠진다', async state => {
+  const { click, el } = await workspace({
+    '/inbox?project=p': { items: [], unread: state.unread },
+    '/projects/p/artifacts': { artifacts: [state.artifact] }
+  })
+  await click('홈')
+  expect(el.textContent).toContain('완료·안 읽음 0')
+  expect(el.textContent).not.toContain('모두 읽음')
+})
+
+it('프로젝트 진행에 검수 중 상태를 표시한다', async () => {
+  const { el, click } = await workspace(progress)
+  await click('홈')
+  expect(el.textContent).toContain('CMO 검수 중')
+  expect(el.textContent).not.toContain('reviewing')
+})
+
+it('실행 건수에 진행 중과 검수 중을 함께 센다', async () => {
+  const { el } = await workspace(progress)
+  expect(el.textContent).toContain('실행 2건')
+})
+
+it('팀 흐름에 검수 시작과 두 의견을 기록 시각과 순번대로 보인다', async () => {
+  const { el, click } = await workspace({
+    '/threads?project=p': { threads: [] },
+    '/projects/p/team-flow': team_flow
+  })
+  await click('에이전트')
+  const flow = el.querySelector('.hv-flow')!
+  expect(flow.textContent).toMatch(/검수 시작.*다시 요청.*검수 시작.*그대로 올림/s)
+  const times = [...flow.querySelectorAll('time')].map(t => t.dateTime)
+  expect(times).toEqual(team_flow.items.filter(e => e.kind === 'review').reverse().map(e => e.ts))
+  expect(flow.textContent).toContain('이전 판의 의견')
+  expect(flow.textContent).toContain(redo.review.redo.comment)
+  expect(flow.textContent).toContain(redo.review.current.comment)
+  await click('산출물만')
+  expect(flow.textContent).not.toContain('검수 시작')
+})
+
+it('상세 요청이 느릴 때 승인 카드를 미리 포커스하거나 승인을 예약하지 않는다', async () => {
+  let resolve!: (v: typeof redo) => void
+  const delayed = new Promise<typeof redo>(done => { resolve = done })
+  const { el, click, request } = await workspace({ ...approvals, '/approvals/approval-redo': () => delayed })
+  await click('홈')
+  const selector = 'article[aria-label="' + redo.artifact.title + ' 승인 카드"]'
+  const first = () => [...el.querySelectorAll<HTMLElement>(selector)].find(card => card.textContent?.includes('v2'))
+  first()?.focus()
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })))
+  expect.soft(first()).toBeUndefined()
+  await act(async () => resolve(redo))
+  expect(request).not.toHaveBeenCalledWith('/approvals/approval-redo/approve', 'POST', undefined)
+  first()!.focus()
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })))
+  expect(request).toHaveBeenCalledWith('/approvals/approval-redo/approve', 'POST', undefined)
+})
+
+it('승인 전에 판별 의견과 시각·자기 검수·사용 횟수·시간 초과를 보이고 사람의 승인을 보낸다', async () => {
+  const { click, request, el } = await workspace(approvals)
+  await click('홈')
+  const [first, second] = el.querySelectorAll('article')
+  expect(first.textContent).toMatch(/다시 요청.*이전 판의 의견.*그대로 올림/s)
+  expect(first.textContent).toContain('다시 요청 1회 사용')
+  expect(first.textContent).toContain('CMO 에이전트가 자기 결과를 다시 읽었습니다')
+  expect(first.textContent).toContain(redo.review.redo.comment)
+  expect(first.textContent).toContain(redo.review.current.comment)
+  expect([...first.querySelectorAll('time')].map(t => t.dateTime)).toEqual(runs.redo.reviews.map(r => r.closed_at))
+  expect(second.textContent).toMatch(/검수 의견 없음.*시간 초과/s)
+  expect(second.textContent).not.toContain('다시 읽었습니다')
+  await click('승인', first)
+  expect(request).toHaveBeenCalledWith('/approvals/approval-redo/approve', 'POST', undefined)
+  await click('수정 요청', second)
+  expect(second.querySelector('textarea')).toBeTruthy()
+})
+
+it('검수 열에서 승인 대기만 내 차례이며 다시 만들기는 진행중 열에 있다', async () => {
+  const { el, click } = await workspace({
+    '/projects/p/board': { cards: [...board.cards, content.returning.card] }
+  })
+  await click('작업 보드')
+  const review = el.querySelector('.hv-board [aria-label="검수"]')!
+  expect(review.querySelector('.hv-sheet')?.textContent).toContain('CMO 검수 중')
+  expect(review.querySelector('.hv-sheet .hv-attention')).toBeNull()
+  expect(review.querySelector('.hv-card')?.textContent).toContain('내 차례 · 승인 대기')
+  expect(el.querySelector('.hv-board [aria-label="진행중"]')?.textContent).toContain('다시 만드는 중')
+})
+
+const reasons = {
+  timeout: '시간 초과', worker_gave_up: '판정을 마치지 못했습니다', card_closed: '검수 카드가 닫혔습니다',
+  no_reviewer: '검수자 없음', unattended: '무인 실행', error: '검수 카드를 만들지 못했습니다', run_cancelled: '작업이 취소됐습니다'
+}
+it.each(states.closed)('채팅에 $close_reason.kind 사유와 시각만 표시한다', event => {
+  const events = handoffs([event] as Page['items'], [], [])
+  expect(events).toHaveLength(1)
+  const html = renderToStaticMarkup(events[0].card)
+  expect(html).toContain('검수 의견 없음')
+  expect(html).toContain(reasons[event.close_reason.kind as keyof typeof reasons])
+  expect(html).toContain(event.ts)
+  expect(html).not.toMatch(/그대로 올림|다시 읽었습니다|haven-cmo|art-/)
+})
+
+it('완료한 기획의 거절된 두 번째 요청도 보이고 v1에는 v2 의견을 붙이지 않는다', async () => {
+  const { click, change, el } = await workspace({
+    '/inbox?project=p': { items: [], unread: content.done.unread },
+    '/projects/p/artifacts': { artifacts: [content.done.artifact] },
+    '/runs/r-plan': content,
+    '/artifacts/plan/versions/1': content.versions[0],
+    '/artifacts/plan/versions/2': content.versions[1]
+  })
+  await click('홈')
+  await click('● 콘텐츠 기획 · v2')
+  expect(el.textContent).toMatch(/다시 요청 1회 사용.*이전 판의 의견.*다시 요청 거절/s)
+  expect(el.textContent).toContain(content.review.current.comment)
+  expect(el.textContent).toContain(content.review.current.refusal)
+  await change(el.querySelector('.hv-work select')!, '1')
+  expect(el.textContent).toContain('이전 판의 의견')
+  expect(el.textContent).toContain(content.review.redo.comment)
+  expect(el.textContent).not.toContain(content.review.current.comment)
+})
+
+it('옛 실행은 의견을 지어내지 않는다', () => {
+  const html = renderToStaticMarkup(<ReviewNotes summary={runs.before.review} id={redo.artifact_id} version={1} />)
+  expect(html).toContain('검수 기록 없음')
+  expect(html).not.toContain('의견 없음')
+})
+
+it('판단 단계가 없어 거절한 요청은 사용 횟수에 넣지 않는다', () => {
+  const summary = runs.tables.review as ReviewSummary
+  const html = renderToStaticMarkup(<ReviewNotes summary={summary} id={summary.current!.versions[0].artifact_id} version={1} />)
+  expect(html).toContain('다시 요청 거절')
+  expect(html).toContain(states.review_submit_refused.review.refusal)
+  expect(html).not.toContain('1회 사용')
+})

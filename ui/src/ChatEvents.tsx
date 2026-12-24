@@ -57,10 +57,8 @@ export function chatEvents({ project, list, items, related, agents, runs, open, 
   for (const item of approvals) {
     const group = item.batch_id ? approvals.filter(a => a.batch_id === item.batch_id) : [item]
     if (group[0] !== item) continue
-    const artifact = list.find(x => x.artifact_id === item.artifact_id)
-    const v = artifact?.versions.find(v => v.version === item.version)
     events.push({
-      time: v?.created_at || item.since,
+      time: item.since,
       card: <Inbox key={'approval:' + (item.batch_id || item.ref.id)} inline items={group} project={project} open={open} />
     })
   }

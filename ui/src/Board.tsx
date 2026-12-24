@@ -1,3 +1,4 @@
+import type { ReviewSummary } from './Review'
 import { VersionSources } from './Research'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, Wait } from './state'
@@ -8,6 +9,7 @@ import { Inbox } from './Inbox'
 import { startedWith, type Attribution } from './pipeline'
 
 export interface Card extends Attribution {
+  review?: ReviewSummary
   run_id: string
   playbook_id: string
   agent: string
@@ -187,6 +189,8 @@ export function Board(props: Props) {
                 {!group.length && <p className="hv-meta">카드 없음</p>}
                 {group.map(({ card, book }) => {
                   const stage = book?.steps.find((s) => s.key === card.step)?.title
+                  const activity = card.status === 'reviewing' ? names.reviewing
+                    : card.status === 'running' && card.review?.current?.outcome === 'returned' ? '다시 만드는 중' : ''
                   const stopped = card.flag === 'failed' || card.flag === 'interrupted'
                   const warn = stopped || card.flag === 'blocked' || card.flag === 'stalled'
                   const flag = card.flag && (warn ? '⚠ ' : '') + labels[card.flag] +
@@ -203,6 +207,7 @@ export function Board(props: Props) {
                     >
                       <strong>{book?.title || names[card.playbook_id] || '작업'}</strong>
                       {name(card) && <span className="hv-owner">{name(card)}</span>}
+                      {activity && <strong>{activity}</strong>}
                       {card.turn && (
                         <span className="hv-attention">
                           ● 내 차례 · {labels[card.tag || (lane === 'review' ? 'approval' : 'input_needed')]}
@@ -212,7 +217,7 @@ export function Board(props: Props) {
                       <span className="hv-meta">
                         {lane === 'done'
                           ? (card.flag ? '' : labels.done + ' · ') + when(card.ended_at || card.updated_at)
-                          : [!card.step_known
+                          : [activity ? '' : !card.step_known
                               ? '단계 확인 불가'
                               : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage,
                             when(card.updated_at)].filter(Boolean).join(' · ')}
