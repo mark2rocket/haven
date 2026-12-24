@@ -135,16 +135,30 @@ _EMPTY = hashlib.sha256(b"").hexdigest()
 _EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 
 
-def _replace_empty(fd, name, temp, handle):
+def _discard_claim(fd, path, temp, entry):
+    # 사용자가 먼저 만든 파일이나 바꿔 놓은 빈 파일을 다음 채우기에서 이어받지 않는다.
+    # 두 위치 중 한쪽만 지울 수 있어도 선점 복구 조건이 깨진다.
+    entry["preserved"].append(str(path))
+    try:
+        os.unlink(temp, dir_fd=fd)
+    finally:
+        entry["intent"].cancel(str(path))
+
+
+def _replace_empty(fd, path, temp, handle, entry):
     # 같은 마운트에서 교체 직전에만 열린 파일과 경로를 대조한다. 재연결 뒤의 번호는 신뢰하지 않는다.
-    current = _entry(fd, name)
-    if (not current or not stat.S_ISREG(current.st_mode) or current.st_size
-            or current.st_ino != os.fstat(handle).st_ino):
-        raise StateError("사본을 만드는 동안 같은 이름의 항목이 바뀌어 보존했습니다.")
-    os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+    try:
+        current = _entry(fd, path.name)
+        if (not current or not stat.S_ISREG(current.st_mode) or current.st_size
+                or current.st_ino != os.fstat(handle).st_ino):
+            raise StateError("사본을 만드는 동안 같은 이름의 항목이 바뀌어 보존했습니다.")
+    except StateError:
+        _discard_claim(fd, path, temp, entry)
+        raise
+    os.replace(temp, path.name, src_dir_fd=fd, dst_dir_fd=fd)
 
 
-def _publish(fd, temp, path, digest, intent):
+def _publish(fd, temp, path, digest, entry):
     name = path.name
     try:
         os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
@@ -168,10 +182,10 @@ def _publish(fd, temp, path, digest, intent):
     # exFAT처럼 두 방법을 모두 거부한 디스크에 한한다. 일반 rename은 남이 먼저 만든 파일을 덮는다.
     if _entry(fd, name) is not None:
         raise FileExistsError(errno.EEXIST, name)
-    intent.prepare(str(path), digest, temp, "claim")
+    entry["intent"].prepare(str(path), digest, temp, "claim")
     handle = os.open(name, _EXCLUSIVE, 0o600, dir_fd=fd)
     try:
-        _replace_empty(fd, name, temp, handle)
+        _replace_empty(fd, path, temp, handle, entry)
     finally:
         os.close(handle)
     return None
@@ -193,7 +207,7 @@ def _resume(fd, path, entry):
     if phase == "claim" and found == _EMPTY and leftover == pending:
         handle = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
         try:
-            _replace_empty(fd, path.name, temp, handle)
+            _replace_empty(fd, path, temp, handle, entry)
             found = pending
         finally:
             os.close(handle)
@@ -250,11 +264,9 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
             intent.prepare(key, digest, temp, "ready", found)
             if found is None:
                 try:
-                    temp = _publish(fd, temp, path, digest, intent)
+                    temp = _publish(fd, temp, path, digest, entry)
                 except FileExistsError:
-                    # 사용자 파일이 선점했다. 빈 파일이어도 다음 시도에서 이어받지 않는다.
-                    intent.cancel(key)
-                    entry["preserved"].append(key)
+                    _discard_claim(fd, path, temp, entry)
                     raise
             elif _existing(fd, path.name) == expected:
                 os.replace(temp, path.name, src_dir_fd=fd, dst_dir_fd=fd)
@@ -264,6 +276,6 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
             entry["files"][key] = digest
             os.fsync(fd)
         finally:
-            if temp and intent.previous(key)[2] != "claim":
+            if temp and intent.previous(key)[2] in ("writing", "ready"):
                 os.unlink(temp, dir_fd=fd)
     return True

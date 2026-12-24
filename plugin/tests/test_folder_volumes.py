@@ -72,7 +72,7 @@ def refuse_both(monkeypatch):
     monkeypatch.setattr(ctypes, "CDLL", lambda *args, **kwargs: Library())
 
 
-@pytest.mark.parametrize("change", ["none", "user", "missing", "different", "symlink", "unrecorded"])
+@pytest.mark.parametrize("change", ["none", "user", "missing", "different", "symlink", "unrecorded", "ready"])
 def test_reclaim_needs_intent_empty_file_and_matching_temp(acme, api, monkeypatch, change):
     folders.follow.stop()
     target = folder() / "1 기획/브리프 v1.md"
@@ -98,11 +98,17 @@ def test_reclaim_needs_intent_empty_file_and_matching_temp(acme, api, monkeypatc
     elif change == "symlink":
         target.unlink()
         target.symlink_to(folder() / "메모")
-    elif change == "unrecorded":
+    elif change in {"unrecorded", "ready"}:
         from haven_marketing.state import layout
 
         intent, = layout.folder_records_dir().rglob("*.pending")
-        intent.unlink()
+        if change == "ready":
+            # 임시 파일만 완성했고 최종 이름을 선점하기 전이면 빈 파일은 사용자 것이다.
+            data = intent.read_text()
+            assert data.endswith(" claim")
+            intent.write_text(data.removesuffix(" claim") + " ready")
+        else:
+            intent.unlink()
     elif change == "missing":
         temp.unlink()
     elif change == "different":
@@ -121,6 +127,63 @@ def test_reclaim_needs_intent_empty_file_and_matching_temp(acme, api, monkeypatc
         target.unlink()
         api.post("/folders/refill")
         assert "승인됨" in target.read_text()
+
+
+@pytest.mark.parametrize("swap,readonly", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("resume", [False, True])
+def test_recheck_reserved_file_immediately_before_replacement(acme, api, monkeypatch, swap, readonly, resume):
+    folders.follow.stop()
+    target = folder() / "1 기획/브리프 v1.md"
+    original = os.open
+    opens = 0
+
+    def edit_after_claim(name, flags, *args, **kwargs):
+        nonlocal opens
+        handle = original(name, flags, *args, **kwargs)
+        if name == target.name:
+            opens += 1
+            # 중단 복구 시 첫 열기는 내용 대조, 두 번째가 최종 교체용이다.
+            if resume and opens == 1:
+                return handle
+            if swap:
+                target.unlink()
+                target.touch(exist_ok=False)
+            else:
+                target.write_text("직접 작성")
+        return handle
+
+    monkeypatch.setattr(folders, "schedule", lambda slug: None)
+    approved_brief(acme)
+    if resume:
+        replace = os.replace
+
+        def interrupt(src, dest, **kwargs):
+            if dest == target.name:
+                raise OSError(errno.EIO, "선점 직후 중단")
+            return replace(src, dest, **kwargs)
+
+        with monkeypatch.context() as patch:
+            refuse_both(patch)
+            patch.setattr(storage.os, "replace", interrupt)
+            folders.refresh("acme")
+        assert target.read_text() == ""
+    with monkeypatch.context() as patch:
+        refuse_both(patch)
+        patch.setattr(storage.os, "open", edit_after_claim)
+        if readonly:
+            def cannot_cancel(*args):
+                raise PermissionError("앱 기록이 읽기 전용으로 바뀜")
+
+            patch.setattr(folders.records.Intent, "cancel", cannot_cancel)
+        folders.refresh("acme")
+    assert target.read_text() == ("" if swap else "직접 작성")
+    assert state(api)["last_error"] and "1 기획/브리프 v1.md" in state(api)["preserved"]
+    api.post("/folders/refill")
+    assert target.read_text() == ("" if swap else "직접 작성")
+    assert "1 기획/브리프 v1.md" in state(api)["preserved"]
+    target.unlink()
+    api.post("/folders/refill")
+    assert "승인됨" in target.read_text() and not state(api)["last_error"]
 
 
 def test_empty_user_file_wins_race_without_becoming_a_reservation(acme, api, monkeypatch):
