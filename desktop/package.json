@@ -1,7 +1,7 @@
 {
   "name": "haven-desktop",
   "productName": "Haven",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Haven 앱 셸: 전용 Hermes를 설치·기동하거나 떠 있는 게이트웨이에 연결해 Haven 화면을 띄운다",
   "private": true,
   "main": "src/main.js",
