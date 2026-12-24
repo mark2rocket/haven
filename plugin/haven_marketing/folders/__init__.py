@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+from functools import partial
 from pathlib import Path
 
 from .. import exports, settings
@@ -33,10 +34,6 @@ def _message(error):
     return f"사본을 만들 수 없습니다. {type(error).__name__}"
 
 
-# 목록 자체를 저장할 수 없는 동안에는 현재 프로세스에서도 실패를 읽을 수 있게 한다.
-_record_errors = {}
-
-
 def status(previous=None):
     root = settings.folder_root()
     try:
@@ -49,7 +46,8 @@ def status(previous=None):
         slug = meta["slug"]
         entry = entries.get(slug, {})
         path = str(root / entry["directory"]) if entry.get("directory") else None
-        failure = _record_errors.get((records.location(root), slug), entry.get("last_error"))
+        retry = follow.failures.get((records.location(root), slug))
+        failure = retry.detail if retry else entry.get("last_error")
         items.append(dict(project=slug, name=meta["name"], path=path, filled_at=entry.get("filled_at"),
                           file_count=len(entry.get("files", {})), last_error=failure,
                           pending=follow.pending(slug, entry), preserved=entry.get("preserved", [])))
@@ -157,10 +155,11 @@ def refresh(slug=None):
             key = records.location(root), project
             try:
                 _refresh(root, project)
-                _record_errors.pop(key, None)
+                follow.failures.pop(key, None)
             except Exception as error:
-                _record_errors[key] = dict(at=log.now(), message=_message(error))
-                logger.exception("프로젝트 사본 기록을 갱신하지 못했습니다.")
+                detail = dict(at=log.now(), message=_message(error))
+                follow.failures[key] = follow.Retry(follow.failures.get(key), error,
+                                                   "프로젝트 사본 기록을 갱신하지 못했습니다.", detail)
     except Exception:
         logger.exception("프로젝트 목록을 읽지 못했습니다.")
 
@@ -179,11 +178,13 @@ def _run(slug, pending):
                 return
 
 
-def schedule(slug):
+def schedule(slug, *, if_idle=False):
     """한 프로젝트의 연속 사건은 한 작업자가 최신 로그까지 따라잡는다. 응답은 디스크를 기다리지 않는다."""
     with _mutex:
         if slug in _jobs:
-            _jobs[slug][1].set()
+            # 주기적인 확인만으로 느린 쓰기 직후에 같은 재시도가 쌓이지 않게 한다.
+            if not if_idle:
+                _jobs[slug][1].set()
             return
         pending = threading.Event()
         worker = threading.Thread(target=_run, args=(slug, pending), daemon=True, name="haven-folder")
@@ -206,7 +207,7 @@ def wait():
 def _catch_up(watch):
     if watch:
         try:
-            follow.start(schedule)
+            follow.start(partial(schedule, if_idle=True))
         except Exception:
             logger.exception("프로젝트 폴더 갱신을 위한 로그 확인을 시작하지 못했습니다.")
     try:
