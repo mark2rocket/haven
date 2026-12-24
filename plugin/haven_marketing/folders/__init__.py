@@ -90,12 +90,15 @@ def _fill(fd, meta, entry):
             try:
                 for path, data in _outputs(meta, item, base, kind):
                     changed |= storage.put(fd, path, data, entry)
+                    if str(path) not in entry["files"]:
+                        continue
                     files.append(str(path))
                     sections.setdefault(str(directory), set()).add(title)
             except Exception as error:
                 errors.append(error)
-        rows.append(documents.row([item["title"], title, f"v{item['version']}", item["label"],
-                                   item["maker"], item["date"], " · ".join(files) or "아직 사본 없음"]))
+        if files:
+            rows.append(documents.row([item["title"], title, f"v{item['version']}", item["label"],
+                                       item["maker"], item["date"], " · ".join(files)]))
     # 같은 입력을 다시 채우면 시각만 바뀐 문서를 덮어쓰지 않는다.
     signature = hashing.sha256_hex(json.dumps([meta["name"], meta["market"], meta["currency"], rows]).encode())
     when = entry.get("filled_at")

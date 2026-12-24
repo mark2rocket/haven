@@ -174,3 +174,17 @@ def test_only_final_version_of_old_successful_run_without_reviews(acme, monkeypa
     docs = list(folder().rglob("콘텐츠 기획*.md"))
     assert [p.name for p in docs] == ["콘텐츠 기획 v2.md"]
     assert "검수 기록 없음" in docs[0].read_text()
+
+
+def test_sample_index_only_lists_files_with_copies(home, hermes):
+    from haven_marketing import sample
+    from haven_marketing.state import projects
+
+    slug = sample.create()
+    folders.refresh(slug)
+    dest = home / "Haven" / projects.load(slug)["name"]
+    index = (dest / "목차.md").read_text()
+    assert "아직 사본 없음" not in index
+    assert "승인" not in index and "완료" in index
+    copies = [p for p in dest.rglob("*") if p.is_file() and p.parent != dest]
+    assert copies and all(str(p.relative_to(dest)) in index for p in copies)

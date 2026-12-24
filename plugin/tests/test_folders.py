@@ -39,22 +39,25 @@ def approve(api, board, **args):
 def test_only_human_approved_versions_and_their_own_review(acme, api, board):
     target = folder() / "1 기획"
     assert not any(p.is_dir() for p in folder().iterdir())
+    empty = (folder() / "목차.md").read_text()
     draft = versions.save_draft(acme, USER, artifact_type="brief", title="수정 전", data=brief_data())["artifact_id"]
-    assert "초안" in (folder() / "목차.md").read_text()
+    assert (folder() / "목차.md").read_text() == empty
     versions.mark_checked(acme, USER, draft, 1)
     cards.request_changes(acme, USER, cards.create(acme, USER, draft, 1)["id"], "수정 필요")
     run = to_review(board)
     assert not target.exists()
-    assert "검수 중" in (folder() / "목차.md").read_text()
+    assert (folder() / "목차.md").read_text() == empty
     decide(board, run, "pass", PASS)
     assert not target.exists()
     index = (folder() / "목차.md").read_text()
-    assert "승인 대기" in index and "수정 요청" in index and index.count("아직 사본 없음") == 2
+    assert index == empty and "아직 사본 없음" not in index
     card, = cards.open_cards(acme)
     api.post(f"/approvals/{card['id']}/approve")
     folders.wait()
     first, = target.iterdir()
     doc = first.read_text()
+    index = (folder() / "목차.md").read_text()
+    assert "브리프 (2) v1.md" in index and "수정 전" not in index
     for word in (NAME, "브리프", "승인됨", PASS, "그대로 올림", "CMO 에이전트", "## 목표", "## 기간과 예산",
                  "30,000,000 KRW", "할인 문구 금지"):
         assert word in doc
