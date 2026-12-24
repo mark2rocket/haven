@@ -103,6 +103,12 @@ class Tx:
             undo()
 
 
+def needs_folder(line):
+    return (line["action"] in {"project.created", "project.updated", "artifact.version_created", "artifact.status_changed",
+                               "review.opened", "review.closed", "review.decided"}
+            or line["action"] == "run.updated" and line["detail"].get("cause") == "completed")
+
+
 class Workspace:
     def __init__(self, project: str) -> None:
         self.project = layout.check_id(project, "프로젝트")
@@ -145,12 +151,7 @@ class Workspace:
                 db.close()
 
         # 로그·색인 확정과 잠금 해제 뒤에만 파생 사본을 만든다. 설치 중인 샘플은 기동 때 채운다.
-        if ctx.origin != "sample" and any(
-            line["action"] in {"project.created", "project.updated", "artifact.version_created", "artifact.status_changed",
-                               "review.opened", "review.closed", "review.decided"}
-            or line["action"] == "run.updated" and line["detail"]["cause"] == "completed"
-            for line in tx.lines
-        ):
+        if ctx.origin != "sample" and any(needs_folder(line) for line in tx.lines):
             from .. import folders
             if any(line["action"].startswith("project.") for line in tx.lines):
                 folders.refresh(self.project)

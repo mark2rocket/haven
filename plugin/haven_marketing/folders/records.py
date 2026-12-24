@@ -31,6 +31,9 @@ def _valid(entries):
         preserved = entry.get("preserved", [])
         if not isinstance(preserved, list) or not all(isinstance(key, str) for key in preserved):
             return False
+        cursor = entry.get("cursor", [0, 0])
+        if not isinstance(cursor, list) or len(cursor) != 2 or not all(isinstance(n, int) and n >= 0 for n in cursor):
+            return False
         if "inode" in entry and not isinstance(entry["inode"], int):
             return False
         if "recover" in entry and entry["recover"] is not True:
@@ -121,14 +124,19 @@ class Intent:
     def _path(self, key):
         return self.directory / (hashing.sha256_hex(key.encode()) + ".pending")
 
-    def matches(self, key, digest):
+    def previous(self, key):
         path = self._path(key)
-        return path.exists() and read_regular(path) == digest.encode()
+        if not path.exists():
+            return None, None
+        digest, _, temp = read_regular(path).decode().partition(" ")
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            return None, None
+        return digest, temp if re.fullmatch(r"\.haven-[0-9a-f]{24}", temp) else None
 
-    def prepare(self, key, digest):
+    def prepare(self, key, digest, temp):
         path = self._path(key)
         guard_path(path)
-        atomic_write(path, digest.encode())
+        atomic_write(path, f"{digest} {temp}".encode())
 
     def finish(self):
         for path in self.directory.glob("*.pending"):

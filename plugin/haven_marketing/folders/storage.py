@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import unicodedata
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -109,23 +110,28 @@ def _existing(fd: int, name: str):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _publish(fd, temp, name, content):
+def _publish(fd, temp, name):
+    """새 파일을 한 번에 공개한다. 먼저 생긴 사용자 파일이 있으면 두 방법 모두 실패한다."""
     try:
         os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+        return temp
     except OSError as error:
         if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS, errno.EXDEV, errno.EINVAL):
             raise
-        # 하드링크가 없는 디스크에서도 사용자 파일이 먼저 생겼으면 덮어쓰지 않는다.
-        handle = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-        with os.fdopen(handle, "wb") as stream:
-            try:
-                stream.write(content)
-                stream.flush()
-                os.fsync(handle)
-            except OSError:
-                if os.path.samestat(os.fstat(handle), _entry(fd, name)):
-                    os.unlink(name, dir_fd=fd)
-                raise
+    # 하드링크를 지원하지 않는 볼륨. os.rename은 기존 파일을 덮어쓰므로 배타적 이름 변경을 요청한다.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename, flag = libc.renameatx_np, 4  # RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rename, flag = libc.renameat2, 1  # RENAME_NOREPLACE
+    else:
+        raise StateError("이 위치에서는 같은 이름의 파일을 안전하게 보호할 수 없습니다.")
+    if rename(fd, os.fsencode(temp), fd, os.fsencode(name), flag) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    return None
 
 
 def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
@@ -136,7 +142,12 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
     with directory(path.parent, parent) as fd:
         found = _existing(fd, path.name)
         intent = entry["intent"]
-        if found and found != expected and intent.matches(key, found):
+        pending, leftover = intent.previous(key)
+        if leftover:
+            with suppress(StateError):
+                if _existing(fd, leftover) == pending:
+                    os.unlink(leftover, dir_fd=fd)
+        if found and found != expected and pending == found:
             entry["files"][key] = expected = found
         if found and not expected:
             if entry.get("recover") or key in entry["previously_preserved"]:
@@ -151,16 +162,19 @@ def put(parent: int, path: Path, content: bytes, entry: dict) -> bool:
             return False
         if found == digest:
             return False
-        intent.prepare(key, digest)
         temp = ".haven-" + secrets.token_hex(12)
+        intent.prepare(key, digest, temp)
         handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
         try:
-            with os.fdopen(handle, "wb") as stream:
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
+            try:
+                remaining = memoryview(content)
+                while remaining:
+                    remaining = remaining[os.write(handle, remaining):]
+                os.fsync(handle)
+            finally:
+                os.close(handle)
             if found is None:
-                _publish(fd, temp, path.name, content)
+                temp = _publish(fd, temp, path.name)
             elif _existing(fd, path.name) == expected:
                 os.replace(temp, path.name, src_dir_fd=fd, dst_dir_fd=fd)
                 temp = None

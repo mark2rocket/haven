@@ -60,6 +60,7 @@ def home(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("HOME", str(home_dir))
     from haven_marketing import folders
     yield home_dir
+    folders.follow.stop()
     folders.wait()  # 다음 테스트의 HOME으로 바뀌기 전에 예약한 쓰기를 끝낸다.
 
 

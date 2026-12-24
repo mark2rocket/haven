@@ -172,13 +172,30 @@ def test_unowned_collision_and_nested_link(acme, api, home):
     assert other_doc.read_text() == "내 문서" and state(api)["last_error"]
 
 
-def test_rest_errors_and_fixture(api, acme, home):
+def test_rest_errors_and_fixture(api, acme, home, monkeypatch):
     for body in ({"root": ""}, {"root": "./상대"}, {"root": f"{home}/../밖"}, {"root": str(home / ".haven")}, {}):
         api.put("/folders", body, status=400)
     api.post("/folders/refill", {"project": "absent"}, status=404)
     api.post("/folders/refill", {"all": True}, status=400)
     seen = {"initial": api.get("/folders")}
-    approved_brief(acme)
+    with monkeypatch.context() as patch:
+        from threading import Event
+
+        release = Event()
+        real = folders.storage.put
+
+        def hold(*args):
+            assert release.wait(10)
+            return real(*args)
+
+        patch.setattr(folders.storage, "put", hold)
+        try:
+            approved_brief(acme)
+            seen["pending"] = api.get("/folders")
+            assert seen["pending"]["projects"][0]["pending"]
+        finally:
+            release.set()
+            folders.wait()
     seen["filled"] = api.post("/folders/refill", {"project": "acme"})
     (folder() / "읽어보기.md").write_text("내 글")
     seen["edited"] = api.post("/folders/refill")

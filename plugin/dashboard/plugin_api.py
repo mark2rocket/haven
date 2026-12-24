@@ -48,7 +48,7 @@ logger = logging.getLogger("haven_marketing")
 EVENT_POLL_SECONDS = 1.0
 REVIEW_CLOCK_SECONDS = 5.0
 WS_POLICY_VIOLATION = 1008
-folder_startup = folders.startup()
+folder_startup = folders.startup(watch=True)
 router = rest.new_router()
 for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_pipelines, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)

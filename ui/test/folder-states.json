@@ -12,6 +12,25 @@
         "filled_at": "2026-12-24T09:40:00.000+00:00",
         "file_count": 2,
         "last_error": null,
+        "pending": false,
+        "preserved": []
+      }
+    ]
+  },
+  "pending": {
+    "root": "/home/example/Haven",
+    "recovered": false,
+    "previous_root": null,
+    "previous_kept": false,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/Haven/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 2,
+        "last_error": null,
+        "pending": true,
         "preserved": []
       }
     ]
@@ -29,6 +48,7 @@
         "filled_at": "2026-12-24T09:40:00.000+00:00",
         "file_count": 3,
         "last_error": null,
+        "pending": false,
         "preserved": []
       }
     ]
@@ -46,6 +66,7 @@
         "filled_at": "2026-12-24T09:40:00.000+00:00",
         "file_count": 3,
         "last_error": null,
+        "pending": false,
         "preserved": [
           "읽어보기.md"
         ]
@@ -68,6 +89,7 @@
           "at": "2026-12-24T09:40:00.000+00:00",
           "message": "같은 이름의 파일이 있어 폴더를 만들 수 없습니다."
         },
+        "pending": false,
         "preserved": []
       }
     ]
@@ -85,6 +107,7 @@
         "filled_at": "2026-12-24T09:40:00.000+00:00",
         "file_count": 3,
         "last_error": null,
+        "pending": false,
         "preserved": []
       }
     ]
@@ -102,6 +125,7 @@
         "filled_at": "2026-12-24T09:40:00.000+00:00",
         "file_count": 3,
         "last_error": null,
+        "pending": false,
         "preserved": []
       }
     ]

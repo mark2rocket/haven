@@ -10,10 +10,10 @@ from pathlib import Path
 
 from .. import exports, settings
 from ..pipeline_definitions import DEFINITIONS
-from ..state import artifacts, hashing, images, layout, lock, log, projects
+from ..state import artifacts, hashing, images, index, layout, lock, log, projects
 from ..state.atomic import atomic_write
-from ..state.workspace import StateError, guard_path
-from . import documents, records, storage
+from ..state.workspace import StateError, Workspace, guard_path
+from . import documents, follow, records, storage
 from .results import list_results
 
 logger = logging.getLogger("haven_marketing")
@@ -50,7 +50,7 @@ def status(previous=None):
         failure = _record_errors.get((records.location(root), slug), entry.get("last_error"))
         items.append(dict(project=slug, name=meta["name"], path=str(path), filled_at=entry.get("filled_at"),
                           file_count=len(entry.get("files", {})), last_error=failure,
-                          preserved=entry.get("preserved", [])))
+                          pending=follow.pending(slug, entry), preserved=entry.get("preserved", [])))
     return dict(root=str(root), recovered=recovered, previous_root=str(previous) if previous else None,
                 previous_kept=previous is not None, projects=items)
 
@@ -118,8 +118,12 @@ def _refresh(root, slug):
     with lock.locked(directory):
         if settings.folder_root() != root:
             return
+        # 읽기 시작 시점까지만 처리했다고 기록한다. 도중에 확정된 판은 다음 갱신이 맡는다.
+        with Workspace(slug).read() as db:
+            cursor = index.cursor(db, slug)
         meta = projects.load(slug)
         entry, planned, resume = records.reserve(root, meta)
+        entry["cursor"] = cursor
         intent = records.Intent(directory)
         try:
             if not _valid_root(root):
@@ -195,7 +199,12 @@ def wait():
         thread.join()
 
 
-def _catch_up():
+def _catch_up(watch):
+    if watch:
+        try:
+            follow.start(schedule)
+        except Exception:
+            logger.exception("프로젝트 폴더 갱신을 위한 로그 확인을 시작하지 못했습니다.")
     try:
         settings.initialize_folder_root()
     except Exception:
@@ -203,9 +212,9 @@ def _catch_up():
     refresh()
 
 
-def startup():
+def startup(*, watch=False):
     try:
-        worker = threading.Thread(target=_catch_up, daemon=True, name="haven-folders")
+        worker = threading.Thread(target=_catch_up, args=(watch,), daemon=True, name="haven-folders")
         worker.start()
         return worker
     except RuntimeError:
