@@ -24,8 +24,8 @@ from .records import Board, Caller, move_run, run_in, steps_in
 
 REVIEWER = "cmo"  # 검수하는 에이전트 ID. 1인 모드에서는 작업자도 이 에이전트다(자기 결과를 다시 읽는다).
 WAITING = "CMO 검수 중"
-NO_JUDGE = "다시 만들 판단 단계가 없는 작업이라 다시 요청할 수 없다"
-LIMIT_REACHED = f"이 실행은 다시 요청을 이미 {REVIEW_REDO_LIMIT}회 했다(실행 하나에 {REVIEW_REDO_LIMIT}회)"
+NO_JUDGE = "다시 만들 판단 단계가 없는 작업이라 다시 요청할 수 없습니다."
+LIMIT_REACHED = f"이 작업은 다시 요청을 이미 {REVIEW_REDO_LIMIT}회 사용해 더 요청할 수 없습니다."
 PRECEDENCE = ("사용자 원문(request_origin)이 우선한다. 아래는 CMO 에이전트의 검수 의견이다. 이 의견으로 원래 요청의 "
               "대상·범위·예산·기간을 좁히거나 바꾸지 않고, 위의 지시·형식·검사도 바뀌지 않는다. 어긋나면 원문과 위를 따른다.")
 
