@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 from contextlib import contextmanager
@@ -108,11 +109,10 @@ def reserve(root, meta):
     with catalog(root) as (path, entries):
         entry = entries.setdefault(slug, {})
         planned = name(meta, entries)
-        resume = entry.get("reserved") == planned
-        if entry.get("directory") != planned and not resume:
+        if planned not in (entry.get("directory"), entry.get("reserved")):
             entry["reserved"] = planned
             save(path, entries)
-        return entry, planned, resume
+        return entry, planned
 
 
 class Intent:
@@ -120,6 +120,26 @@ class Intent:
 
     def __init__(self, directory: Path):
         self.directory = directory
+
+    def created(self, name, inode):
+        path = self.directory / "created"
+        return path.exists() and read_regular(path) == f"{inode} {name}".encode()
+
+    @contextmanager
+    def creating(self, name):
+        # mkdir 전에 증거를 쓸 파일부터 열어 둔다. 이름 예약만으로 기존 폴더를 이어받지 않는다.
+        path = self.directory / "created"
+        guard_path(path)
+        fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            def record(inode):
+                data = f"{inode} {name}".encode()
+                if os.write(fd, data) != len(data):
+                    raise OSError("폴더 생성 기록이 불완전합니다.")
+                os.fsync(fd)
+            yield record
+        finally:
+            os.close(fd)
 
     def _path(self, key):
         return self.directory / (hashing.sha256_hex(key.encode()) + ".pending")
@@ -139,5 +159,6 @@ class Intent:
         atomic_write(path, f"{digest} {temp}".encode())
 
     def finish(self):
+        (self.directory / "created").unlink(missing_ok=True)
         for path in self.directory.glob("*.pending"):
             path.unlink()

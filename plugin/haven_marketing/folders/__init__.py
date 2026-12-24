@@ -46,9 +46,9 @@ def status(previous=None):
     for meta in projects.list_all():
         slug = meta["slug"]
         entry = entries.get(slug, {})
-        path = root / (entry.get("directory") or records.name(meta, entries))
+        path = str(root / entry["directory"]) if entry.get("directory") else None
         failure = _record_errors.get((records.location(root), slug), entry.get("last_error"))
-        items.append(dict(project=slug, name=meta["name"], path=str(path), filled_at=entry.get("filled_at"),
+        items.append(dict(project=slug, name=meta["name"], path=path, filled_at=entry.get("filled_at"),
                           file_count=len(entry.get("files", {})), last_error=failure,
                           pending=follow.pending(slug, entry), preserved=entry.get("preserved", [])))
     return dict(root=str(root), recovered=recovered, previous_root=str(previous) if previous else None,
@@ -122,14 +122,14 @@ def _refresh(root, slug):
         with Workspace(slug).read() as db:
             cursor = index.cursor(db, slug)
         meta = projects.load(slug)
-        entry, planned, resume = records.reserve(root, meta)
+        entry, planned = records.reserve(root, meta)
         entry["cursor"] = cursor
         intent = records.Intent(directory)
         try:
             if not _valid_root(root):
                 raise StateError("프로젝트 폴더 위치를 확인해 주세요.")
             with storage.directory(root) as parent:
-                with storage.project_directory(parent, entry, planned, resume) as fd:
+                with storage.project_directory(parent, entry, planned, intent) as fd:
                     entry["intent"] = intent
                     _fill(fd, meta, entry)
         except Exception as error:

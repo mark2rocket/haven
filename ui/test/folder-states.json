@@ -82,7 +82,7 @@
       {
         "project": "acme",
         "name": "Acme 가을 캠페인",
-        "path": "/home/example/일반파일/Acme 가을 캠페인",
+        "path": null,
         "filled_at": null,
         "file_count": 0,
         "last_error": {

@@ -178,6 +178,7 @@ def test_unwritable_new_project_leaves_no_empty_directory(home, monkeypatch, api
     monkeypatch.setattr(storage, "put", fail)
     projects.create("acme", NAME, USER)
     assert state(api)["last_error"] and not folder().exists()
+    assert state(api)["path"] is None
 
 
 def test_invalid_manifest_with_valid_json(acme, api):

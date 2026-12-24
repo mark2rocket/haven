@@ -10,7 +10,7 @@ import secrets
 import stat
 import sys
 import unicodedata
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 
 from ..state.workspace import StateError
@@ -48,7 +48,7 @@ def _entry(parent: int, name: str):
 
 
 @contextmanager
-def directory(path: Path, parent: int | None = None):
+def directory(path: Path, parent: int | None = None, *, mode="ensure"):
     """뿌리는 마지막 한 단계만 만든다. 끊긴 외장 경로를 통째로 만들지 않는다."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open("/", flags) if parent is None else os.dup(parent)
@@ -57,7 +57,9 @@ def directory(path: Path, parent: int | None = None):
         parts = path.parts[1:] if parent is None else path.parts
         for i, name in enumerate(parts):
             info = _entry(fd, name)
-            if info is None and (parent is not None or i == len(parts) - 1):
+            if mode == "create" and info is not None:
+                raise StateError("같은 이름의 폴더가 이미 있습니다.")
+            if mode != "open" and info is None and (parent is not None or i == len(parts) - 1):
                 os.mkdir(name, 0o700, dir_fd=fd)
                 created.append((os.dup(fd), name))
             elif info and not stat.S_ISDIR(info.st_mode):
@@ -75,12 +77,12 @@ def directory(path: Path, parent: int | None = None):
 
 
 @contextmanager
-def project_directory(root, entry, name, resume):
+def project_directory(root, entry, name, intent):
     old = entry.get("directory")
     current = _entry(root, old) if old else None
     inode = entry.get("inode", (entry.pop("identity", None) or [None])[-1])
     if current and (not stat.S_ISDIR(current.st_mode) or current.st_ino != inode):
-        raise StateError("기존 프로젝트 폴더가 다른 항목으로 바뀌었습니다.")
+        raise StateError("기존 프로젝트 폴더가 다른 항목으로 바뀌었습니다. 그 폴더를 다른 곳으로 옮기거나 이름을 바꾼 뒤 다시 채우기를 실행해 주세요.")
     other = _entry(root, name)
     if other and not stat.S_ISDIR(other.st_mode):
         raise StateError("같은 이름의 파일이 있어 폴더를 만들 수 없습니다.")
@@ -88,15 +90,25 @@ def project_directory(root, entry, name, resume):
         if other and other.st_ino != inode:
             raise StateError("같은 이름의 폴더가 이미 있습니다.")
         os.rename(old, name, src_dir_fd=root, dst_dir_fd=root)
-    elif not current:
-        if not other:
-            entry["files"] = {}
-        elif not ((resume and inode is None) or other.st_ino == inode):
-            raise StateError("같은 이름의 폴더가 이미 있습니다.")
-    with directory(Path(name), root) as fd:
-        entry.update(directory=name, inode=os.fstat(fd).st_ino)
-        entry.setdefault("files", {})
-        yield fd
+    elif other and not current and other.st_ino != inode and not intent.created(name, other.st_ino):
+        raise StateError("같은 이름의 폴더가 이미 있습니다.")
+    new = not current and not other
+    with intent.creating(name) if new else nullcontext() as record:
+        with directory(Path(name), root, mode="create" if new else "open") as fd:
+            opened = os.fstat(fd).st_ino
+            if new:
+                record(opened)
+                entry["files"] = {}
+            elif opened != (current or other).st_ino:
+                raise StateError("여는 동안 프로젝트 폴더가 바뀌었습니다.")
+            entry.update(directory=name, inode=opened)
+            entry.setdefault("files", {})
+            try:
+                yield fd
+            finally:
+                if new and not os.listdir(fd):
+                    entry.pop("directory", None)
+                    entry.pop("inode", None)
 
 
 def _existing(fd: int, name: str):

@@ -48,11 +48,13 @@ approve() {
 folder_state() {
     api GET /folders | python3 -c '
 import json, sys
-item, = [v for v in json.load(sys.stdin)["body"]["projects"] if v["project"] == "fall"]
-assert item["path"].startswith(sys.argv[1] + "/")
+state = json.load(sys.stdin)["body"]
+assert state["root"] == sys.argv[1]
+item, = [v for v in state["projects"] if v["project"] == "fall"]
 if sys.argv[2] == "failed":
-    assert item["last_error"]["message"]
+    assert item["path"] is None and item["last_error"]["message"]
 else:
+    assert item["path"] == sys.argv[1] + "/가을"
     assert item["last_error"] is None and "1 기획/브리프 v1.md" in item["preserved"]' "$1" "$2"
 }
 
