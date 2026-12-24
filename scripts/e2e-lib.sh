@@ -11,6 +11,21 @@ say() { printf '\n== %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 hermes() { "$HERMES_BIN" "$@"; }
 
+# launchctl 의 Hermes·Haven 작업. 이 기기에 설치된 Haven 앱 자신의 항목(떠 있는 앱, 로그인 자동 시작)은 있어도 된다.
+# 그 밖의 작업이 시작 전에 있으면 거절하고(launchd_guard), 끝에는 시작 전과 같은지 본다(launchd_unchanged).
+LAUNCHD_OWN_APP='[[:space:]](application[.]com[.]haven[.]desktop[.][0-9]+[.][0-9]+|com[.]haven[.]desktop[.]login)$'
+launchd_state() {
+    command -v launchctl >/dev/null || return 0
+    launchctl list 2>/dev/null | awk 'tolower($0) ~ /hermes|haven/'
+}
+launchd_guard() {
+    launchd_before="$(launchd_state)"
+    if printf '%s\n' "$launchd_before" | grep -Ev "^[[:space:]]*\$|$LAUNCHD_OWN_APP" >/dev/null; then
+        fail "기존 Hermes 또는 Haven 작업을 확인한다"
+    fi
+}
+launchd_unchanged() { [ "$(launchd_state)" = "$launchd_before" ] || fail "launchctl의 Hermes·Haven 작업이 바뀌었다"; }
+
 # 명령이 성공할 때까지 기다린다: wait_for <초> <설명> <명령...>
 wait_for() {
     local seconds="$1" what="$2"
