@@ -1,4 +1,77 @@
 {
+  "inbox": {
+    "items": [
+      {
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "approval-redo"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "art-0",
+        "version": 2,
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "batch_id": null,
+        "run_id": "r-redo",
+        "since": "2026-12-01T00:00:00+00:00"
+      },
+      {
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "approval-lapsed"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "art-1",
+        "version": 1,
+        "type": "brief",
+        "title": "가을 신제품 구매 전환을 늘린다",
+        "batch_id": null,
+        "run_id": "r-lapsed",
+        "since": "2026-12-01T00:00:00+00:00"
+      },
+      {
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "a-3"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "art-4",
+        "version": 1,
+        "type": "naming_table",
+        "title": "네이밍 표 · 가을 캠페인 브리프",
+        "batch_id": null,
+        "run_id": "r-tables",
+        "since": "2026-12-01T00:00:00+00:00"
+      },
+      {
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "a-4"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "art-5",
+        "version": 1,
+        "type": "utm_table",
+        "title": "UTM 표 · 가을 캠페인 브리프",
+        "batch_id": null,
+        "run_id": "r-tables",
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
   "board": {
     "cards": [
       {
@@ -1781,5 +1854,941 @@
       "outcome": "forwarded",
       "refusal": "다시 만들 판단 단계가 없는 작업이라 다시 요청할 수 없다"
     }
-  }
+  },
+  "content": {
+    "reviewing": {
+      "unread": [],
+      "artifact": {
+        "artifact_id": "plan",
+        "type": "content_plan",
+        "title": "콘텐츠 기획",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "checked",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "r-plan",
+            "pipeline_id": "planning",
+            "instruction_revision": null,
+            "approved_by": null,
+            "read_at": null,
+            "created_at": "2026-12-01T00:00:00+00:00"
+          }
+        ]
+      },
+      "card": {
+        "run_id": "r-plan",
+        "project_id": "acme",
+        "playbook_id": "content.plan",
+        "agent": "content",
+        "pipeline_name": "기획",
+        "pipeline_archived": false,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "reviewing",
+        "step": null,
+        "reason": {
+          "artifact_ids": [
+            "plan"
+          ],
+          "kind": "review",
+          "message": "CMO 검수 중",
+          "review_id": "rev-plan-1"
+        },
+        "tag": null,
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-plan-1",
+            "run_id": "r-plan",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "plan",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review-plan-1",
+            "status": "open",
+            "verdict": null,
+            "outcome": null,
+            "comment": null,
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": null
+          },
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
+        "kanban_task_id": "t-plan",
+        "artifacts": [
+          {
+            "artifact_id": "plan",
+            "version": 1,
+            "type": "content_plan",
+            "title": "콘텐츠 기획",
+            "status": "checked"
+          }
+        ],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "review",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      }
+    },
+    "returning": {
+      "unread": [],
+      "artifact": {
+        "artifact_id": "plan",
+        "type": "content_plan",
+        "title": "콘텐츠 기획",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "version": 1,
+            "status": "checked",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "r-plan",
+            "pipeline_id": "planning",
+            "instruction_revision": null,
+            "approved_by": null,
+            "read_at": null,
+            "created_at": "2026-12-01T00:00:00+00:00"
+          }
+        ]
+      },
+      "card": {
+        "run_id": "r-plan",
+        "project_id": "acme",
+        "playbook_id": "content.plan",
+        "agent": "content",
+        "pipeline_name": "기획",
+        "pipeline_archived": false,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "running",
+        "step": "outline",
+        "reason": null,
+        "tag": null,
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-plan-1",
+            "run_id": "r-plan",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "plan",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review-plan-1",
+            "status": "decided",
+            "verdict": "redo",
+            "outcome": "returned",
+            "comment": "핵심 메시지가 할인 문구 금지를 지키는지 분명히 해 주세요.",
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo": {
+            "id": "rev-plan-1",
+            "run_id": "r-plan",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "plan",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review-plan-1",
+            "status": "decided",
+            "verdict": "redo",
+            "outcome": "returned",
+            "comment": "핵심 메시지가 할인 문구 금지를 지키는지 분명히 해 주세요.",
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo_used": 1,
+          "redo_left": 0
+        },
+        "kanban_task_id": "t-plan",
+        "artifacts": [
+          {
+            "artifact_id": "plan",
+            "version": 1,
+            "type": "content_plan",
+            "title": "콘텐츠 기획",
+            "status": "checked"
+          }
+        ],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "working",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      }
+    },
+    "done": {
+      "unread": [
+        {
+          "project_id": "acme",
+          "artifact_id": "plan",
+          "version": 2,
+          "type": "content_plan",
+          "title": "콘텐츠 기획",
+          "run_id": "r-plan",
+          "since": "2026-12-01T00:00:00+00:00"
+        }
+      ],
+      "artifact": {
+        "artifact_id": "plan",
+        "type": "content_plan",
+        "title": "콘텐츠 기획",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 2,
+        "versions": [
+          {
+            "version": 1,
+            "status": "superseded",
+            "effective": false,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "r-plan",
+            "pipeline_id": "planning",
+            "instruction_revision": null,
+            "approved_by": null,
+            "read_at": null,
+            "created_at": "2026-12-01T00:00:00+00:00"
+          },
+          {
+            "version": 2,
+            "status": "checked",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "r-plan",
+            "pipeline_id": "planning",
+            "instruction_revision": null,
+            "approved_by": null,
+            "read_at": null,
+            "created_at": "2026-12-01T00:00:00+00:00"
+          }
+        ]
+      },
+      "card": {
+        "run_id": "r-plan",
+        "project_id": "acme",
+        "playbook_id": "content.plan",
+        "agent": "content",
+        "pipeline_name": "기획",
+        "pipeline_archived": false,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "succeeded",
+        "step": null,
+        "reason": null,
+        "tag": null,
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-plan-2",
+            "run_id": "r-plan",
+            "round": 2,
+            "versions": [
+              {
+                "artifact_id": "plan",
+                "version": 2
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review-plan-2",
+            "status": "decided",
+            "verdict": "redo",
+            "outcome": "forwarded",
+            "comment": "대상 고객을 한 번 더 확인해 주세요.",
+            "refusal": "이 실행은 다시 요청을 이미 1회 했다(실행 하나에 1회)",
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo": {
+            "id": "rev-plan-1",
+            "run_id": "r-plan",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "plan",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review-plan-1",
+            "status": "decided",
+            "verdict": "redo",
+            "outcome": "returned",
+            "comment": "핵심 메시지가 할인 문구 금지를 지키는지 분명히 해 주세요.",
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo_used": 1,
+          "redo_left": 0
+        },
+        "kanban_task_id": "t-plan",
+        "artifacts": [
+          {
+            "artifact_id": "plan",
+            "version": 1,
+            "type": "content_plan",
+            "title": "콘텐츠 기획",
+            "status": "superseded"
+          },
+          {
+            "artifact_id": "plan",
+            "version": 2,
+            "type": "content_plan",
+            "title": "콘텐츠 기획",
+            "status": "checked"
+          }
+        ],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": "2026-12-01T00:00:00+00:00",
+        "lane": "done",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      }
+    },
+    "reviews": [
+      {
+        "id": "rev-plan-1",
+        "run_id": "r-plan",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "plan",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review-plan-1",
+        "status": "decided",
+        "verdict": "redo",
+        "outcome": "returned",
+        "comment": "핵심 메시지가 할인 문구 금지를 지키는지 분명히 해 주세요.",
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      {
+        "id": "rev-plan-2",
+        "run_id": "r-plan",
+        "round": 2,
+        "versions": [
+          {
+            "artifact_id": "plan",
+            "version": 2
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review-plan-2",
+        "status": "decided",
+        "verdict": "redo",
+        "outcome": "forwarded",
+        "comment": "대상 고객을 한 번 더 확인해 주세요.",
+        "refusal": "이 실행은 다시 요청을 이미 1회 했다(실행 하나에 1회)",
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "rev-plan-2",
+        "run_id": "r-plan",
+        "round": 2,
+        "versions": [
+          {
+            "artifact_id": "plan",
+            "version": 2
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review-plan-2",
+        "status": "decided",
+        "verdict": "redo",
+        "outcome": "forwarded",
+        "comment": "대상 고객을 한 번 더 확인해 주세요.",
+        "refusal": "이 실행은 다시 요청을 이미 1회 했다(실행 하나에 1회)",
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo": {
+        "id": "rev-plan-1",
+        "run_id": "r-plan",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "plan",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review-plan-1",
+        "status": "decided",
+        "verdict": "redo",
+        "outcome": "returned",
+        "comment": "핵심 메시지가 할인 문구 금지를 지키는지 분명히 해 주세요.",
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo_used": 1,
+      "redo_left": 0
+    },
+    "versions": [
+      {
+        "artifact_id": "plan",
+        "type": "content_plan",
+        "title": "콘텐츠 기획",
+        "version": 1,
+        "status": "superseded",
+        "effective": false,
+        "stale": false,
+        "stale_reason": [],
+        "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "deps_hash_map": {
+          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000",
+          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "vocab_refs": [
+          "channel_vocab#/channels/meta",
+          "channel_vocab#/cta/shop_now",
+          "channel_vocab#/placements/meta/feed"
+        ],
+        "run_id": "r-plan",
+        "approved_by": null,
+        "pipeline_id": "planning",
+        "instruction_revision": null,
+        "read_at": null,
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "archived": false,
+        "origin_kind": "generated",
+        "project_id": "acme",
+        "data": {
+          "schema_version": 1,
+          "playbook_version": "content.plan@1.0.0",
+          "contract_versions": {
+            "brief": {
+              "global": 1,
+              "project": null
+            },
+            "channel_vocab": {
+              "global": 1,
+              "project": null
+            },
+            "naming_rules": {
+              "global": 1,
+              "project": null
+            },
+            "utm_rules": {
+              "global": 1,
+              "project": null
+            },
+            "evidence_rules": {
+              "global": 1,
+              "project": null
+            },
+            "brand_kit": {
+              "global": null,
+              "project": null
+            }
+          },
+          "strategy_id": "strategy",
+          "brief_id": "art-3",
+          "candidates": [
+            {
+              "angle_type": "problem",
+              "idea": "첫 러닝화 선택의 고민"
+            },
+            {
+              "angle_type": "benefit",
+              "idea": "가벼운 첫 걸음"
+            },
+            {
+              "angle_type": "comparison",
+              "idea": "산책과 러닝"
+            },
+            {
+              "angle_type": "story",
+              "idea": "일요일 아침"
+            },
+            {
+              "angle_type": "how_to",
+              "idea": "동네 공원 코스"
+            }
+          ],
+          "scores": [
+            {
+              "fit": 4,
+              "feasibility": 3,
+              "reason": "공감대를 만들 수 있다"
+            },
+            {
+              "fit": 5,
+              "feasibility": 5,
+              "reason": "전략의 메시지와 맞다"
+            },
+            {
+              "fit": 3,
+              "feasibility": 2,
+              "reason": "비교 사진이 필요하다"
+            },
+            {
+              "fit": 4,
+              "feasibility": 4,
+              "reason": "일상 장면이 익숙하다"
+            },
+            {
+              "fit": 2,
+              "feasibility": 3,
+              "reason": "코스에 따라 다르다"
+            }
+          ],
+          "angle_type": "benefit",
+          "purpose": "러닝화 구매",
+          "target": "입문 러너",
+          "message_id": "m1",
+          "hypothesis_id": "h1",
+          "format": "ad_copy",
+          "stages": [
+            "공감",
+            "제안"
+          ],
+          "metric": "구매 전환",
+          "channel": "meta",
+          "placement": "feed",
+          "cta": "shop_now"
+        },
+        "view_md": "# 러닝화 구매\n입문 러너\nmeta · feed · shop_now\n- problem · 첫 러닝화 선택의 고민 (4 + 3) 공감대를 만들 수 있다\n- benefit · 가벼운 첫 걸음 (5 + 5) 전략의 메시지와 맞다\n- comparison · 산책과 러닝 (3 + 2) 비교 사진이 필요하다\n- story · 일요일 아침 (4 + 4) 일상 장면이 익숙하다\n- how_to · 동네 공원 코스 (2 + 3) 코스에 따라 다르다\n## benefit\n공감\n제안\n구매 전환",
+        "approval_id": null
+      },
+      {
+        "artifact_id": "plan",
+        "type": "content_plan",
+        "title": "콘텐츠 기획",
+        "version": 2,
+        "status": "checked",
+        "effective": true,
+        "stale": false,
+        "stale_reason": [],
+        "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "deps_hash_map": {
+          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000",
+          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "vocab_refs": [
+          "channel_vocab#/channels/meta",
+          "channel_vocab#/cta/shop_now",
+          "channel_vocab#/placements/meta/feed"
+        ],
+        "run_id": "r-plan",
+        "approved_by": null,
+        "pipeline_id": "planning",
+        "instruction_revision": null,
+        "read_at": null,
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "archived": false,
+        "origin_kind": "generated",
+        "project_id": "acme",
+        "data": {
+          "schema_version": 1,
+          "playbook_version": "content.plan@1.0.0",
+          "contract_versions": {
+            "brief": {
+              "global": 1,
+              "project": null
+            },
+            "channel_vocab": {
+              "global": 1,
+              "project": null
+            },
+            "naming_rules": {
+              "global": 1,
+              "project": null
+            },
+            "utm_rules": {
+              "global": 1,
+              "project": null
+            },
+            "evidence_rules": {
+              "global": 1,
+              "project": null
+            },
+            "brand_kit": {
+              "global": null,
+              "project": null
+            }
+          },
+          "strategy_id": "strategy",
+          "brief_id": "art-3",
+          "candidates": [
+            {
+              "angle_type": "problem",
+              "idea": "첫 러닝화 선택의 고민"
+            },
+            {
+              "angle_type": "benefit",
+              "idea": "가벼운 첫 걸음"
+            },
+            {
+              "angle_type": "comparison",
+              "idea": "산책과 러닝"
+            },
+            {
+              "angle_type": "story",
+              "idea": "일요일 아침"
+            },
+            {
+              "angle_type": "how_to",
+              "idea": "동네 공원 코스"
+            }
+          ],
+          "scores": [
+            {
+              "fit": 4,
+              "feasibility": 3,
+              "reason": "공감대를 만들 수 있다"
+            },
+            {
+              "fit": 5,
+              "feasibility": 5,
+              "reason": "전략의 메시지와 맞다"
+            },
+            {
+              "fit": 3,
+              "feasibility": 2,
+              "reason": "비교 사진이 필요하다"
+            },
+            {
+              "fit": 4,
+              "feasibility": 4,
+              "reason": "일상 장면이 익숙하다"
+            },
+            {
+              "fit": 2,
+              "feasibility": 3,
+              "reason": "코스에 따라 다르다"
+            }
+          ],
+          "angle_type": "benefit",
+          "purpose": "첫 러닝화 구매",
+          "target": "입문 러너",
+          "message_id": "m1",
+          "hypothesis_id": "h1",
+          "format": "ad_copy",
+          "stages": [
+            "공감",
+            "제안"
+          ],
+          "metric": "구매 전환",
+          "channel": "meta",
+          "placement": "feed",
+          "cta": "shop_now"
+        },
+        "view_md": "# 첫 러닝화 구매\n입문 러너\nmeta · feed · shop_now\n- problem · 첫 러닝화 선택의 고민 (4 + 3) 공감대를 만들 수 있다\n- benefit · 가벼운 첫 걸음 (5 + 5) 전략의 메시지와 맞다\n- comparison · 산책과 러닝 (3 + 2) 비교 사진이 필요하다\n- story · 일요일 아침 (4 + 4) 일상 장면이 익숙하다\n- how_to · 동네 공원 코스 (2 + 3) 코스에 따라 다르다\n## benefit\n공감\n제안\n구매 전환",
+        "approval_id": null
+      }
+    ]
+  },
+  "closed": [
+    {
+      "seq": 50,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-lapsed",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "timeout",
+        "message": "검수가 600초 안에 끝나지 않았다"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-lapsed-1",
+      "reviewer": "haven-cmo",
+      "round": 1,
+      "self_review": true,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-1",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-1",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 190,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-worker_gave_up",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "worker_gave_up",
+        "message": "검수 작업자가 판정을 내지 못하고 끝나기를 반복했다"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-worker_gave_up",
+      "reviewer": "haven-cmo",
+      "round": 1,
+      "self_review": true,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-worker_gave_up-0",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-worker_gave_up-0",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 210,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-card_closed",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "card_closed",
+        "message": "검수 카드가 판정 없이 닫혔다"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-card_closed",
+      "reviewer": "haven-cmo",
+      "round": 1,
+      "self_review": true,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-card_closed-0",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-card_closed-0",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 230,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-run_cancelled",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "run_cancelled",
+        "message": "사용자가 취소"
+      },
+      "comment": null,
+      "outcome": null,
+      "refusal": null,
+      "review_id": "rev-run_cancelled",
+      "reviewer": "haven-cmo",
+      "round": 1,
+      "self_review": true,
+      "status": "cancelled",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-run_cancelled-0",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-run_cancelled-0",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 244,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-no_reviewer",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "no_reviewer",
+        "message": "검수자 없음"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-no_reviewer",
+      "reviewer": null,
+      "round": 1,
+      "self_review": true,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-no_reviewer-0",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-no_reviewer-0",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 262,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "cmo",
+      "run_id": "r-error",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "error",
+        "message": "검수 카드를 만들지 못했다: StateError"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-error",
+      "reviewer": null,
+      "round": 1,
+      "self_review": true,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-error-0",
+          "version": 1
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-error-0",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "seq": 287,
+      "kind": "review",
+      "ts": "2026-12-01T00:00:00+00:00",
+      "agent": "performance",
+      "run_id": "r-unattended",
+      "artifact_id": null,
+      "version": null,
+      "close_reason": {
+        "kind": "unattended",
+        "message": "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다"
+      },
+      "comment": null,
+      "outcome": "forwarded",
+      "refusal": null,
+      "review_id": "rev-unattended",
+      "reviewer": null,
+      "round": 1,
+      "self_review": false,
+      "status": "lapsed",
+      "verdict": null,
+      "versions": [
+        {
+          "artifact_id": "art-4",
+          "version": 2
+        },
+        {
+          "artifact_id": "art-5",
+          "version": 2
+        }
+      ],
+      "artifacts": [
+        {
+          "artifact_id": "art-4",
+          "version": 2
+        },
+        {
+          "artifact_id": "art-5",
+          "version": 2
+        }
+      ]
+    }
+  ]
 }
