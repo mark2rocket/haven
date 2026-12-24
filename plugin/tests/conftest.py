@@ -191,8 +191,11 @@ def dump_index() -> dict[str, list[tuple]]:
 
 
 def delete_index() -> None:
+    from haven_marketing import folders
     from haven_marketing.state import layout
 
+    # DB를 지우는 동안 마지막 사본 읽기가 SQLite의 공유 메모리 파일을 없애거나 DB를 다시 열지 않게 한다.
+    folders.wait()
     for path in layout.db_file().parent.glob("haven.sqlite*"):
         path.unlink()
 

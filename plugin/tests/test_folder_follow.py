@@ -75,3 +75,34 @@ def test_recorded_position_precedes_the_snapshot(acme, api, home, monkeypatch):
         assert item["pending"] and item["file_count"] == 2
     item, = api.post("/folders/refill")["projects"]
     assert not item["pending"] and item["file_count"] == 3
+
+
+def test_index_removal_waits_for_the_last_background_reader(acme, monkeypatch):
+    from threading import Thread
+
+    from conftest import delete_index
+
+    reading, release, deleted = Event(), Event(), Event()
+    original = folders.list_results
+
+    def slow_read(meta):
+        reading.set()
+        assert release.wait(10)
+        return original(meta)
+
+    def remove():
+        delete_index()
+        deleted.set()
+
+    monkeypatch.setattr(folders, "list_results", slow_read)
+    folders.schedule(acme.project)
+    assert reading.wait(5)
+    worker = Thread(target=remove)
+    worker.start()
+    try:
+        assert not deleted.wait(0.25)
+    finally:
+        release.set()
+        worker.join(10)
+    folders.wait()
+    assert deleted.is_set() and not list(layout.db_file().parent.glob("haven.sqlite*"))
