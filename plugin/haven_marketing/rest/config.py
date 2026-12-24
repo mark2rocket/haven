@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import Body
 
-from .. import calc, enums, settings
+from .. import calc, enums, folders, settings
 from ..contracts import changes, naming_infer, store
 from ..roster import load_roster
 from ..state import projects
@@ -115,3 +115,27 @@ def run_calculator(calculator_id: str, body: dict = Body(...)):
     if project is not None:
         projects.load(project)
     return {"calculator": calculator_id, "output": calc.run(calculator_id, body["input"], store.load(project))}
+
+
+# ---- 프로젝트 폴더 ----
+
+
+@router.get("/folders")
+def get_folders():
+    return folders.status()
+
+
+@router.put("/folders")
+def put_folders(body: dict = Body(...)):
+    if set(body) != {"root"}:
+        raise ValueError("위치는 root 하나만 받습니다.")
+    return folders.change_root(body["root"])
+
+
+@router.post("/folders/refill")
+def refill_folders(body: dict = Body(default={})):
+    if body and set(body) != {"project"}:
+        raise ValueError("다시 채울 프로젝트만 지정해 주세요.")
+    project = projects.load(body["project"])["slug"] if body else None
+    folders.refresh(project)
+    return folders.status()

@@ -53,7 +53,7 @@ def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]
     raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
 
 
-def _csv(artifact_type: str, data: dict) -> bytes:
+def csv_bytes(artifact_type: str, data: dict) -> bytes:
     columns, rows = table(artifact_type, data)
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\r\n")
@@ -62,7 +62,7 @@ def _csv(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
-def without_sensitive(project: str, data):
+def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
 
@@ -76,6 +76,8 @@ def without_sensitive(project: str, data):
         if "quote" in value and isinstance(cited, list) and sensitive.intersection(item for item in cited if isinstance(item, str)):
             cleaned["quote"] = WITHHELD_QUOTE
             text, quote = value.get("text"), value["quote"]
+            if withheld is not None and isinstance(quote, str) and literal_text(quote):
+                withheld.add(literal_text(quote))
             if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
                 cleaned["text"] = WITHHELD_QUOTE
         return cleaned
@@ -121,7 +123,7 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
     data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]))
-    content = _csv(found["type"], data) if format == "csv" else _html(found, data)
+    content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name
     with workspace.write(ctx) as tx:

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import runpy
 import sys
 from pathlib import Path
 
 import pytest
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
+runpy.run_path(str(PLUGIN_DIR.parent / "scripts/check-folder-root.py"))
 if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
 
@@ -53,10 +55,13 @@ TOOLSET_TOOLS = {
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch) -> Path:
     """테스트마다 새 HOME. Haven 데이터(~/.haven)가 실제 HOME에 닿지 않게 한다."""
-    home_dir = tmp_path / "home"
+    home_dir = tmp_path.resolve() / "home"
     home_dir.mkdir()
     monkeypatch.setenv("HOME", str(home_dir))
-    return home_dir
+    from haven_marketing import folders
+    yield home_dir
+    folders.follow.stop()
+    folders.wait()  # 다음 테스트의 HOME으로 바뀌기 전에 예약한 쓰기를 끝낸다.
 
 
 @pytest.fixture(autouse=True)
@@ -186,8 +191,11 @@ def dump_index() -> dict[str, list[tuple]]:
 
 
 def delete_index() -> None:
+    from haven_marketing import folders
     from haven_marketing.state import layout
 
+    # DB를 지우는 동안 마지막 사본 읽기가 SQLite의 공유 메모리 파일을 없애거나 DB를 다시 열지 않게 한다.
+    folders.wait()
     for path in layout.db_file().parent.glob("haven.sqlite*"):
         path.unlink()
 
@@ -352,6 +360,7 @@ def module(hermes, board, monkeypatch):
     spec = importlib.util.spec_from_file_location("haven_dashboard_api_under_test", DASHBOARD / "plugin_api.py")
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
+    loaded.folder_startup.join()
     monkeypatch.setattr(loaded, "EVENT_POLL_SECONDS", 0.05)
     monkeypatch.setattr(rest, "board", lambda: board)
     return loaded
