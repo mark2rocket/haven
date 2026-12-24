@@ -1,6 +1,7 @@
 """사용자 폴더에서는 구성 요소마다 링크를 거부하고 열린 디렉터리 기준으로만 쓴다."""
 from __future__ import annotations
 
+import ctypes
 import errno
 import hashlib
 import os
@@ -119,8 +120,6 @@ def _publish(fd, temp, name):
         if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS, errno.EXDEV, errno.EINVAL):
             raise
     # 하드링크를 지원하지 않는 볼륨. os.rename은 기존 파일을 덮어쓰므로 배타적 이름 변경을 요청한다.
-    import ctypes
-
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin":
         rename, flag = libc.renameatx_np, 4  # RENAME_EXCL
