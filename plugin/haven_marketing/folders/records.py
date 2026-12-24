@@ -1,0 +1,135 @@
+"""뿌리별 목록은 이름 예약과 결과 병합 때만 잠근다. 외부 폴더에 쓰는 동안에는 프로젝트만 잠근다."""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+from contextlib import contextmanager
+from pathlib import Path
+
+from ..state import hashing, layout, lock
+from ..state.atomic import atomic_write
+from ..state.workspace import guard_path, read_regular
+from . import storage
+
+
+def location(root):
+    return layout.folder_records_dir() / (hashing.sha256_hex(str(root).encode()) + ".json")
+
+
+def _valid(entries):
+    if not isinstance(entries, dict):
+        return False
+    for slug, entry in entries.items():
+        if slug == "$recovered" and entry is True:
+            continue
+        if not isinstance(entry, dict) or not isinstance(entry.get("files", {}), dict):
+            return False
+        if any(not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+               for digest in entry.get("files", {}).values()):
+            return False
+        preserved = entry.get("preserved", [])
+        if not isinstance(preserved, list) or not all(isinstance(key, str) for key in preserved):
+            return False
+        if "inode" in entry and not isinstance(entry["inode"], int):
+            return False
+        if "recover" in entry and entry["recover"] is not True:
+            return False
+        failure = entry.get("last_error")
+        if failure is not None and (not isinstance(failure, dict) or not all(
+                isinstance(failure.get(key), str) for key in ("at", "message"))):
+            return False
+        for key in ("directory", "reserved"):
+            if key in entry and (not isinstance(entry[key], str) or entry[key] in {"", ".", ".."} or "/" in entry[key]):
+                return False
+    return True
+
+
+def save(path, entries):
+    atomic_write(path, json.dumps(entries, ensure_ascii=False).encode())
+
+
+def remember(directory, entry):
+    # 목록이 깨져도 동명 프로젝트의 폴더와 안내 문서의 시각을 뒤바꾸지 않는다.
+    if "directory" in entry:
+        binding = {key: entry[key] for key in ("directory", "inode", "filled_at", "signature") if key in entry}
+        path = directory / "binding"
+        guard_path(path)
+        save(path, binding)
+
+
+def _recover(path):
+    entries = {"$recovered": True}
+    for binding in path.with_suffix("").glob("*/binding"):
+        slug = binding.parent.name
+        try:
+            guard_path(binding)
+            saved = json.loads(read_regular(binding))
+            if _valid({slug: saved}) and "directory" in saved:
+                entries[slug] = {key: saved.get(key) for key in ("directory", "inode", "filled_at", "signature")}
+                entries[slug]["recover"] = True
+        except (ValueError, RecursionError, OSError):
+            continue
+    save(path, entries)
+    return entries
+
+
+@contextmanager
+def catalog(root):
+    path = location(root)
+    guard_path(path)
+    with lock.locked(path.parent):
+        if path.exists():
+            try:
+                entries = json.loads(read_regular(path))
+                if not _valid(entries):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                path.rename(path.with_suffix(f".{secrets.token_hex(8)}.broken"))
+                entries = _recover(path)
+        elif any(path.parent.glob(f"{path.stem}.*.broken")):
+            entries = _recover(path)
+        else:
+            entries = {}
+        yield path, entries
+
+
+def name(meta, entries):
+    used = {entry[key].casefold() for slug, entry in entries.items()
+            if slug not in {"$recovered", meta["slug"]} for key in ("directory", "reserved") if key in entry}
+    return storage.unique(meta["name"], used)
+
+
+def reserve(root, meta):
+    slug = meta["slug"]
+    with catalog(root) as (path, entries):
+        entry = entries.setdefault(slug, {})
+        planned = name(meta, entries)
+        resume = entry.get("reserved") == planned
+        if entry.get("directory") != planned and not resume:
+            entry["reserved"] = planned
+            save(path, entries)
+        return entry, planned, resume
+
+
+class Intent:
+    """목록을 저장하기 전 끊긴 쓰기는 미리 기록한 해시와 내용이 일치할 때만 이어받는다."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+
+    def _path(self, key):
+        return self.directory / (hashing.sha256_hex(key.encode()) + ".pending")
+
+    def matches(self, key, digest):
+        path = self._path(key)
+        return path.exists() and read_regular(path) == digest.encode()
+
+    def prepare(self, key, digest):
+        path = self._path(key)
+        guard_path(path)
+        atomic_write(path, digest.encode())
+
+    def finish(self):
+        for path in self.directory.glob("*.pending"):
+            path.unlink()

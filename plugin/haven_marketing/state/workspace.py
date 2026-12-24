@@ -152,7 +152,10 @@ class Workspace:
             for line in tx.lines
         ):
             from .. import folders
-            folders.refresh(self.project)
+            if any(line["action"].startswith("project.") for line in tx.lines):
+                folders.refresh(self.project)
+            else:
+                folders.schedule(self.project)
 
     @contextmanager
     def read(self) -> Iterator[sqlite3.Connection]:

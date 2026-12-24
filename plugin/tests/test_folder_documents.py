@@ -10,7 +10,7 @@ from test_custom_pipelines import CREATE
 from test_lift_playbooks import TWO_GROUP, analysed, approved_plan, imported
 from test_review import DRAFT, ITEMS, PASS, REDO, USER, decide, worker
 
-from haven_marketing import enums, exports, pipeline_definitions, playbooks
+from haven_marketing import enums, exports, folders, pipeline_definitions, playbooks
 from haven_marketing.approvals import cards
 from haven_marketing.evidence import store
 from haven_marketing.folders import DIRECTORIES, documents
@@ -19,6 +19,7 @@ from haven_marketing.state import layout, versions
 
 
 def folder():
+    folders.wait()
     return Path.home() / "Haven/Acme 가을 캠페인"
 
 
@@ -68,6 +69,7 @@ def test_only_last_successful_ungated_version(acme, board):
     second = write("완료된 내용")
     assert not list(root.glob("콘텐츠*"))
     decide(board, second, "pass", PASS)
+    folders.wait()
     plan, = root.glob("콘텐츠*")
     assert plan.name == "콘텐츠 기획 v2.md"
     assert "완료된 내용" in plan.read_text() and PASS in plan.read_text() and REDO not in plan.read_text()
@@ -87,6 +89,7 @@ def test_only_approved_images_in_partial_batch(api, acme):
     assert first.name == "소재 v1.png"
     assert first.read_bytes() == (layout.version_dir("acme", "asset", "cr0001", 1) / "image.png").read_bytes()
     api.post(f"/approvals/{b}/approve")
+    folders.wait()
     assert (directory / "소재 (2) v1.png").exists()
 
 
@@ -106,6 +109,7 @@ def test_tracking_pair_and_lift_split(acme, api):
     done = engine.start("lift.design", "acme", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2,
                                                 "daily_users": 2000}, engine.USER)
     assert done["status"] == "succeeded"
+    folders.wait()
     assert "## 실험 설계" in (media / "홀드아웃 설계 v1.md").read_text()
     assert analysed(imported(TWO_GROUP, "lift_two_group"))["status"] == "succeeded"
     assert "## 두 집단 비교" in (folder() / "5 분석/증분 분석 v1.md").read_text()
@@ -129,3 +133,44 @@ def test_logged_in_quote_does_not_reach_markdown(acme):
     assert quote not in doc and exports.WITHHELD_QUOTE in doc
     research, = [item for item in versions.list_versions(acme) if item["type"] == "research"]
     assert versions.read_data(acme, research["artifact_id"])["facts"][0]["quote"] == quote
+
+
+def test_private_quote_in_review_and_index_and_readable_source(acme, board, api):
+    approved_brief(acme)
+    quote = "회원만 보는 광고비는 3,400,000원이고 전환은 120건이다. 지난달 회원 자료다."
+    url = "https://example.com/report"
+    evidence = store.save_page("acme", USER, url=url, final_url=url, title="회원 보고서", text=quote, links=[],
+                               via="aside", sensitive=True)["evidence_id"]
+    run = engine.start("research.run", "acme", {"request": "조사"}, engine.USER, board=board)
+    caller = worker(board, run["kanban_task_id"], "haven-researcher")
+    rid = run["run_id"]
+    engine.next_step("acme", rid, caller, board)
+    engine.submit("acme", rid, {"questions": [quote], "urls": []}, caller, board)
+    fact = {"id": "f1", "text": quote, "quote": quote, "evidence_ids": [evidence]}
+    engine.submit("acme", rid, {"facts": [fact], "inferences": [], "open_questions": []}, caller, board)
+    decide(board, engine.get("acme", rid), "pass", "확인함 " + quote.replace(" ", "   "))
+    api.post("/folders/refill")
+    doc = (folder() / "2 리서치/리서치 v1.md").read_text()
+    assert "3,400,000" not in doc + (folder() / "목차.md").read_text()
+    assert "로그인 세션으로 읽은 인용구가 들어 있어 사본에 적지 않는다. 앱에서 본다" in doc
+    assert "그대로 올림" in doc and "회원 보고서" in doc and url in doc and evidence not in doc
+
+
+def test_only_final_version_of_old_successful_run_without_reviews(acme, monkeypatch):
+    from haven_marketing.state.workspace import Ctx
+
+    approved_strategy(acme)
+
+    def before_reviews(project, run, *args):
+        # 검수 도입 전처럼 같은 실행에서 두 판의 검사만 통과한 뒤 완료한다.
+        aid, = [v["artifact_id"] for v in versions.list_versions(acme) if v["run_id"] == run["id"]]
+        ctx = Ctx(actor="agent", agent="haven-content", run_id=run["id"])
+        versions.save_draft(acme, ctx, artifact_id=aid, artifact_type="content_plan", data=versions.read_data(acme, aid))
+        versions.mark_checked(acme, ctx, aid, 2)
+        return False
+
+    monkeypatch.setattr(engine.review, "hold", before_reviews)
+    produce(acme, "content.plan")
+    docs = list(folder().rglob("콘텐츠 기획*.md"))
+    assert [p.name for p in docs] == ["콘텐츠 기획 v2.md"]
+    assert "검수 기록 없음" in docs[0].read_text()

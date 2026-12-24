@@ -4,9 +4,11 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .. import enums
+from .. import enums, exports
+from ..calc.evidence import literal_text
+from ..evidence import store as evidence
 from ..roster import load_roster
-from ..state import layout, log, reviews
+from ..state import artifacts, layout, log, reviews
 from ..state.workspace import Workspace
 
 
@@ -54,10 +56,7 @@ def list_results(meta):
         makers = {(line["target"]["id"], line["target"]["version"]): line["agent"]
                   for line in lines if line["action"] == "artifact.version_created"}
     names = {key: agent.display_name for agent in load_roster().agents for key in (agent.id, agent.profile)}
-    try:
-        zone = ZoneInfo(meta["timezone"])
-    except (ValueError, ZoneInfoNotFoundError):
-        zone = ZoneInfo("UTC")
+    zone = project_zone(meta)
     last = {(v["run_id"], v["artifact_id"]): v["version"] for v in items}
     for item in items:
         rid, aid, version = item["run_id"], item["artifact_id"], item["version"]
@@ -66,4 +65,56 @@ def list_results(meta):
         item["label"], when = _label(item, last[rid, aid])
         item["confirmed"] = when is not None
         item["date"] = datetime.fromisoformat(when or item["created_at"]).astimezone(zone).date().isoformat()
+        if item["review"]:
+            closed = item["review"]["closed_at"]
+            item["review_time"] = local_time(meta, closed) if closed else None
+    _protect_research(project, items, zone)
     return items
+
+
+def project_zone(meta):
+    try:
+        return ZoneInfo(meta["timezone"])
+    except (ValueError, ZoneInfoNotFoundError):
+        return ZoneInfo("UTC")
+
+
+def local_time(meta, stamp):
+    return datetime.fromisoformat(stamp).astimezone(project_zone(meta)).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def _protect_research(project, items, zone):
+    # 미확정 조사도 질문이 제목으로 옮겨져 목차에 실릴 수 있다.
+    research = [item for item in items if item["type"] == "research"]
+    if not research:
+        return
+    quotes = set()
+    sources = {}
+    for source in evidence.list_all(project):
+        date = datetime.fromisoformat(source["captured_at"]).astimezone(zone).date()
+        sources[source["id"]] = f"{source['title'] or '제목 없음'} · {source['source_uri']} · 읽은 날 {date}"
+    for item in research:
+        data = artifacts.read_data(project, "research", item)
+        item["data"] = exports.without_sensitive(project, data, withheld=quotes)
+
+    def contains_quote(value):
+        plain = literal_text(value)
+        return any(quote in plain for quote in quotes)
+
+    def redact(value):
+        if isinstance(value, str) and contains_quote(value):
+            return exports.WITHHELD_QUOTE
+        if isinstance(value, dict):
+            return {key: redact([sources.get(eid, "기록 없음") for eid in child] if key == "evidence_ids" else child)
+                    for key, child in value.items()}
+        if isinstance(value, list):
+            return [redact(child) for child in value]
+        return value
+
+    for item in items:
+        item["title"] = redact(item["title"])
+        if "data" in item:
+            item["data"] = redact(item["data"])
+        review = item["review"]
+        if review and review["comment"] and contains_quote(review["comment"]):
+            review["comment"] = "로그인 세션으로 읽은 인용구가 들어 있어 사본에 적지 않는다. 앱에서 본다"

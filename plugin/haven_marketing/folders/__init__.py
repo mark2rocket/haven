@@ -4,6 +4,7 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -11,8 +12,8 @@ from .. import exports, settings
 from ..pipeline_definitions import DEFINITIONS
 from ..state import artifacts, hashing, images, layout, lock, log, projects
 from ..state.atomic import atomic_write
-from ..state.workspace import StateError, guard_path, read_regular
-from . import documents, storage
+from ..state.workspace import StateError, guard_path
+from . import documents, records, storage
 from .results import list_results
 
 logger = logging.getLogger("haven_marketing")
@@ -30,34 +31,27 @@ def _message(error):
     return f"사본을 만들 수 없습니다. {type(error).__name__}"
 
 
-def _location(root):
-    path = layout.folder_records_dir() / (hashing.sha256_hex(str(root).encode()) + ".json")
-    guard_path(path)
-    return path
-
-
-def _read(path):
-    return json.loads(read_regular(path)) if path.exists() else {}
-
-
-def _name(meta, entries):
-    used = {entry["directory"].casefold() for slug, entry in entries.items()
-            if slug != meta["slug"] and entry.get("directory")}
-    return storage.unique(meta["name"], used)
+# 목록 자체를 저장할 수 없는 동안에는 현재 프로세스에서도 실패를 읽을 수 있게 한다.
+_record_errors = {}
 
 
 def status(previous=None):
     root = settings.folder_root()
-    entries = _read(_location(root))
+    try:
+        with records.catalog(root) as (_, entries):
+            recovered = entries.get("$recovered", False)
+    except (OSError, StateError):
+        entries, recovered = {}, False
     items = []
     for meta in projects.list_all():
         slug = meta["slug"]
         entry = entries.get(slug, {})
-        path = root / (entry.get("directory") or _name(meta, entries))
+        path = root / (entry.get("directory") or records.name(meta, entries))
+        failure = _record_errors.get((records.location(root), slug), entry.get("last_error"))
         items.append(dict(project=slug, name=meta["name"], path=str(path), filled_at=entry.get("filled_at"),
-                          file_count=len(entry.get("files", {})), last_error=entry.get("last_error"),
+                          file_count=len(entry.get("files", {})), last_error=failure,
                           preserved=entry.get("preserved", [])))
-    return dict(root=str(root), previous_root=str(previous) if previous else None,
+    return dict(root=str(root), recovered=recovered, previous_root=str(previous) if previous else None,
                 previous_kept=previous is not None, projects=items)
 
 
@@ -67,7 +61,9 @@ def _outputs(meta, item, base, kind):
         _, image = images.read_version(slug, item)
         yield base.with_suffix(".png"), image
         return
-    data = exports.without_sensitive(slug, artifacts.read_data(slug, item["type"], item))
+    data = item.get("data")
+    if data is None:
+        data = exports.without_sensitive(slug, artifacts.read_data(slug, item["type"], item))
     if kind in {"naming_table", "utm_table"}:
         yield base.with_suffix(".csv"), exports.csv_bytes(kind, data)
     yield base.with_suffix(".md"), documents.document(meta["name"], item, kind, data)
@@ -76,6 +72,7 @@ def _outputs(meta, item, base, kind):
 def _fill(fd, meta, entry):
     rows, sections, used, stems = [], {}, {}, {}
     changed = False
+    entry["previously_preserved"] = entry.get("preserved", [])
     entry["preserved"] = []
     errors = []
     for item in list_results(meta):
@@ -112,29 +109,35 @@ def _fill(fd, meta, entry):
     if errors:
         raise errors[0]
     entry.update(filled_at=when, signature=signature, last_error=None)
+    entry.pop("recover", None)
 
 
-def _refresh(slug):
-    records = layout.folder_records_dir()
-    guard_path(records)
-    with lock.locked(records):
-        root = settings.folder_root()
-        path = _location(root)
-        entries = _read(path)
-        meta = projects.load(slug)
-        if meta["status"] == "archived" and entries.get(slug, {}).get("filled_at"):
+def _refresh(root, slug):
+    directory = records.location(root).with_suffix("") / layout.check_id(slug, "프로젝트")
+    guard_path(directory)
+    with lock.locked(directory):
+        if settings.folder_root() != root:
             return
-        entry = entries.setdefault(slug, {})
+        meta = projects.load(slug)
+        entry, planned, resume = records.reserve(root, meta)
+        intent = records.Intent(directory)
         try:
             if not _valid_root(root):
                 raise StateError("프로젝트 폴더 위치를 확인해 주세요.")
             with storage.directory(root) as parent:
-                storage.project_directory(parent, entry, _name(meta, entries))
-                with storage.directory(Path(entry["directory"]), parent) as fd:
+                with storage.project_directory(parent, entry, planned, resume) as fd:
+                    entry["intent"] = intent
                     _fill(fd, meta, entry)
         except Exception as error:
             entry["last_error"] = dict(at=log.now(), message=_message(error))
-        atomic_write(path, json.dumps(entries, ensure_ascii=False).encode())
+        for transient in ("intent", "previously_preserved", "reserved"):
+            entry.pop(transient, None)
+        records.remember(directory, entry)
+        with records.catalog(root) as (path, entries):
+            entries[slug] = entry
+            atomic_write(path, json.dumps(entries, ensure_ascii=False).encode())
+        if not entry["last_error"]:
+            intent.finish()
 
 
 def refresh(slug=None):
@@ -142,12 +145,54 @@ def refresh(slug=None):
     try:
         slugs = [slug] if slug else sorted(p.parent.name for p in layout.workspaces_dir().glob("*/project.json"))
         for project in slugs:
+            root = settings.folder_root()
+            key = records.location(root), project
             try:
-                _refresh(project)
-            except Exception:
+                _refresh(root, project)
+                _record_errors.pop(key, None)
+            except Exception as error:
+                _record_errors[key] = dict(at=log.now(), message=_message(error))
                 logger.exception("프로젝트 사본 기록을 갱신하지 못했습니다.")
     except Exception:
         logger.exception("프로젝트 목록을 읽지 못했습니다.")
+
+
+_jobs = {}
+_mutex = threading.Lock()
+
+
+def _run(slug, pending):
+    while True:
+        pending.clear()
+        refresh(slug)
+        with _mutex:
+            if not pending.is_set():
+                del _jobs[slug]
+                return
+
+
+def schedule(slug):
+    """한 프로젝트의 연속 사건은 한 작업자가 최신 로그까지 따라잡는다. 응답은 디스크를 기다리지 않는다."""
+    with _mutex:
+        if slug in _jobs:
+            _jobs[slug][1].set()
+            return
+        pending = threading.Event()
+        worker = threading.Thread(target=_run, args=(slug, pending), daemon=True, name="haven-folder")
+        _jobs[slug] = worker, pending
+        try:
+            worker.start()
+        except RuntimeError:
+            del _jobs[slug]
+            logger.exception("프로젝트 폴더 갱신을 예약하지 못했습니다.")
+
+
+def wait():
+    """프로세스 안에서 예약된 갱신을 기다린다. 요청 경로에서는 부르지 않는다."""
+    with _mutex:
+        threads = [thread for thread, _ in _jobs.values()]
+    for thread in threads:
+        thread.join()
 
 
 def _catch_up():
@@ -170,7 +215,18 @@ def startup():
 def _valid_root(root):
     if root.anchor != "/" or ".." in root.parts or root == Path("/"):
         return False
-    return not Path(str(root).casefold()).is_relative_to(str(layout.haven_home()).casefold())
+    internal = os.path.realpath(layout.haven_home())
+    actual = Path(os.path.realpath(root))
+    if Path(str(actual).casefold()).is_relative_to(internal.casefold()):
+        return False
+    # macOS의 데이터 볼륨과 홈은 realpath 문자열이 달라도 같은 디렉터리일 수 있다.
+    for parent in (actual, *actual.parents):
+        try:
+            if os.path.samefile(parent, internal):
+                return False
+        except OSError:
+            continue
+    return True
 
 
 def change_root(value):

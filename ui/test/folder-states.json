@@ -1,6 +1,7 @@
 {
   "initial": {
     "root": "/home/example/Haven",
+    "recovered": false,
     "previous_root": null,
     "previous_kept": false,
     "projects": [
@@ -17,6 +18,7 @@
   },
   "filled": {
     "root": "/home/example/Haven",
+    "recovered": false,
     "previous_root": null,
     "previous_kept": false,
     "projects": [
@@ -33,6 +35,7 @@
   },
   "edited": {
     "root": "/home/example/Haven",
+    "recovered": false,
     "previous_root": null,
     "previous_kept": false,
     "projects": [
@@ -51,6 +54,7 @@
   },
   "failed": {
     "root": "/home/example/일반파일",
+    "recovered": false,
     "previous_root": "/home/example/Haven",
     "previous_kept": true,
     "projects": [
@@ -70,8 +74,26 @@
   },
   "moved": {
     "root": "/home/example/사본",
+    "recovered": false,
     "previous_root": "/home/example/일반파일",
     "previous_kept": true,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/사본/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 3,
+        "last_error": null,
+        "preserved": []
+      }
+    ]
+  },
+  "recovered": {
+    "root": "/home/example/사본",
+    "recovered": true,
+    "previous_root": null,
+    "previous_kept": false,
     "projects": [
       {
         "project": "acme",

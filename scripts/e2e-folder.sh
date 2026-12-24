@@ -61,11 +61,13 @@ delegate '{"request":"가을 캠페인"}' 1
 [ ! -e "$dir" ] || fail "승인 전에 사본을 만들었다"
 aid="$(api GET "/approvals/$card" | pick artifact_id)"
 approve
+wait_for 30 "첫 판 사본" test -s "$dir/브리프 v1.md"
 grep -q '가을 신제품 구매 전환을 늘린다' "$dir/브리프 v1.md"
 grep -q '그대로 올림' "$dir/브리프 v1.md"
 grep -q '30,000,000 KRW' "$dir/브리프 v1.md"
 delegate "{\"request\":\"기간 다시 확인\",\"artifact_id\":\"$aid\"}" 2
 approve
+wait_for 30 "두 번째 판 사본" test -s "$dir/브리프 v2.md"
 test -f "$dir/브리프 v1.md"
 test -f "$dir/브리프 v2.md"
 echo "직접 고친 파일" > "$dir/브리프 v1.md"
@@ -81,7 +83,7 @@ api PUT /folders "{\"root\":\"$bad\"}" | pick previous_kept
 delegate '{"request":"다른 캠페인"}' 2
 [ "$(api GET "/runs/$run" | pick reviews.0.outcome)" = returned ] || fail "다시 요청 누락"
 approve
-folder_state "$bad" failed
+wait_for 30 "위치 오류 기록" folder_state "$bad" failed
 api PUT /folders "{\"root\":\"$root\"}" | pick previous_kept
 folder_state "$root" ok
 grep -qx '내 파일' "$bad"

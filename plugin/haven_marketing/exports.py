@@ -62,7 +62,7 @@ def csv_bytes(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
-def without_sensitive(project: str, data):
+def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
 
@@ -76,6 +76,8 @@ def without_sensitive(project: str, data):
         if "quote" in value and isinstance(cited, list) and sensitive.intersection(item for item in cited if isinstance(item, str)):
             cleaned["quote"] = WITHHELD_QUOTE
             text, quote = value.get("text"), value["quote"]
+            if withheld is not None and isinstance(quote, str) and literal_text(quote):
+                withheld.add(literal_text(quote))
             if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
                 cleaned["text"] = WITHHELD_QUOTE
         return cleaned

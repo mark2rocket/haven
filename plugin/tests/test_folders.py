@@ -9,17 +9,21 @@ import pytest
 from conftest import approved_brief, brief_data
 from test_review import PASS, USER, decide, to_review
 
+from haven_marketing import folders
 from haven_marketing.approvals import cards
+from haven_marketing.folders import records
 from haven_marketing.state import layout, projects, versions
 
 NAME = "Acme 가을 캠페인"
 
 
 def folder():
+    folders.wait()
     return Path.home() / "Haven" / NAME
 
 
 def state(api):
+    folders.wait()
     return next(item for item in api.get("/folders")["projects"] if item["project"] == "acme")
 
 
@@ -28,6 +32,7 @@ def approve(api, board, **args):
     decide(board, run, "pass", PASS)
     card = api.get("/runs/" + run["id"])["reason"]["approval_ids"][0]
     assert api.post(f"/approvals/{card}/approve")["run"]["status"] == "succeeded"
+    folders.wait()
     return api.get("/approvals/" + card)["artifact_id"]
 
 
@@ -47,6 +52,7 @@ def test_only_human_approved_versions_and_their_own_review(acme, api, board):
     assert "승인 대기" in index and "수정 요청" in index and index.count("아직 사본 없음") == 2
     card, = cards.open_cards(acme)
     api.post(f"/approvals/{card['id']}/approve")
+    folders.wait()
     first, = target.iterdir()
     doc = first.read_text()
     for word in (NAME, "브리프", "승인됨", PASS, "그대로 올림", "CMO 에이전트", "## 목표", "## 기간과 예산",
@@ -59,10 +65,10 @@ def test_only_human_approved_versions_and_their_own_review(acme, api, board):
 
 
 def test_startup_catches_up_and_keeps_old_reviews_unknown(acme, monkeypatch, request):
-    from haven_marketing import folders
     with monkeypatch.context() as patch:
         patch.setattr(folders, "refresh", lambda *args: None)
         approved_brief(acme)
+        folders.wait()
     api = request.getfixturevalue("api")
     doc, = (folder() / "1 기획").glob("*.md")
     assert "검수 기록 없음" in doc.read_text() and "CMO 에이전트" in doc.read_text()
@@ -183,6 +189,10 @@ def test_rest_errors_and_fixture(api, acme, home):
     assert seen["edited"]["projects"][0]["preserved"] == ["읽어보기.md"]
     assert seen["failed"]["projects"][0]["last_error"]["message"]
     seen["moved"] = api.put("/folders", {"root": str(home / "사본")})
+    path = records.location(home / "사본")
+    path.write_text("{")
+    seen["recovered"] = api.post("/folders/refill")
+    assert seen["recovered"]["recovered"]
     for result in seen.values():
         for item in result["projects"]:
             for entry, key in [(item, "filled_at"), (item["last_error"], "at")]:
@@ -197,7 +207,6 @@ def test_rest_errors_and_fixture(api, acme, home):
 
 def test_startup_is_background_and_one_broken_destination_does_not_stop_others(acme, api, home, monkeypatch):
     from threading import Event
-    from haven_marketing import folders
 
     projects.create("next", "두 번째", USER)
     blocked = folder() / "목차.md"
@@ -234,7 +243,7 @@ def test_repeating_refill_keeps_file_bytes_and_never_claims_a_user_file(acme, ap
     path = target / "브리프 v1.md"
     path.write_text("내 글")
     approved_brief(acme)
-    assert path.read_text() == "내 글" and state(api)["last_error"]
+    assert state(api)["last_error"] and path.read_text() == "내 글"
     path.unlink()
     first = api.post("/folders/refill")
     assert "승인됨" in path.read_text()

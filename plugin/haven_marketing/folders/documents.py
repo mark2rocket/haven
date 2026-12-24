@@ -6,6 +6,7 @@ import re
 
 from .. import exports
 from ..calc import numbers
+from .results import local_time
 
 # 기본 파이프라인의 작업으로 위치를 찾는다. 증분은 같은 유형 안에서 설계와 분석이 갈린다.
 FORMATS = {
@@ -44,6 +45,8 @@ _LABELS = {
     "quote": "인용", "fact_ids": "근거 사실", "idea": "아이디어", "angle_type": "관점", "fit": "적합성",
     "feasibility": "실현 가능성", "format": "형식", "placement": "게재 위치", "hook": "첫 문장", "body": "본문",
     "heading": "제목", "sections": "단락", "cta": "행동 유도", "code": "코드", "ok": "통과", "counts": "글자 수",
+    "overlaps": "문안 유사도", "left": "비교 문안", "right": "상대 문안", "percent": "비율(%)", "field": "항목",
+    "ci": "신뢰 구간", "df": "자유도", "ratio": "비율", "allowed": "허용 값",
     "fields": "항목", "index": "순번", "violations": "위반", "level": "단계", "creative_code": "소재 코드",
     "landing_url": "도착 주소", "final_url": "최종 주소", "channel": "채널", "channels": "채널별 근거",
     "currency": "통화", "total_budget": "총예산", "budget": "예산", "allocated": "배분액", "unallocated": "남은 예산",
@@ -100,6 +103,8 @@ def _lines(value, prefix=""):
         for key, item in value.items():
             if item is None or item == []:
                 continue
+            if key in ("left", "right", "index") and isinstance(item, int):
+                item = f"{item + 1}번"
             label = _label(key)
             if isinstance(item, (dict, list)):
                 yield f"{prefix}- **{label}**"
@@ -125,6 +130,8 @@ def document(project, item, kind, data):
     lines = [f"# {text(item['title'])} · v{item['version']}", "", f"- 프로젝트 · {text(project)}",
              f"- 종류 · {title}", f"- 상태 · {item['label']} ({item['date']})",
              f"- 만든 에이전트 · {text(item['maker'])}", f"- CMO 검수 · {_review(item['review'])}"]
+    if item.get("review_time"):
+        lines.append(f"- 검수 시각 · {item['review_time']}")
     extra = {k: v for k, v in data.items() if k not in _METADATA and k not in sections}
     for key, heading in sections.items():
         value = data.get(key)
@@ -153,7 +160,7 @@ def document(project, item, kind, data):
 
 def guides(meta, rows, filled_at, sections):
     name = text(meta["name"])
-    when = f"마지막으로 채운 때 · {filled_at}"
+    when = f"마지막으로 채운 때 · {local_time(meta, filled_at)}"
     yield "읽어보기.md", (
         f"# {name}\n\n시장 · {text(meta['market'])} / 통화 · {text(meta['currency'])}\n\n"
         "목차에서 결과와 판을 찾으세요. 승인한 판과 사람의 승인 없이 끝나는 작업의 완료 판만 파일로 쌓입니다. "

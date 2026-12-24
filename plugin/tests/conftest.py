@@ -58,7 +58,9 @@ def home(tmp_path, monkeypatch) -> Path:
     home_dir = tmp_path.resolve() / "home"
     home_dir.mkdir()
     monkeypatch.setenv("HOME", str(home_dir))
-    return home_dir
+    from haven_marketing import folders
+    yield home_dir
+    folders.wait()  # 다음 테스트의 HOME으로 바뀌기 전에 예약한 쓰기를 끝낸다.
 
 
 @pytest.fixture(autouse=True)
