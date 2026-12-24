@@ -89,7 +89,7 @@ export function Workspace({
   const opener = useRef<HTMLElement | null>(null),
     palette = useRef<HTMLDialogElement>(null)
   const prefix = '/projects/' + project.id
-  const inbox = useResource<{ items: (Input | Approval)[] }>('/inbox?project=' + project.id)
+  const inbox = useResource<{ items: (Input | Approval)[]; unread: { artifact_id: string; version: number; title: string }[] }>('/inbox?project=' + project.id)
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const board = useResource<{ cards: Card[] }>(prefix + '/board')
@@ -130,9 +130,7 @@ export function Workspace({
     opener.current?.focus()
   }
   const list = artifacts.data?.artifacts || []
-  const unread = list
-    .filter((x) => !x.archived && nonGate.includes(x.type))
-    .flatMap((x) => x.versions.filter((v) => v.status === 'checked' && !v.read_at).map((v) => ({ x, v })))
+  const unread = inbox.data?.unread ?? []
   const batches = inbox.data?.items.filter(i => i.tag === 'approval' && i.type === 'asset')
   const count = inbox.data?.items.length
   const navButton = (t: string) => (
@@ -141,7 +139,7 @@ export function Workspace({
     </button>
   )
   const nav = tabs.map(navButton)
-  const processing = runs.data?.runs.filter((r) => ['running', 'queued'].includes(r.status)).length
+  const processing = runs.data?.runs.filter((r) => ['running', 'queued', 'reviewing'].includes(r.status)).length
   // 정체는 로그가 멈춘 뒤 실행·인박스를 다시 읽을 때 판정된다.
   useEffect(() => {
     if (!live || !processing) return
@@ -159,7 +157,7 @@ export function Workspace({
     return () => document.removeEventListener('keydown', key)
   }, [])
   return (
-    <Service.Provider value={{ ...service, agents: roster.data?.agents, runs: runs.data?.runs, talk }}>
+    <Service.Provider value={{ ...service, nonGate, agents: roster.data?.agents, runs: runs.data?.runs, talk }}>
     <Sources.Provider
       value={{ list: evidence.data?.evidence || [], show: showSource, dismiss: () => show(undefined) }}
     >
@@ -233,14 +231,14 @@ export function Workspace({
                   </section>
                   <section className="hv-section">
                     <div className="hv-between">
-                      <h2>완료·안 읽음 {artifacts.data ? unread.length : '…'}</h2>
+                      <h2>완료·안 읽음 {inbox.data ? unread.length : '…'}</h2>
                       {unread.length > 0 && (
                         <button
                           disabled={a.busy}
                           onClick={() =>
                             void a.act(async () => {
-                              for (const { x, v } of unread)
-                                await host.request(versionPath(x.artifact_id, v.version) + '/read', 'POST')
+                              for (const x of unread)
+                                await host.request(versionPath(x.artifact_id, x.version) + '/read', 'POST')
                             })
                           }
                         >
@@ -248,17 +246,15 @@ export function Workspace({
                         </button>
                       )}
                     </div>
-                    {!artifacts.data ? (
-                      <Wait resource={artifacts} />
-                    ) : !unread.length ? (
+                    {!inbox.data ? null : !unread.length ? (
                       <p className="hv-empty">새로 읽을 산출물이 없습니다.</p>
                     ) : (
-                      unread.map(({ x, v }) => (
+                      unread.map((x) => (
                         <button
-                          key={x.artifact_id + ':' + v.version}
-                          onClick={() => open(x.artifact_id, v.version)}
+                          key={x.artifact_id + ':' + x.version}
+                          onClick={() => open(x.artifact_id, x.version)}
                         >
-                          ● {x.title} · v{v.version}
+                          ● {x.title} · v{x.version}
                         </button>
                       ))
                     )}

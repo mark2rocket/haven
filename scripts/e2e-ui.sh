@@ -3,6 +3,7 @@
 # 팀원별 모델(--model, --model-video <폴더>)은 OpenAI 키 프리셋을 고정 응답 주소로 바꾸므로 저장소 사본에서만 돈다.
 # 작업 보드와 파이프라인(--pipeline, --pipeline-video <폴더>)은 실행 중에 플레이북 판을 바꿔 실제 실패를 만들므로 저장소 사본에서만 돈다.
 # 내 파이프라인(--custom, --custom-video <폴더>)은 캡처를 사본의 docs/captures/custom 에 쓰고 정의 파일을 망가뜨리므로 저장소 사본에서만 돈다.
+# CMO 검수(--review, --review-video <폴더>)는 사본의 docs/captures/review 에 캡처를 남긴다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
@@ -45,12 +46,15 @@ fi
 if [[ "${1:-}" = --custom* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
     fail "내 파이프라인 검증은 .git 이 없는 저장소 사본에서 돌린다"
 fi
+if [[ "${1:-}" = --review* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
+    fail "CMO 검수 화면 검증은 .git 이 없는 저장소 사본에서 돌린다"
+fi
 case "${1:-}" in
     --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --model-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --pipeline-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --custom-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --team|--model|--pipeline|--custom|"") ;;
+    --review-video|--custom-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|--model|--pipeline|--custom|--review|"") ;;
     *) fail "지원하지 않는 인자입니다" ;;
 esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
@@ -103,7 +107,18 @@ cp "$E2E_SCRIPTS/fake-llm.py" "$scratch/scripts/"
 cp "$HAVEN_REPO_ROOT/evals/judge-fixtures.json" "$scratch/evals/"
 if [[ "${1:-}" = --pipeline* ]]; then export E2E_PIPELINE_PROJECT=autumn; fi
 if [[ "${1:-}" = --custom* ]]; then export E2E_PIPELINE_PROJECT=launch; fi
-python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" --hang-flag "$scratch/hang" &
+if [[ "${1:-}" = --review* ]]; then
+    export E2E_PIPELINE_PROJECT=autumn
+    # 시간 초과를 실제로 기다린다. 격리된 설정은 종료할 때 복원한다.
+    python3 - "$HAVEN_HOME/config/settings.json" <<'PYTHON'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+settings["review_seconds"] = 60
+path.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
+PYTHON
+fi
+python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" --hang-flag "$scratch/hang" --review-plan "$scratch/review.plan" &
 fake_pid=$!
 wait_for 10 "고정 응답 공급자" test -s "$scratch/model.port"
 uv run --quiet --no-project --with "$(grep '^websockets' "$HAVEN_REPO_ROOT/plugin/tests/requirements.txt")" \
@@ -119,6 +134,14 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
 done
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
+if [[ "${1:-}" = --review* ]]; then
+    TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-review.mjs "$scratch/review.plan" "$scratch/hang" "${2:-}"
+    cleanup
+    trap - EXIT
+    launchd_unchanged
+    echo 'e2e-ui: CMO 검수 화면 통과'
+    exit 0
+fi
 if [ "${1:-}" = --team ]; then
     # 설치 전부터 있던 사용자 로스터와 직접 대화를 같은 HOME에서 다시 연다.
     api POST /projects '{"slug":"prior","name":"이전 프로젝트"}' >/dev/null

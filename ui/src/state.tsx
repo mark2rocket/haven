@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Agent } from './Connectors'
-import { agentMessage, type Host, type Labels, type Run } from './model'
+import { agentMessage, type Artifact, type Host, type Labels, type Run } from './model'
 
 export const Service = createContext<{
   host: Host
@@ -8,6 +8,7 @@ export const Service = createContext<{
   tick: number
   refresh: () => void
   talk?: (profile?: string) => void
+  nonGate?: Artifact['type'][]
   agents?: Agent[]
   runs?: Run[]
   runStatuses?: Run['status'][]

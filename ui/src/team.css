@@ -92,3 +92,26 @@
 .hv-composer .hv-meta {
   padding-inline: var(--hv-sm);
 }
+.hv-review,
+.hv-opinion {
+  display: grid;
+  gap: var(--hv-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hv-review,
+.hv-history > .hv-opinion {
+  border-inline-start: 3px solid var(--hv-accent);
+  padding: var(--hv-sm) var(--hv-md);
+  background: var(--hv-side);
+  border-radius: var(--hv-radius);
+}
+.hv-review > strong,
+.hv-opinion strong {
+  color: var(--hv-accent);
+}
+.hv-review .hv-opinion {
+  border-top: 1px solid var(--hv-line);
+  padding-top: var(--hv-sm);
+  margin-top: var(--hv-xs);
+}

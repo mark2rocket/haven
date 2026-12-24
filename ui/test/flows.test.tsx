@@ -180,6 +180,7 @@ it('완료·안 읽음은 비게이트의 검사 통과 버전만 열고 읽음 
       { ...version, versions: [{ ...version, status: 'approved' }] }
     ]
   }
+  db['/inbox?project=fall'] = { items: [item], unread: [done] }
   db['/artifacts/r1/versions/1'] = done
   db['POST /artifacts/r1/versions/1/read'] = { artifact_id: 'r1', version: 1, read_at: '2026-12-01', events: [] }
   await draw(<App host={host} />)

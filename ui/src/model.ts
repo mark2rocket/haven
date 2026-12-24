@@ -210,6 +210,7 @@ export const names: Labels = {
   'tracking.build': '추적 표 만들기',
   queued: '대기',
   running: '진행',
+  reviewing: 'CMO 검수 중',
   waiting_human: '내 차례',
   interrupted: '중단',
   succeeded: '완료',

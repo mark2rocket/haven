@@ -1,3 +1,4 @@
+import { ReviewNotes, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -9,6 +10,7 @@ import { metric, useVocab, Warnings } from './Validation'
 import { InputCard } from './InputCard'
 
 export interface CardDetail {
+  review?: ReviewSummary
   warnings?: Violation[]
   status: Approval['status']
   changes: {
@@ -124,8 +126,11 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
         break
     }
   }
+  // 검수 의견을 읽기 전에는 단축키의 대상이 될 수 없다. 앞선 키 입력도 예약하지 않는다.
+  const Frame = card.data ? 'article' : 'div'
   return (
-    <article className="hv-card" aria-label={item.title + ' 승인 카드'} tabIndex={0} onKeyDown={shortcut}>
+    <Frame className="hv-card" aria-label={item.title + ' 승인 카드'}
+      tabIndex={card.data ? 0 : undefined} onKeyDown={card.data ? shortcut : undefined}>
       <div className="hv-between">
         <strong className="hv-attention">
           ● {labels.approval}
@@ -156,6 +161,8 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
           ) : (
             <Wait resource={current} />
           )}
+          <ReviewNotes summary={card.data.review} id={item.artifact_id} version={item.version}
+            previous={card.data.status === 'superseded'} />
           <Warnings items={card.data.warnings} compact />
           {drifted && (
             <div className="hv-sheet">
@@ -269,7 +276,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
         </>
       )}
       {a.feedback}
-    </article>
+    </Frame>
   )
 }
 export function Inbox({

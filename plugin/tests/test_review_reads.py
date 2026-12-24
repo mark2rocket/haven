@@ -40,7 +40,7 @@ def test_reads_board_lane_team_flow_and_old_runs(acme, board):
 REVIEW_FIXTURE = Path(__file__).resolve().parents[2] / "ui" / "test" / "review-states.json"
 
 
-def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board):
+def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board, monkeypatch):
     def start(request: str, playbook: str = "brief.create", args: dict | None = None) -> dict:
         started = api.post("/runs", {"project": "acme", "playbook": playbook, "args": args or {"request": request}})
         caller = worker(board, started["kanban_task_id"], "haven-cmo" if playbook == "brief.create" else "haven-performance")
@@ -60,7 +60,7 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
     lapsed = start("검수가 끝나지 못한 일")
     reconcile(board, now=datetime.fromisoformat(open_review(lapsed)["opened_at"]) + timedelta(seconds=601))
     reviewing = start("CMO가 검수하는 일")  # 한도를 넘긴 판정 뒤에 연다: 아직 검수 중이다
-    approved_brief(acme)
+    brief = approved_brief(acme)
     tables = start("", "tracking.build", {"items": ITEMS})  # 판단 단계 없음: 다시 요청은 받지 않는다
     refused = decide(board, tables, "redo", "표를 다시 보세요.")
     before = engine.start("brief.create", "acme", {"request": "검수가 생기기 전처럼 판단 중인 일"}, engine.USER)
@@ -88,6 +88,7 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
         for i, row in enumerate(db.execute("SELECT id FROM artifact WHERE project_id='acme' ORDER BY created_at, rowid")):
             names.setdefault(row["id"], f"art-{i}")
     seen = _fixed({
+        "inbox": api.get("/inbox", project="acme"),
         "board": api.get("/projects/acme/board"),
         "runs": {label: api.get(f"/runs/{run_id}") for label, run_id in (
             ("redo", redo["id"]), ("reviewing", reviewing["id"]), ("lapsed", lapsed["id"]), ("tables", tables["id"]),
@@ -101,9 +102,107 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
     lanes = {card["run_id"]: (card["status"], card["lane"], card["turn"], card["review"]["recorded"]) for card in seen["board"]["cards"]}
     assert lanes["r-reviewing"] == ("reviewing", "review", False, True) and lanes["r-before"][3] is False
     assert seen["approval-lapsed"]["review"]["current"]["close_reason"]["kind"] == "timeout"
+    seen["content"] = _content(api, acme, board, brief, names)
+    seen["closed"] = _closed(api, board, monkeypatch, lapsed["id"], names)
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
         REVIEW_FIXTURE.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assert json.loads(REVIEW_FIXTURE.read_text(encoding="utf-8")) == seen
+
+
+def _content(api, acme, board, brief, names):
+    """실제 콘텐츠 기획의 검수 중·다시 만드는 중·완료를 같은 실행에서 읽는다."""
+    from planning import approved_strategy
+    from test_content import FIXTURES
+
+    strategy = approved_strategy(acme, brief)
+    started = engine.start("content.plan", "acme", {"strategy_id": strategy}, engine.USER, board=board)
+    rid, task = started["run_id"], started["kanban_task_id"]
+    names.update({strategy: "strategy", rid: "r-plan", task: "t-plan"})
+
+    def write(again=False):
+        caller = worker(board, task, "haven-content")
+        reply = engine.next_step("acme", rid, caller, board)
+        while reply["status"] == "running":
+            result = FIXTURES["content.plan/" + reply["step"]]
+            if again and reply["step"] == "outline":
+                result = {**result, "purpose": "첫 러닝화 구매"}
+            reply = engine.submit("acme", rid, result, caller, board)
+        run = engine.get("acme", rid)
+        review = open_review(run)
+        names[review["id"]] = f"rev-plan-{review['round']}"
+        names[review["task_id"]] = f"t-review-plan-{review['round']}"
+        return run
+
+    run = write()
+    aid = open_review(run)["versions"][0]["artifact_id"]
+    names[aid] = "plan"
+
+    def snapshot():
+        return {
+            "unread": api.get("/inbox", project="acme")["unread"],
+            "artifact": next(a for a in api.get("/projects/acme/artifacts")["artifacts"] if a["artifact_id"] == aid),
+            "card": next(c for c in api.get("/projects/acme/board")["cards"] if c["run_id"] == rid),
+        }
+
+    states = {"reviewing": snapshot()}
+    decide(board, run, "redo", REDO)
+    states["returning"] = snapshot()
+    decide(board, write(again=True), "redo", "대상 고객을 한 번 더 확인해 주세요.")
+    states["done"] = snapshot()
+    run = api.get(f"/runs/{rid}")
+    states["reviews"] = run["reviews"]
+    states["review"] = run["review"]
+    states["versions"] = [api.get(f"/artifacts/{aid}/versions/{v['version']}") for v in states["done"]["artifact"]["versions"]]
+    for version in states["versions"]:
+        version["deps_hash_map"] = {_fixed(key, names): value for key, value in version["deps_hash_map"].items()}
+    assert states["review"]["current"]["refusal"] and len(states["versions"]) == 2
+    return _fixed(states, names)
+
+
+def _closed(api, board, monkeypatch, timeout, names):
+    """실행별 팀 흐름에서 의견 없이 닫힌 사건만 모은다."""
+    from haven_marketing import agents
+    from haven_marketing.runner import controls
+    from haven_marketing.state.workspace import StateError
+
+    runs = {"timeout": timeout}
+    for kind, status in (("worker_gave_up", "blocked"), ("card_closed", "done"), ("run_cancelled", None)):
+        run = to_review(board)
+        runs[kind] = run["id"]
+        if status:
+            board.cards[open_review(run)["task_id"]].update(status=status, block_kind=None)
+            reconcile(board)
+        else:
+            controls.cancel("acme", run["id"], board)
+
+    def unavailable(*args, **kwargs):
+        raise StateError("검수자 없음")
+
+    for kind, target, method in (("no_reviewer", agents, "require_enabled"), ("error", board, "create_card")):
+        started = engine.start("brief.create", "acme", {"request": ORIGINAL}, CMO, board=board)
+        caller = worker(board, started["kanban_task_id"])
+        runs[kind] = started["run_id"]
+        engine.next_step("acme", runs[kind], caller, board)
+        with monkeypatch.context() as patch:
+            patch.setattr(target, method, unavailable)
+            engine.submit("acme", runs[kind], DRAFT, caller, board)
+    items = [{**ITEMS[0], "tokens": {**ITEMS[0]["tokens"], "date": "261225"}, "landing_url": "https://acme.example/winter"}]
+    routine = engine.start("tracking.build", "acme", {"items": items}, engine.Caller(actor="system"), origin="routine")
+    runs["unattended"] = routine["run_id"]
+    events = []
+    for kind, rid in runs.items():
+        flow = api.get("/projects/acme/team-flow", run_id=rid, limit=100)
+        event = next(e for e in flow["items"] if e["kind"] == "review" and e["close_reason"])
+        assert event["close_reason"]["kind"] == kind
+        names.setdefault(rid, "r-" + kind)
+        names.setdefault(event["review_id"], "rev-" + kind)
+        for i, ref in enumerate(event["versions"]):
+            names.setdefault(ref["artifact_id"], f"art-{kind}-{i}")
+        events.append(event)
+    fixed = _fixed(events, names)
+    for event in fixed:
+        event["artifacts"].sort(key=lambda ref: ref["artifact_id"])
+    return fixed
 
 
 def open_or_last(run: dict) -> str:

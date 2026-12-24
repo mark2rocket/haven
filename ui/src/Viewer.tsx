@@ -4,6 +4,7 @@ import { Lift } from './Lift'
 import { MediaPlan } from './MediaPlan'
 import { Strategy } from './Strategy'
 import { Research } from './Research'
+import { ResultReview } from './Review'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, useAction, Wait } from './state'
 import { display, staleReason, names, versionPath } from './model'
@@ -157,7 +158,7 @@ export function Viewer({
   select: (n: number) => void
   close: () => void
 }) {
-  const { host, labels, refresh, agents, runs } = useContext(Service),
+  const { host, labels, refresh, agents, runs, nonGate } = useContext(Service),
     a = useAction()
   const item = list.find((x) => x.artifact_id === id)
   const scope = item?.type === 'asset' || !item ? '?project=' + project : ''
@@ -245,6 +246,7 @@ export function Viewer({
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
+            {nonGate?.includes(detail.type) && <ResultReview detail={detail} previous={!!item?.versions.some(v => v.version > n)} />}
             <button onClick={converse}>이 버전을 만든 대화</button>
             {detail.type === 'asset' ? (
               <AssetDetail key={n} detail={detail} list={list} open={open} track={track} />

@@ -4,6 +4,7 @@ import { recordedReply, Answer } from './History'
 import { Inbox } from './Inbox'
 import { names, type Approval, type Artifact, type Input, type Project } from './model'
 import { Service } from './state'
+import { Opinion, type ReviewEvent } from './Review'
 import type { ChatEvent } from './ChatEvents'
 
 type Origin = { text: string; truncated: boolean }
@@ -14,6 +15,7 @@ type Entry = {
   agent: string | null
 } & (
   | { kind: 'delegation'; from: string; to: string; request: string | null; title: string | null; origin: Origin | null }
+  | ({ kind: 'review'; artifacts: ReviewEvent['versions'] } & ReviewEvent)
   | { kind: 'reply'; text: string }
   | { kind: 'progress'; status: string }
   | { kind: 'result'; artifact_id: string; version: number; status: string; differences: { field: string }[] }
@@ -46,6 +48,13 @@ function Original({ origin }: { origin: Origin | null }) {
 export function handoffs(entries: Entry[], agents: Agent[], statuses: string[]): ChatEvent[] {
   const events: ChatEvent[] = []
   for (const e of entries) {
+    if (e.kind === 'review') {
+      const previous = e.status === 'decided' && e.versions.some(v =>
+        e.artifacts.some(a => a.artifact_id === v.artifact_id && a.version > v.version))
+      events.push({ time: e.ts ?? undefined, seq: e.seq,
+        card: <Opinion key={e.kind + e.seq} review={e} at={e.ts} previous={previous} /> })
+      continue
+    }
     if (e.kind !== 'delegation' && e.kind !== 'reply') continue
     const assignment = e.kind === 'delegation'
     const sender = name(agents, assignment ? e.from : e.agent)
