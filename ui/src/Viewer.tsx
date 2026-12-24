@@ -246,7 +246,7 @@ export function Viewer({
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
-            {nonGate?.includes(detail.type) && <ResultReview detail={detail} previous={!!item?.versions.some(v => v.version > n)} />}
+            {nonGate?.includes(detail.type) && <ResultReview detail={detail} />}
             <button onClick={converse}>이 버전을 만든 대화</button>
             {detail.type === 'asset' ? (
               <AssetDetail key={n} detail={detail} list={list} open={open} track={track} />

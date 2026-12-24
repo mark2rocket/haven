@@ -88,7 +88,7 @@ export function ReviewNotes({ summary, id, version, previous }: {
   </section>
 }
 
-export function ResultReview({ detail, previous }: { detail: Detail; previous: boolean }) {
+export function ResultReview({ detail }: { detail: Detail }) {
   const run = useResource<{ review: ReviewSummary; reviews: Review[] }>(
     detail.run_id ? '/runs/' + detail.run_id : null
   )
@@ -97,5 +97,5 @@ export function ResultReview({ detail, previous }: { detail: Detail; previous: b
   // 실행 요약은 최신 검수이므로 선택한 판에 속한 마지막 기록을 따로 찾는다.
   const current = run.data?.reviews?.filter(r => covers(r, id, version)).at(-1)
   const summary = current && run.data && { ...run.data.review, current }
-  return <ReviewNotes summary={summary} id={id} version={version} previous={previous} />
+  return <ReviewNotes summary={summary} id={id} version={version} />
 }

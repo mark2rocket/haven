@@ -131,7 +131,7 @@ it('완료한 기획의 거절된 두 번째 요청도 보이고 v1에는 v2 의
   expect(el.textContent).toContain(content.review.current.comment)
   expect(el.textContent).toContain(content.review.current.refusal)
   await change(el.querySelector('.hv-work select')!, '1')
-  expect(el.textContent).toContain('이전 판의 의견')
+  expect(el.textContent).not.toContain('이전 판의 의견')
   expect(el.textContent).toContain(content.review.redo.comment)
   expect(el.textContent).not.toContain(content.review.current.comment)
 })
