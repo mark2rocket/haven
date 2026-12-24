@@ -6,6 +6,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/hermes-env.sh"
 
 E2E_SCRIPTS="$HAVEN_REPO_ROOT/scripts"
+python3 "$E2E_SCRIPTS/check-folder-root.py" || exit 1
 
 say() { printf '\n== %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }

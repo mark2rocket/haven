@@ -53,7 +53,7 @@ def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]
     raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
 
 
-def _csv(artifact_type: str, data: dict) -> bytes:
+def csv_bytes(artifact_type: str, data: dict) -> bytes:
     columns, rows = table(artifact_type, data)
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\r\n")
@@ -121,7 +121,7 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
     data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]))
-    content = _csv(found["type"], data) if format == "csv" else _html(found, data)
+    content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name
     with workspace.write(ctx) as tx:

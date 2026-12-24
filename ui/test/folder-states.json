@@ -1,0 +1,87 @@
+{
+  "initial": {
+    "root": "/home/example/Haven",
+    "previous_root": null,
+    "previous_kept": false,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/Haven/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 2,
+        "last_error": null,
+        "preserved": []
+      }
+    ]
+  },
+  "filled": {
+    "root": "/home/example/Haven",
+    "previous_root": null,
+    "previous_kept": false,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/Haven/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 3,
+        "last_error": null,
+        "preserved": []
+      }
+    ]
+  },
+  "edited": {
+    "root": "/home/example/Haven",
+    "previous_root": null,
+    "previous_kept": false,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/Haven/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 3,
+        "last_error": null,
+        "preserved": [
+          "읽어보기.md"
+        ]
+      }
+    ]
+  },
+  "failed": {
+    "root": "/home/example/일반파일",
+    "previous_root": "/home/example/Haven",
+    "previous_kept": true,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/일반파일/Acme 가을 캠페인",
+        "filled_at": null,
+        "file_count": 0,
+        "last_error": {
+          "at": "2026-12-24T09:40:00.000+00:00",
+          "message": "같은 이름의 파일이 있어 폴더를 만들 수 없습니다."
+        },
+        "preserved": []
+      }
+    ]
+  },
+  "moved": {
+    "root": "/home/example/사본",
+    "previous_root": "/home/example/일반파일",
+    "previous_kept": true,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "/home/example/사본/Acme 가을 캠페인",
+        "filled_at": "2026-12-24T09:40:00.000+00:00",
+        "file_count": 3,
+        "last_error": null,
+        "preserved": []
+      }
+    ]
+  }
+}

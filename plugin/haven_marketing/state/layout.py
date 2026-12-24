@@ -54,6 +54,10 @@ def global_contracts_dir() -> Path:
     return config_dir() / "contracts"
 
 
+def folder_records_dir() -> Path:
+    return haven_home() / "folders"
+
+
 def db_file() -> Path:
     """인덱스 DB. 파일과 state_log 에서 다시 만들 수 있다."""
     return (_seeding or haven_home()) / "db" / "haven.sqlite"

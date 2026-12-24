@@ -144,6 +144,16 @@ class Workspace:
             finally:
                 db.close()
 
+        # 로그·색인 확정과 잠금 해제 뒤에만 파생 사본을 만든다. 설치 중인 샘플은 기동 때 채운다.
+        if ctx.origin != "sample" and any(
+            line["action"] in {"project.created", "project.updated", "artifact.version_created", "artifact.status_changed",
+                               "review.opened", "review.closed", "review.decided"}
+            or line["action"] == "run.updated" and line["detail"]["cause"] == "completed"
+            for line in tx.lines
+        ):
+            from .. import folders
+            folders.refresh(self.project)
+
     @contextmanager
     def read(self) -> Iterator[sqlite3.Connection]:
         """이 프로젝트의 로그 끝까지 따라잡은 DB 연결."""
