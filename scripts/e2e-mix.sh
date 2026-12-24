@@ -15,6 +15,7 @@
 #   6. 증분 반영: 그 채널의 증분 계수가 측정값(measured)인 미디어 플랜 새 버전이 생기고, 미측정·추정 건수가 줄어든다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+launchd_guard
 
 log="$HAVEN_HOME/e2e-mix-llm.jsonl"
 port_file="$HAVEN_HOME/e2e-mix-llm.port"
@@ -266,6 +267,6 @@ PY
 say "정리"
 "$E2E_SCRIPTS/hermes-stop.sh"
 hermes haven uninstall >/dev/null
-if launchctl list 2>/dev/null | grep -i -E "hermes|haven"; then fail "launchctl 에 hermes·haven 작업이 남았다"; fi
+launchd_unchanged
 echo
 echo "e2e-mix: 통과"

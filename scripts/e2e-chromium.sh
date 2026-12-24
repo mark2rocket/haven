@@ -20,6 +20,7 @@
 # 그 페이지가 바뀌어 스크립트가 없으면 "보지 못했다"고 적고 넘어간다. 가드를 거는 순서는 단위 테스트(test_research_browser.py)가 본다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+launchd_guard
 [ "$(uname)" = Darwin ] || fail "이 검증은 macOS 의 바깥 샌드박스(sandbox-exec)를 쓴다"
 
 out="$HAVEN_HOME/e2e-chromium"
@@ -191,6 +192,6 @@ echo "실제 계정의 ~/Library 는 그대로다 · 남은 프로세스 없음"
 
 say "정리"
 hermes haven uninstall >/dev/null
-if launchctl list 2>/dev/null | grep -i -E "hermes|haven"; then fail "launchctl 에 hermes·haven 작업이 남았다"; fi
+launchd_unchanged
 echo
 echo "e2e-chromium: 통과"

@@ -14,6 +14,7 @@
 #      사용자가 재시도하면 새 작업자가 이어서 끝낸다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+launchd_guard
 
 log="$HAVEN_HOME/e2e-research-llm.jsonl"
 port_file="$HAVEN_HOME/e2e-research-llm.port"
@@ -373,6 +374,6 @@ api GET "/pipelines?project=$project" | pick "" > "$HAVEN_HOME/e2e-pipelines.jso
 say "정리"
 "$E2E_SCRIPTS/hermes-stop.sh"
 hermes haven uninstall >/dev/null
-if launchctl list 2>/dev/null | grep -i -E "hermes|haven"; then fail "launchctl 에 hermes·haven 작업이 남았다"; fi
+launchd_unchanged
 echo
 echo "e2e-research: 통과"

@@ -3,6 +3,7 @@
 # HOME=/private/tmp/hv-xxxxxx bash scripts/e2e-content.sh
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
+launchd_guard
 project="e2ec$(date +%s)"
 link="$HERMES_HOME/plugins/haven-marketing"
 prior="$(readlink "$link" || true)"
@@ -105,5 +106,5 @@ done
 run_is "$run" succeeded || fail "추적 표 승인 실패"
 "$E2E_SCRIPTS/hermes-stop.sh"
 hermes haven uninstall >/dev/null
-if command -v launchctl >/dev/null && launchctl list | grep -i -E "hermes|haven"; then fail "남은 작업이 있다"; fi
+launchd_unchanged
 echo "e2e-content: 통과"

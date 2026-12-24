@@ -17,16 +17,8 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
 
-# 이미 실행 중인 운영자의 앱은 그대로 있어야 한다. 새 작업·변경·기존 게이트웨이는 허용하지 않는다.
-launchd_state() {
-    if command -v launchctl >/dev/null; then
-        launchctl list | awk 'tolower($0) ~ /hermes|haven/'
-    fi
-}
-launchd_before="$(launchd_state)"
-if printf '%s\n' "$launchd_before" | grep -Ev '^[[:space:]]*$|[[:space:]]application[.]com[.]haven[.]desktop[.][0-9]+[.][0-9]+$' >/dev/null; then
-    fail "기존 Hermes 또는 Haven 작업을 확인한다"
-fi
+# 이미 설치·실행 중인 운영자의 앱(자동 시작 항목 포함)은 그대로 있어야 한다. 새 작업·변경·기존 게이트웨이는 허용하지 않는다.
+launchd_guard
 
 log="$HAVEN_HOME/e2e-fake-llm.jsonl"
 port_file="$HAVEN_HOME/e2e-fake-llm.port"
