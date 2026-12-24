@@ -210,10 +210,6 @@ def _catch_up(watch):
             follow.start(partial(schedule, if_idle=True))
         except Exception:
             logger.exception("프로젝트 폴더 갱신을 위한 로그 확인을 시작하지 못했습니다.")
-    try:
-        settings.initialize_folder_root()
-    except Exception:
-        logger.exception("프로젝트 폴더의 기본 위치를 저장하지 못했습니다.")
     refresh()
 
 

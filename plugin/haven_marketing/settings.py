@@ -130,10 +130,5 @@ def folder_root() -> Path:
     return Path(_read().get("folder_root", Path.home() / "Haven")).expanduser()
 
 
-def initialize_folder_root() -> None:
-    if "folder_root" not in _read():
-        _write(lambda stored: stored.setdefault("folder_root", str(Path.home() / "Haven")))
-
-
 def save_folder_root(root: Path) -> None:
     _write(lambda stored: stored.update(folder_root=str(root)))

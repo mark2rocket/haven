@@ -275,8 +275,13 @@ def test_repeating_refill_keeps_file_bytes_and_never_claims_a_user_file(acme, ap
     assert before == {p: p.read_bytes() for p in folder().rglob("*") if p.is_file()}
 
 
-def test_settings_default(api, home):
-    assert json.loads(layout.settings_file().read_text())["folder_root"] == str(home / "Haven")
+def test_default_root_is_not_written_to_settings(api, home):
+    before = layout.settings_file().read_bytes() if layout.settings_file().exists() else None
+    folders.startup()
+    folders.wait()
+    assert api.get("/folders")["root"] == str(home / "Haven")
+    after = layout.settings_file().read_bytes() if layout.settings_file().exists() else None
+    assert after == before and b"folder_root" not in (after or b"")
 
 
 def test_test_guard_rejects_an_escaping_setting(monkeypatch):
