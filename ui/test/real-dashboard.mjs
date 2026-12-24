@@ -17,7 +17,8 @@ const page = await browser.newPage({
   colorScheme: 'light'
 })
 page.setDefaultTimeout(90000)
-await page.route('**/api/plugins/haven-marketing/folders', async route => {
+// Hermes가 선택한 프로필을 쿼리에 붙여도 폴더 응답만 가린다.
+await page.route(url => url.pathname === '/api/plugins/haven-marketing/folders', async route => {
   const response = await route.fetch()
   assert.equal(response.status(), 200)
   await route.fulfill({ response, json: displayFolders(await response.json()) })
@@ -127,6 +128,8 @@ sys.stdout.buffer.write(url.group())
   await button('실행 시작').click()
   const brief = cards().filter({ hasText: '가을 신제품 출시' }).first()
   await button('승인', brief).waitFor()
+  await root.getByText('/home/example/Haven/가을 신제품 캠페인', { exact: true }).waitFor()
+  assert.equal(await button('폴더 열기').count(), 0)
   await capture('home')
   await capture('approval-pending', brief)
   await brief.focus()
