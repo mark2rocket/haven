@@ -108,10 +108,11 @@ def name(meta, entries):
 def reserve(root, meta):
     slug = meta["slug"]
     with catalog(root) as (path, entries):
-        entry = entries.setdefault(slug, {})
+        entry = entries.get(slug, {})
         planned = name(meta, entries)
         if planned not in (entry.get("directory"), entry.get("reserved")):
-            entry["reserved"] = planned
+            # 호출자에게는 이전 시도에서 남은 예약만 돌려준다.
+            entries[slug] = dict(entry, reserved=planned)
             save(path, entries)
         return entry, planned
 

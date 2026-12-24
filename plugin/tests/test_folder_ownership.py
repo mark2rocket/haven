@@ -1,4 +1,4 @@
-"""폴더 이름을 예약한 사실만으로 기존 폴더를 관리하지 않는다."""
+"""프로젝트 폴더와 사본을 이어받을 때 사용자 항목을 보호한다."""
 from pathlib import Path
 
 import pytest
@@ -10,28 +10,70 @@ from haven_marketing.folders import storage
 from haven_marketing.state import projects
 
 
-@pytest.mark.parametrize("empty", [False, True])
-def test_reserved_name_is_not_proof_of_creation(api, home, monkeypatch, empty):
+@pytest.mark.parametrize("note", ["메모", ".숨김", None])
+def test_only_an_empty_directory_can_resume_a_reservation(api, home, monkeypatch, note):
     folders.follow.stop()
     mine = home / "Haven" / NAME
-    mine.mkdir(parents=True)
-    if not empty:
-        (mine / "메모").write_text("내 글")
+    if note:
+        mine.mkdir(parents=True)
+        (mine / note).write_text("내 글")
 
-    def interrupted(*args):
+    mkdir = storage.os.mkdir
+
+    def interrupt_before_mkdir(*args):
         raise SystemExit
 
+    def interrupt_after_mkdir(name, *args, **kwargs):
+        mkdir(name, *args, **kwargs)
+        if name == NAME:
+            raise SystemExit
+
     with monkeypatch.context() as patch:
-        patch.setattr(storage, "project_directory", interrupted)
+        if note:
+            patch.setattr(storage, "project_directory", interrupt_before_mkdir)
+        else:
+            patch.setattr(storage.os, "mkdir", interrupt_after_mkdir)
         with pytest.raises(SystemExit):
             projects.create("acme", NAME, USER)
+    assert mine.is_dir()
     api.post("/folders/refill")
-    assert "이미 있습니다" in state(api)["last_error"]["message"]
+    if not note:
+        assert not state(api)["last_error"] and (mine / "목차.md").is_file()
+        return
+    message = state(api)["last_error"]["message"]
+    assert "이미 있습니다" in message and "옮기" in message and "다시 채우기" in message
     assert not (mine / "목차.md").exists()
     projects.update("acme", {"name": "다른 이름"}, USER)
     assert mine.is_dir()
-    assert sorted(p.name for p in mine.iterdir()) == ([] if empty else ["메모"])
+    assert [p.name for p in mine.iterdir()] == [note] and (mine / note).read_text() == "내 글"
     assert Path(state(api)["path"]).name == "다른 이름"
+
+
+def test_empty_directory_without_an_earlier_reservation_is_never_claimed(api, home):
+    mine = home / "Haven" / NAME
+    mine.mkdir(parents=True)
+    projects.create("acme", NAME, USER)
+    for _ in range(2):
+        api.post("/folders/refill")
+        assert state(api)["path"] is None and "이미 있습니다" in state(api)["last_error"]["message"]
+        assert not list(mine.iterdir())
+
+
+def test_directory_identity_saved_before_first_copy(api, home, monkeypatch):
+    folders.follow.stop()
+    mine = home / "Haven" / NAME
+
+    def interrupt(*args):
+        (mine / "메모").write_text("작성 중")
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "put", interrupt)
+        with pytest.raises(SystemExit):
+            projects.create("acme", NAME, USER)
+    api.post("/folders/refill")
+    assert not state(api)["last_error"] and (mine / "목차.md").is_file()
+    assert (mine / "메모").read_text() == "작성 중"
 
 
 def test_unassigned_names_have_no_open_path(home, api):

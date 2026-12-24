@@ -15,6 +15,9 @@ from pathlib import Path
 
 from ..state.workspace import StateError
 
+_MOVE_ASIDE = "그 폴더를 다른 곳으로 옮기거나 이름을 바꾼 뒤 다시 채우기를 실행해 주세요."
+_CONFLICT = "같은 이름의 폴더가 이미 있습니다. " + _MOVE_ASIDE
+
 
 def safe_name(value: str) -> str:
     text = "".join(" " if c in '/\\:*?"<>|' or unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} else c
@@ -58,7 +61,7 @@ def directory(path: Path, parent: int | None = None, *, mode="ensure"):
         for i, name in enumerate(parts):
             info = _entry(fd, name)
             if mode == "create" and info is not None:
-                raise StateError("같은 이름의 폴더가 이미 있습니다.")
+                raise StateError(_CONFLICT)
             if mode != "open" and info is None and (parent is not None or i == len(parts) - 1):
                 os.mkdir(name, 0o700, dir_fd=fd)
                 created.append((os.dup(fd), name))
@@ -82,25 +85,30 @@ def project_directory(root, entry, name, intent):
     current = _entry(root, old) if old else None
     inode = entry.get("inode", (entry.pop("identity", None) or [None])[-1])
     if current and (not stat.S_ISDIR(current.st_mode) or current.st_ino != inode):
-        raise StateError("기존 프로젝트 폴더가 다른 항목으로 바뀌었습니다. 그 폴더를 다른 곳으로 옮기거나 이름을 바꾼 뒤 다시 채우기를 실행해 주세요.")
+        raise StateError("기존 프로젝트 폴더가 다른 항목으로 바뀌었습니다. " + _MOVE_ASIDE)
     other = _entry(root, name)
     if other and not stat.S_ISDIR(other.st_mode):
         raise StateError("같은 이름의 파일이 있어 폴더를 만들 수 없습니다.")
+    check_empty = False
     if current and old != name:
         if other and other.st_ino != inode:
-            raise StateError("같은 이름의 폴더가 이미 있습니다.")
+            raise StateError(_CONFLICT)
         os.rename(old, name, src_dir_fd=root, dst_dir_fd=root)
     elif other and not current and other.st_ino != inode and not intent.created(name, other.st_ino):
-        raise StateError("같은 이름의 폴더가 이미 있습니다.")
+        if entry.get("reserved") != name:
+            raise StateError(_CONFLICT)
+        check_empty = True
     new = not current and not other
-    with intent.creating(name) if new else nullcontext() as record:
+    with intent.creating(name) if new or check_empty else nullcontext() as record:
         with directory(Path(name), root, mode="create" if new else "open") as fd:
             opened = os.fstat(fd).st_ino
-            if new:
+            if not new and opened != (current or other).st_ino:
+                raise StateError("여는 동안 프로젝트 폴더가 바뀌었습니다.")
+            if check_empty and os.listdir(fd):
+                raise StateError(_CONFLICT)
+            if record:
                 record(opened)
                 entry["files"] = {}
-            elif opened != (current or other).st_ino:
-                raise StateError("여는 동안 프로젝트 폴더가 바뀌었습니다.")
             entry.update(directory=name, inode=opened)
             entry.setdefault("files", {})
             try:
