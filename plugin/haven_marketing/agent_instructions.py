@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -57,7 +58,9 @@ def history(agent_id: str) -> list[dict]:
         path.stat()
         stored = json.loads(read_regular(path))
         if stored["schema_version"] == 1 and stored["revisions"]:
-            return [{"saved_at": str(item["saved_at"]), **_fields(item)} for item in stored["revisions"]]
+            for item in stored["revisions"]:
+                datetime.fromisoformat(item["saved_at"])
+            return [{"saved_at": item["saved_at"], **_fields(item)} for item in stored["revisions"]]
     except FileNotFoundError:
         return []
     except (OSError, ValueError, TypeError, KeyError, RecursionError, StateError):
