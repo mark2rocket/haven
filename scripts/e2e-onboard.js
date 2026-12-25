@@ -100,6 +100,7 @@ require('./gateway-attach').apiRequest = async (_, { path: route, body }) => {
   }
   return { status: 200, json: db[path.basename(route)] }
 }
+const checkFolders = scenario === 'attach' && require('./e2e-onboard-folders')(home)
 const create = signin.signInService
 signin.signInService = opts => {
   if (unconfirmed) return create({
@@ -365,6 +366,7 @@ records.recordE2e = async opts => {
     return true
   }
   assert(ok)
+  if (checkFolders) await checkFolders(opts.window.webContents)
   if (scenario === 'attach') assert(!Menu.getApplicationMenu().getMenuItemById('account'))
   if (scenario === 'login') {
     assert.equal(current.provider, 'openai-codex')

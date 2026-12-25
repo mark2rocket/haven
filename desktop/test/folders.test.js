@@ -85,3 +85,36 @@ test('화면 다리는 폴더 선택에 인자를 붙이지 않고 열기에는 
   shell.openFolder('acme', '화면 경로')
   assert.deepEqual(calls, [['haven:change-folder'], ['haven:open-folder', null], ['haven:open-folder', 'acme']])
 })
+
+test('뿌리나 그 위가 링크로 바뀌면 프로젝트도 열지 않는다', async t => {
+  const { root, item, folders, openFolder, opened } = await setup(t)
+  await mkdir(join(root, '실제', '사본', '가을'), { recursive: true })
+  await symlink(join(root, '실제'), join(root, '링크'))
+  for (const dir of ['링크', '링크/사본']) {
+    folders.root = join(root, dir)
+    item.path = join(folders.root, dir === '링크' ? '사본' : '가을')
+    assert.ok(await openFolder('acme'))
+    assert.ok(await openFolder(null))
+  }
+  folders.root = join(root, '실제', '사본')
+  item.path = root
+  assert.ok(await openFolder('acme'))
+  assert.deepEqual(opened, [])
+})
+
+test('확장자처럼 끝나는 뿌리와 프로젝트는 실행하지 않고 해당 항목을 보여 준다', async t => {
+  const { root, folders, item } = await setup(t)
+  const opened = [], revealed = []
+  const { openFolder } = folderActions(async () => ({ status: 200, json: folders }), assert.fail,
+    path => { opened.push(path); return '' }, path => { revealed.push(path) })
+  folders.root = join(root, '사본.APP')
+  item.path = join(folders.root, 'shop.app')
+  await mkdir(item.path, { recursive: true })
+  assert.equal(await openFolder(null), '')
+  assert.equal(await openFolder('acme'), '')
+  item.path = join(folders.root, '기획.모음')
+  await mkdir(item.path)
+  assert.equal(await openFolder('acme'), '')
+  assert.deepEqual(revealed, [folders.root, join(folders.root, 'shop.app'), item.path])
+  assert.deepEqual(opened, [])
+})

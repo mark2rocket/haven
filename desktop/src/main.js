@@ -186,9 +186,12 @@ function createWindow(connection, choice) {
         title: '프로젝트 폴더 위치 바꾸기',
         properties: ['openDirectory', 'createDirectory']
       })
-      return result.canceled ? null : result.filePaths[0]
+      if (result.canceled || !result.filePaths[0]) return null
+      window.webContents.send('haven:folder-picked')
+      return result.filePaths[0]
     },
-    path => desktop.openPath(path)
+    path => desktop.openPath(path),
+    path => desktop.showItemInFolder(path)
   )
   ipcMain.handle('haven:change-folder', event => {
     requirePage(event)

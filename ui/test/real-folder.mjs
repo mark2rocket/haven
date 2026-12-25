@@ -35,6 +35,7 @@ await mkdir(after)
 const picked = [], opened = []
 const actions = folderActions(request, async () => {
   picked.push(await inside(after))
+  await page.evaluate(() => window.onPicked?.())
   return after
 }, async path => {
   opened.push(await inside(path))
@@ -74,6 +75,10 @@ try {
   await page.addInitScript(() => {
     window.havenShell = {
       embedded: false, request: window.requestHaven, changeFolder: window.pickHaven, openFolder: window.openHaven,
+      onFolderPicked(picked) {
+        window.onPicked = picked
+        return () => { delete window.onPicked }
+      },
       subscribe(event, connected) {
         window.onHaven = type => type === 'change' ? event() : connected(type === 'open')
         return () => { delete window.onHaven }
@@ -139,7 +144,15 @@ sys.stdin.read()
     await campaign.getByText(/작업과 승인은 그대로 진행됩니다/).waitFor()
     const failure = (await readCampaign()).last_error
     assert.equal(await campaign.locator('time').last().getAttribute('datetime'), failure.at)
+    await panel.getByText('/home/example/Haven', { exact: true }).waitFor()
     await capture('failed')
+    await button('프로젝트', root.locator('.hv-sidebar')).click()
+    await panel.getByRole('alert').filter({ hasText: failure.message }).waitFor()
+    assert.equal(await panel.locator('.hv-attention').count(), 0)
+    await capture('project-failed')
+    await button('설정 · AI 계정').click()
+    await button('프로젝트 폴더').click()
+    await campaign.getByText(/쓰기 권한이 없습니다/).waitFor()
   } finally {
     await chmod(dir, mode)
   }
@@ -160,6 +173,7 @@ sys.stdin.read()
   await button('폴더 열기', panel).click()
   await panel.locator('button:enabled').filter({ hasText: '폴더 열기' }).waitFor()
   assert.deepEqual(opened, [after, join(after, name)])
+  assert.equal(await panel.getByRole('alert').count(), 0)
   await capture('project')
   if (videoDir) {
     await mkdir(videoDir, { recursive: true })

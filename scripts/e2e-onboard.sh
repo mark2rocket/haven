@@ -23,6 +23,7 @@ SB
 mkdir "$work/desktop"
 cp -R desktop/{src,package.json,electron-builder.yml} "$work/desktop/"
 cp scripts/e2e-onboard.js "$work/desktop/src/fixture.js"
+cp scripts/e2e-onboard-folders.js ui/test/folder-states.json "$work/desktop/src/"
 ln -s "$PWD/desktop/node_modules" "$work/desktop/node_modules"
 ln -s "$PWD/scripts" "$work/scripts"
 scripts/build-plugin.sh "$work/desktop/dist/haven-plugin"

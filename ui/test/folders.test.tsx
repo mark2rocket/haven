@@ -148,3 +148,67 @@ it('폴더 선택을 취소하거나 거절되면 기존 위치를 유지한다'
   expect(el.textContent).toContain(states.app_data.error)
   expect(request.mock.calls.some(([, method]) => method === 'PUT')).toBe(false)
 })
+
+it.each(['취소', '거절', '열기'])('%s 후에는 동작 중 놓친 변경을 다시 읽는다', async mode => {
+  vi.useFakeTimers()
+  try {
+    let finish!: (value: unknown) => void
+    let notify!: () => void
+    const action = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const { db, el, click } = await screen(states.initial, {
+      subscribe(event, connected) { notify = event; connected(true); return () => {} },
+      changeFolder: action, openFolder: action
+    }, mode === '열기')
+    await act(async () => vi.advanceTimersByTimeAsync(500))
+    await click(mode === '열기' ? '폴더 열기' : '위치 바꾸기')
+    db['/folders'] = states.pending
+    await act(async () => {
+      notify()
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    await act(async () => finish(mode === '거절' ? states.app_data : mode === '취소' ? null : ''))
+    expect(el.textContent).toContain('갱신 대기')
+    if (mode === '거절') expect(el.textContent).toContain(states.app_data.error)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('운영체제에서 고르는 동안과 선택한 위치를 저장하는 동안을 구분한다', async () => {
+  let picked!: () => void
+  let finish!: (value: unknown) => void
+  const { click, el } = await screen(states.initial, {
+    changeFolder: () => new Promise(resolve => { finish = resolve }),
+    onFolderPicked(callback) { picked = callback; return () => {} }
+  })
+  await click('위치 바꾸기')
+  expect(el.textContent).toContain('폴더 고르는 중')
+  expect(el.textContent).not.toContain('위치 바꾸는 중')
+  await act(async () => picked())
+  expect(el.textContent).toContain('위치 바꾸는 중')
+  await act(async () => finish({ folders: states.moved }))
+  expect(el.textContent).not.toContain('위치 바꾸는 중')
+})
+
+it('같은 위치를 다시 채우면 옛 폴더 안내를 유지한다', async () => {
+  const { el, db, click } = await screen(states.moved)
+  db['POST /folders/refill'] = states.recovered
+  await click('지금 다시 채우기')
+  expect(el.textContent).toContain('파일 목록을 복구했습니다')
+  expect(el.textContent).toContain(states.moved.previous_root)
+})
+
+it('홈에서 실패 사유를 보이고 다시 채워지면 지운다', async () => {
+  vi.useFakeTimers()
+  try {
+    const { el, db } = await screen(states.failed, {}, true)
+    const panel = el.querySelector('section[aria-label="프로젝트 폴더"]')!
+    expect(panel.querySelector('[role=alert]')?.textContent).toContain(states.failed.projects[0].last_error.message)
+    expect(panel.querySelector('.hv-attention')).toBeNull()
+    db['/folders'] = states.filled
+    await act(async () => vi.advanceTimersByTimeAsync(2500))
+    expect(panel.querySelector('[role=alert]')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})

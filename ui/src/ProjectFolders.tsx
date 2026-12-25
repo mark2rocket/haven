@@ -6,6 +6,10 @@ function When({ at }: { at: string }) {
   return <time dateTime={at}>{new Date(at).toLocaleString('ko-KR')}</time>
 }
 
+function FolderFailure({ message }: { message: string }) {
+  return <p role="alert">폴더에 쓰지 못했습니다. {message}</p>
+}
+
 function ProjectStatus({ item, busy, retry }: { item: Folder; busy: boolean; retry: () => void }) {
   const failure = item.last_error
   return (
@@ -21,7 +25,7 @@ function ProjectStatus({ item, busy, retry }: { item: Folder; busy: boolean; ret
       {failure && (
         <div className="hv-between">
           <div className="hv-stack">
-            <p role="alert">폴더에 쓰지 못했습니다. {failure.message}</p>
+            <FolderFailure message={failure.message} />
             <p className="hv-meta">실패한 때 <When at={failure.at} /> · 작업과 승인은 그대로 진행됩니다.</p>
           </div>
           <button disabled={busy} onClick={retry}>다시 시도</button>
@@ -51,18 +55,21 @@ export function ProjectFolders({ project = null }: { project?: string | null }) 
   const revision = useRef(0)
   const retry = () => reload(n => n + 1)
 
+  function apply(next: Folders) {
+    setReadError('')
+    // 옛 위치는 PUT 응답에만 있다. 같은 위치를 다시 읽거나 채워도 안내를 유지한다.
+    setFolders(last => last?.root === next.root && last.previous_kept && !next.previous_kept
+      ? { ...next, previous_root: last.previous_root, previous_kept: true }
+      : next)
+  }
+
   useEffect(() => {
     if (writing.current) return
     const started = revision.current
     let active = true
     const current = () => active && !writing.current && revision.current === started
     host.request<Folders>('/folders').then(next => {
-      if (!current()) return
-      setReadError('')
-      // 옛 위치는 PUT 응답에만 있다. 같은 위치를 다시 읽어도 안내를 유지한다.
-      setFolders(last => last?.root === next.root && last.previous_kept
-        ? { ...next, previous_root: last.previous_root, previous_kept: true }
-        : next)
+      if (current()) apply(next)
     }, e => {
       if (current()) setReadError(e.message)
     })
@@ -80,27 +87,32 @@ export function ProjectFolders({ project = null }: { project?: string | null }) 
     writing.current = true
     setProgress(label)
     setError('')
+    let result: Folders | null = null
     try {
-      const result = await work()
-      if (result) {
-        revision.current++
-        setFolders(result)
-        setReadError('')
-      }
+      result = await work()
+      if (result) apply(result)
     } catch (e) {
       setError((e as Error).message)
     } finally {
+      revision.current++
       writing.current = false
       setProgress('')
+      // 취소·거절·열기는 새 상태를 주지 않으므로 동작 중 놓친 변경을 다시 읽는다.
+      if (!result) retry()
     }
   }
 
-  const change = () => act('위치 바꾸는 중…', async () => {
+  const change = () => act(host.changeFolder ? '폴더 고르는 중…' : '위치 바꾸는 중…', async () => {
     if (host.changeFolder) {
-      const picked = await host.changeFolder()
-      if (!picked) return null
-      if ('error' in picked) throw Error(picked.error)
-      return picked.folders
+      const stop = host.onFolderPicked?.(() => setProgress('위치 바꾸는 중…'))
+      try {
+        const picked = await host.changeFolder()
+        if (!picked) return null
+        if ('error' in picked) throw Error(picked.error)
+        return picked.folders
+      } finally {
+        stop?.()
+      }
     }
     const result = await host.request<Folders>('/folders', 'PUT', { root: draft })
     setDraft('')
@@ -137,6 +149,7 @@ export function ProjectFolders({ project = null }: { project?: string | null }) 
           {openButton}
         </div>
       </div>
+      {!settings && item?.last_error && <FolderFailure message={item.last_error.message} />}
       {settings && <>
         <p>결과의 사본이 프로젝트별로 쌓입니다. 원본은 앱 안에 있습니다. 이 폴더의 파일을 고쳐도 앱에는 반영되지 않습니다.</p>
         <p className="hv-meta">위치를 바꿔도 옛 폴더는 그대로 남습니다.</p>

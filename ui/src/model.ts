@@ -106,6 +106,7 @@ export interface Folders {
   projects: Folder[]
 }
 export interface Host {
+  onFolderPicked?(picked: () => void): () => void
   changeFolder?(): Promise<{ folders: Folders } | { error: string } | null>
   openFolder?(project: string | null): Promise<string>
   setupSummary?(): Promise<{ account: string | null; unconfirmed?: boolean; sample: boolean; autostart: boolean | null }>

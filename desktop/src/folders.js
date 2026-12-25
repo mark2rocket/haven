@@ -1,8 +1,22 @@
 'use strict'
-const { lstat } = require('node:fs/promises')
-const { isAbsolute } = require('node:path')
+const { lstat, realpath } = require('node:fs/promises')
+const { basename, dirname, isAbsolute, join, parse, sep } = require('node:path')
 
-function folderActions(request, pick, open) {
+async function checkDirectory(root, target) {
+  if (!isAbsolute(root) || (target !== root && dirname(target) !== root)) return false
+  // 끝 항목만 검사하면 뿌리나 상위 폴더가 링크로 바뀌어도 따라가게 된다.
+  let current = parse(target).root
+  for (const part of target.slice(current.length).split(sep)) {
+    if (!part || part === '.' || part === '..') return false
+    current = join(current, part)
+    if (!(await lstat(current)).isDirectory()) return false
+  }
+  const actualRoot = await realpath(root)
+  if (actualRoot.normalize() !== root.normalize()) return false
+  return target === root || dirname(await realpath(target)) === actualRoot
+}
+
+function folderActions(request, pick, open, reveal) {
   return {
     async changeFolder() {
       const root = await pick()
@@ -24,7 +38,13 @@ function folderActions(request, pick, open) {
       if (project === null ? !json.projects.some(row => row.path && row.filled_at) : !item.filled_at)
         return '아직 사본을 채운 적이 없습니다.'
       try {
-        if (!(await lstat(path)).isDirectory()) return '이 위치는 폴더가 아닙니다.'
+        if (project !== null && path === json.root) return '프로젝트 폴더 위치를 확인해 주세요.'
+        if (!await checkDirectory(json.root, path)) return '실제 폴더 위치를 확인해 주세요. 링크는 열 수 없습니다.'
+        // macOS가 앱 묶음 등으로 처리할 수 있는 이름은 파일 관리자에서 선택만 한다.
+        if (/\.[^.]+$/.test(basename(path))) {
+          await reveal(path)
+          return ''
+        }
         return await open(path) ? '폴더를 열 수 없습니다. 접근 권한을 확인해 주세요.' : ''
       } catch (error) {
         return error.code === 'ENOENT' ? '폴더를 찾을 수 없습니다. 다시 채워 주세요.' : '폴더를 열 수 없습니다. 접근 권한을 확인해 주세요.'

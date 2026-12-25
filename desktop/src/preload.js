@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('havenShell', {
   begin: (on) => ipcRenderer.invoke('haven:begin', on),
   teamPending: () => ipcRenderer.invoke('haven:team-pending'),
   mode: process.argv.includes('--haven-attached') ? 'Attached' : 'Managed',
+  onFolderPicked: callback => {
+    const picked = () => callback()
+    ipcRenderer.on('haven:folder-picked', picked)
+    return () => ipcRenderer.removeListener('haven:folder-picked', picked)
+  },
   changeFolder: () => ipcRenderer.invoke('haven:change-folder'),
   openFolder: project => ipcRenderer.invoke('haven:open-folder', project),
   chat: (turn) => ipcRenderer.invoke('haven:chat', turn),
