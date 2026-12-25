@@ -19,9 +19,11 @@
 │   ├── settings.json                # 전역 설정 (운용 방식·답변 형식 H절, 정체 임계치 C.1)
 │   ├── pipelines/<pipeline_id>.json # 내 지침 판 이력 (C.4)
 │   ├── custom-pipelines/<pipeline_id>.json # 내 파이프라인 정의 판 이력 (C.4)
+│   ├── agent-instructions/<agent_id>.json # 에이전트 내 지침 판 이력 (H절). 처음 저장할 때 생긴다
 │   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
 │   ├── access.json                  # 권한표 (에이전트 × 연동 × 수준)
 │   └── contracts/                   # 전역 계약 (E절)
+├── agent-deliveries/<agent_id>.json # 내 지침을 SOUL.md에 쓴 기록 (H절). 지워도 지침은 그대로다
 ├── folders/                        # 위치별 프로젝트 폴더 목록과 사본 해시·상태 (F절)
 ├── db/haven.sqlite                  # 인덱스. 아래 파일들에서 재생성 가능
 ├── app/                             # Haven 앱(셸) 자체 데이터: 웹 캐시·로그·크래시 덤프, 연결 방식과 업데이트 설정(shell.json). 지워도 다시 생긴다
@@ -111,6 +113,7 @@
   - **더하기·복제**: ID는 영문 소문자로 시작하는 영문 소문자·숫자·하이픈 2~31자이고 프로필 이름은 `haven-<id>`다. 프로필은 `setup`과 같은 절차로 만든다(플러그인 연결, 금지 도구셋 끔, 스킬 경로, `state.json` 기록). 복제는 모델 이름과 설명만 옮긴다. 연동 권한은 모두 `none`이며 `skills.inline_shell`을 끈다. 남의 프로필과 같은 이름이면 409다. 로스터에 없는 프로필은 자동으로 인수하지 않는다. 새 프로필을 만든 뒤 구성에 실패하면 설치 기록에 실패한 폴더의 식별자를 남긴다. 재시도는 실패 기록과 폴더가 일치할 때만 정리하고, 정상·기존·불명 프로필이나 교체된 폴더는 보존하고 409로 거부한다.
   - **Haven 프로필의 판정은 호출마다 한다**: 로스터의 프로필과 `state.json`에 Haven이 만들었다고 적힌 프로필이다. 이미 떠 있는 게이트웨이와 작업자도 나중에 더한 에이전트에 F절의 도구 정책(기본 거부)을 건다. 로스터에 없고 기록에만 남은 프로필은 꺼진 것으로 본다. 파일을 읽지 못하면 닫힌 쪽으로 판정한다: 마지막으로 읽은 값에 배포된 기본 4개와 읽히는 파일에서 나온 프로필을 더하고, 그래도 모르는 프로필은 이름이 `haven-`으로 시작하면 꺼진 것으로 본다(판정 함수는 예외를 내지 않는다).
   - **끄기**(`disabled: true`): 꺼진 에이전트의 세션에서는 Haven 도구를 포함한 모든 도구가 거부되고(`tool.denied`), 운용 방식에 따라 그 에이전트가 배정될 실행은 시작이 거부된다(화면·CMO·루틴 모두 `409`). 끝나지 않은 실행(`succeeded`·`failed`·`cancelled`가 아닌 것)을 맡은 에이전트는 끌 수 없다(`409`): 먼저 끝내거나 취소한다. 그래서 꺼진 에이전트에 위임된 채 남는 실행은 없다. Hermes 프로필과 권한표는 그대로 두므로 켜면 전과 같다. 끄기의 차단은 다음 도구 호출부터 바로 통한다. Hermes는 도구를 보여 줄지의 판정을 30초 동안 기억하므로(Hermes v1.0.2), 켠 직후 30초 안에 시작한 세션에는 Haven 도구가 아직 보이지 않을 수 있다. 기본 4개도 끌 수 있다(CMO를 끄면 채팅에서 일을 위임할 수 없고 브리프를 만들 수 없다).
+  - **내 지침과 소개 글**은 H.1에 있다. 복제는 내 지침을 옮기지 않는다.
   - **지우기는 없다.** 기본 4개도 사용자가 더한 것도 API로 지우지 않는다(끄기만 된다). `hermes haven uninstall`이 `state.json`에 적힌 프로필을 더한 것까지 전부 지운다. `config/roster.yaml`은 Haven 데이터라 남고, 다시 `setup`하면 그 로스터대로 프로필을 만든다.
   - 에이전트 변경은 로그 줄을 남기지 않는다(전역 로그가 없다. 원본은 로스터와 `state.json`이다).
 - **Suggestion** (Post-MVP): `id`, `project_id`, `origin(proactive)`, `text`, `proposed_playbook`, `status(new|accepted|dismissed)`, `read_at`
@@ -458,7 +461,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 내보내기 | `POST /projects/{id}/exports` (형식: csv, html), `GET /projects/{id}/exports`, `GET /projects/{id}/exports/{file}` |
 | 계약 | `GET/PUT /contracts/{name}?project=`, `POST /contracts/naming/infer`, `POST /contracts/{name}/vocab` (어휘 추가) |
 | 프로젝트 폴더 | `GET/PUT /folders`, `POST /folders/refill` |
-| 설정 | `GET/PUT /settings`, `GET /agents`, `GET /model-options`, `GET/PUT /team-models`, `GET/PUT /agents/{name}/settings`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
+| 설정 | `GET/PUT /settings`, `GET /agents`, `GET /model-options`, `GET/PUT /team-models`, `GET/PUT /agents/{name}/settings`, `GET/PUT /agents/{name}/instructions`, `GET /agents/{name}/instructions/{revision}`, `POST /agents/{name}/instructions/{restore, deliver}`, `POST /agents`, `POST /agents/{name}/{clone, disable, enable}` |
 | 연동 | `GET /connectors`, `POST /connectors/{id}/{connect, test, disconnect}`, `GET/PUT /connectors/{id}/domains`, `GET/PUT /access` |
 | 계산 | `GET /calc`, `POST /calc/{calculator_id}` |
 | 상태·Enum | `GET /health`, `GET /enums` |
@@ -570,6 +573,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /agents/{name}/clone` | `{ id, name, description? }` (`description`이 없으면 원본의 것) | `POST /agents`와 같다. `name`의 모델 이름과 설명을 옮긴 새 에이전트. 권한은 옮기지 않는다 |
 | `POST /agents/{name}/disable` | — | `GET /agents`의 `agents[]` 한 항목. 끈다. 끝나지 않은 실행을 맡고 있으면 `409` |
 | `POST /agents/{name}/enable` | — | `GET /agents`의 `agents[]` 한 항목. 다시 켠다. 꺼져 있던(또는 확인을 기다리던) 에이전트는 그 프로필에 차단 훅이 실린 것을 확인하고, 확인하지 못하면 `409`(F절). 이미 켜진 에이전트는 확인 없이 그대로 답한다 |
+| `GET /agents/{name}/instructions` | — | `AgentInstructions`: `{ agent, max_length, editable, current, revisions[{ revision, saved_at, empty, first_line }], delivery{ status, revision, at, message, can_redeliver }, import_candidate, instruction_error? }`(H절). 저장한 적이 없으면 `current`는 null이고 `revisions`는 비어 있다. 아무것도 쓰지 않는다 |
+| `GET /agents/{name}/instructions/{revision}` | — | `{ revision, saved_at, personality, rules }`. 없는 판은 `404` |
+| `PUT /agents/{name}/instructions` | `{ personality, rules, base_revision }` (셋 다 필수. 각 칸 4,000자, `base_revision`은 읽은 판 번호이고 저장한 적이 없으면 0) | `AgentInstructions`. 두 칸을 한 판으로 저장하고 전달한다. 두 칸을 비우면 빈 판이다. 그 사이 다른 글이 저장됐으면 `409` `{ error, current_revision }`. 전달만 실패하면 `200`이고 `delivery`가 까닭을 말한다 |
+| `POST /agents/{name}/instructions/restore` | `{ revision, base_revision }` | `PUT`과 같다. 옛 판의 내용으로 새 판을 만든다. 옛 판은 지우지 않는다 |
+| `POST /agents/{name}/instructions/deliver` | — | `AgentInstructions`. 지금 판을 다시 전달한다. 판은 늘지 않는다 |
 | `GET /projects/{id}/evidence` | — | `{ evidence[Evidence] }` (읽은 순서). 증거 한 개(`Evidence`): `{ id, project_id, source_type, source_uri, via, sensitive, captured_at, snapshot_path, content_hash, level, title }` |
 | `GET /evidence/{id}` | — | `Evidence` + `{ meta{ final_url, links[], fallback, error }, text, calc, intact, verified_files[], has_snapshot, has_screenshot, cited_by[{ artifact_id, version, claim_id, text, quote }] }`. `text`와 `meta`·`title`은 남의 페이지에서 온 데이터다: 화면은 글로만 그린다. `intact`가 false면 파일이 저장한 뒤 바뀐 증거다(B절의 `content_hash`와 다름). 가져온 파일(`local_file`)은 `text`가 null이고 `meta.import`에 가져오기의 기록이 있다(B절). 계산 증거(`calc`)는 `text`가 null이고 `calc`에 그 계산의 기록 `{ calculator_id, calculator_version, channel, input_evidence_id, input_content_hash, params, output }`이 있다(계산 증거가 아니거나 파일이 바뀐 증거는 null). `verified_files[]`는 기록한 해시로 확인된 파일 이름이다(바뀐 증거는 빈 목록). `cited_by[]`는 이 증거를 든 유효 버전의 사실과 그 인용구다(인용구의 자리는 `text` 안에서 찾는다) |
 | `POST /evidence/{id}/confirm` | — | `Evidence` + `{ meta, text, calc, intact, verified_files, has_snapshot, has_screenshot, events[] }`. 사용자의 "확인함": 등급이 L3이 된다. 파일이 저장한 뒤 바뀐 증거는 확인할 수 없다(`409`) |
@@ -703,7 +711,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 ```
 
 - `settings.json`의 `team_mode`는 설치 전체에 적용한다. `team`(기본)과 `solo`만 받는다. 새 실행의 담당만 바꾸며 프로필, 권한표와 기존 실행은 그대로 둔다(C.5). CMO의 읽기 권한은 `GET /agents`의 `access`로 확인하고 사용자가 동의하면 `PUT /access`로 별도로 부여한다.
-- 답변 형식 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다.
+- 답변 형식 우선순위: 에이전트 > 프로젝트(`project.json`) > 전역(`settings.json`). 키 단위로 덮어쓴다. 에이전트의 `custom_instructions`만은 내 지침을 처음 저장한 뒤로 적용하지 않는다(H.1).
 - 저장 자리: 전역 값은 `settings.json`의 `response_format`, 에이전트의 덮어쓰기는 같은 파일의 `agents.<에이전트 ID>.response_format`, 프로젝트의 덮어쓰기는 `project.json`의 `settings.response_format`. 덮어쓰기는 바꿀 키만 가진다. `custom_instructions`는 2000자 이내다.
 - 프로젝트 설정은 그 프로젝트에 이어진 세션(B절의 ThreadLink)에 적용된다. 어느 프로젝트에도 이어지지 않은 세션은 전역과 에이전트 설정만 따른다.
 - 구현: 플러그인 시스템 프롬프트 섹션. 세션 시작 시 고정되므로 변경은 새 세션부터 적용된다.
@@ -711,6 +719,25 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 코드 검사: 답변의 `[E:<id>]`가 그 세션이 이어진 프로젝트의 증거 저장소(`evidence/<id>/meta.json`)에 있는지 턴이 끝날 때 확인한다. 없으면 "깨진 출처" 표시와 로그 기록(`citation.broken`. `target`: 세션, `detail`: `evidence_ids[]`, `agent`). 답변을 막지는 않는다.
 - 적용 제외: 100자 미만의 확인·진행 응답.
 - 산출물의 구조·검사(본문 §5)에는 영향이 없다.
+
+### H.1 에이전트 내 지침과 소개 글
+
+에이전트마다 두 칸(`personality` 성격과 말투, `rules` 일하는 규칙)을 한 판으로 저장한다. 기본 4개와 사용자가 더한 에이전트 모두에 있고, 모든 프로젝트의 대화·작업·CMO 검수에 적용된다.
+
+- **우선순위**: 고정 지시 > 산출물 계약 > 파이프라인 내 지침 > 에이전트 내 지침 > 답변 형식 > 대화. 답변 형식 안에서는 에이전트가 고른 항목 > 프로젝트 > 전역이다. 전역과 프로젝트의 자유 글(`custom_instructions`)은 답변 형식이므로 에이전트 내 지침과 어긋나면 에이전트 내 지침이 앞선다. 사용자의 원래 요청(`request_origin`)과 순서·검사·승인·검수 횟수·도구 권한은 지침으로 바뀌지 않는다.
+- **원본**: `config/agent-instructions/<agent_id>.json` = `{ schema_version: 1, revisions[{ saved_at, personality, rules }] }`. 오래된 순이고 첫 항목이 1판이다. 빈 판도 남긴다. 처음 저장하기 전에는 기동·설정·업데이트가 이 파일을 만들지 않는다. 지금 판과 같은 글을 저장하면 새 판을 만들지 않는다. 읽을 수 없는 파일(저장한 때가 시각이 아닌 판이 있는 파일 포함)은 보존하고 `instruction_error`로 알리며 저장·전달은 `409`다.
+- **전달**: 그 에이전트 프로필의 `SOUL.md` 끝에 `<!-- haven:agent-instructions:start -->`부터 `<!-- haven:agent-instructions:end -->`까지의 구획으로 쓴다. Hermes가 이 파일을 시스템 글 맨 앞에 싣는다. 구획 안에는 고정된 머리 글(사용자가 적은 선호이고 무엇이 우선하는지)과 두 칸의 글이 있다. 빈 칸은 빼고, 둘 다 비면 구획을 뺀다. 구획 밖의 글은 한 바이트도 바꾸지 않는다. 구획 앞의 빈 줄 하나와 뒤의 줄바꿈은 구획의 것이다. 표식 두 개가 저마다 줄 전체이고, 시작 표식 바로 다음이 그 머리 글이고, 파일에 다른 표식이 없을 때만 Haven 구획으로 본다. 그 밖의 표식은 사용자가 적은 글일 수 있으므로 그 파일에는 아무것도 쓰지 않는다. 읽은 뒤 쓰기 직전에 파일이 바뀌었으면 덮지 않는다. 사용자의 글에 Haven 표식이나 Hermes가 읽을 때 빼는 제목(`## Messaging other agents`)이 있으면 파일에만 띄어쓰기를 넣어 쓴다.
+- **전달 상태**(`delivery.status`): 기록이 아니라 지금 파일로 정한다.
+  - `none`: 전달할 글이 없고 파일에도 없다.
+  - `delivered`: 파일의 구획이 지금 판과 같다. `revision`은 그 판, `at`은 쓴 때다(기록이 없으면 null).
+  - `failed`: 지금 판을 쓰지 못했다. `message`가 까닭이고 `revision`은 파일에 아직 실려 있는 앞 판이다(없으면 null). 까닭은 프로필 없음, Haven이 만든 폴더인지 확인할 수 없음, 심볼릭 링크, 파일이 아님, 읽기·쓰기 권한 없음, UTF-8 아님, 쓰는 사이 다른 곳에서 바뀜, 길이 초과다. 길이는 `SOUL.md` 전체 20,000자이고 프로필 설정에 쓸 수 있는 `context_file_max_chars`가 있으면 그 값이다(넘으면 Hermes가 가운데를 잘라 지침이 조용히 사라진다).
+  - `changed_outside`: 마지막으로 쓴 구획과도 다르다. Haven 구획으로 볼 수 없는 표식이 있으면(인용한 표식, 깨진 표식, 여러 개) 고쳐 쓰지 않고 `can_redeliver`가 false다. 저장한 적이 없어도 그렇게 답한다. 사용자가 파일에서 그 표식을 지우면 다시 전달할 수 있다. 그 밖에는 다시 전달하면 구획만 다시 쓰고, 저장한 판이 없으면 구획만 뺀다.
+  - 전달 실패는 저장을 되돌리지 않고 실행·검수·승인을 막지 않는다. `setup`·`update`는 저장한 지침이 있으면 다시 전달하고, 쓸 수 없는 파일은 그대로 둔 채 보고에 까닭을 적는다. 이미 맞으면 파일을 건드리지 않는다. 마지막으로 쓴 구획의 해시와 실패 까닭은 `agent-deliveries/`에 두며, 저장한 뒤에만 생긴다.
+- **옮겨 올 글**(`import_candidate`): 그 에이전트의 답변 형식 자유 글(`agents.<ID>.response_format.custom_instructions`)이 있고 내 지침을 저장한 적이 없으면 `{ text, source: "agent" }`, 아니면 null이다. 저장하기 전까지는 그 글이 지금처럼 적용된다. 처음 저장한 뒤에는(빈 판도 저장이다) 그 글을 적용하지 않는다. `settings.json`은 바꾸지 않는다. 전역과 프로젝트의 자유 글은 옮기지 않으며 저장한 뒤에도 그대로 적용된다. 화면 참고: 첫 저장의 전달이 실패하면 다시 전달될 때까지 에이전트의 옛 자유 글도 새 지침도 적용되지 않는다. 이때는 `delivery`의 실패를 바로 보여 준다.
+- **소개 글**: `SOUL.md`가 설치된 Hermes의 기본 글과 바이트까지 같을 때만 그 글을 Haven 소개 글로 바꾼다. `setup`·`update`와 에이전트 더하기가 한다. 고친 파일, 없는 파일, 링크는 그대로 둔다. 기본 글을 읽을 수 없는 Hermes에서는 바꾸지 않는다. 지침을 전달할 때 파일이 없으면 소개 글과 구획으로 만든다. 글은 `plugin/haven_marketing/souls.py`에 있고 맡는 작업의 이름은 테스트가 플레이북의 담당과 대조한다. 루트 `SOUL.md`는 건드리지 않는다.
+- **지우기와 다시 만들기**: 에이전트를 끄거나 `uninstall`해도 판 기록은 남고, 다시 설치하면 같은 에이전트에 다시 전달한다. 로스터에서 빠진 뒤 같은 ID로 새로 더한 에이전트는 옛 지침을 이어받지 않는다: 빈 새 판으로 시작하고 옛 판은 기록에 남아 되돌릴 수 있다. 복제는 내 지침을 옮기지 않는다.
+- **반영되는 때**: Hermes는 세션을 시작할 때 시스템 글을 한 번 만들고 그 세션에서 계속 쓴다. 새 대화와 새로 시작하는 작업은 저장한 판을 바로 쓴다. 이어 가는 대화는 게이트웨이를 다시 띄운 뒤에도 처음의 글을 쓴다(긴 대화를 Hermes가 압축하면 그때 새 글로 바뀔 수 있다). 진행 중인 작업은 시작할 때의 판에 묶이지 않는다: 수정 요청이나 다시 시도로 새 작업 세션이 열리거나 CMO 검수가 시작되면 그 세션부터 새 판을 쓴다. 이 점이 실행을 만들 때 고정하는 파이프라인 내 지침과 다르다. 화면 문장: "새 대화와 새로 시작하는 작업부터 적용됩니다. 진행 중인 대화에는 바로 반영되지 않고, 진행 중인 작업에는 다음 작업 단계나 검수부터 반영될 수 있습니다."
+- 지침 원문은 로그·이벤트에 남기지 않는다. 실제 응답 예시는 `ui/test/agent-instruction-states.json`에 있다.
 
 ## I. CSV 스키마
 

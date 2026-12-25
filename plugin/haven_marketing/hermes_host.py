@@ -308,6 +308,29 @@ def profile_model(profile_dir: Path) -> str | None:
     return model.get("default") if isinstance(model, dict) and isinstance(model.get("default"), str) else None
 
 
+def default_soul() -> bytes | None:
+    """Hermes 가 새 프로필의 SOUL.md 에 쓰는 기본 소개 글. 내부: hermes_cli.default_soul."""
+    try:
+        from hermes_cli.default_soul import DEFAULT_SOUL_MD
+    except ImportError:  # 자리가 바뀐 Hermes: 기본 글인지 알 수 없으므로 어느 파일도 기본 글로 보지 않는다
+        return None
+    return DEFAULT_SOUL_MD.encode("utf-8")
+
+
+CONTEXT_FILE_CHARS = 20_000  # 작은 모델에서도 Hermes 가 SOUL.md 를 자르지 않는 글자 수(agent.prompt_builder.CONTEXT_FILE_MAX_CHARS)
+
+
+def context_file_limit(profile_dir: Path) -> int:
+    """그 프로필에서 SOUL.md 가 잘리지 않는 글자 수. 공개 설정 키 `context_file_max_chars` 가 있으면 그 값이다."""
+    from . import read_yaml
+
+    try:
+        value = read_yaml(profile_dir / "config.yaml").get("context_file_max_chars")
+        return int(value) if isinstance(value, (int, float)) and value > 0 else CONTEXT_FILE_CHARS
+    except Exception:  # 없는 파일, 깨진 YAML, 무한대
+        return CONTEXT_FILE_CHARS
+
+
 def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
     """Hermes CLI(공개 계약)를 기본 프로필로 부른다."""
     import hermes_cli

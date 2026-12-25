@@ -2,9 +2,9 @@
 'use strict'
 // 앱 채팅 경로(`/api/ws`, JSON-RPC)로 한 턴을 보낸다. Haven 앱이 채팅을 붙이는 것과 같은 길이다.
 //
-//   HERMES_HOME=<루트 홈> node scripts/e2e-chat.js <프로필> <보낼 글> [--link <프로젝트>]
+//   HERMES_HOME=<루트 홈> node scripts/e2e-chat.js <프로필> <보낼 글> [--link <프로젝트> | --session <세션 ID>]
 //
-// 세션을 만들고(--link 가 있으면 첫 메시지 전에 Haven 프로젝트에 잇고) 글을 보낸 뒤, 턴이 끝나면
+// 세션을 만들고(--link 가 있으면 첫 메시지 전에 Haven 프로젝트에 잇고, --session 이 있으면 그 세션을 이어) 글을 보낸 뒤, 턴이 끝나면
 // { session_id, text, status, tools[] } 를 JSON 으로 출력한다. 프로필은 session.create 의 profile 로 고른다(Hermes 데스크톱과 같다).
 
 const net = require('node:net')
@@ -31,6 +31,7 @@ function control(socketPath, verb, params) {
 async function main() {
   const [profile, text, ...rest] = process.argv.slice(2)
   const project = rest[0] === '--link' ? rest[1] : null
+  const existing = rest[0] === '--session' ? rest[1] : null
   const hermesHome = process.env.HERMES_HOME
   if (!hermesHome || !profile || !text) throw new Error('사용법: HERMES_HOME=… e2e-chat.js <프로필> <글> [--link <프로젝트>]')
   const identity = await identify(hermesHome)
@@ -70,8 +71,7 @@ async function main() {
         const kind = message.method === 'event' ? message.params?.type : message.method
         const payload = message.method === 'event' ? message.params?.payload : message.params
         if (kind === 'gateway.ready') {
-          const created = await call('session.create', { request_id: `e2e-${Date.now()}`, source: 'gui', profile })
-          sessionId = created.session_id
+          sessionId = existing ?? (await call('session.create', { request_id: `e2e-${Date.now()}`, source: 'gui', profile })).session_id
           if (project) {
             const linked = await apiRequest(hermesHome, {
               method: 'POST',

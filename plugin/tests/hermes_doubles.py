@@ -2,9 +2,20 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 from haven_marketing import hermes_host
+
+# 고정 Hermes(v1.0.2)가 새 프로필의 SOUL.md 에 쓰는 글. 실제 Hermes 와 같은지는 scripts/e2e-agent-instructions.sh 가 본다.
+DEFAULT_SOUL = (Path(__file__).parent / "fixtures" / "hermes-default-soul.md").read_bytes()
+_LEGACY_SECTION = re.compile(r"\n*## Messaging other agents[ \t]*\n.*?(?=\n## |\Z)", re.DOTALL)
+
+
+def hermes_reads(soul: Path) -> str:
+    """고정 Hermes 가 SOUL.md 를 시스템 글에 싣는 규칙(agent.prompt_builder.load_soul_md, bots.roster_probe)."""
+    text = soul.read_text(encoding="utf-8-sig").strip()
+    return _LEGACY_SECTION.sub("\n", text).strip() if "## Messaging other agents" in text else text
 
 
 class HermesStub:
@@ -51,6 +62,7 @@ class FakeProfiles:
         self.profile_dir(name).mkdir(parents=True)
         config = "model:\n  default: some-model\nplugins:\n  enabled:\n    - google\n"
         (self.profile_dir(name) / "config.yaml").write_text(config, encoding="utf-8")
+        (self.profile_dir(name) / "SOUL.md").write_bytes(DEFAULT_SOUL)
         self.created.append(name)
 
     def delete_profile(self, name: str) -> None:

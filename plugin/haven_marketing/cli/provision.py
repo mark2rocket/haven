@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, hermes_host, manifest, plugin_dir, read_yaml
+from .. import BLOCKED_TOOLSETS, LOCKED_TOOLSETS, PLUGIN_NAME, agent_instructions, hermes_host, manifest, plugin_dir, read_yaml
 from ..roster import Roster, load_roster
 from ..state import layout, lock
 from ..state.workspace import StateError
@@ -293,6 +293,8 @@ def _configure(profiles: Profiles, roster: Roster, options: SetupOptions, state:
             hold_guard(state, agent.profile, True)  # 만들기 전에 적는다: 차단 훅을 확인할 때까지 꺼진 것으로 다룬다(부록 F)
         if ensure_profile(profiles, state, agent.profile, agent.description):
             report.add(f"프로필 생성: {agent.profile}")
+        if (reason := agent_instructions.refresh(agent, profiles.profile_dir(agent.profile))) is not None:
+            report.add(f"! {agent.profile} 의 소개 글과 내 지침을 쓰지 못했다: {reason}")
         report.add(f"프로필 구성: {agent.profile} (플러그인 연결, 금지 도구셋 {', '.join((*LOCKED_TOOLSETS, *BLOCKED_TOOLSETS))})")
 
     state["plugin_version"] = str(manifest()["version"])

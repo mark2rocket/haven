@@ -15,7 +15,7 @@ if str(PLUGIN_DIR) not in sys.path:
 
 from haven_marketing import hermes_host  # noqa: E402
 from haven_marketing.browser import urls as _urls  # noqa: E402
-from hermes_doubles import FakeBoard, FakeProfiles, FakeToolContext, HermesStub  # noqa: E402
+from hermes_doubles import DEFAULT_SOUL, FakeBoard, FakeProfiles, FakeToolContext, HermesStub  # noqa: E402
 
 REAL_RESOLVE = _urls.resolve  # 아래 no_dns 가 바꾸기 전의 실제 이름 풀이
 PUBLIC_IP = "93.184.215.14"
@@ -70,6 +70,12 @@ def no_dns(monkeypatch):
     from haven_marketing.browser import urls
 
     monkeypatch.setattr(urls, "resolve", lambda host: [PUBLIC_IP])
+
+
+@pytest.fixture(autouse=True)
+def default_soul(monkeypatch):
+    """고정 Hermes 의 기본 소개 글. 테스트 환경에는 Hermes 가 없다."""
+    monkeypatch.setattr(hermes_host, "default_soul", lambda: DEFAULT_SOUL)
 
 
 @pytest.fixture(autouse=True)

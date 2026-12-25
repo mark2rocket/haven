@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
-from . import hermes_host
+from . import agent_instructions, hermes_host, souls
 from . import roster as rosters
 from .cli import install_record, provision
 from .connectors import access
@@ -73,6 +74,20 @@ def find(agent_id: object) -> Agent:
     raise StateError(f"없는 에이전트: {agent_id}")
 
 
+def own_folder(profiles: provision.Profiles, agent: Agent) -> Path:
+    """내 지침을 쓸 프로필 폴더. Haven 이 만든 그 폴더가 아니면 souls.Undeliverable."""
+    if not profiles.profile_exists(agent.profile):
+        raise souls.Undeliverable("이 에이전트의 프로필이 없습니다.")
+    try:
+        entry = (install_record.load_state() or {"profiles": {}})["profiles"].get(agent.profile, {})
+        owned = provision.owned_profile(profiles, agent.profile, entry)
+    except Exception:  # 읽을 수 없는 설치 기록: 누구의 폴더인지 모른다
+        owned = False
+    if not owned:
+        raise souls.Undeliverable("Haven이 만든 에이전트 폴더인지 확인할 수 없습니다.")
+    return profiles.profile_dir(agent.profile)
+
+
 def held(agent: Agent) -> bool:
     """꺼졌거나, 그 프로필에 차단 훅이 실린 것을 아직 확인하지 못했다."""
     return agent.disabled or agent.profile in provision.guard_pending(install_record.load_state())
@@ -89,7 +104,7 @@ def require_enabled(agent_id: str) -> Agent:
 def add(profiles: provision.Profiles, *, agent_id: object, name: object, description: object = None,
         clone_from: str | None = None) -> Agent:
     """에이전트를 더한다. `clone_from`(에이전트 ID)을 주면 모델 이름만 옮긴다.
-    옮기지 않는 것: 연동 권한(전부 `none`), 답변 형식 덮어쓰기. 금지 도구셋은 옮긴 설정 위에 다시 끈다."""
+    옮기지 않는 것: 연동 권한(전부 `none`), 답변 형식 덮어쓰기, 내 지침. 금지 도구셋은 옮긴 설정 위에 다시 끈다."""
     if not isinstance(agent_id, str) or not ID.fullmatch(agent_id):
         raise ValueError("에이전트 ID는 영문 소문자로 시작하고 영문 소문자·숫자·하이픈 2~31자여야 한다")
     if not isinstance(name, str) or not name.strip() or len(name) > 60:
@@ -124,6 +139,9 @@ def add(profiles: provision.Profiles, *, agent_id: object, name: object, descrip
             rosters.change_roster(lambda rows: rows.append(dict(entry)))
             provision.ensure_profile(profiles, state, profile, entry["description"],
                                      clone_from=source.profile if source else None, new_only=True)
+            agent_instructions.start_over(agent_id)
+            if (reason := agent_instructions.refresh(find(agent_id), profiles.profile_dir(profile))) is not None:
+                log.warning("새 에이전트의 소개 글을 쓰지 못했다: %s (%s)", profile, reason)
         except Exception:
             _take_back(profiles, state, profile)
             raise
