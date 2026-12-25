@@ -10,6 +10,11 @@ test('화면 요청을 Haven API에만 연결한다', () => {
     ['/projects/fall/exports/utm_table-ut1-v1.csv', 'GET'],
     ['/projects/fall', 'PATCH'],
     ['/settings', 'PUT'],
+    ['/agents/researcher/instructions', 'GET'],
+    ['/agents/researcher/instructions/1', 'GET'],
+    ['/agents/researcher/instructions', 'PUT'],
+    ['/agents/researcher/instructions/restore', 'POST'],
+    ['/agents/researcher/instructions/deliver', 'POST'],
     ['/folders', 'GET'],
     ['/folders', 'PUT'],
     ['/folders/refill', 'POST']
