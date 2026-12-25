@@ -334,8 +334,12 @@ def test_the_text_never_reaches_the_logs(api, soul, caplog, acme):
 def test_ui_fixture_is_what_the_plugin_really_answers(api, soul):
     seen = {}
     api.put("/agents/researcher/settings", {"response_format": {"custom_instructions": "숫자에는 출처를 붙인다."}})
+    seen["agent_settings"] = api.get("/agents/researcher/settings")
     seen["import_candidate"] = api.get(PATH)
-    seen["first"] = api.put(PATH, text("숫자에는 출처를 붙인다."))
+    soul.chmod(0o400)
+    seen["first_failed"] = api.put(PATH, text("숫자에는 출처를 붙인다."))
+    soul.chmod(0o600)
+    seen["first"] = api.post(PATH + "/deliver")
     second = text("근거 없는 추측은 하지 않는다. 존댓말로 짧게 말한다.",
                   "경쟁사는 국내 3곳과 해외 2곳을 본다.\n2년보다 오래된 자료는 쓰지 않는다.", 1)
     seen["delivered"] = api.put(PATH, second)
