@@ -7,7 +7,7 @@ const setup = require('./setup-window')
 const records = require('./e2e-record')
 const out = process.env.HAVEN_DESKTOP_E2E_OUT
 assert(app.isPackaged && /^\/(private\/)?tmp\/hv-\w{6}$/.test(process.env.HOME))
-assert(out === process.env.HOME + '/upgrade' || out === process.env.HOME + '/switch')
+assert(['upgrade', 'again', 'switch'].some(name => out === process.env.HOME + '/' + name))
 let opened = false
 shell.openExternal = async url => {
   assert.equal(new URL(url).hostname, 'api.minimax.io')
