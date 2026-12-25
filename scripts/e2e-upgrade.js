@@ -142,6 +142,12 @@ async function main() {
   const bundled = app + '/Contents/Resources/haven/plugin'
   assert(mark(old + '/plugin') !== mark(bundled))
   const before = snapshot(old + '/plugin', keyed)
+  // 에이전트 소개 글: 하나는 사용자가 고쳤고 나머지는 Hermes 기본 글 그대로다.
+  const soul = id => hermesHome + '/profiles/haven-' + id + '/SOUL.md'
+  const hermesText = read(path.resolve(__dirname, '../plugin/tests/fixtures/hermes-default-soul.md'))
+  for (const agent of ['cmo', 'content', 'performance', 'researcher']) assert.equal(read(soul(agent)), hermesText)
+  const edited = '내가 고친 소개 글\r\n끝줄에 줄바꿈 없음'
+  fs.writeFileSync(soul('performance'), edited)
   const state = () => JSON.parse(read(havenHome + '/state.json'))
   const record = state()
   const original = await identify(hermesHome)
@@ -172,11 +178,34 @@ async function main() {
   assert(isDeepStrictEqual(state(), record), '설치 기록에 예상 밖 변경')
   assert.equal((await api('GET', '/settings')).team_mode, 'solo')
   console.log('설정 5개·잠금·설치 기록·플러그인·작업 자료·게이트웨이 확인')
+  for (const [agent, name] of [['cmo', 'CMO'], ['content', '콘텐츠'], ['researcher', '리서치']]) {
+    assert(read(soul(agent)).startsWith('너는 Haven의 ' + name + ' 에이전트다.'))
+  }
+  assert.equal(read(soul('performance')), edited)
+  assert.equal(read(hermesHome + '/SOUL.md'), hermesText)
+  assert(!fs.existsSync(havenHome + '/config/agent-instructions') && !fs.existsSync(havenHome + '/agent-deliveries'))
+  console.log('기본 글이던 에이전트는 Haven 소개 글, 고친 글과 루트 SOUL.md는 그대로')
+  // 저장한 지침은 다음 업데이트 뒤에도 그대로다. 설치된 묶음 표시를 옛 것으로 되돌려 앱이 다시 업데이트하게 한다.
+  const kept = () => ['cmo', 'performance'].flatMap(agent => [read(soul(agent)), read(havenHome + '/agent-deliveries/' + agent + '.json'),
+    read(havenHome + '/config/agent-instructions/' + agent + '.json')])
+  for (const agent of ['cmo', 'performance']) {
+    const saved = await api('PUT', '/agents/' + agent + '/instructions', { personality: '존댓말', rules: '국내 3곳', base_revision: 0 })
+    assert.equal(saved.delivery.status, 'delivered')
+  }
+  assert(read(soul('performance')).startsWith(edited))
+  const instructions = kept()
+  fs.writeFileSync(havenHome + '/plugin/.haven-plugin-build', mark(old + '/plugin'))
+  await launch('again', 'updated')
+  const latest = await identify(hermesHome)
+  assert.deepEqual(kept(), instructions)
+  assert.equal((await api('GET', '/agents/performance/instructions')).delivery.status, 'delivered')
+  assert.deepEqual(snapshot(bundled, keyed), before)
+  console.log('저장한 지침·판 기록·전달한 구획이 다음 업데이트 뒤에도 그대로')
   if (keyed) {
     const service = signInService({ home, scriptsDir: path.resolve(__dirname), env })
     assert.equal((await service.status()).method, 'key')
     await launch('switch', 'attached')
-    assert((await identify(hermesHome)).instance_id !== updated.instance_id)
+    assert((await identify(hermesHome)).instance_id !== latest.instance_id)
     const switched = snapshot(bundled, false)
     for (const [file, digest] of Object.entries(before)) {
       if (!file.endsWith('/config.yaml')) assert.equal(switched[file], digest, file)
