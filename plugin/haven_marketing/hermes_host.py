@@ -326,9 +326,9 @@ def context_file_limit(profile_dir: Path) -> int:
 
     try:
         value = read_yaml(profile_dir / "config.yaml").get("context_file_max_chars")
-    except Exception:  # 없는 파일, 깨진 YAML
-        value = None
-    return int(value) if isinstance(value, (int, float)) and value > 0 else CONTEXT_FILE_CHARS
+        return int(value) if isinstance(value, (int, float)) and value > 0 else CONTEXT_FILE_CHARS
+    except Exception:  # 없는 파일, 깨진 YAML, 무한대
+        return CONTEXT_FILE_CHARS
 
 
 def _hermes_cli(root: Path, *args: str) -> subprocess.CompletedProcess:
