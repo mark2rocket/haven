@@ -1,3 +1,4 @@
+import { ProjectFolders } from './ProjectFolders'
 import { TeamFlow, Chips, Members, allTeam, type Filters } from './TeamFlow'
 import { AssetHub, type Asset } from './Assets'
 import { Trust } from './Lift'
@@ -190,6 +191,7 @@ export function Workspace({
                 <nav className="hv-actions" aria-label="프로젝트">{projectTabs.map(navButton)}</nav>}
               {tab === '홈' && (
                 <>
+                  <ProjectFolders project={project.id} />
                   <section className="hv-section">
                     <div className="hv-between">
                       <h2>내 차례 {count ?? ''}</h2>

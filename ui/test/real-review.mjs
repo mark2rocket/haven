@@ -1,3 +1,4 @@
+import { displayFolders } from './folder-display.mjs'
 // 실제 게이트웨이와 고정 모델을 연결한다. 검수와 작업자 응답만 붙잡고 상태는 앱에서 읽는다.
 import assert from 'node:assert/strict'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
@@ -87,7 +88,10 @@ async function approve(id, shot, label) {
 
 let stop
 try {
-  await page.exposeFunction('requestHaven', api)
+  await page.exposeFunction('requestHaven', async (...args) => {
+    const data = await api(...args)
+    return args[0] === '/folders' ? displayFolders(data, '~') : data
+  })
   await page.exposeFunction('chatHaven', turn => chat(home, turn))
   await page.addInitScript(() => {
     window.havenShell = {

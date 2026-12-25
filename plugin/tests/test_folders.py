@@ -176,7 +176,7 @@ def test_unowned_collision_and_nested_link(acme, api, home):
 
 
 def test_rest_errors_and_fixture(api, acme, home, monkeypatch):
-    for body in ({"root": ""}, {"root": "./상대"}, {"root": f"{home}/../밖"}, {"root": str(home / ".haven")}, {}):
+    for body in ({"root": ""}, {"root": f"{home}/../밖"}, {}):
         api.put("/folders", body, status=400)
     api.post("/folders/refill", {"project": "absent"}, status=404)
     api.post("/folders/refill", {"all": True}, status=400)
@@ -218,6 +218,8 @@ def test_rest_errors_and_fixture(api, acme, home, monkeypatch):
             for entry, key in [(item, "filled_at"), (item["last_error"], "at")]:
                 if entry and entry[key]:
                     entry[key] = "2026-12-24T09:40:00.000+00:00"
+    seen["relative"] = api.put("/folders", {"root": "./상대"}, status=400)
+    seen["app_data"] = api.put("/folders", {"root": str(home / ".haven")}, status=400)
     seen = json.loads(json.dumps(seen, ensure_ascii=False).replace(str(home), "/home/example"))
     fixture = Path(__file__).resolve().parents[2] / "ui/test/folder-states.json"
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):

@@ -1,5 +1,6 @@
+import { ProjectFolders } from './ProjectFolders'
 import type { Agent } from './Connectors'
-import { useContext, useState } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { TeamMode } from './TeamMode'
 import { BrandKit } from './BrandKit'
 import { Contracts } from './Contracts'
@@ -140,16 +141,24 @@ export function ResponseSettings({ project, agent }: { project: Project; agent?:
 }
 export function Settings({ project, openCenter, initial = '계약' }: { project: Project; openCenter: () => void; initial?: string }) {
   const [tab, set] = useState(initial)
+  const screens: Record<string, ReactNode> = {
+    'AI 계정': <TeamModels />,
+    계약: <Contracts project={project.id} />,
+    '브랜드 키트': <BrandKit project={project.id} />,
+    '답변 형식': <ResponseSettings project={project} />,
+    '프로젝트 폴더': <ProjectFolders />,
+    '운용 방식': <TeamMode project={project} openCenter={openCenter} />
+  }
   return (
     <>
       <nav className="hv-actions" aria-label="설정 항목">
-        {['AI 계정', '계약', '브랜드 키트', '답변 형식', '운용 방식'].map((k) => (
+        {Object.keys(screens).map((k) => (
           <button key={k} aria-current={k === tab ? 'page' : undefined} onClick={() => set(k)}>
             {k}
           </button>
         ))}
       </nav>
-      {tab === 'AI 계정' ? <TeamModels /> : tab === '운용 방식' ? <TeamMode project={project} openCenter={openCenter} /> : tab === '브랜드 키트' ? <BrandKit project={project.id} /> : tab === '계약' ? <Contracts project={project.id} /> : <ResponseSettings project={project} />}
+      {screens[tab]}
     </>
   )
 }

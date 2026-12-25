@@ -88,7 +88,27 @@ export interface Contract {
   default: Dict
   versions: { project: number | null; global: number | null }
 }
+export interface Folder {
+  project: string
+  name: string
+  path: string | null
+  filled_at: string | null
+  file_count: number
+  last_error: { at: string; message: string } | null
+  pending: boolean
+  preserved: string[]
+}
+export interface Folders {
+  root: string
+  previous_root: string | null
+  previous_kept: boolean
+  recovered: boolean
+  projects: Folder[]
+}
 export interface Host {
+  onFolderPicked?(picked: () => void): () => void
+  changeFolder?(): Promise<{ folders: Folders } | { error: string } | null>
+  openFolder?(project: string | null): Promise<string>
   setupSummary?(): Promise<{ account: string | null; unconfirmed?: boolean; sample: boolean; autostart: boolean | null }>
   begin?(on: boolean): Promise<void>
   teamPending?(): Promise<boolean>
