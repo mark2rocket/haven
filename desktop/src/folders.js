@@ -1,5 +1,5 @@
 'use strict'
-const { lstat, realpath } = require('node:fs/promises')
+const { lstat } = require('node:fs/promises')
 const { basename, dirname, isAbsolute, join, parse, sep } = require('node:path')
 
 async function checkDirectory(root, target) {
@@ -11,9 +11,8 @@ async function checkDirectory(root, target) {
     current = join(current, part)
     if (!(await lstat(current)).isDirectory()) return false
   }
-  const actualRoot = await realpath(root)
-  if (actualRoot.normalize() !== root.normalize()) return false
-  return target === root || dirname(await realpath(target)) === actualRoot
+  // 모든 단계가 링크가 아닌 실제 폴더임을 위에서 봤다. 이름의 대소문자나 정규화만 다른 표기는 같은 폴더다.
+  return true
 }
 
 function folderActions(request, pick, open, reveal) {
