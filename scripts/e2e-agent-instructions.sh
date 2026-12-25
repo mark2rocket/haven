@@ -82,7 +82,7 @@ trap cleanup EXIT
 say "준비: Hermes, 플러그인, 프로필, 가짜 모델"
 e2e_prepare
 cmp "$HERMES_HOME/SOUL.md" "$HAVEN_REPO_ROOT/plugin/tests/fixtures/hermes-default-soul.md" || fail "고정 Hermes 의 기본 소개 글이 테스트가 쓰는 글과 다르다"
-"$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME/config/agent-instructions" "$HAVEN_HOME/agent-deliveries"  # 같은 HOME 에서 다시 돌 때
+"$E2E_SCRIPTS/remove-temp.sh" "$HAVEN_HOME/config/agent-instructions" "$HAVEN_HOME/agent-deliveries" "$HOME/AGENTS.md"  # 같은 HOME 에서 다시 돌 때
 hermes haven setup --dispatch-interval 5 >/dev/null
 rm -f "${log:?}" "${port_file:?}"
 python3 "$E2E_SCRIPTS/fake-llm.py" --port-file "$port_file" --log "$log" &
@@ -94,7 +94,6 @@ for profile in haven-cmo haven-researcher haven-performance haven-content; do
     hermes -p "$profile" config set model.default haven-fake >/dev/null
     hermes -p "$profile" config set model.api_key not-a-real-key >/dev/null
 done
-printf 'E2E-HOME-AGENTS-MARK\n' >"$HOME/AGENTS.md"
 start() { (cd "$1" && "$E2E_SCRIPTS/hermes-start.sh" | head -1); }  # 게이트웨이의 작업 폴더를 정해 띄운다
 start "$HOME"
 HAVEN_E2E_TEAM_MODE=team set_team_mode
@@ -179,10 +178,13 @@ approve_all
 run_is "$brief_run" succeeded || fail "브리프 실행이 끝나지 않았다"
 
 at="$(lines)"
-items='[{"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "261215"}, "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social"}]'
-tracking_run="$(api POST /runs "{\"project\": \"$project\", \"playbook\": \"tracking.build\", \"args\": {\"items\": $items}}" | pick run_id)"
-wait_for 240 "추적 표 승인 대기" run_is "$tracking_run" waiting_human
-check_run_owner "$tracking_run" performance
+tracking() { # tracking <날짜 토큰> → 승인 대기에 닿은 퍼포먼스 실행을 tracking_run 에 둔다
+    local items='[{"level": "campaign", "tokens": {"brand": "acme", "channel": "meta", "objective": "conv", "date": "'"$1"'"}, "landing_url": "https://acme.example/fall", "utm_source": "meta", "utm_medium": "paid_social"}]'
+    tracking_run="$(api POST /runs "{\"project\": \"$project\", \"playbook\": \"tracking.build\", \"args\": {\"items\": $items}}" | pick run_id)"
+    wait_for 240 "추적 표 승인 대기" run_is "$tracking_run" waiting_human
+    check_run_owner "$tracking_run" performance
+}
+tracking 261215
 kinds "$at" "작업자=PERF-V1-MARK,너는 Haven의 퍼포먼스 에이전트다:CMO-V2-MARK" "검수=CMO-V2-MARK:PERF-V1-MARK"
 approve_all
 run_is "$tracking_run" succeeded || fail "추적 표 실행이 끝나지 않았다"
@@ -212,6 +214,12 @@ assert body["delivery"]["status"] == "failed" and body["delivery"]["revision"] =
 print("저장한 판 2 · 전달 실패:", body["delivery"]["message"])'
 say_in performance '실패한 동안' >/dev/null
 sent '실패한 동안' PERF-V1-MARK -- PERF-V2-MARK
+at="$(lines)"
+tracking 261216
+kinds "$at" "작업자=PERF-V1-MARK:PERF-V2-MARK" "검수=CMO-V1-MARK:PERF-V2-MARK"
+approve_all
+run_is "$tracking_run" succeeded || fail "전달 실패가 실행이나 승인을 막았다"
+delivery_is performance failed
 chmod 600 "$(soul performance)"
 delivery_is performance failed
 [ "$(api POST /agents/performance/instructions/deliver | pick delivery.status)" = delivered ] || fail "다시 전달로 회복되지 않았다"
@@ -234,6 +242,7 @@ hermes haven update --dispatch-interval 5 >/dev/null
 echo "지침 파일·전달 기록·SOUL.md: 바이트와 수정 시각 그대로"
 
 say "6. HOME 의 AGENTS.md: 게이트웨이의 작업 폴더별로 앱 채팅과 CLI 채팅의 요청을 본다(결과를 적기만 한다)"
+printf 'E2E-HOME-AGENTS-MARK\n' >"$HOME/AGENTS.md"
 for folder in "$HOME" /; do
     start "$folder"
     label="$([ "$folder" = / ] && echo 루트 || echo HOME)"
