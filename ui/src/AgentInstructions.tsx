@@ -1,10 +1,15 @@
-import { useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 
 type Text = { personality: string; rules: string }
+export type AgentDraft = { text: Text; base: number }
+// 앱 창이 열려 있는 동안만 유지한다. 연결이 끊기면 상위 화면까지 내려갈 수 있다.
+export const AgentDrafts = createContext<Map<string, AgentDraft>>(null!)
+
 type Saved = { revision: number; saved_at: string }
 type Revision = Saved & Text
 interface View {
+  agent: string
   max_length: number
   editable: boolean
   current: Revision | null
@@ -83,6 +88,10 @@ function History({ path, view, disabled, restore }: {
 
 function Delivery({ view, busy, retry }: { view: View; busy: boolean; retry: () => void }) {
   const { delivery: d, current } = view
+  // 첫 저장 이후 import_candidate는 항상 비어 있다. 상위 범위가 합쳐진 effective는 쓰지 않는다.
+  const settings = useResource<{ response_format: { custom_instructions?: string } }>(
+    d.status === 'failed' && current ? '/agents/' + view.agent + '/settings' : null, false
+  )
   if (d.status === 'none' || d.status === 'delivered') return null
   const outside = d.status === 'changed_outside'
   return (
@@ -94,7 +103,10 @@ function Delivery({ view, busy, retry }: { view: View; busy: boolean; retry: () 
       ) : outside ? (
         <p>파일에 남아 있는 예전 지침이 계속 적용될 수 있습니다.</p>
       ) : d.revision === null && (
-        <p>지금은 지침이 적용되지 않습니다. {current?.revision === 1 && '답변 형식에 적어 둔 에이전트별 글도 적용되지 않습니다.'}</p>
+        <p>이 판은 에이전트에 전달되지 않았습니다.</p>
+      )}
+      {settings.data?.response_format.custom_instructions?.trim() && (
+        <p>답변 형식에 적어 둔 에이전트별 글도 적용되지 않습니다.</p>
       )}
       {d.can_redeliver && (
         <div className="hv-actions">
@@ -116,21 +128,41 @@ function Editor({ initial, path }: { initial: View; path: string }) {
   const { host } = useContext(Service)
   const action = useAction()
   const [view, setView] = useState(initial)
-  const [draft, edit] = useState<Text>(initial.current ?? empty)
-  const [history, toggle] = useState(false)
-  const [clearing, confirm] = useState(false)
-  const [conflict, compare] = useState<'unread' | 'unseen' | 'shown'>()
   const { current, import_candidate: candidate, instruction_error: error } = view
   const base_revision = current?.revision ?? 0
+  const drafts = useContext(AgentDrafts)
+  const [pending, setPending] = useState(() => drafts.get(path))
+  const draft = pending?.text ?? current ?? empty
+  const [history, toggle] = useState(false)
+  const [confirmation, confirm] = useState<'clear' | 'omit'>()
+  const [conflict, compare] = useState<'unread' | 'unseen' | 'shown' | undefined>(() =>
+    pending && !error && pending.base !== base_revision ? 'unseen' : undefined
+  )
+  const first = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (conflict === 'shown') first.current?.focus()
+  }, [conflict])
   const blocked = action.busy || !!error || !view.editable
   const locked = blocked || conflict === 'unseen' || conflict === 'unread'
   const dirty = !matches(draft, current ?? empty)
   const remaining = (k: keyof Text) => view.max_length - Array.from(draft[k]).length
   const tooLong = fields.some(k => remaining(k) < 0)
 
+  function edit(text: Text) {
+    if (fields.every(k => text[k] === (current ?? empty)[k])) {
+      drafts.delete(path)
+      setPending(undefined)
+      return
+    }
+    const base = conflict === 'unseen' && pending ? pending.base : base_revision
+    const next = { text, base }
+    drafts.set(path, next)
+    setPending(next)
+  }
+
   // 기록 손상도 409다. 다시 읽어 판이 바뀐 경우에만 다른 창의 저장으로 안내한다.
   async function readLatest(failure?: unknown) {
-    confirm(false)
+    confirm(undefined)
     const latest = await host.request<View>(path).catch(() => undefined)
     if (!latest) {
       compare('unread')
@@ -163,12 +195,14 @@ function Editor({ initial, path }: { initial: View; path: string }) {
         return readLatest(failure)
       }
       setView(next)
-      confirm(false)
+      confirm(undefined)
       if (send) {
         if (next.current?.revision !== current?.revision) compare('unseen')
         return
       }
-      edit(next.current ?? empty)
+      // 저장 중 화면을 다시 열어 이어 쓴 글은 이전 요청의 응답으로 지우지 않는다.
+      if (drafts.get(path) === pending) drafts.delete(path)
+      setPending(undefined)
       compare(undefined)
       toggle(false)
     })
@@ -206,13 +240,13 @@ function Editor({ initial, path }: { initial: View; path: string }) {
           )}
         </div>
       )}
-      {candidate && (
+      {candidate && confirmation !== 'omit' && (
         <div className="hv-stack">
           <strong>답변 형식에 적어 둔 글이 있습니다</strong>
           <p className="hv-prose">{candidate.text}</p>
           <p className="hv-meta">내 지침을 저장하기 전까지 이 글이 지금처럼 적용됩니다. 가져오면 성격과 말투에 붙습니다. 원하는 칸으로 옮긴 뒤 저장하세요.</p>
           <div>
-            <button disabled={locked || clearing || draft.personality.includes(candidate.text)} onClick={() => {
+            <button disabled={locked || !!confirmation || draft.personality.includes(candidate.text)} onClick={() => {
               edit({ ...draft, personality: [draft.personality, candidate.text].filter(Boolean).join('\n') })
             }}>내 지침으로 가져오기</button>
           </div>
@@ -226,34 +260,47 @@ function Editor({ initial, path }: { initial: View; path: string }) {
               {remaining(k) < 0 ? -remaining(k) + '자 초과' : remaining(k) + '자 남음'}
             </span>
           </span>
-          <textarea aria-label={labels[k]} aria-describedby={'hv-count-' + k} aria-invalid={remaining(k) < 0}
-            value={draft[k]} readOnly={blocked || clearing} onChange={e => edit({ ...draft, [k]: e.target.value })} />
+          <textarea ref={k === 'personality' ? first : undefined} aria-label={labels[k]} aria-describedby={'hv-count-' + k} aria-invalid={remaining(k) < 0}
+            value={draft[k]} readOnly={blocked || !!confirmation} onChange={e => edit({ ...draft, [k]: e.target.value })} />
         </label>
       ))}
       <div className="hv-meta">
         <p>새 대화와 새로 시작하는 작업부터 적용됩니다. 진행 중인 대화에는 바로 반영되지 않고, 진행 중인 작업에는 다음 작업 단계나 검수부터 반영될 수 있습니다.</p>
         <p>순서·검사·승인·도구 권한은 지침으로 바뀌지 않습니다.</p>
       </div>
-      {clearing ? (
+      {confirmation === 'omit' && candidate ? (
+        <div className="hv-stack" role="group" aria-label="옛 글 없이 저장 확인">
+          <p className="hv-prose">{candidate.text}</p>
+          <strong>이 글은 저장한 뒤 더 이상 적용되지 않습니다.</strong>
+          <div className="hv-actions">
+            <button disabled={locked} onClick={() => change('save')}>가져오지 않고 저장</button>
+            <button autoFocus disabled={action.busy} onClick={() => { confirm(undefined); first.current?.focus() }}>돌아가기</button>
+          </div>
+        </div>
+      ) : confirmation === 'clear' ? (
         <div className="hv-actions">
           <p>적던 글을 지우고 두 칸이 빈 판을 저장할까요? {candidate ? '답변 형식에 적어 둔 에이전트별 글도 더 이상 적용되지 않습니다.' : '이전 판은 남습니다.'}</p>
           <button disabled={locked} onClick={() => change('clear')}>비우기 확인</button>
-          <button disabled={action.busy} onClick={() => confirm(false)}>취소</button>
+          <button disabled={action.busy} onClick={() => confirm(undefined)}>취소</button>
         </div>
       ) : (
         <div className="hv-actions">
           <button className="hv-primary" disabled={locked || !dirty || tooLong}
-            onClick={() => matches(draft, empty) ? confirm(true) : change('save')}>저장</button>
+            onClick={() => {
+              if (matches(draft, empty)) confirm('clear')
+              else if (candidate && !fields.some(k => draft[k].includes(candidate.text))) confirm('omit')
+              else change('save')
+            }}>저장</button>
           <button disabled={!view.revisions.length} aria-expanded={history} onClick={() => toggle(!history)}>판 기록</button>
           <button disabled={locked || (current ? matches(current, empty) : !candidate)}
-            onClick={() => confirm(true)}>비우기</button>
+            onClick={() => confirm('clear')}>비우기</button>
         </div>
       )}
       {action.feedback}
       {history && !error && (
         <>
           {dirty && <p>되돌리려면 적던 글을 먼저 저장하세요.</p>}
-          <History view={view} path={path} disabled={locked || dirty || clearing} restore={n => change('restore', n)} />
+          <History view={view} path={path} disabled={locked || dirty || !!confirmation} restore={n => change('restore', n)} />
         </>
       )}
     </section>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -59,6 +60,9 @@ async function open(tab) {
     }
   })
   await tab.goto(pathToFileURL(resolve('../plugin/dashboard/dist/haven.html')).href)
+  await detail(tab)
+}
+async function detail(tab) {
   await button('에이전트', tab.locator('.hv-sidebar')).press('Enter')
   await button('관리', tab).click()
   await button('상세 설정', card(tab)).click()
@@ -93,14 +97,42 @@ try {
   await button('답변 형식 저장', card(page)).click()
   await card(page).getByText('저장했습니다. 새 세션부터 적용됩니다.').waitFor()
   assert.ok((await api(path)).import_candidate.text === legacy)
+  await rules.fill('범위를 먼저 확인합니다.')
+  await button('저장').click()
+  await editor.getByText('이 글은 저장한 뒤 더 이상 적용되지 않습니다.').waitFor()
+  await button('가져오지 않고 저장').waitFor()
+  assert.equal((await api(path)).current, null)
+  await pause()
+  await button('돌아가기').click()
+  await button('상세 설정', card(page)).click()
+  await button('상세 설정', card(page)).click()
+  assert.ok(await rules.inputValue() === '범위를 먼저 확인합니다.')
+  await rules.fill('')
   await button('내 지침으로 가져오기').click()
   assert.ok(await personality.inputValue() === legacy && (await api(path)).current === null)
   await capture('before')
   await button('저장').click()
   assert.equal((await saved(1)).delivery.status, 'delivered')
   await pause()
-  await personality.fill('존댓말로 짧게 답합니다.')
-  await rules.fill('최근 2년 이내의 자료를 먼저 살펴봅니다.')
+  const tone = '존댓말로 짧게 답합니다.'
+  const scope = '최근 2년 이내의 자료를 먼저 살펴봅니다.'
+  await personality.fill(tone)
+  await rules.fill(scope)
+  // 연결 오류 화면은 소켓 경로를 포함할 수 있으므로 일반 검사에서만 재현한다.
+  if (!videoDir) {
+    assert.equal((await api('/projects/autumn/runs')).runs.length, 0)
+    execFileSync('bash', ['../scripts/hermes-stop.sh'], { stdio: 'ignore' })
+    try {
+      await button('저장').click()
+      await page.locator('.hv-sidebar').waitFor({ state: 'detached' })
+      await button('다시 시도', root).waitFor()
+    } finally {
+      execFileSync('bash', ['../scripts/hermes-start.sh'], { stdio: 'ignore' })
+    }
+    await detail(page)
+    assert.ok(await personality.inputValue() === tone && await rules.inputValue() === scope)
+    assert.equal((await api(path)).current.revision, 1)
+  }
   await button('저장').click()
   assert.equal((await saved(2)).delivery.status, 'delivered')
   await capture('saved', 'dark')
@@ -155,6 +187,7 @@ try {
   await capture('conflict')
   await button('최신 판 보기').click()
   await editor.getByText('조사 범위를 먼저 정리합니다.').waitFor()
+  assert.ok(await personality.evaluate(el => document.activeElement === el))
   assert.ok(await rules.inputValue() === mine)
   await pause()
   await button('저장').click()

@@ -4,9 +4,11 @@ import type { Host, Labels, Project } from './model'
 import type { Enums } from './enums'
 import { GatewayStatus } from './GatewayStatus'
 import { FirstRun } from './FirstRun'
+import { AgentDrafts, type AgentDraft } from './AgentInstructions'
 import { Workspace } from './Workspace'
 
 export function App({ host }: { host: Host }) {
+  const [drafts] = useState(() => new Map<string, AgentDraft>())
   const [pending, setPending] = useState<boolean | undefined>(host.teamPending ? undefined : false)
   const [setupError, report] = useState('')
   const checkSetup = useCallback(() => {
@@ -55,12 +57,16 @@ export function App({ host }: { host: Host }) {
       <Service.Provider value={{ host, tick, refresh, labels: {} }}>
         {pending === undefined ? <Wait resource={{ error: setupError, retry: checkSetup }} /> : pending ? (
           <FirstRun finish={() => setPending(false)} />
-        ) : <Bootstrap
-          unconfirmed={unconfirmed}
-          live={live}
-          theme={theme}
-          toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        />}
+        ) : (
+          <AgentDrafts.Provider value={drafts}>
+            <Bootstrap
+              unconfirmed={unconfirmed}
+              live={live}
+              theme={theme}
+              toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            />
+          </AgentDrafts.Provider>
+        )}
       </Service.Provider>
     </div>
   )

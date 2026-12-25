@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import states from './agent-instruction-states.json'
 import { agent, workspace } from './workspace'
 
@@ -52,7 +52,8 @@ it('옛 글은 가져와 옮길 수 있고 고르는 항목을 저장해도 사�
   await click('저장')
   expect(request).toHaveBeenCalledWith(path, 'PUT', { personality: text, rules: '', base_revision: 0 })
   expect(panel.textContent).not.toContain('가져오기')
-  expect(panel.textContent).toContain('지금은 지침이 적용되지 않습니다')
+  expect(panel.textContent).toContain('이 판은 에이전트에 전달되지 않았습니다.')
+  expect(panel.textContent).not.toContain('지금은 지침이 적용되지 않습니다')
   expect(panel.textContent).toContain('저장한 판은 남아 있습니다')
 })
 
@@ -142,7 +143,9 @@ it('다른 창의 409 뒤에 내 두 칸을 보존하고 최신 글을 직접 �
   await click('저장')
   expect(panel.textContent).toContain('다른 창에서 먼저 저장했습니다')
   expect(button('저장').disabled).toBe(true)
+  button('최신 판 보기').focus()
   await click('최신 판 보기')
+  expect(document.activeElement === panel.querySelector('textarea')).toBe(true)
   expect(panel.textContent).toContain(states.delivered.current.rules)
   expect(personality.value).toBe(states.failed.current.personality)
   expect(rules.value).toBe('내 규칙')
@@ -155,7 +158,7 @@ it('다른 창의 409 뒤에 내 두 칸을 보존하고 최신 글을 직접 �
 })
 
 it('409 뒤 최신 판을 읽지 못해도 쓴 글을 보존하고 읽기만 다시 시도한다', async () => {
-  const { click, change, rules, panel, db, request } = await detail(states.first, {
+  const { click, change, rules, panel, db, request, button } = await detail(states.first, {
     ['PUT ' + path]: Object.assign(Error(states.conflict.error), { status: 409 })
   })
   await change(rules, '내 규칙')
@@ -163,7 +166,9 @@ it('409 뒤 최신 판을 읽지 못해도 쓴 글을 보존하고 읽기만 다
   await click('저장')
   expect(panel.textContent).toContain('최신 판을 읽지 못했습니다')
   db[path] = states.delivered
+  button('최신 판 보기').focus()
   await click('최신 판 보기')
+  expect(document.activeElement === panel.querySelector('textarea')).toBe(true)
   expect(panel.textContent).toContain(states.delivered.current.rules)
   expect(rules.value).toBe('내 규칙')
   expect(request.mock.calls.filter(([, m]) => m === 'PUT')).toHaveLength(1)
@@ -175,4 +180,106 @@ it('옛 글을 다시 읽지 못하면 답변 형식을 덮어쓰지 않는다',
   await click('답변 형식 저장')
   expect(el.textContent).toContain('연결이 끊겼습니다.')
   expect(request.mock.calls.some(([, m]) => m === 'PUT')).toBe(false)
+})
+
+const inputs = (el: Element) => [...el.querySelectorAll<HTMLTextAreaElement>('section[aria-label="내 지침"] textarea')]
+const offline = () => Error('연결이 끊겼습니다.')
+
+it.each(['/agents', '/connectors', '/projects'])('저장과 %s 새로고침이 함께 실패해도 연결 복구 후 두 칸을 유지한다', async route => {
+  const ui = await detail(states.first, { ['PUT ' + path]: offline() })
+  await ui.change(ui.personality, '쓴 말투')
+  await ui.change(ui.rules, '쓴 규칙')
+  const before = ui.db[route]
+  ui.db[route] = offline()
+  await ui.click('저장')
+  ui.db[route] = before
+  await ui.click('다시 시도')
+  if (route === '/projects') {
+    await ui.click('관리·연동')
+    await ui.click('상세 설정')
+  }
+  expect(inputs(ui.el).map(field => field.value)).toEqual(['쓴 말투', '쓴 규칙'])
+})
+
+it('저장하지 않아도 주기적 목록 읽기가 실패했다 돌아오면 적던 글이 남는다', async () => {
+  vi.useFakeTimers()
+  try {
+    const ui = await detail(states.first)
+    await ui.change(ui.rules, '내 초안')
+    const agents = ui.db['/agents']
+    ui.db['/agents'] = offline()
+    await act(async () => vi.advanceTimersByTimeAsync(5100))
+    ui.db['/agents'] = agents
+    await act(async () => vi.advanceTimersByTimeAsync(5100))
+    expect(inputs(ui.el)[1]?.value).toBe('내 초안')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each(['상세 설정', '연동', '리서치 에이전트 모델 바꾸기'])('%s 왕복 후 초안을 복원하고 기준 판 변경을 알린다', async label => {
+  const ui = await detail(states.first)
+  await ui.change(ui.rules, '내 초안')
+  await ui.click(label)
+  ui.db[path] = states.delivered
+  if (label === '연동') await ui.click('에이전트 목록')
+  if (label.includes('모델')) await ui.click('관리·연동')
+  await ui.click('상세 설정')
+  expect(inputs(ui.el)[1]?.value).toBe('내 초안')
+  expect(ui.button('저장').disabled).toBe(true)
+  await ui.click('최신 판 보기')
+  expect(ui.el.textContent).toContain(states.delivered.current.rules)
+  expect(ui.button('저장').disabled).toBe(false)
+})
+
+it.each([false, true])('첫 저장에서 옛 글을 빼면 원문을 확인한 뒤에만 보낸다 (가져온 뒤 지움 %s)', async imported => {
+  const url = '/agents/content/instructions'
+  const ui = await detail(states.content_candidate, {
+    '/agents/content/settings': states.content_settings, ['PUT ' + url]: states.saved_without_import
+  })
+  if (imported) await ui.click('내 지침으로 가져오기')
+  const mine = states.saved_without_import.current.personality
+  await ui.change(ui.personality, mine)
+  await ui.click('저장')
+  expect(ui.request.mock.calls.some(([, m]) => m === 'PUT')).toBe(false)
+  expect(ui.panel.textContent).toContain('이 글은 저장한 뒤 더 이상 적용되지 않습니다')
+  expect(ui.panel.textContent).toContain(states.content_candidate.import_candidate.text)
+  await ui.click('돌아가기')
+  expect(ui.personality.value).toBe(mine)
+  await ui.click('저장')
+  await ui.click('가져오지 않고 저장')
+  expect(ui.request).toHaveBeenCalledWith(url, 'PUT', { personality: mine, rules: '', base_revision: 0 })
+})
+
+it('옛 글이 없으면 첫 판도 옛 글을 언급하지 않는다', async () => {
+  const { panel } = await detail(states.failed_without_legacy, { '/agents/performance/settings': states.no_legacy_settings })
+  expect(panel.textContent).not.toContain('답변 형식에 적어 둔')
+})
+
+it('옛 글이 남아 있고 두 번째 전달도 실패하면 적용 종료를 알린다', async () => {
+  const { panel } = await detail(states.second_failed, { '/agents/content/settings': states.content_settings })
+  expect(panel.textContent).toContain('답변 형식에 적어 둔 에이전트별 글도 적용되지 않습니다')
+})
+
+it('에이전트별 초안을 구분하고 저장한 초안은 다음 판을 가리지 않는다', async () => {
+  const ui = await detail(states.first, {
+    '/agents': { agents: [agent, { ...agent, id: 'content', name: '콘텐츠 에이전트' }] },
+    '/agents/content/instructions': states.never_saved,
+    ['PUT ' + path]: states.delivered
+  })
+  await ui.change(ui.personality, states.delivered.current.personality)
+  await ui.change(ui.rules, states.delivered.current.rules)
+  const other = ui.el.querySelector('section[aria-label="콘텐츠 에이전트"]')!
+  await ui.click('상세 설정', other)
+  expect(inputs(other).map(f => f.value)).toEqual(['', ''])
+  await ui.change(inputs(other)[1], '별도 규칙')
+  await ui.click('상세 설정')
+  expect(inputs(ui.el)[1].value).toBe(states.delivered.current.rules)
+  await ui.click('저장')
+  ui.db[path] = states.redelivered
+  await ui.click('상세 설정', other)
+  expect(inputs(other)[1].value).toBe('별도 규칙')
+  await ui.click('상세 설정')
+  expect(inputs(ui.el)[0].value).toBe(states.redelivered.current.personality)
+  expect(ui.el.textContent).not.toContain('최신 판 보기')
 })
