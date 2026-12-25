@@ -283,3 +283,57 @@ it('에이전트별 초안을 구분하고 저장한 초안은 다음 판을 가
   expect(inputs(ui.el)[0].value).toBe(states.redelivered.current.personality)
   expect(ui.el.textContent).not.toContain('최신 판 보기')
 })
+
+it('다시 연 초안에 저장하지 않았음을 표시하고 저장 없이 버린다', async () => {
+  const ui = await detail(states.first)
+  await ui.change(ui.rules, '적던 규칙')
+  await ui.click('상세 설정')
+  await ui.click('상세 설정')
+  expect(ui.el.textContent).toContain('저장하지 않은 글입니다')
+  await ui.click('적던 글 버리기')
+  expect(ui.el.textContent).not.toContain('저장하지 않은 글입니다')
+  expect(inputs(ui.el)[1].value).toBe('')
+  expect(ui.request.mock.calls.some(([, method]) => method === 'PUT')).toBe(false)
+})
+
+it.each([false, true])('충돌 뒤 적던 글을 버리면 최신 판이 남고 저장을 다시 할 수 있다 (미리 보기 %s)', async shown => {
+  const ui = await detail(states.first, { ['PUT ' + path]: Object.assign(Error(states.conflict.error), { status: 409 }) })
+  await ui.change(ui.rules, '적던 규칙')
+  ui.db[path] = states.delivered
+  await ui.click('저장')
+  if (shown) await ui.click('최신 판 보기')
+  await ui.click('적던 글 버리기')
+  expect(ui.panel.textContent).not.toMatch(/다른 창|최신 판 보기|적던 글 버리기|저장하지 않은/)
+  expect(ui.personality.value).toBe(states.delivered.current.personality)
+  expect(ui.rules.value).toBe(states.delivered.current.rules)
+  await ui.click('상세 설정')
+  await ui.click('상세 설정')
+  expect(inputs(ui.el)[1].value).toBe(states.delivered.current.rules)
+  await ui.change(inputs(ui.el)[1], '새로운 규칙')
+  expect(ui.button('저장').disabled).toBe(false)
+})
+
+it.each(['응답 유실 후 다시 열기', '409 후 다시 읽기'])('%s에서 두 칸이 같으면 초안과 충돌 표시를 지운다', async mode => {
+  const failure = mode.startsWith('409') ? Object.assign(Error(states.conflict.error), { status: 409 }) : offline()
+  const ui = await detail(states.first, { ['PUT ' + path]: failure })
+  await ui.change(ui.personality, states.delivered.current.personality)
+  await ui.change(ui.rules, states.delivered.current.rules)
+  ui.db[path] = states.delivered
+  await ui.click('저장')
+  if (!mode.startsWith('409')) {
+    await ui.click('상세 설정')
+    await ui.click('상세 설정')
+  }
+  expect(ui.el.textContent).not.toMatch(/다른 창에서 먼저|적던 글 버리기|저장하지 않은/)
+  ui.db[path] = states.redelivered
+  await ui.click('상세 설정')
+  await ui.click('상세 설정')
+  expect(inputs(ui.el)[0].value).toBe(states.redelivered.current.personality)
+  expect(ui.el.textContent).not.toContain('최신 판 보기')
+})
+
+it('이전 판이 실려 있으면 옛 글이 적용되지 않는다고 단정하지 않는다', async () => {
+  const { panel } = await detail(states.failed)
+  expect(panel.textContent).toContain('2판이 실려 있습니다')
+  expect(panel.textContent).not.toContain('답변 형식에 적어 둔 에이전트별 글도 적용되지 않습니다')
+})

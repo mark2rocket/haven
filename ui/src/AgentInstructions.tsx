@@ -29,6 +29,10 @@ const fields = ['personality', 'rules'] as const
 const labels = { personality: '성격과 말투', rules: '일하는 규칙' }
 const matches = (a: Text, b: Text) => fields.every(k => (a[k].trim() ? a[k] : '') === b[k])
 
+function alreadySaved(draft: AgentDraft | undefined, current: Revision | null) {
+  return !!draft && !!current && matches(draft.text, current)
+}
+
 function When({ at }: { at: string }) {
   return <time dateTime={at}>{new Date(at).toLocaleString('ko-KR')}</time>
 }
@@ -90,7 +94,7 @@ function Delivery({ view, busy, retry }: { view: View; busy: boolean; retry: () 
   const { delivery: d, current } = view
   // 첫 저장 이후 import_candidate는 항상 비어 있다. 상위 범위가 합쳐진 effective는 쓰지 않는다.
   const settings = useResource<{ response_format: { custom_instructions?: string } }>(
-    d.status === 'failed' && current ? '/agents/' + view.agent + '/settings' : null, false
+    d.status === 'failed' && d.revision === null && current ? '/agents/' + view.agent + '/settings' : null, false
   )
   if (d.status === 'none' || d.status === 'delivered') return null
   const outside = d.status === 'changed_outside'
@@ -131,7 +135,15 @@ function Editor({ initial, path }: { initial: View; path: string }) {
   const { current, import_candidate: candidate, instruction_error: error } = view
   const base_revision = current?.revision ?? 0
   const drafts = useContext(AgentDrafts)
-  const [pending, setPending] = useState(() => drafts.get(path))
+  const [pending, setPending] = useState(() => {
+    const stored = drafts.get(path)
+    return alreadySaved(stored, current) ? undefined : stored
+  })
+  // 응답을 잃은 뒤 다시 열어 보니 저장된 글이면 보관함에서도 뺀다.
+  useEffect(() => {
+    const stored = drafts.get(path)
+    if (alreadySaved(stored, initial.current)) drafts.delete(path)
+  }, [drafts, path, initial])
   const draft = pending?.text ?? current ?? empty
   const [history, toggle] = useState(false)
   const [confirmation, confirm] = useState<'clear' | 'omit'>()
@@ -147,6 +159,13 @@ function Editor({ initial, path }: { initial: View; path: string }) {
   const dirty = !matches(draft, current ?? empty)
   const remaining = (k: keyof Text) => view.max_length - Array.from(draft[k]).length
   const tooLong = fields.some(k => remaining(k) < 0)
+
+  function discard() {
+    // 저장 중 화면을 다시 열어 이어 쓴 글은 이전 요청의 응답으로 지우지 않는다.
+    if (drafts.get(path) === pending) drafts.delete(path)
+    setPending(undefined)
+    compare(undefined)
+  }
 
   function edit(text: Text) {
     if (fields.every(k => text[k] === (current ?? empty)[k])) {
@@ -169,6 +188,10 @@ function Editor({ initial, path }: { initial: View; path: string }) {
       return
     }
     setView(latest)
+    if (alreadySaved(pending, latest.current)) {
+      discard()
+      return
+    }
     if (latest.instruction_error || (latest.current?.revision ?? 0) === base_revision) {
       compare(undefined)
       if (!latest.instruction_error && failure) throw failure
@@ -197,13 +220,11 @@ function Editor({ initial, path }: { initial: View; path: string }) {
       setView(next)
       confirm(undefined)
       if (send) {
-        if (next.current?.revision !== current?.revision) compare('unseen')
+        if (alreadySaved(pending, next.current)) discard()
+        else if (next.current?.revision !== current?.revision) compare('unseen')
         return
       }
-      // 저장 중 화면을 다시 열어 이어 쓴 글은 이전 요청의 응답으로 지우지 않는다.
-      if (drafts.get(path) === pending) drafts.delete(path)
-      setPending(undefined)
-      compare(undefined)
+      discard()
       toggle(false)
     })
   }
@@ -220,6 +241,15 @@ function Editor({ initial, path }: { initial: View; path: string }) {
         <Delivery view={view} busy={action.busy} retry={() => change('deliver')} />
       )}
       {!error && !view.editable && <p>읽기 전용입니다.</p>}
+      {dirty && (
+        <div className="hv-actions">
+          <strong>저장하지 않은 글입니다</strong>
+          <button disabled={action.busy || !!confirmation || !!error || conflict === 'unread'} onClick={() => {
+            discard()
+            first.current?.focus()
+          }}>적던 글 버리기</button>
+        </div>
+      )}
       {conflict && (
         <div className="hv-sheet">
           <p role="alert">
@@ -299,7 +329,7 @@ function Editor({ initial, path }: { initial: View; path: string }) {
       {action.feedback}
       {history && !error && (
         <>
-          {dirty && <p>되돌리려면 적던 글을 먼저 저장하세요.</p>}
+          {dirty && <p>되돌리려면 적던 글을 먼저 저장하거나 버리세요.</p>}
           <History view={view} path={path} disabled={locked || dirty || !!confirmation} restore={n => change('restore', n)} />
         </>
       )}
