@@ -118,3 +118,16 @@ test('확장자처럼 끝나는 뿌리와 프로젝트는 실행하지 않고 �
   assert.deepEqual(revealed, [folders.root, join(folders.root, 'shop.app'), item.path])
   assert.deepEqual(opened, [])
 })
+
+test('저장된 위치와 실제 폴더 이름이 대소문자만 달라도 연다', async t => {
+  const { root, item, folders, openFolder, opened } = await setup(t)
+  await mkdir(item.path)
+  const swap = text => text.replace(/[a-zA-Z]/g, c => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()))
+  const other = join(root, '..', swap(require('node:path').basename(root)))
+  if (!require('node:fs').existsSync(other)) return t.skip('대소문자를 가리는 디스크')
+  folders.root = other
+  item.path = join(other, require('node:path').basename(item.path))
+  assert.equal(await openFolder(null), '')
+  assert.equal(await openFolder('acme'), '')
+  assert.deepEqual(opened, [other, item.path])
+})
