@@ -149,5 +149,14 @@ def pipeline_file(pipeline_id: str) -> Path:
     return config_dir() / "pipelines" / f"{check_id(pipeline_id, '파이프라인 ID')}.json"
 
 
+def agent_instructions_file(agent_id: str) -> Path:
+    return config_dir() / "agent-instructions" / f"{check_id(agent_id, '에이전트 ID')}.json"
+
+
+def agent_delivery_file(agent_id: str) -> Path:
+    """내 지침을 SOUL.md 에 쓴 기록. 지워도 지침과 판은 그대로다."""
+    return haven_home() / "agent-deliveries" / f"{check_id(agent_id, '에이전트 ID')}.json"
+
+
 def custom_pipelines_dir() -> Path:
     return config_dir() / "custom-pipelines"

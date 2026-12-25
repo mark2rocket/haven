@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .state import layout, lock, projects
@@ -115,15 +116,33 @@ def save_agent(agent: str, settings: object) -> dict:
 def response_format(agent: str | None = None, project: str | None = None) -> dict:
     """지금 적용되는 답변 형식: 전역 위에 프로젝트, 그 위에 에이전트의 값을 키 단위로 덮는다."""
     merged = load_global()["response_format"]
+    of_project: dict = {}
     if project:
         try:
-            merged = {**merged, **check_response_format(
-                (projects.load(project).get("settings") or {}).get("response_format", {}), partial=True)}
+            of_project = check_response_format(
+                (projects.load(project).get("settings") or {}).get("response_format", {}), partial=True)
         except StateError:
             pass  # 없는 프로젝트나 손으로 고쳐 깨진 값은 건너뛴다. 답변을 막지 않는다
     if agent:
-        merged = {**merged, **load_agent(agent)["response_format"]}
-    return merged
+        of_agent = load_agent(agent)["response_format"]
+        if _has_instructions(agent):  # 에이전트의 자유 글은 내 지침으로 합쳐졌다. 전역과 프로젝트의 글은 적은 대로 적용된다
+            of_agent = {key: value for key, value in of_agent.items() if key != "custom_instructions"}
+        return {**merged, **of_project, **of_agent}
+    return {**merged, **of_project}
+
+
+def _has_instructions(agent: str) -> bool:
+    """그 에이전트의 내 지침을 저장한 적이 있는가(빈 판도 저장이다). 그 뒤로는 옮겨 올 글(free_text)을 겹쳐 적용하지 않는다."""
+    try:
+        return os.path.lexists(layout.agent_instructions_file(agent))
+    except ValueError:  # 손으로 고친 로스터의 ID: 내 지침을 둘 수 없다
+        return False
+
+
+def free_text(agent: str) -> dict | None:
+    """내 지침으로 옮겨 올, 그 에이전트의 자유 입력 글. 전역과 프로젝트의 글은 그 자리에 남아 계속 적용되므로 옮기지 않는다."""
+    text = load_agent(agent)["response_format"].get("custom_instructions", "")
+    return {"text": text, "source": "agent"} if text.strip() else None
 
 
 def folder_root() -> Path:
