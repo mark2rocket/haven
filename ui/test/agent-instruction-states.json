@@ -232,7 +232,7 @@
       "status": "changed_outside",
       "revision": null,
       "at": null,
-      "message": "지침 파일의 Haven 표식이 깨졌거나 여러 개입니다. 지침 파일에서 Haven 표식과 그 사이의 글을 지운 뒤 다시 전달해 주세요.",
+      "message": "지침 파일에 Haven이 쓴 구획으로 볼 수 없는 Haven 표식이 있어 아무것도 쓰지 않았습니다. 직접 적은 표식이면 표식만, 깨진 Haven 구획이면 구획을 모두 지운 뒤 다시 전달해 주세요.",
       "can_redeliver": false
     },
     "import_candidate": null

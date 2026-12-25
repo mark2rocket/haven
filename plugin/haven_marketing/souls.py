@@ -2,7 +2,9 @@
 
 Hermes는 이 파일을 세션의 시스템 글 맨 앞에 싣는다. Haven이 고치는 것은 둘뿐이다.
 - 파일이 Hermes 기본 글과 바이트까지 같을 때 그 글을 소개 글로 바꾼다.
-- 표식 사이의 구획. 구획 앞의 빈 줄과 뒤의 줄바꿈 하나까지가 구획이라 빼면 파일이 원래대로 돌아간다.
+- Haven 구획. 구획 앞의 빈 줄과 뒤의 줄바꿈 하나까지가 구획이라 빼면 파일이 원래대로 돌아간다.
+  표식 두 개가 저마다 줄 전체이고, 시작 표식 바로 다음이 고정 머리 글이고, 파일에 다른 표식이 없을 때만 구획이다.
+  그 밖의 표식은 사용자의 글일 수 있으므로 그 파일에는 아무것도 쓰지 않는다.
 원본은 agent_instructions 의 저장소다. 잠금은 부르는 쪽이 잡는다.
 """
 from __future__ import annotations
@@ -18,7 +20,6 @@ from .state.atomic import atomic_write
 
 _NAME = "haven:agent-instructions"
 START, END = f"<!-- {_NAME}:start -->".encode(), f"<!-- {_NAME}:end -->".encode()
-_REGION = re.compile(rb"((?:\r?\n){2})?" + re.escape(START) + rb".*?" + re.escape(END) + rb"(?:\r?\n)?", re.DOTALL)
 _BOT_HEADING = "## Messaging other agents"  # Hermes 가 읽을 때 이 절을 다음 `## ` 까지 뺀다(bots.roster_probe)
 
 # 하는 일과 맡는 작업의 이름만 적는다. 순서·승인·도구의 규칙은 고정 지시가 따로 정한다.
@@ -37,12 +38,17 @@ _MANNER = (
     "꾸미는 말보다 분명한 말을 쓰고, 확실하지 않으면 그렇다고 말한다. 사용자가 말해서가 아니라 맞기 때문에 동의한다. "
     "자세한 설명은 사용자가 원하거나 일의 무게가 요구할 때 한다."
 )
+# 파일에 있는 구획을 이 글로 알아본다. 고치면 예전 글도 함께 알아보게 해야 이미 전달한 구획을 다시 쓸 수 있다.
 _HEAD = (
     "## 사용자가 적은 에이전트 지침\n"
     "아래는 사용자가 Haven에서 이 에이전트에게 적어 둔 선호다. 답변 형식 설정보다 앞선다. "
     "Haven의 고정 지시, 산출물 계약, 파이프라인 내 지침, 사용자의 원래 요청(request_origin)과 어긋나면 그쪽을 따른다. "
     "순서·검사·승인·도구 권한은 이 글로 바뀌지 않는다."
 )
+_REGION = re.compile(
+    rb"(\n\n|\r\n\r\n)?(?:\A|(?<=\n))" + re.escape(START) + rb"\r?\n"
+    + rb"\r?\n".join(re.escape(line.encode()) for line in _HEAD.split("\n"))
+    + rb"(?=\r?\n).*?\r?\n" + re.escape(END) + rb"(?:\r?\n|\Z)", re.DOTALL)
 
 
 class Undeliverable(Exception):
@@ -51,8 +57,8 @@ class Undeliverable(Exception):
 
 class BrokenMarks(Undeliverable):
     def __init__(self) -> None:
-        super().__init__("지침 파일의 Haven 표식이 깨졌거나 여러 개입니다. "
-                         "지침 파일에서 Haven 표식과 그 사이의 글을 지운 뒤 다시 전달해 주세요.")
+        super().__init__("지침 파일에 Haven이 쓴 구획으로 볼 수 없는 Haven 표식이 있어 아무것도 쓰지 않았습니다. "
+                         "직접 적은 표식이면 표식만, 깨진 Haven 구획이면 구획을 모두 지운 뒤 다시 전달해 주세요.")
 
 
 def _plain(text: str) -> str:
@@ -103,8 +109,11 @@ def _read(folder: Path) -> bytes | None:
     return data
 
 
-def _write(folder: Path, data: bytes, *, new: bool) -> None:
-    path = folder / "SOUL.md"
+def _write(folder: Path, data: bytes, *, old: bytes | None) -> None:
+    """old 는 고치기 전에 읽은 내용(없던 파일이면 None). 그 사이 다른 곳에서 바뀌었으면 덮지 않는다."""
+    path, new = folder / "SOUL.md", old is None
+    if _read(folder) != old:
+        raise Undeliverable("지침 파일이 방금 다른 곳에서 바뀌었습니다. 다시 전달해 주세요.")
     try:
         # 이름 바꾸기로 덮으므로 파일의 읽기 전용 표시를 먼저 본다.
         if not new and not os.access(path, os.W_OK):
@@ -154,7 +163,7 @@ def introduce(folder: Path, intro: bytes) -> bool:
     data = _read(folder)
     if data is None or data != hermes_host.default_soul():
         return False
-    _write(folder, intro, new=False)
+    _write(folder, intro, old=data)
     return True
 
 
@@ -187,5 +196,5 @@ def deliver(folder: Path, intro: bytes, new_block: bytes | None) -> bool:
         _check_length(folder, result)
     if result == data:
         return False
-    _write(folder, result, new=data is None)
+    _write(folder, result, old=data)
     return True

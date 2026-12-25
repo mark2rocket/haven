@@ -101,11 +101,13 @@ def test_unreadable_versions_are_kept_and_reported(api, soul):
     api.put(PATH, text("첫 판"))
     delivered = soul.read_bytes()
     path = layout.agent_instructions_file("researcher")
-    for broken in (b"[", b"{}", b'{"schema_version": 1, "revisions": [{"saved_at": "x"}]}', b'{"schema_version": 2, "revisions": [1]}'):
+    stored = json.loads(path.read_bytes())
+    no_time = [json.dumps({**stored, "revisions": [{**stored["revisions"][0], "saved_at": value}]}).encode() for value in (None, 5, "언젠가")]
+    for broken in (b"[", b"{}", b'{"schema_version": 1, "revisions": [{"saved_at": "x"}]}', b'{"schema_version": 2, "revisions": [1]}', *no_time):
         path.write_bytes(broken)
         shown = api.get(PATH)
         assert shown["instruction_error"] and not shown["editable"] and shown["import_candidate"] is None
-        api.put(PATH, text("둘째"), status=409)
+        api.put(PATH, text("둘째", base=1), status=409)
         api.post(PATH + "/deliver", status=409)
         assert path.read_bytes() == broken and soul.read_bytes() == delivered
     path.unlink()
@@ -228,6 +230,33 @@ def test_changes_made_outside_haven_are_told_apart(api, soul):
         if not fixable:
             assert soul.read_bytes() == edited
     soul.write_bytes(whole + "뒤에 덧붙임".encode())  # 구획 밖만 바뀐 것은 전달된 그대로다
+    assert api.get(PATH)["delivery"]["status"] == "delivered"
+
+
+def test_marks_the_user_quoted_are_never_overwritten(api, installed, soul):  # noqa: F811
+    mine = f"내 소개\n```\n{souls.START.decode()}\n내가 적은 설명\n{souls.END.decode()}\n```\n".encode()
+    soul.write_bytes(mine)
+    for answer in (api.get(PATH), api.post(PATH + "/deliver"), api.put(PATH, text("첫 판")), api.post(PATH + "/deliver")):
+        assert (answer["delivery"]["status"], answer["delivery"]["can_redeliver"]) == ("changed_outside", False)
+        assert answer["delivery"]["message"] and soul.read_bytes() == mine
+    assert answer["current"]["personality"] == "첫 판"
+    report = provision.setup(installed, None, OPTIONS, update=True)
+    assert soul.read_bytes() == mine and any("haven-researcher" in line and "표식" in line for line in report.lines)
+    soul.write_bytes(b"mine")  # 표식을 치우면 다시 전달할 수 있다
+    assert api.get(PATH)["delivery"]["can_redeliver"] is True
+    assert api.post(PATH + "/deliver")["delivery"]["status"] == "delivered"
+
+
+def test_a_block_left_without_any_version_can_be_taken_out(api, soul):
+    soul.write_bytes("앞\n\n".encode() + souls.block("남은 구획", "") + b"\n")
+    assert api.get(PATH)["delivery"]["can_redeliver"] is True
+    assert api.post(PATH + "/deliver")["delivery"]["status"] == "none" and soul.read_bytes() == "앞".encode()
+
+
+def test_an_unusable_length_setting_stops_neither_saving_nor_an_update(api, installed, soul):  # noqa: F811
+    (soul.parent / "config.yaml").open("a", encoding="utf-8").write("\ncontext_file_max_chars: .inf\n")
+    assert api.put(PATH, text("첫 판"))["delivery"]["status"] == "delivered"
+    provision.setup(installed, None, OPTIONS, update=True)
     assert api.get(PATH)["delivery"]["status"] == "delivered"
 
 

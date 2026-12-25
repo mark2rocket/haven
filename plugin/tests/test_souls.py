@@ -29,7 +29,7 @@ def soul(folder):
 
 @pytest.mark.parametrize("outside", [
     "내가 쓴 소개".encode(), "내가 쓴 소개\n".encode(), "내가 쓴 소개\n\n\n".encode(), "첫 줄\r\n둘째 줄\r\n".encode(), b"\r\n", b"",
-    "\ufeff한글과 BOM\n".encode(), DEFAULT_SOUL + b" ",
+    "\ufeff한글과 BOM\n".encode(), DEFAULT_SOUL + b" ", b"first\rsecond\r", b"\r", b"one\r\n\r", b"one\n\r",
 ])
 def test_the_text_outside_the_block_never_changes(folder, soul, outside):
     soul.write_bytes(outside)
@@ -77,6 +77,58 @@ def test_broken_or_repeated_marks_are_reported_and_left_alone(folder, soul, brok
     with pytest.raises(souls.BrokenMarks):
         souls.delivered_block(folder)
     assert soul.read_bytes() == data
+
+
+HEAD = FIRST[FIRST.index(b"\n") + 1:FIRST.index("\n\n### 성격과 말투".encode())]
+
+
+@pytest.mark.parametrize("mine", [
+    b"see `" + souls.START + b"` and `" + souls.END + b"` here",
+    b"```\n" + souls.START + b"\nmy own note\n" + souls.END + b"\n```\n",
+    souls.START + b"\n" + souls.END + b"\n",
+    b"> " + FIRST + b"\n",  # 시작 표식이 줄 전체가 아니다
+    FIRST + b" <- example\n",  # 끝 표식이 줄 전체가 아니다
+    FIRST.replace(souls.START + b"\n", souls.START + b"\n\n"),  # 머리 글이 바로 다음이 아니다
+    FIRST.replace(HEAD, HEAD + b" and more"),
+    FIRST + b"\n\nsee `" + souls.START + b"`\n",  # Haven 구획이 하나 있어도 다른 표식이 더 있으면 가리지 않는다
+], ids=["inline", "fenced", "empty", "quoted", "trailing", "gap", "head", "extra"])
+def test_marks_haven_did_not_write_belong_to_the_user(folder, soul, mine):
+    for data in (mine, "내 소개\n\n".encode() + mine + "끝\n".encode() if mine.endswith(b"\n") else "내 소개\n".encode() + mine):
+        soul.write_bytes(data)
+        for block in (FIRST, SECOND, None):
+            with pytest.raises(souls.BrokenMarks):
+                souls.deliver(folder, INTRO, block)
+        with pytest.raises(souls.BrokenMarks):
+            souls.delivered_block(folder)
+        assert soul.read_bytes() == data
+
+
+def test_a_block_edited_below_its_heading_is_still_havens(folder, soul):
+    soul.write_bytes("앞\n\n".encode() + FIRST.replace("존댓말".encode(), "반말".encode()) + "\n뒤".encode())
+    assert souls.deliver(folder, INTRO, SECOND) is True
+    assert soul.read_bytes() == "앞\n\n".encode() + SECOND + "\n뒤".encode()
+
+
+def test_a_file_replaced_while_haven_was_writing_is_kept(folder, soul, monkeypatch):
+    read, other = souls._read, "Hermes 화면에서 방금 저장한 소개".encode()
+    for start, act in ((b"mine", lambda: souls.deliver(folder, INTRO, FIRST)), (None, lambda: souls.deliver(folder, INTRO, FIRST)),
+                       (DEFAULT_SOUL, lambda: souls.introduce(folder, INTRO))):
+        soul.unlink(missing_ok=True)
+        if start is not None:
+            soul.write_bytes(start)
+        calls = []
+
+        def then_replaced(path):
+            data = read(path)
+            if not calls:
+                soul.write_bytes(other)
+            calls.append(path)
+            return data
+
+        monkeypatch.setattr(souls, "_read", then_replaced)
+        with pytest.raises(souls.Undeliverable, match="방금"):
+            act()
+        assert soul.read_bytes() == other
 
 
 def test_only_the_untouched_hermes_text_becomes_the_haven_introduction(folder, soul):
@@ -165,6 +217,14 @@ def test_the_file_stays_inside_the_length_hermes_reads(folder, soul):
     (folder / "config.yaml").write_text("context_file_max_chars: 100\n", encoding="utf-8")
     with pytest.raises(souls.Undeliverable, match="너무 길어"):
         souls.deliver(folder, INTRO, FIRST)
+
+
+@pytest.mark.parametrize("value", [".inf", "-.inf", ".nan", "-5", "0", "'30000'", "[1]", "1e400"])
+def test_a_length_setting_hermes_cannot_use_means_the_default(folder, soul, value):
+    (folder / "config.yaml").write_text(f"context_file_max_chars: {value}\n", encoding="utf-8")
+    assert hermes_host.context_file_limit(folder) == hermes_host.CONTEXT_FILE_CHARS
+    soul.write_bytes(b"mine")
+    assert souls.deliver(folder, INTRO, FIRST) is True
 
 
 @pytest.mark.parametrize("heading", ["## Messaging other agents", "### Messaging other agents  ", "- ## Messaging other agents"])
