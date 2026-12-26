@@ -286,3 +286,15 @@ def test_worker_opens_a_page_and_must_cite_it(api, acme, hermes, tools, fake_cdp
     cited = {**DRAFT, "sources": [{"evidence_id": page["evidence_id"], "section": "요약"}]}
     assert tools("haven_submit", {"result": cited})["status"] == "reviewing"
     assert tools.review(start["run_id"])["status"] == "waiting_human"
+
+
+def test_basic_checks_never_raise_the_contract_rate(api, acme, board):
+    from test_review import to_review
+
+    api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    assert engine.submit("acme", start["run_id"], DRAFT, caller, board)["status"] == "reviewing"
+    path = "/projects/acme/trust"
+    assert api.get(path)["contract_pass_rate"] == {"count": 0, "total": 0, "rate": None}
+    to_review(board)
+    assert api.get(path)["contract_pass_rate"] == {"count": 1, "total": 1, "rate": 1}

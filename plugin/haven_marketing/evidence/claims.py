@@ -74,7 +74,8 @@ def trust(project: str, *, now: datetime | None = None) -> dict:
     with Workspace(project).read() as db:
         judged = db.execute(
             "SELECT s.status, s.attempt FROM step_result s JOIN run r ON r.project_id=s.project_id AND r.id=s.run_id"
-            " WHERE s.project_id=? AND s.type='judge' AND s.status IN ('succeeded', 'failed') AND r.started_at >= ?",
+            " WHERE s.project_id=? AND s.type='judge' AND r.playbook_id!='custom.run'"
+            " AND s.status IN ('succeeded', 'failed') AND r.started_at >= ?",
             (project, since)).fetchall()  # 결과가 난 단계만 센다(돌고 있는 단계와 건너뛴 단계는 뺀다)
     first_try = sum(1 for row in judged if row["status"] == "succeeded" and row["attempt"] == 1)
     facts = [fact for _, data in _research(Workspace(project)) for fact in data["facts"]]
