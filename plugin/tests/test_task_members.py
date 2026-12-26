@@ -61,6 +61,9 @@ def test_unavailable_does_not_disable_others(api, acme, tools, hermes, damage):
     assert first["available"] is False and first["id"] == member
     assert first["unavailable_reason"] == ("보관됨" if damage == "archive" else "읽을 수 없음")
     assert member not in first["title"] and second["title"] in pipe["request"]
+    copy = {"copy_from": pipe["id"], "request_key": "second", "name": "보고 준비 복사본"}
+    error = api.post("/pipelines", copy, status=400)["error"]
+    assert "쓸 수 없는 내 작업을 뺀 뒤 복사해 주세요" in error and task["id"] not in error
     assert "error" in tools("haven_start", {**START, "pipeline": pipe["name"]})
     other = tools("haven_start", {"playbook": "brief.create", "project": "acme",
                                   "args": {"request": "기획"}, "pipeline": pipe["name"]})
@@ -69,6 +72,7 @@ def test_unavailable_does_not_disable_others(api, acme, tools, hermes, damage):
     assert api.put(path, {**update, "base_revision": 1})["definition_revision"] == 2
     api.put(path, {**update, "base_revision": 1}, status=409)
     api.put(path, {**update, "base_revision": 2, "playbooks": ["brief.create"]})
+    assert [item["id"] for item in api.post("/pipelines", copy)["playbooks"]] == ["brief.create"]
     api.put(path, {**update, "base_revision": 3}, status=400)
     assert api.get(path + "/definitions/1")["playbooks"] == members
 

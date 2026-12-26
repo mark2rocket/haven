@@ -183,9 +183,11 @@ def available() -> dict[str, Pipeline]:
     return result
 
 
-def _write(key: str, data: dict, row: dict):
+def _write(key: str, data: dict, row: dict, *, copying: bool = False):
     previous = data["versions"][-1]["playbooks"] if data["versions"] else ()
     if any(member(k)[1] for k in row["playbooks"] if k not in previous):
+        if copying:
+            raise ValueError("원본 파이프라인에서 쓸 수 없는 내 작업을 뺀 뒤 복사해 주세요.")
         raise ValueError("보관했거나 읽을 수 없는 내 작업은 새로 담을 수 없습니다.")
     if not row["archived"] and any(k != key and not pipe.archived and pipe.name == row["name"]
                                    for k, pipe in available().items()):
@@ -225,7 +227,7 @@ def create(body: dict) -> str:
             row = _fields(body["name"], body["description"], body["playbooks"])
         else:
             raise ValueError("복사할 원본 또는 설명과 작업 목록을 보내 주세요.")
-        _write(key, {"request_hash": digest, "versions": []}, row)
+        _write(key, {"request_hash": digest, "versions": []}, row, copying="copy_from" in body)
     return key
 
 
