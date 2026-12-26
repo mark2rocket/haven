@@ -8,6 +8,7 @@ import csv
 import errno
 import html
 import io
+import re
 
 from . import enums
 from .calc import numbers
@@ -21,6 +22,7 @@ from .state.workspace import Ctx, StateError, Workspace, guard_path, read_regula
 FORMATS = ("csv", "html")
 BASIC_NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
 WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
+_MIN_FRAGMENT = 8
 _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
@@ -70,7 +72,32 @@ def csv_bytes(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
-def _custom_copy(project, data, pages, withheld):
+def _windows(text):
+    # 앞뒤에 말을 덧붙이거나 문장 일부만 옮겨도 최소 길이만큼 연속해서 겹치면 찾는다.
+    for start in range(len(text) - _MIN_FRAGMENT + 1):
+        if text[start] == " ":
+            continue
+        end = start + _MIN_FRAGMENT
+        if text[end - 1] == " ":
+            end += 1  # 공백 하나로 줄인 글이므로 그 다음 글자까지 대조한다.
+        yield text[start:end]
+
+
+def _fragments(text):
+    for line in text.splitlines():
+        for sentence in re.split(r"(?<=[.!?。！？])\s+", line):
+            yield from _windows(literal_text(sentence))
+
+
+def login_fragments(values, originals):
+    """긴 페이지 전부를 색인하지 않고 결과에 실제로 들어간 조각만 남긴다."""
+    if not originals:
+        return set()
+    candidates = {part for value in values for part in _windows(literal_text(value))}
+    return candidates.intersection(part for text in originals for part in _fragments(text))
+
+
+def _custom_copy(project, data, pages, withheld, material_quotes):
     # 자유 글에는 인용구 경계가 없다. 출처가 없는 항목도 대조하려고 먼저 가릴 글을 모두 모은다.
     hidden = set()
     sensitive = set()
@@ -83,8 +110,7 @@ def _custom_copy(project, data, pages, withheld):
                 sensitive.add(page["id"])
         label = f"{page['title'] or '제목 없음'} · {page['source_uri']}" if page else "기록 없음"
         sources.append(f"{ref['section']} · {label}")
-    quotes = withheld if withheld is not None else set()
-    quotes.update(literal_text(s["body"]) for s in data["sections"] if s["title"] in hidden)
+    private = {s["body"] for s in data["sections"] if s["title"] in hidden}
     for key in sensitive:
         try:
             saved = evidence.get(project, key)
@@ -92,16 +118,29 @@ def _custom_copy(project, data, pages, withheld):
             saved = None
         if not saved or not saved["intact"] or saved["text"] is None:
             raise UnreadableLoginSource("로그인 출처의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
-        quotes.add(literal_text(saved["text"]))
-    quotes.discard("")
-    return redact_quotes({"sections": data["sections"], "sources": sources}, quotes)
+        private.add(saved["text"])
+    if withheld is not None:
+        withheld.update(private)
+
+    values = [s[key] for s in data["sections"] for key in ("title", "body")] + sources
+    matches = login_fragments(values, private.union(material_quotes))
+
+    def redact(value):
+        return WITHHELD_QUOTE if matches and not matches.isdisjoint(_windows(literal_text(value))) else value
+
+    sections = []
+    for section in data["sections"]:
+        title = redact(section["title"])
+        hide_body = section["title"] in hidden or title != section["title"]
+        sections.append({"title": title, "body": WITHHELD_QUOTE if hide_body else redact(section["body"])})
+    return {"sections": sections, "sources": [redact(source) for source in sources]}
 
 
-def without_sensitive(project: str, data, *, withheld: set[str] | None = None, custom_result=False):
+def without_sensitive(project: str, data, *, withheld: set[str] | None = None, custom_result=False, material_quotes=()):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     pages = {row["id"]: row for row in evidence.list_all(project)}
     if custom_result:
-        return _custom_copy(project, data, pages, withheld)
+        return _custom_copy(project, data, pages, withheld, material_quotes)
 
     sensitive = {key for key, row in pages.items() if row["sensitive"]}
 
@@ -116,7 +155,7 @@ def without_sensitive(project: str, data, *, withheld: set[str] | None = None, c
             cleaned["quote"] = WITHHELD_QUOTE
             text, quote = value.get("text"), value["quote"]
             if withheld is not None and isinstance(quote, str) and literal_text(quote):
-                withheld.add(literal_text(quote))
+                withheld.add(quote)  # 내 작업에서 줄 경계를 대조할 때까지 보존한다.
             if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
                 cleaned["text"] = WITHHELD_QUOTE
         return cleaned
@@ -204,11 +243,9 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     if found["type"] not in enums.values("artifact_type"):
         raise StateError("내보낼 수 없는 산출물 유형입니다.")
     custom = found["type"] == "custom_result"
-    quotes = _material_quotes(workspace, found) if custom and format == "html" else None
+    quotes = _material_quotes(workspace, found) if custom and format == "html" else ()
     data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]),
-                             custom_result=custom, withheld=quotes)
-    if quotes is not None:
-        found = {**found, "title": redact_quotes(found["title"], quotes)}
+                             custom_result=custom, material_quotes=quotes)
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

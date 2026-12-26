@@ -1,4 +1,6 @@
 """승인된 내 작업은 이름이 바뀌어도 한 줄기로 쌓이고, 사본에는 증거 원문을 싣지 않는다."""
+import unicodedata
+
 import pytest
 from conftest import approved_brief
 from test_custom_run import DRAFT, begin
@@ -14,6 +16,8 @@ from haven_marketing.state.workspace import Ctx
 
 NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
 URL = "https://example.org/news"
+QUOTE = "회원에게만 공개한 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다."
+PAGE = f"회원 전용 월간 자료입니다.\n{QUOTE}\n다음 달 계획은 따로 알립니다."
 
 
 def waiting(board, name, *, sensitive=False):
@@ -86,30 +90,66 @@ def test_export_and_sensitive_sources(api, acme, board, sensitive):
         assert "결과 &lt;내용&gt;" in html
 
 
-@pytest.mark.parametrize("page, cited, copied", [
-    ("회원만 보는 광고비", "회원만 보는 광고비", "회원만 보는 광고비"),
-    ("회원만 보는 광고비", "지난달 정리", "회원만   보는 광고비"),
-    ("페이지의 기록", "비공개 집계 결과", "비공개 집계 결과"),
-])
-def test_uncited_section_cannot_repeat_login_text(api, acme, board, page, cited, copied):
-    api.post("/custom-tasks", CREATE)
-    caller, start = begin(board)
+def login_copies(api, acme, board, name, page, cited, other, *, title="다음 주"):
+    api.post("/custom-tasks", {**CREATE, "name": name, "sections": ["요약", title]})
+    caller, start = begin(board, name)
     rid = start["run_id"]
     eid = store.save_page("acme", Ctx(run_id=rid), url=URL, final_url=URL, title="회원 자료",
                           text=page, links=[], via="aside", sensitive=True)["evidence_id"]
-    draft = {"sections": [{"title": "요약", "body": cited}, {"title": "다음 주", "body": "확인할 것 " + copied}],
+    draft = {"sections": [{"title": "요약", "body": cited}, {"title": title, "body": other}],
              "sources": [{"section": "요약", "evidence_id": eid}]}
     assert engine.submit("acme", rid, draft, caller, board)["status"] == "reviewing"
     card, = decide(board, engine.get("acme", rid), "pass", PASS)["reason"]["approval_ids"]
     aid = approve(api, card)
     route = "/projects/acme/exports"
-    name = api.post(route, {"artifact_id": aid, "format": "html"})["file"]
-    html = api.get(route + "/" + name).text
-    doc = (folder() / "7 내 작업/주간 보고 v1.md").read_text()
+    file = api.post(route, {"artifact_id": aid, "format": "html"})["file"]
+    html = api.get(route + "/" + file).text
+    doc = (folder() / "7 내 작업" / f"{name} v1.md").read_text()
+    assert versions.read_data(acme, aid)["sections"] == draft["sections"]
+    return doc, html
+
+
+def test_login_text_in_section_title_hides_the_section(api, acme, board):
+    for text in login_copies(api, acme, board, TASK["name"], PAGE, "요약문", "관련 비공개 세부 내용", title=QUOTE):
+        assert QUOTE not in text and "관련 비공개 세부 내용" not in text
+
+
+@pytest.mark.parametrize("page, cited, copied", [
+    ("회원만 보는 광고비", "회원만 보는 광고비", "회원만 보는 광고비"),
+    ("회원만 보는 광고비", "지난달 정리", "회원만   보는 광고비"),
+    ("페이지의 기록", "비공개 집계 결과", "비공개 집계 결과"),
+    (PAGE, "지난달 요약 " + QUOTE, QUOTE),
+    (PAGE, "광고비가 늘었다", QUOTE),
+    (PAGE.replace("\n", " "), "광고비가 늘었다", QUOTE),
+    (QUOTE, "광고비가 늘었다", QUOTE),
+    ("다른 자료", "처음입니다! 가린 항목에만 있는 문장입니다. 마지막입니다.", "가린 항목에만 있는 문장입니다."),
+    ("앞쪽\n지출   합계는 회원에게만 공개\n뒤쪽", "요약", "지출 합계는 회원에게만 공개"),
+    ("지난달 광고비는 회원에게 공개합니다.", "요약", unicodedata.normalize("NFD", "지난달 광고비는 회원에게 공개합니다.")),
+    ("지난달에집행한비용은사백만원", "요약", "집행한비용은사백"),
+    ("봄 여 름 가 을", "요약", "봄 여 름 가 을"),
+])
+def test_uncited_section_cannot_repeat_login_text(api, acme, board, page, cited, copied):
+    doc, html = login_copies(api, acme, board, TASK["name"], page, cited, "확인할 것 " + copied)
     for text in (doc, html):
         assert copied not in text and text.count(exports.WITHHELD_QUOTE) == 2
         assert "다음 주" in text and "회원 자료" in text and URL in text
-    assert versions.read_data(acme, aid)["sections"] == draft["sections"]
+
+
+@pytest.mark.parametrize("cited, page, other", [
+    ("전월 성과", PAGE, "전월에 삼백사십만 원을 집행했다."),
+    ("주간", "회원 전용 집계", "주간 계획은 내일 작성한다."),
+    ("지난달보고서요약", "지난달보고서요약", "지난달보고서요 금요일에 받았다."),
+    ("요약", "지난달\n집행한비용", "지난달 집행한비용은 확인 중이다."),
+    ("요약", "지난달. 집행한비용", "지난달. 집행한비용은 확인 중이다."),
+    ("이번 달 정리", "주간 보고와 별도 결산", "회원 매출이 늘어 예산 증액을 검토한다."),
+])
+def test_short_fragments_and_task_names_stay_visible(api, acme, board, cited, page, other):
+    name = "주간 보고와 별도 결산"
+    doc, html = login_copies(api, acme, board, name, page, cited, other)
+    for text in (html, doc):
+        assert name in text and other in text
+        assert text.count(exports.WITHHELD_QUOTE) == 1
+    assert f"{name} v1.md" in (folder() / "목차.md").read_text()
 
 
 @pytest.mark.parametrize("damage", ["permission", "changed"])
@@ -149,9 +189,9 @@ def test_unknown_export_is_refused_before_reading_data(api, acme, monkeypatch):
     assert "내보낼 수 없는" in reply["error"]
 
 
-def test_copied_login_quote_in_reading_material_stays_private(api, acme, board):
+@pytest.mark.parametrize("quote", [QUOTE, PAGE, PAGE.replace("\n", " ")])
+def test_copied_login_quote_in_reading_material_stays_private(api, acme, board, quote):
     approved_brief(acme)
-    quote = "회원에게만 공개한 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다."
     eid = store.save_page("acme", USER, url=URL, final_url=URL, title="자료", text=quote, links=[],
                           via="aside", sensitive=True)["evidence_id"]
     researcher = engine.Caller(actor="agent", agent="haven-researcher")
@@ -163,10 +203,11 @@ def test_copied_login_quote_in_reading_material_stays_private(api, acme, board):
     api.post("/custom-tasks", {**CREATE, "reads": ["research"]})
     caller, start = begin(board)
     rid = start["run_id"]
-    copied = "조사 내용 " + start["input"]["materials"][0]["data"]["facts"][0]["quote"].replace(" ", "   ")
+    assert QUOTE in start["input"]["materials"][0]["data"]["facts"][0]["quote"]
+    copied = "조사 내용 " + QUOTE.replace(" ", "   ")
     draft = {**DRAFT, "sections": [{"title": "요약", "body": copied}, DRAFT["sections"][1]]}
     assert engine.submit("acme", rid, draft, caller, board)["status"] == "reviewing"
-    reply = decide(board, engine.get("acme", rid), "pass", PASS)
+    reply = decide(board, engine.get("acme", rid), "pass", PASS + " " + copied)
     aid = approve(api, reply["reason"]["approval_ids"][0])
     route = "/projects/acme/exports"
     exported = api.post(route, {"artifact_id": aid, "format": "html"})
