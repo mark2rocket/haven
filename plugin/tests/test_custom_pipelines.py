@@ -77,7 +77,9 @@ def test_validation_and_form(api, home):
     assert row["request"] is None and row["playbooks"][0]["start"] == "form" and not row["uses_instructions"]
     for bad in (None, True, "1"):
         api.put("/pipelines/" + row["id"], {**EDIT, "base_revision": bad}, status=400)
-    assert len(api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": playbooks.ids()})["playbooks"]) == 12
+    api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": ["custom.run"]}, status=400)
+    members = [key for key in playbooks.ids() if key != "custom.run"]
+    assert len(api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": members})["playbooks"]) == 12
 
 
 def test_instructions_need_a_judge_task(api, home):

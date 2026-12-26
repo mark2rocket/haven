@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import board_lanes, hermes_host, playbooks, rest
 from ..runner import engine, inbox, threads
 from ..runner.reconcile import reconcile
-from ..state import layout, projects, team_flow, versions
+from ..state import artifacts, layout, projects, team_flow, versions
 from ..state.workspace import Workspace
 
 router = rest.new_router()
@@ -22,7 +22,7 @@ def get_board(project_id: str):
     made: dict[str, list[dict]] = {}
     for item in versions.list_versions(Workspace(project_id)):
         if item["run_id"]:
-            made.setdefault(item["run_id"], []).append({key: item[key] for key in ("artifact_id", "version", "type", "title", "status")})
+            made.setdefault(item["run_id"], []).append(artifacts.task_fields(item) | {key: item[key] for key in ("artifact_id", "version", "type", "title", "status")})
     with Workspace(project_id).read() as db:
         started = {row["run_id"] for row in db.execute(
             "SELECT DISTINCT run_id FROM step_result WHERE project_id=? AND status!='pending'", (project_id,))}
@@ -31,7 +31,7 @@ def get_board(project_id: str):
     cards = {run["id"]: kanban.card_status(run["kanban_task_id"]) for run in runs
              if run["kanban_task_id"] and run["status"] in ("queued", "running")}
     return {"cards": [
-        {"run_id": run["id"], "project_id": project_id, "playbook_id": run["playbook_id"], "agent": run["agent"],
+        {**artifacts.task_fields(run), "run_id": run["id"], "project_id": project_id, "playbook_id": run["playbook_id"], "agent": run["agent"],
          "pipeline_name": run["pipeline_name"], "pipeline_archived": run["pipeline_archived"],
          "pipeline_unreadable": run["pipeline_unreadable"],
          "origin": run["origin"], "status": run["status"], "step": run["current_step"], "reason": run["reason"],

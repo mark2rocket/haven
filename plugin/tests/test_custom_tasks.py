@@ -42,3 +42,18 @@ def test_task_fields(api):
     api.post("/custom-tasks", {**CREATE, "agent": "unknown"}, status=409)
     saved = api.post("/custom-tasks", {**CREATE, "instruction": "가" * 2000, "sections": [str(i) for i in range(12)]})
     assert len(saved["sections"]) == 12
+
+
+def test_upgrade_and_reinstall(api, profiles):
+    from haven_marketing.cli import provision
+
+    options = provision.SetupOptions()
+    provision.setup(profiles, None, options)
+    first = api.post("/custom-tasks", CREATE)
+    path = "/custom-tasks/" + first["id"]
+    saved = api.put(path, {**TASK, "base_revision": 1, "instruction": "다음 주 계획"})
+    provision.setup(profiles, None, options, update=True)
+    assert api.get(path) == saved
+    provision.uninstall(profiles)
+    provision.setup(profiles, None, options)
+    assert api.get(path) == saved

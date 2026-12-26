@@ -24,7 +24,8 @@ def folder():
 
 
 def test_all_types_match_the_installed_playbooks():
-    assert set(documents.FORMATS) - {"design"} == set(enums.values("artifact_type"))
+    kinds = set(documents.FORMATS) - {"design"}
+    assert len(kinds) == 11 and kinds | {"custom_result"} == set(enums.values("artifact_type"))
     for kind, (_, task, _) in documents.FORMATS.items():
         assert ("incrementality" if kind == "design" else kind) in playbooks.find(task).produces
         assert task in DIRECTORIES

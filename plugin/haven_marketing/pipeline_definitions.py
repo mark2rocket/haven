@@ -99,7 +99,7 @@ def _fields(name, description, members, archived=False) -> dict:
     name = valid_name(name)
     description = single_line(description, MAX_DESCRIPTION, "설명")
     if (not isinstance(members, list) or not 1 <= len(members) <= MAX_PLAYBOOKS
-            or any(not isinstance(k, str) or not playbooks.find(k) for k in members)
+            or any(not isinstance(k, str) or k == "custom.run" or not playbooks.find(k) for k in members)
             or len(set(members)) != len(members)):
         raise ValueError(f"기존 작업을 중복 없이 1~{MAX_PLAYBOOKS}개 골라 주세요.")
     if type(archived) is not bool:

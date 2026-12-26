@@ -35,6 +35,7 @@ class StepContext:
     previous: dict | None = None  # 이 단계가 이 실행에서 앞서 낸 출력(다시 도는 단계가 같은 산출물을 잇는 데 쓴다)
 
     request_origin: dict | None = None
+    task: dict | None = None  # 내 작업의 시작 판과 읽을 자료 참조
     _reader: Tx | None = None
 
     def in_tx(self, tx: Tx) -> StepContext:

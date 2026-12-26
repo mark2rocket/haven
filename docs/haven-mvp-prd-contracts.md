@@ -85,7 +85,7 @@
 - **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`, `sample(seeding|seeded)`(설치가 만든 샘플 프로젝트만 값이 있고 그 밖은 null. 만들기 시작한 줄에서 seeding, 다 만든 줄에서 seeded가 된다: A절·J절)
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
-  - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table`
+  - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table | custom_result`
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `approved_by`(승인한 줄의 actor. 승인된 적 없으면 null), `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
@@ -206,7 +206,8 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 - 표에 없는 전이는 일어나지 않는다. **원인 키 Enum (전부)**: `checks_passed | card_created | approved | changes_requested | card_drifted | card_superseded | approved_as_is | new_effective`. 로그의 `artifact.status_changed` 줄에 `cause`로 남는다.
 - **내용 불변**: 버전은 저장한 순간부터 내용이 바뀌지 않는다(초안도 덮어쓰지 않는다). 고친 내용은 새 버전이다. 검사를 통과하지 못한 초안은 `draft`로 남았다가, 더 새로운 버전이 유효 버전이 되면 `superseded`가 된다. 실패한 시도를 버전으로 남기지 않으려면 실행기가 검사를 통과한 결과만 저장한다.
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
-- **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`.
+- **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`, `custom_result`.
+- `custom_result`의 `checked`는 기본 검사만 했다는 뜻이다. 프로젝트와 작업 ID의 조합마다 산출물 하나에 판이 쌓인다. 작업 이름이 달라져도 각 판은 시작 때 이름을 보인다. 승인해도 어떤 작업의 선행 자료로도 쓰지 않는다.
 - **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되고 그 실행의 CMO 검수(C.6)가 끝나면 "완료·안 읽음"에 나타난다.
 - **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 **가장 최근 버전과 유효 버전**에 건다(PRD §7.3: 하위 산출물이 읽는 것은 유효 버전이라 더 새로운 초안이 있어도 유효 버전의 낡음은 보여야 한다). 둘 다 아닌 버전은 꺼진 채로 둔다. 꺼지는 때: 그 산출물의 새 버전을 만들면 유효 버전이 아닌 이전 버전의 것이 꺼지고, 유효 버전의 것은 그 버전이 대체될 때(`superseded`) 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
@@ -277,12 +278,13 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 - 같은 설치에서 프로젝트마다 함께 쓴다. ID는 `task-`와 만들기 요청 키의 SHA-256 앞 56자리다. 설정 잠금 아래 파이프라인과 같은 방식으로 `{ request_hash, versions[] }`를 원자적으로 저장한다. 첫 저장이 1판이고 고치기·보관·되살리기도 각 한 판이다. 읽기만 하면 파일을 만들지 않는다. 삭제 경로는 없다.
 - 각 판은 `{ name, agent, instruction, sections[], reads[], archived }`다. 이름은 파이프라인과 같은 한 줄·정규화 규칙을 따른다. 다른 작업의 현재 이름(보관 포함)과 고정 플레이북 제목은 쓸 수 없다. 새로 만들거나 고칠 때 켜진 담당을 고른다. 지시는 공백만 쓸 수 없고 최대 2,000자다. 틀은 비어 있지 않은 한 줄 제목 1~12개(각 80자 이내), 읽을 자료는 기존 11개 산출물 유형 중 0개 이상이다. 둘 다 중복을 거부한다.
+- 시작 때 설정과 프로젝트 잠금 아래 `runs/<run_id>/custom-task.json`에 작업 정의와 ID·판, 읽을 자료의 ID·판·해시를 고정한다. 실행 로그의 인자에는 이름과 서버가 푼 ID·판만 넣고 지시·결과 원문은 넣지 않는다. 색인 14를 유지한다. 수정·보관·정의 손상·재시작과 재색인 뒤에도 같은 판으로 검사한다. 재개할 때 작업을 바꿀 수 없다.
 
 **파이프라인과 내 지침** (2026-12-22 합의)
 
 - `haven_marketing/pipeline_definitions.py`의 기본 여섯 묶음은 1판이다. 기본 묶음 사이에서만 플레이북이 중복되지 않는다. 기본 ID에는 `custom-` 접두사를 쓰지 않는다. 내 파이프라인의 ID는 서버가 이 접두사와 만들기 요청 키의 SHA-256 앞 56자리(소문자 16진수)를 붙여 정한다. 화면은 ID를 주소와 참조에만 쓰고 이름을 표시한다.
 - 설정 잠금 안에서 한 파일에 `{ request_hash, versions[] }`를 원자적으로 저장한다. 요청 본문을 키순 JSON으로 직렬화한 SHA-256으로 같은 키의 다른 요청을 구별한다. 정의 판은 오래된 순으로 `{ name, description, playbooks[], archived }`를 쌓는다. 첫 항목이 1판이며 수정·보관·되살리기마다 한 판 오른다. 지우지 않는다. 복사는 그때의 설명과 작업 순서만 새 이름으로 독립 저장한다. 작업 없는 대시보드는 복사할 수 없다.
-- 이름은 공백을 양끝에서 빼고 NFC로 맞춘 뒤 보관하지 않은 기본·사용자 정의 사이에서 유일해야 한다. 빈 이름·꺾쇠를 거부한다. 이름과 설명은 각각 40자·200자 이내 한 줄이다. 작업은 카탈로그 ID 1~12개를 중복 없이 고른다. 순서는 권장이며 필수 조건은 C.5를 따른다.
+- 이름은 공백을 양끝에서 빼고 NFC로 맞춘 뒤 보관하지 않은 기본·사용자 정의 사이에서 유일해야 한다. 빈 이름·꺾쇠를 거부한다. 이름과 설명은 각각 40자·200자 이내 한 줄이다. 작업은 카탈로그에서 `custom.run`을 제외한 ID 1~12개를 중복 없이 고른다. 순서는 권장이며 필수 조건은 C.5를 따른다.
 - `pipelines.py`가 관리하는 지침 파일은 오래된 순의 문자열 배열이며 첫 항목이 1판이다. 비운 판도 남긴다. 정의와 지침은 서로 독립된 판을 가진다. 업데이트와 재설치는 둘 다 보존한다.
 - 채팅·폼·루틴 모두 설정 잠금 안에서 실행을 만들 때 `run.updated`의 `created`에 `pipeline_id`와 시작 시점의 `definition_revision`, `instruction_revision`을 남긴다. 이름을 받으면 보관하지 않은 정의에서 그 작업을 담은 묶음인지 검증한다. 실패하면 실행 없이 사유와 쓸 수 있는 이름을 돌려준다. 이름을 생략하면 해당 플레이북의 기본 묶음으로 시작한다. 판단 단계가 없거나 지침이 없거나 설치 샘플이면 판은 null이다. 본문은 실행 폴더에 고정해 이후 저장·비우기와 무관하게 재시도·재개·수정 요청까지 같은 글을 쓴다. 원문을 로그에 넣지 않는다.
 - `judge`의 고정 지시 다음에만 “사용자 지침” 구획을 붙인다. 첫 문장은 “아래는 사용자가 적은 선호다. 위의 지시·형식·검사와 어긋나면 위를 따른다.”로 고정한다. 스키마·검사·게이트·권한과 플레이북 버전은 바뀌지 않는다.
@@ -297,6 +299,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `code` | 결정론적 실패 | 없음 | 입력을 만든 `judge` 단계의 예산으로 처리 |
 | 모든 단계 | 정체(임계치 초과) | 1회 (위 예산과 별개) | 인박스 `stalled` |
 
+- `custom.run`의 `judge`만 자동 재시도 3회다. 첫 제출까지 총 4회 실패하면 사용자 입력을 기다린다.
 - `judge` 단계의 결과는 에이전트가 `haven_submit`으로 낸다. 검증과 재시도 횟수는 Haven이 센다(Hermes 위임의 자체 재시도 1회와 무관하다).
 - `code` 단계가 실패하면 앞쪽에서 가장 가까운 `judge` 단계로 위반 내용을 돌려 다시 내게 하고, 그 `judge`의 예산을 하나 쓴다. 앞에 `judge` 단계가 없으면(전부 코드인 플레이북) 곧바로 `waiting_human`(입력 필요)이다.
 - `code`·`call` 단계는 같은 `input_hash`면 결과를 재사용한다. `input_hash`는 플레이북 버전, 단계 키, 인자, 앞 단계들의 출력, 계약 버전, 그리고 단계가 인자 밖에서 읽는다고 선언한 것(상위 유효 버전 등)의 해시다.
@@ -318,6 +321,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 플레이북 | 팀 담당 | 만드는 산출물 | 필요한 상위 (유효 버전) |
 |---|---|---|---|
+| `custom.run` | 내 작업에서 지정 | `custom_result` | — |
 | `brief.create` | CMO 에이전트 | `brief` | — |
 | `research.run` | 리서치 에이전트 | `research` | `brief` 승인 |
 | `strategy.build` | CMO 에이전트 | `strategy` | `brief` 승인, `research`(있으면) |
@@ -330,6 +334,10 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `asset.compose` | 콘텐츠 에이전트 | `asset` | `creative_brief` |
 | `asset.import` | 콘텐츠 에이전트 | `asset` | — |
 | `tracking.build` | 퍼포먼스 에이전트 | `naming_table`, `utm_table` | `brief` 승인 |
+
+- `custom.run`은 고정 선행 조건 없이 작업 정의에서 읽을 자료를 정한다. 채팅의 CMO 에이전트만 `haven_start(playbook="custom.run", project=…, args={"task":"이름"})`으로 시작한다. 읽을 수 있는 보관 전 정의 하나가 일치해야 한다. 찾지 못하면 쓸 수 있는 이름을 돌려준다. 카탈로그의 `agent=task`는 정의에서 담당을 고른다는 뜻이다. 1인 모드는 CMO가 맡는다.
+- 각 유형에서 보관하지 않은 유효 판 중 가장 최근에 만든 하나를 읽는다. 하나라도 없으면 시작하지 않는다. 본문 전체 해시를 근거로 남긴다. `draft`(작성) → `save`(저장) → `approve`(사람 승인) 순이며 승인 전에 C.6의 CMO 검수를 거친다. 고정 지시, 사용자가 쓴 작업 지시, 적용된 파이프라인 내 지침, 검수 의견 순으로 붙인다. 사용자 원문이 우선한다.
+- 브라우저 권한이 없으면 웹 없이 쓴다. 이번 실행에서 성공한 웹 증거가 있으면 출처를 하나 이상 요구한다. 프로젝트의 `evidence.saved` 중 같은 실행의 `web_url` 성공 기록과 저장된 증거를 확인한다. 실패한 페이지와 다른 실행의 증거는 받지 않는다.
 
 상위가 조건을 만족하지 않으면 실행기가 시작을 거부하고 사유를 돌려준다. 목록의 원본은 `plugin/haven_marketing/playbooks/catalog.json`이다(ID, 버전, 담당, 만드는 산출물, 선행 조건, 인자 스키마, 단계). M1에는 `brief.create`와 `tracking.build`가, M2에는 `research.run`이, M3에는 `strategy.build`, `mix.plan`, `lift.design`, `lift.analyze`가, M4에는 나머지 콘텐츠 플레이북이 들어 있다. `lift.analyze`의 선행 조건은 산출물이 아니라 가져온 증분 CSV다(인자 `import_evidence_id`. 없거나 증분 CSV가 아니면 실행을 만들지 않고 시작을 거부한다). 플레이북은 인자를 실행을 만들기 전에 더 볼 수 있다(`mix.plan`: 같은 채널이나 같은 가정치를 두 번 준 것, 달력에 없는 날짜, 뒤집힌 기간). 인자를 바꿔 재개할 때도 같은 검사를 한다.
 
@@ -421,7 +429,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - **어휘 참조**: `<계약 이름>#<json_pointer>` (예: `naming_rules#/codes/channel/meta`). 버전을 저장할 때 그 내용이 쓴 어휘 참조를 `vocab_refs`로 기록한다.
 - 계약을 읽고 고쳐 쓰는 일(저장, 어휘 추가)은 한 잠금 안에서 한다: 프로젝트 계약은 그 프로젝트 잠금, 전역 계약은 전역 계약 폴더 잠금. 동시에 더한 어휘가 서로를 지우지 않는다.
 - 변경 분류: 추가(영향 없음) / 삭제·개명(참조 산출물에 `stale`). 판정: 버전의 `vocab_refs` 가운데 지금 계약에 없는 것이 있으면 그 버전에 `stale`을 건다(사유 `contract:<어휘 참조>`).
-- **저장 검사**: 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
+- **내 작업 기본 검사**는 `contracts/custom_result.py`의 `sections[{ title, body }], sources[{ evidence_id, section }]`을 쓴다. 모든 값은 문자열이다. 틀의 제목을 순서대로 한 번씩 채우고 본문은 공백을 제외한 글이 있어야 하며 항목당 최대 4,000자다. 출처는 중복 없이 최대 48개이며 `section`은 뒷받침하는 항목 제목이다. C.5의 페이지 대조까지만 한다. 내용·숫자·인용의 타당성이나 금지 표현은 검증하지 않는다. 검수 자료와 도구 응답도 기본 검사만 했다고 표시한다.
+- **저장 검사**: 기존 유형의 버전은 그 유형의 JSON 스키마와 어휘 계약을 통과해야 저장된다. 위반은 `{ field, value, kind, message, allowed[], contract, vocab }` 목록으로 돌아온다(`field`는 JSON 포인터, `allowed`는 허용 목록). 유형별 `data.json` 스키마는 `plugin/haven_marketing/contracts/artifact_types.py`의 등록부에 있고(M1: `brief`, `naming_table`, `utm_table`), 등록되지 않은 유형은 저장을 거부한다.
 - **UTM 최종 주소**: UTM 표의 `final_url`은 `landing_url`에 그 줄의 UTM 값을 붙인 것과 글자까지 같아야 저장된다(`utm.build`가 만드는 값, 원본은 `contracts/rules.py`의 `utm_final_url`). 붙이는 방법: 원래 쿼리 뒤에 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` 순서로, 빈 값은 빼고, `#` 조각은 맨 뒤. `landing_url`은 `https`이고 사용자 정보와 `utm_*` 쿼리(쿼리 충돌)가 없어야 한다.
 - 네이밍 표 줄의 `creative_code`는 그 줄 이름에 든 모든 소재 코드 토큰과 같아야 한다. 열 이름 level과 name은 토큰으로 쓸 수 없고 creative_code는 같은 종류의 토큰으로만 쓴다.
 - **금지 문자**: 네이밍 토큰 값에는 구분자, 공백, `charset`·`case` 밖의 글자를 쓸 수 없다. UTM 값에는 공백과 인코딩되지 않은 글자(영문·숫자·`-._~`·`%XX` 밖)를 쓸 수 없다. 어휘 표의 코드도 같은 규칙을 따르므로 금지 문자가 든 값은 어휘에 추가할 수 없다.
@@ -483,6 +492,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - 이 경로의 쓰기는 전부 `actor=user`로 기록된다. 승인·수정 요청은 이 경로로만 된다(C.3).
 - **버전**(`Version`): `{ artifact_id, type, title, version, status, effective, stale, stale_reason[], content_hash, deps_hash_map, vocab_refs[], run_id, pipeline_id, instruction_revision, approved_by, read_at, created_at, archived, origin_kind }`. `approved_by`는 그 버전을 승인한 줄의 `actor`다(사람은 `user`, 샘플을 만든 설치 절차는 `system`. 승인된 적 없으면 null). 화면은 `system`을 "샘플(설치가 넣음)"으로 보인다.
 - **카드**(`Card`): `{ id, artifact_id, version, batch_id, status, deps_hash_map, origin, comment, decided_by, created_at, resolved_at }`.
+- **내 작업**(`CustomTask`)은 C.4의 판에 `id, revision`을 더한다. 상세와 쓰기 응답은 현재 판부터 역순으로 `revisions[{ revision, name, agent, instruction, sections[], reads[], archived }]`도 준다. 손상된 정의는 목록에서 `{ id, definition_error }`로 알리고 덮어쓰지 않는다. 만들기 요청 키 규칙과 재전송, 기준 판 불일치 시 409 `{ error, current_revision }`은 파이프라인과 같다. 보관 중에는 되살리기만 된다.
+- 내 작업 실행에만 `task_id, task_name, task_revision, basic_checks_only=true`를 실행·도구 응답·보드·인박스·산출물과 각 판에 더한다. 공개 실행 인자는 `{ task }`다. 산출물 목록 상단은 가장 새 판, 승인 카드는 대상 판을 따른다. 실제 응답은 `ui/test/custom-task-states.json`에 있다.
 - **파이프라인**(`Pipeline`): `{ id, name, description, status, custom, definition_revision, definition_editable, archived, uses_instructions, playbooks[], request, editable, max_length, current, revisions[], recent[], definition_error?, instruction_error? }`. 상태는 있음·일부·없음이다. `request`는 첫 작업의 채팅 초안이며 요청 불가 시 null이다. 내 파이프라인(`custom=true`)은 `「이름」 파이프라인으로 <첫 작업 제목>부터 시작해 주세요.`를 준다. 첫 작업이 `form`이면 `request=null`로 폼을 안내한다. 목록 조회만으로 실행되지 않는다. `uses_instructions`는 판단 작업이 하나라도 있는지 나타낸다. 판단 작업이 없는 묶음은 지침이 어디에도 붙지 않으므로 `editable=false`이고, 지침 저장을 409 “이 파이프라인에는 내 지침이 적용되는 작업이 없습니다.”로 거절한다. 이미 저장된 판은 지우지 않고 `current`·`revisions`로 계속 주며, 작업을 고쳐 판단 작업이 생기면 다시 저장할 수 있다. `definition_editable`은 사용자 정의를 쓸 수 있는지 나타낸다. 보관 중이면 되살리기만 가능하며 위임과 지침 저장은 막는다. 정의 손상 시 그 항목에만 `definition_error`를 주며 판과 보관 여부는 null, 작업 목록은 비우고 저장과 실행을 거부한다. 내 지침을 읽지 못하면 목록과 상세에서 해당 항목에만 `instruction_error`를 표시하고 `editable=false`, `current=null`, `revisions=[]`로 준다. 원본을 보존하고 지침 저장·판 조회와 해당 지침을 쓰는 새 실행은 409로 거부한다.
 - **정의 쓰기**는 Path A·B 모두 Haven 설정에만 한다. `base_revision`은 읽은 `definition_revision`이다. 수정·보관·되살리기에서 다르면 409 `{ error, current_revision }`을 주며 덮어쓰지 않는다. 기본 정의·읽기 전용·이름 중복도 409, 잘못된 입력은 400이다. 쓰기 응답은 프로젝트 미지정 상태다. 최근 결과는 프로젝트를 지정해 다시 읽는다.
 - **묶인 작업**(`PipelinePlaybook`): `{ id, title, agent, requires[{ type, state, optional }], produces[], steps[{ key, title, type, has_fixed_instruction }], uses_instructions, skills[{ name, title, description }], start }`. 작업 안의 단계 순서·팀 담당·선행 산출물 조건과 생성 유형은 카탈로그를 따른다. `optional=true`는 없어도 시작할 수 있다. `has_fixed_instruction`은 해당 판단 단계에 고정 지시가 있는지를 나타낸다. 원문과 파일명은 주지 않는다. `skills`는 작업 시작 안내다. 연결은 기본 팩 SKILL.md의 `metadata.haven.playbook`을 따른다. `uses_instructions`는 판단 단계가 있는가를 뜻한다. `start`는 홀드아웃 설계만 `form`(화면 안내), 나머지는 `chat`이다.
@@ -534,7 +545,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
 | `POST /artifacts/{id}/versions/{n}/read` | — | `{ artifact_id, version, read_at, events[] }` |
 | `POST /artifacts/{id}/archive` | `{ archived? }` (기본 true) | `{ artifact_id, archived, events[] }` |
-| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`. `sample`은 받지 않는다: 400) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
+| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`. `sample`은 받지 않는다: 400. `custom.run`은 채팅 전용으로 409) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
 | `GET /projects/{id}/runs` | — | `{ runs[Run] }` (최근 것부터) |
 | `GET /runs/{id}` | — | `Run` + `steps[]` |
 | `POST /runs/{id}/resume` | `{ args? }` | `RunReply` |

@@ -7,6 +7,7 @@ import unicodedata
 from pathlib import Path
 
 from . import agents, enums, playbooks, settings
+from .contracts.custom_result import MAX_SECTIONS, MAX_TITLE
 from .pipeline_definitions import Conflict, creation_key, single_line, valid_name, writable
 from .state import layout, lock
 from .state.atomic import atomic_write
@@ -15,8 +16,7 @@ from .state.workspace import StateError, guard_path, read_regular
 _KEY = re.compile(r"task-[0-9a-f]{56}")
 _FIELDS = {"name", "agent", "instruction", "sections", "reads"}
 READ_TYPES = [kind for kind in enums.values("artifact_type") if kind != "custom_result"]
-MAX_SECTIONS = 12
-MAX_TITLE = 80
+
 
 
 def _path(key: str) -> Path:

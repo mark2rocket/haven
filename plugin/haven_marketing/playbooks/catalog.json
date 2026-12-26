@@ -353,6 +353,27 @@
         {"key": "save", "type": "code", "title": "표 저장"},
         {"key": "approve", "type": "gate", "title": "추적 표 승인"}
       ]
+    },
+    {
+      "id": "custom.run",
+      "version": "1.0.0",
+      "title": "내 작업",
+      "agent": "task",
+      "produces": ["custom_result"],
+      "requires": [],
+      "args_schema": {
+        "type": "object",
+        "required": ["task"],
+        "additionalProperties": false,
+        "properties": {
+          "task": {"type": "string", "minLength": 1, "description": "사용자가 만든 작업 이름"}
+        }
+      },
+      "steps": [
+        {"key": "draft", "type": "judge", "title": "작성", "prompt": "custom.run.draft.md"},
+        {"key": "save", "type": "code", "title": "기본 검사와 저장"},
+        {"key": "approve", "type": "gate", "title": "내 승인"}
+      ]
     }
   ]
 }

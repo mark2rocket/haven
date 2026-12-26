@@ -26,9 +26,9 @@ def catalog() -> list[dict]:
 
 @cache
 def _registry() -> dict[str, Playbook]:
-    from . import assets, brief_create, content, lift, mix_plan, research_run, strategy_build, tracking_build
+    from . import assets, brief_create, content, custom_run, lift, mix_plan, research_run, strategy_build, tracking_build
 
-    implementations = {"brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
+    implementations = {"custom.run": custom_run.STEPS, "brief.create": brief_create.STEPS, "lift.analyze": lift.ANALYZE_STEPS, "lift.design": lift.DESIGN_STEPS,
                        "mix.plan": mix_plan.STEPS, "research.run": research_run.STEPS, "strategy.build": strategy_build.STEPS,
                        "content.plan": content.PLAN, "copy.write": content.COPY, "creative.brief": content.BRIEF,
                        "asset.compose": assets.STEPS, "asset.import": assets.STEPS, "tracking.build": tracking_build.STEPS}

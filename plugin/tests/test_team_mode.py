@@ -55,7 +55,10 @@ def test_every_playbook_dispatches_to_its_owner(api, acme, tools, hermes, mode):
     produce(acme, "creative.brief")
     source = upload(api)
     csv = imported(TWO_GROUP, "lift_two_group")
+    from test_custom_tasks import CREATE
+    api.post("/custom-tasks", CREATE)
     cases = {
+        "custom.run": ("performance", {"task": CREATE["name"]}),
         "brief.create": ("cmo", {"request": "가을 캠페인"}),
         "strategy.build": ("cmo", {}),
         "research.run": ("researcher", {"request": "시장 조사"}),
@@ -77,7 +80,8 @@ def test_every_playbook_dispatches_to_its_owner(api, acme, tools, hermes, mode):
     assert tools.visible("haven_start")
     for book, (team_owner, args) in cases.items():
         expected = "cmo" if mode == "solo" else team_owner
-        queued = api.post("/runs", {"playbook": book, "project": "acme", "args": args})
+        body = {"playbook": book, "project": "acme", "args": args}
+        queued = tools("haven_start", body) if book == "custom.run" else api.post("/runs", body)
         assert tools.board.cards[queued["kanban_task_id"]]["assignee"] == "haven-" + expected
         run = engine.get("acme", queued["run_id"])
         assert run["agent"] == expected and {step["agent"] for step in run["steps"]} == {expected}

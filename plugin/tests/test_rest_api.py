@@ -93,6 +93,8 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
     """부록 C.5: 구현된 플레이북의 담당·산출물·선행 조건이 표와 같다."""
     agents = {agent.display_name: agent.id for agent in load_roster(packaged_roster_file()).agents}
     rows = {row[0].strip("`"): row for row in table_rows(section("### C.5 플레이북 목록과 선행 조건"))}
+    assert len(rows) == 13 and sorted(rows) == playbooks.ids()
+    agents["내 작업에서 지정"] = "task"
     for entry in playbooks.catalog():
         _, agent, produces, requires = rows[entry["id"]]
         assert entry["agent"] == agents[agent]

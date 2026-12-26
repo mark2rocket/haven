@@ -19,7 +19,7 @@ from .. import calc, enums
 from ..calc import numbers
 from ..calc.evidence import match as evidence_match
 from ..state import hashing
-from . import asset, content, recalc, rules
+from . import asset, content, custom_result, recalc, rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -270,6 +270,7 @@ class TypeSpec:
 
 
 TYPES: dict[str, TypeSpec] = {
+    "custom_result": TypeSpec(lambda contracts: custom_result.SCHEMA, custom_result.check_result, reads_evidence=True),
     "asset": TypeSpec(lambda contracts: asset.SCHEMA, asset.check_asset, asset.warnings, assign_id=asset.assign),
     "copy": TypeSpec(content.copy_schema, content.check_copy, reads_evidence=True),
     "creative_brief": TypeSpec(lambda contracts: content.BRIEF, content.check_brief),

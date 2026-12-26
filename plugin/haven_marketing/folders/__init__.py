@@ -75,6 +75,8 @@ def _fill(fd, meta, entry):
     entry["preserved"] = []
     errors = []
     for item in list_results(meta):
+        if item["type"] == "custom_result":
+            continue  # 내 작업의 사본 형식이 없는 동안에도 기존 산출물은 계속 채운다.
         kind = "design" if item["playbook_id"] == "lift.design" else item["type"]
         title, task, _ = documents.FORMATS[kind]
         directory = Path(DIRECTORIES[task])

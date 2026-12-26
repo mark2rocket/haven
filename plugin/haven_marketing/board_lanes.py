@@ -8,6 +8,7 @@ from __future__ import annotations
 # 판단 기준: 기획(planning)은 무엇을 어떻게 할지 정하는 첫 단계이고, 산출물 본문을 쓰는 단계는 진행중(working), 검사·대조·저장·게이트는 검수(review)다.
 # 계획 단계가 없는 일(judge 없는 일, 브리프, 증분 분석)은 planning 을 건너뛴다.
 LANES: dict[str, dict[str, str]] = {
+    "custom.run": {"draft": "working", "save": "review", "approve": "review"},
     "brief.create": {"draft": "working", "save": "review", "approve": "review"},
     "research.run": {"load": "planning", "scope": "planning", "fetch": "working", "extract": "working",
                      "verify": "review", "save": "review"},

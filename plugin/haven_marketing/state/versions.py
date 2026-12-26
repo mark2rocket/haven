@@ -135,6 +135,8 @@ def save_draft(
             upstream = artifacts.artifact_row(tx.db, tx.project, upstream_id)
             if not mark or upstream_id == artifact_id or (pointer and not pointer.startswith("/")):
                 raise StateError(f"deps 는 다른 산출물의 `<artifact_id>#<json_pointer>` 여야 한다: {key!r}")
+            if upstream is not None and upstream["type"] == "custom_result":
+                raise StateError("내 작업 결과는 선행 자료로 쓸 수 없습니다.")
             if upstream is None or upstream["effective_version"] is None:
                 raise StateError(f"상위 산출물 {upstream_id} 의 유효 버전이 없다")
         current = machine.current_basis(tx, dict.fromkeys(deps))

@@ -17,7 +17,8 @@ from ..browser import research
 from ..contracts import artifact_types, store
 from ..evidence import store as evidence
 from ..roster import Roster, load_roster
-from ..state import versions
+from ..state import artifacts, versions
+from ..contracts.custom_result import SUMMARY
 from ..state.log import LogCorrupt
 from ..state.workspace import Ctx, StateError, Workspace
 from . import controls, engine, review, threads
@@ -29,6 +30,7 @@ _START_SCHEMA = {
     "name": "haven_start",
     "description": (
         "플레이북과 인자로 Haven 실행을 만들고 담당 에이전트에게 맡긴다. CMO만 쓴다. 일을 맡기는 방법은 이것 하나다. "
+        '내 작업은 custom.run에 args={"task":"작업 이름"}을 보낸다. '
         "플레이북: " + "; ".join(f"{entry['id']}({entry['title']})" for entry in playbooks.catalog())
     ),
     "parameters": {
@@ -136,13 +138,15 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
     if artifact_id:
         found = versions.get(workspace, artifact_id, version)
         found.update(pipeline_definitions.attribution(found.pop("pipeline_id")))
+        if found.get("basic_checks_only"):
+            found["check_summary"] = SUMMARY
         return {**found, "data": versions.read_data(workspace, artifact_id, found["version"])}
     latest: dict[str, dict] = {}
     for item in versions.list_versions(workspace):
         if item["effective"] or item["artifact_id"] not in latest:
             latest[item["artifact_id"]] = item
     keys = ("artifact_id", "type", "title", "version", "status", "effective", "stale", "archived")
-    return {"artifacts": [{key: item[key] for key in keys} for item in latest.values()]}
+    return {"artifacts": [{**artifacts.task_fields(item), **{key: item[key] for key in keys}} for item in latest.values()]}
 
 
 def register(ctx, roster: Roster) -> None:
@@ -189,7 +193,7 @@ def register(ctx, roster: Roster) -> None:
         if hermes_host.active_profile() != agents.find(run["agent"]).profile:
             raise engine.RunError("이 실행의 담당 에이전트가 아니다.")
         threads.link(project, session_id, caller().ctx(run),
-                     reply=hermes_host.session_message(session_id, "assistant"))
+                     reply=None if run.get("basic_checks_only") else hermes_host.session_message(session_id, "assistant"))
         return project, run
 
     def guarded(handler: Callable[[dict, str | None], dict]) -> Callable[..., str]:
@@ -217,7 +221,9 @@ def register(ctx, roster: Roster) -> None:
                 order = [playbooks.find(member).title for member in pipe.playbooks]
             except StateError:
                 pass  # 카드 생성 뒤 정의가 손상돼도 시작한 실행을 실패로 알리지 않는다.
-        return {**reply, "recommended_order": order, "assignee": agents.find(run["agent"]).profile, "next": _AFTER_START}
+        after = ("실행을 시작했습니다. 기본 검사와 CMO 검수 뒤 사용자 승인을 기다립니다." if run.get("basic_checks_only")
+                 else _AFTER_START)
+        return {**reply, "recommended_order": order, "assignee": agents.find(run["agent"]).profile, "next": after}
 
     def next_(args: dict, session_id: str | None) -> dict:
         project, run = own_run(session_id)

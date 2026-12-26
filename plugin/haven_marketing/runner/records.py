@@ -56,6 +56,9 @@ USER = Caller(actor="user")
 def as_run(row: sqlite3.Row) -> dict:
     run = dict(row)
     run["args"] = json.loads(run.pop("args_json"))
+    if run["playbook_id"] == "custom.run":
+        run.update(artifacts.task_info(run["args"]))
+        run["args"] = {"task": run["task_name"]}
     run["request_origin"] = json.loads(run["request_origin"] or "null")
     run["reason"] = json.loads(run["reason"]) if run["reason"] else None
     return run
@@ -311,4 +314,4 @@ def link_task(tx: Tx, task_id: str, run_id: str, stage: str | None, artifact_ids
 def run_reply(run: dict, **more) -> dict:
     return {"run_id": run["id"], "project": run["project_id"], "playbook": run["playbook_id"], "status": run["status"],
             "step": run["current_step"], "reason": run["reason"], "kanban_task_id": run["kanban_task_id"],
-            **attribution(run["pipeline_id"]), **more}
+            **attribution(run["pipeline_id"]), **artifacts.task_fields(run), **more}
