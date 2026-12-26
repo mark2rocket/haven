@@ -301,6 +301,22 @@ try {
   await card('신제품 출시 A').waitFor()
   await capture('unreadable')
   await pause()
+  // 11. 아직 내 작업을 만드는 화면이 없는 번들도 새 구성원이 든 정의를 열 수 있다.
+  await button('＋ 새 대화', side).press('Enter')
+  const task = { agent: 'performance', instruction: '주요 소식을 정리한다.', sections: ['요약'], reads: [] }
+  await api('/custom-tasks', 'POST', { ...task, request_key: 'weekly', name: '주간 소식' })
+  const monthly = await api('/custom-tasks', 'POST', { ...task, request_key: 'monthly', name: '월간 소식' })
+  const members = (await api('/custom-tasks')).tasks.map(t => t.member)
+  await api('/pipelines', 'POST', { request_key: 'news', name: '소식 정리', description: '', playbooks: members })
+  await api('/custom-tasks/' + monthly.id + '/archive', 'POST', { base_revision: 1 })
+  await pipelines()
+  await card('소식 정리').press('Enter')
+  for (const title of ['주간 소식', '월간 소식']) await detail.getByText(title, { exact: true }).waitFor()
+  await button('이름·작업 고치기', detail).press('Enter')
+  await detail.getByText('Haven에 있는 작업 12개', { exact: false }).waitFor()
+  assert.equal(await detail.getByLabel('더할 작업').locator('option:not([value=""])').count(), 12)
+  assert.doesNotMatch(await detail.innerText(), /custom\.run|task-[0-9a-f]{6}/)
+  console.log('내 작업·보관한 작업이 담긴 상세와 편집 열림 · 기본 작업 12개 확인')
   console.log('복사·고치기·확인 뒤 저장 · 내 지침이 실제 모델 요청에 · 보드에 파이프라인 이름 · 실행 중 보관 뒤 완료 · 되살리기 응답 유실 · 작업 골라 만들기 · 두 화면 판 충돌 · 읽지 못한 정의')
 } finally {
   await release()
