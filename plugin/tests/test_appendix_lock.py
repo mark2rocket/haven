@@ -99,6 +99,7 @@ def test_paths_equal_the_appendix_tree(home):
         layout.connectors_file(), layout.access_file(), layout.global_contracts_dir(), layout.db_file(), layout.app_dir(), layout.plugin_copy_dir(),
         layout.seed_dir(), layout.sample_mark(), layout.folder_records_dir(),
         layout.pipeline_file("research").with_name("<pipeline_id>.json"),
+        layout.custom_tasks_dir() / "<task_id>.json",
         layout.custom_pipelines_dir() / "<pipeline_id>.json",
         layout.agent_instructions_file("cmo").with_name("<agent_id>.json"),
         layout.agent_delivery_file("cmo").with_name("<agent_id>.json"),

@@ -70,14 +70,16 @@ def test_validation_and_form(api, home):
         api.post("/pipelines", {**CREATE, "name": name}, status=400)
     api.post("/pipelines", {**CREATE, "name": " 기획 "}, status=409)
     for patch in ({"request_key": ""}, {"description": "가" * 201}, {"description": "줄\n바꿈"}, {"id": "foo"},
-                  *({"playbooks": value} for value in ([], ["unknown"], [None], ["brief.create"] * 2, playbooks.ids() + ["x"]))):
+                  *({"playbooks": value} for value in ([], ["unknown"], [None], ["custom.run"], ["brief.create"] * 2, playbooks.ids() + ["x"]))):
         api.post("/pipelines", {**CREATE, **patch}, status=400)
     row = api.post("/pipelines", {**CREATE, "name": "가" * 40, "description": "나" * 200,
                                   "playbooks": ["lift.design", "tracking.build"]})
     assert row["request"] is None and row["playbooks"][0]["start"] == "form" and not row["uses_instructions"]
     for bad in (None, True, "1"):
         api.put("/pipelines/" + row["id"], {**EDIT, "base_revision": bad}, status=400)
-    assert len(api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": playbooks.ids()})["playbooks"]) == 12
+    api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": ["custom.run"]}, status=400)
+    members = [key for key in playbooks.ids() if key != "custom.run"]
+    assert len(api.put("/pipelines/" + row["id"], {**EDIT, "playbooks": members})["playbooks"]) == 12
 
 
 def test_instructions_need_a_judge_task(api, home):

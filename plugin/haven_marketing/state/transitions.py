@@ -53,6 +53,12 @@ RUN_TRANSITIONS: dict[str, tuple[frozenset[str | None], str]] = {
 ENDED_RUN = frozenset({"succeeded", "failed", "cancelled"})
 # 자동 재시도 예산(부록 C.4): 단계 유형 → 실패 뒤 실행기가 스스로 다시 시키는 횟수.
 RETRY_BUDGET = {"judge": 2, "call": 1, "code": 0}
+
+
+def judge_retries(playbook_id: str) -> int:
+    return 3 if playbook_id == "custom.run" else RETRY_BUDGET["judge"]
+
+
 # CMO 검수(6단계). 다시 요청은 실행 하나에 이만큼만 엔진이 받는다(사람의 수정 요청·재시도로 되살아나지 않는다).
 REVIEW_REDO_LIMIT = 1
 # 검수 의견 글의 상한(자). 빈 글도 받지 않는다.

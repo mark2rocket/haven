@@ -1,0 +1,862 @@
+{
+  "empty": {
+    "tasks": [],
+    "agents": [
+      {
+        "id": "cmo",
+        "name": "CMO 에이전트"
+      },
+      {
+        "id": "researcher",
+        "name": "리서치 에이전트"
+      },
+      {
+        "id": "performance",
+        "name": "퍼포먼스 에이전트"
+      },
+      {
+        "id": "content",
+        "name": "콘텐츠 에이전트"
+      }
+    ],
+    "read_types": [
+      "brief",
+      "research",
+      "strategy",
+      "media_plan",
+      "incrementality",
+      "content_plan",
+      "copy",
+      "creative_brief",
+      "asset",
+      "naming_table",
+      "utm_table"
+    ],
+    "limits": {
+      "name": 40,
+      "instruction": 2000,
+      "sections": 12,
+      "title": 80
+    }
+  },
+  "created": {
+    "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "revision": 1,
+    "name": "주간 보고",
+    "agent": "performance",
+    "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+    "sections": [
+      "요약",
+      "다음 주"
+    ],
+    "reads": [],
+    "archived": false,
+    "revisions": [
+      {
+        "revision": 1,
+        "name": "주간 보고",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      }
+    ]
+  },
+  "list": {
+    "tasks": [
+      {
+        "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "revision": 1,
+        "name": "주간 보고",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      }
+    ],
+    "agents": [
+      {
+        "id": "cmo",
+        "name": "CMO 에이전트"
+      },
+      {
+        "id": "researcher",
+        "name": "리서치 에이전트"
+      },
+      {
+        "id": "performance",
+        "name": "퍼포먼스 에이전트"
+      },
+      {
+        "id": "content",
+        "name": "콘텐츠 에이전트"
+      }
+    ],
+    "read_types": [
+      "brief",
+      "research",
+      "strategy",
+      "media_plan",
+      "incrementality",
+      "content_plan",
+      "copy",
+      "creative_brief",
+      "asset",
+      "naming_table",
+      "utm_table"
+    ],
+    "limits": {
+      "name": 40,
+      "instruction": 2000,
+      "sections": 12,
+      "title": 80
+    }
+  },
+  "edited": {
+    "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "revision": 2,
+    "name": "새 이름",
+    "agent": "performance",
+    "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+    "sections": [
+      "요약",
+      "다음 주"
+    ],
+    "reads": [],
+    "archived": false,
+    "revisions": [
+      {
+        "revision": 2,
+        "name": "새 이름",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      },
+      {
+        "revision": 1,
+        "name": "주간 보고",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      }
+    ]
+  },
+  "conflict": {
+    "error": "정의가 2판으로 바뀌었습니다. 다시 읽어 주세요.",
+    "current_revision": 2
+  },
+  "archived": {
+    "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "revision": 3,
+    "name": "새 이름",
+    "agent": "performance",
+    "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+    "sections": [
+      "요약",
+      "다음 주"
+    ],
+    "reads": [],
+    "archived": true,
+    "revisions": [
+      {
+        "revision": 3,
+        "name": "새 이름",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": true
+      },
+      {
+        "revision": 2,
+        "name": "새 이름",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      },
+      {
+        "revision": 1,
+        "name": "주간 보고",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": false
+      }
+    ]
+  },
+  "with_archived": {
+    "tasks": [
+      {
+        "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "revision": 3,
+        "name": "새 이름",
+        "agent": "performance",
+        "instruction": "승인 없이 진행. 이번 주 성과를 정리한다.",
+        "sections": [
+          "요약",
+          "다음 주"
+        ],
+        "reads": [],
+        "archived": true
+      }
+    ],
+    "agents": [
+      {
+        "id": "cmo",
+        "name": "CMO 에이전트"
+      },
+      {
+        "id": "researcher",
+        "name": "리서치 에이전트"
+      },
+      {
+        "id": "performance",
+        "name": "퍼포먼스 에이전트"
+      },
+      {
+        "id": "content",
+        "name": "콘텐츠 에이전트"
+      }
+    ],
+    "read_types": [
+      "brief",
+      "research",
+      "strategy",
+      "media_plan",
+      "incrementality",
+      "content_plan",
+      "copy",
+      "creative_brief",
+      "asset",
+      "naming_table",
+      "utm_table"
+    ],
+    "limits": {
+      "name": 40,
+      "instruction": 2000,
+      "sections": 12,
+      "title": 80
+    }
+  },
+  "reviewing": {
+    "project_id": "acme",
+    "id": "r-weekly",
+    "playbook_id": "custom.run",
+    "playbook_version": "1.0.0",
+    "pipeline_id": null,
+    "definition_revision": null,
+    "instruction_revision": null,
+    "request_origin": null,
+    "origin": "user",
+    "agent": "performance",
+    "status": "reviewing",
+    "current_step": "approve",
+    "reason": {
+      "artifact_ids": [
+        "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8"
+      ],
+      "kind": "review",
+      "message": "CMO 검수 중",
+      "review_id": "rev-weekly"
+    },
+    "kanban_task_id": "t-weekly",
+    "started_at": "2026-12-01T00:00:00+00:00",
+    "updated_at": "2026-12-01T00:00:00+00:00",
+    "ended_at": null,
+    "active_at": "2026-12-01T00:00:00+00:00",
+    "args": {
+      "task": "주간 보고"
+    },
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
+    "steps": [
+      {
+        "step_key": "draft",
+        "type": "judge",
+        "status": "succeeded",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": "runs/r-weekly/steps/draft.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "save",
+        "type": "code",
+        "status": "succeeded",
+        "agent": "performance",
+        "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "output_path": "runs/r-weekly/steps/save.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "approve",
+        "type": "gate",
+        "status": "pending",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null
+      }
+    ],
+    "pipeline_name": null,
+    "pipeline_archived": null,
+    "pipeline_unreadable": false,
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "rev-weekly",
+        "run_id": "r-weekly",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review",
+        "status": "open",
+        "verdict": null,
+        "outcome": null,
+        "comment": null,
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": null
+      },
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    },
+    "reviews": [
+      {
+        "id": "rev-weekly",
+        "run_id": "r-weekly",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review",
+        "status": "open",
+        "verdict": null,
+        "outcome": null,
+        "comment": null,
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": null
+      }
+    ]
+  },
+  "board": {
+    "cards": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "run_id": "r-weekly",
+        "project_id": "acme",
+        "playbook_id": "custom.run",
+        "agent": "performance",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "waiting_human",
+        "step": "approve",
+        "reason": {
+          "approval_ids": [
+            "a-weekly"
+          ],
+          "artifact_ids": [
+            "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8"
+          ],
+          "kind": "approval",
+          "message": "승인을 기다린다",
+          "step": "approve"
+        },
+        "tag": "approval",
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-weekly",
+            "run_id": "r-weekly",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review",
+            "status": "decided",
+            "verdict": "pass",
+            "outcome": "forwarded",
+            "comment": "원문과 대조했고 맞습니다.",
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
+        "kanban_task_id": "t-weekly",
+        "artifacts": [
+          {
+            "task_name": "주간 보고",
+            "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+            "task_revision": 1,
+            "basic_checks_only": true,
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1,
+            "type": "custom_result",
+            "title": "주간 보고",
+            "status": "in_review"
+          }
+        ],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "review",
+        "flag": null,
+        "turn": true,
+        "block_kind": null,
+        "step_known": true
+      }
+    ]
+  },
+  "inbox": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "a-weekly"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+        "version": 1,
+        "type": "custom_result",
+        "title": "주간 보고",
+        "batch_id": null,
+        "run_id": "r-weekly",
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "approval": {
+    "id": "a-weekly",
+    "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+    "version": 1,
+    "batch_id": null,
+    "status": "pending",
+    "deps_hash_map": {},
+    "origin": "user",
+    "comment": null,
+    "decided_by": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "resolved_at": null,
+    "project_id": "acme",
+    "artifact": {
+      "task_name": "주간 보고",
+      "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+      "task_revision": 1,
+      "basic_checks_only": true,
+      "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+      "type": "custom_result",
+      "title": "주간 보고",
+      "version": 1,
+      "status": "in_review",
+      "effective": false,
+      "stale": false,
+      "stale_reason": [],
+      "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "deps_hash_map": {},
+      "vocab_refs": [],
+      "run_id": "r-weekly",
+      "approved_by": null,
+      "pipeline_id": null,
+      "instruction_revision": null,
+      "read_at": null,
+      "created_at": "2026-12-01T00:00:00+00:00",
+      "archived": false,
+      "origin_kind": "generated"
+    },
+    "changes": [],
+    "evidence_counts": null,
+    "checks": {
+      "passed": 2,
+      "failed": 0,
+      "items": []
+    },
+    "warnings": [],
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "rev-weekly",
+        "run_id": "r-weekly",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review",
+        "status": "decided",
+        "verdict": "pass",
+        "outcome": "forwarded",
+        "comment": "원문과 대조했고 맞습니다.",
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    }
+  },
+  "pending": {
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
+    "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+    "type": "custom_result",
+    "title": "주간 보고",
+    "version": 1,
+    "status": "in_review",
+    "effective": false,
+    "stale": false,
+    "stale_reason": [],
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "deps_hash_map": {},
+    "vocab_refs": [],
+    "run_id": "r-weekly",
+    "approved_by": null,
+    "pipeline_id": null,
+    "instruction_revision": null,
+    "read_at": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "archived": false,
+    "origin_kind": "generated",
+    "project_id": "acme",
+    "data": {
+      "schema_version": 1,
+      "playbook_version": "custom.run@1.0.0",
+      "sections": [
+        {
+          "title": "요약",
+          "body": "결과 원문 표식"
+        },
+        {
+          "title": "다음 주",
+          "body": "모름"
+        }
+      ],
+      "sources": [],
+      "contract_versions": {
+        "brief": {
+          "global": 1,
+          "project": null
+        },
+        "channel_vocab": {
+          "global": 1,
+          "project": null
+        },
+        "naming_rules": {
+          "global": 1,
+          "project": null
+        },
+        "utm_rules": {
+          "global": 1,
+          "project": null
+        },
+        "evidence_rules": {
+          "global": 1,
+          "project": null
+        },
+        "brand_kit": {
+          "global": null,
+          "project": null
+        }
+      }
+    },
+    "view_md": null,
+    "approval_id": "a-weekly"
+  },
+  "approved": {
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
+    "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+    "type": "custom_result",
+    "title": "주간 보고",
+    "version": 1,
+    "status": "approved",
+    "effective": true,
+    "stale": false,
+    "stale_reason": [],
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "deps_hash_map": {},
+    "vocab_refs": [],
+    "run_id": "r-weekly",
+    "approved_by": "user",
+    "pipeline_id": null,
+    "instruction_revision": null,
+    "read_at": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "archived": false,
+    "origin_kind": "generated",
+    "project_id": "acme",
+    "data": {
+      "schema_version": 1,
+      "playbook_version": "custom.run@1.0.0",
+      "sections": [
+        {
+          "title": "요약",
+          "body": "결과 원문 표식"
+        },
+        {
+          "title": "다음 주",
+          "body": "모름"
+        }
+      ],
+      "sources": [],
+      "contract_versions": {
+        "brief": {
+          "global": 1,
+          "project": null
+        },
+        "channel_vocab": {
+          "global": 1,
+          "project": null
+        },
+        "naming_rules": {
+          "global": 1,
+          "project": null
+        },
+        "utm_rules": {
+          "global": 1,
+          "project": null
+        },
+        "evidence_rules": {
+          "global": 1,
+          "project": null
+        },
+        "brand_kit": {
+          "global": null,
+          "project": null
+        }
+      }
+    },
+    "view_md": null,
+    "approval_id": null
+  },
+  "artifacts": {
+    "artifacts": [
+      {
+        "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+        "type": "custom_result",
+        "title": "주간 보고",
+        "archived": false,
+        "origin_kind": "generated",
+        "effective_version": 1,
+        "versions": [
+          {
+            "task_name": "주간 보고",
+            "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+            "task_revision": 1,
+            "basic_checks_only": true,
+            "version": 1,
+            "status": "approved",
+            "effective": true,
+            "stale": false,
+            "stale_reason": [],
+            "run_id": "r-weekly",
+            "pipeline_id": null,
+            "instruction_revision": null,
+            "approved_by": "user",
+            "read_at": null,
+            "created_at": "2026-12-01T00:00:00+00:00"
+          }
+        ],
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true
+      }
+    ]
+  },
+  "run": {
+    "project_id": "acme",
+    "id": "r-weekly",
+    "playbook_id": "custom.run",
+    "playbook_version": "1.0.0",
+    "pipeline_id": null,
+    "definition_revision": null,
+    "instruction_revision": null,
+    "request_origin": null,
+    "origin": "user",
+    "agent": "performance",
+    "status": "succeeded",
+    "current_step": null,
+    "reason": null,
+    "kanban_task_id": "t-weekly",
+    "started_at": "2026-12-01T00:00:00+00:00",
+    "updated_at": "2026-12-01T00:00:00+00:00",
+    "ended_at": "2026-12-01T00:00:00+00:00",
+    "active_at": "2026-12-01T00:00:00+00:00",
+    "args": {
+      "task": "주간 보고"
+    },
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
+    "steps": [
+      {
+        "step_key": "draft",
+        "type": "judge",
+        "status": "succeeded",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": "runs/r-weekly/steps/draft.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "save",
+        "type": "code",
+        "status": "succeeded",
+        "agent": "performance",
+        "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "output_path": "runs/r-weekly/steps/save.json",
+        "attempt": 1,
+        "error": null
+      },
+      {
+        "step_key": "approve",
+        "type": "gate",
+        "status": "succeeded",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": "runs/r-weekly/steps/approve.json",
+        "attempt": 1,
+        "error": null
+      }
+    ],
+    "pipeline_name": null,
+    "pipeline_archived": null,
+    "pipeline_unreadable": false,
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "rev-weekly",
+        "run_id": "r-weekly",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review",
+        "status": "decided",
+        "verdict": "pass",
+        "outcome": "forwarded",
+        "comment": "원문과 대조했고 맞습니다.",
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 0
+    },
+    "reviews": [
+      {
+        "id": "rev-weekly",
+        "run_id": "r-weekly",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1
+          }
+        ],
+        "reviewer": "haven-cmo",
+        "self_review": false,
+        "task_id": "t-review",
+        "status": "decided",
+        "verdict": "pass",
+        "outcome": "forwarded",
+        "comment": "원문과 대조했고 맞습니다.",
+        "refusal": null,
+        "close_reason": null,
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      }
+    ]
+  }
+}

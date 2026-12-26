@@ -9,6 +9,7 @@ import logging
 import jsonschema
 
 from .. import agents, playbooks
+from ..playbooks import custom_run
 from ..state import layout, lock, reviews
 from ..state.transitions import ENDED_RUN
 from ..state.workspace import AttemptMoved, StateError, Workspace
@@ -147,7 +148,9 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
         return _kick(project, current, caller, board)
     if not _waiting_for_input(run):
         raise RunError(f"재개할 수 있는 상태가 아니다: {run['status']}")
-    if args is None:
+    if run["playbook_id"] == "custom.run" and args is not None and args != run["args"]:
+        raise RunError("시작한 내 작업은 바꿀 수 없습니다.")
+    if args is None or run["playbook_id"] == "custom.run":
         return retry_step(project, run_id, board, caller=caller)
     playbook = _playbook_of(run)
     problems = [error.message for error in jsonschema.Draft202012Validator(playbook.args_schema).iter_errors(args)]
@@ -189,6 +192,8 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
     stalled = is_stalled(project, run)
     if run["status"] != "waiting_human" and not stalled:
         raise RunError(f"재시도할 수 있는 상태가 아니다: {run['status']}")
+    if (run["reason"] or {}).get("cancel_only"):
+        raise RunError(run["reason"]["message"])
     playbook = _playbook_of(run)
     kind = (run["reason"] or {}).get("kind")
     first = playbook.steps[0].key if kind in ("approval", "changes_requested") else run["current_step"]
@@ -203,6 +208,8 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
             raise
     with Workspace(project).write(attempts.context(caller, run)) as tx:
         current = _still_stopped(tx, project, run_id)
+        if kind == "approval" and playbook.id == "custom.run":
+            custom_run.refresh_materials(tx, current)
         if first is not None:
             row = steps_in(tx.db, project, run_id).get(first)
             reset_steps_from(tx, current, playbook, first)

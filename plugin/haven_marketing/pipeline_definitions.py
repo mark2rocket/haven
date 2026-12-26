@@ -79,7 +79,7 @@ def keys() -> list[str]:
     return [*DEFINITIONS, *sorted(p.stem for p in directory.glob("*.json") if _CUSTOM.fullmatch(p.stem))]
 
 
-def _line(value: object, limit: int, label: str) -> str:
+def single_line(value: object, limit: int, label: str) -> str:
     if isinstance(value, str):
         value = unicodedata.normalize("NFC", value)
     if (not isinstance(value, str) or len(value) > limit
@@ -88,13 +88,18 @@ def _line(value: object, limit: int, label: str) -> str:
     return value.strip()
 
 
-def _fields(name, description, members, archived=False) -> dict:
-    name = _line(name, MAX_NAME, "이름")
+def valid_name(name: object) -> str:
+    name = single_line(name, MAX_NAME, "이름")
     if not name or any(c in name for c in "「」『』〈〉《》<>＜＞｢｣"):
         raise ValueError("이름을 꺾쇠 없이 적어 주세요.")
-    description = _line(description, MAX_DESCRIPTION, "설명")
+    return name
+
+
+def _fields(name, description, members, archived=False) -> dict:
+    name = valid_name(name)
+    description = single_line(description, MAX_DESCRIPTION, "설명")
     if (not isinstance(members, list) or not 1 <= len(members) <= MAX_PLAYBOOKS
-            or any(not isinstance(k, str) or not playbooks.find(k) for k in members)
+            or any(not isinstance(k, str) or k == "custom.run" or not playbooks.find(k) for k in members)
             or len(set(members)) != len(members)):
         raise ValueError(f"기존 작업을 중복 없이 1~{MAX_PLAYBOOKS}개 골라 주세요.")
     if type(archived) is not bool:
@@ -159,13 +164,18 @@ def _write(key: str, data: dict, row: dict):
     atomic_write(path, (json.dumps(data, ensure_ascii=False) + "\n").encode())
 
 
-def create(body: dict) -> str:
+def creation_key(body: dict, prefix: str) -> tuple[str, str]:
     token = body.get("request_key")
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", token):
         raise ValueError("만들기 요청 키를 확인해 주세요.")
     # 같은 키는 항상 같은 파일이다. 원본이 바뀌거나 파일이 깨져도 재전송으로 새 파일을 만들지 않는다.
-    key = "custom-" + hashlib.sha256(token.encode()).hexdigest()[:56]
+    key = prefix + hashlib.sha256(token.encode()).hexdigest()[:56]
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    return key, digest
+
+
+def create(body: dict) -> str:
+    key, digest = creation_key(body, "custom-")
     with lock.locked(layout.config_dir()):
         path = _path(key)
         guard_path(path)
@@ -229,6 +239,8 @@ def select(playbook_id: str, name: str | None) -> str | None:
         reason = "이 작업이 들어 있지 않은 파이프라인입니다."
     else:
         return active[0][0]
+    if not choices:
+        raise StateError("이 작업은 파이프라인 이름을 빼고 다시 요청해 주세요.")
     raise StateError(f"{reason} 쓸 수 있는 이름은 {', '.join(choices)}입니다.")
 
 

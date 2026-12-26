@@ -13,7 +13,8 @@ def artifact_row(db: sqlite3.Connection, project: str, artifact_id: str) -> sqli
 
 
 VERSION_QUERY = (
-    "SELECT v.*, r.pipeline_id, r.instruction_revision FROM artifact_version v"
+    "SELECT v.*, r.pipeline_id, r.instruction_revision, CASE WHEN r.playbook_id='custom.run' THEN r.args_json END task_json"
+    " FROM artifact_version v"
     " LEFT JOIN run r ON r.project_id=v.project_id AND r.id=v.run_id WHERE v.project_id=?"
 )
 
@@ -46,10 +47,23 @@ def scales(row: sqlite3.Row) -> dict:
     return json.loads(row["number_scales"])
 
 
+def task_info(args: dict) -> dict:
+    return {"task_name": args["task"], "task_id": args["task_id"], "task_revision": args["task_revision"],
+            "basic_checks_only": True}
+
+
+def task_fields(item: dict) -> dict:
+    if not item.get("basic_checks_only"):
+        return {}
+    return {key: item[key] for key in ("task_name", "task_id", "task_revision", "basic_checks_only")}
+
+
 def as_dict(artifact: sqlite3.Row, row: sqlite3.Row) -> dict:
     """ArtifactVersion 한 행을 API 가 돌려주는 모양으로."""
+    task = task_info(json.loads(row["task_json"])) if artifact["type"] == "custom_result" and row["task_json"] else {}
     return {
-        "artifact_id": row["artifact_id"], "type": artifact["type"], "title": artifact["title"],
+        **task,
+        "artifact_id": row["artifact_id"], "type": artifact["type"], "title": task.get("task_name", artifact["title"]),
         "version": row["version"], "status": row["status"], "effective": artifact["effective_version"] == row["version"],
         "stale": bool(row["stale"]), "stale_reason": json.loads(row["stale_reason"]),
         "content_hash": row["content_hash"], "deps_hash_map": json.loads(row["deps_hash_map"]),

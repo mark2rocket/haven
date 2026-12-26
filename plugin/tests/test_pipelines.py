@@ -9,7 +9,7 @@ from haven_marketing.state.workspace import StateError
 
 def test_playbooks_belong_to_exactly_one_pipeline():
     members = [key for pipe in pipelines.DEFINITIONS.values() for key in pipe.playbooks]
-    assert sorted(members) == playbooks.ids()
+    assert len(members) == 12 and sorted([*members, "custom.run"]) == playbooks.ids()
 
 
 def test_revision_history_survives_update_and_reinstall(profiles):
@@ -113,6 +113,9 @@ def test_pipeline_catalog_and_entry_points(api, acme):
     assert {key for key, b in books.items() if not b["uses_instructions"]} == {
         "lift.design", "tracking.build", "asset.compose", "asset.import"}
     for entry in playbooks.catalog():
+        if entry["id"] == "custom.run":
+            assert entry["id"] not in books
+            continue
         book = books[entry["id"]]
         assert (book["title"], book["agent"]) == (entry["title"], entry["agent"])
         expected = []

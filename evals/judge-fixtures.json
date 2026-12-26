@@ -1,5 +1,12 @@
 {
   "$comment": "가짜 LLM 공급자가 judge 단계에 내는 고정 결과. 키는 <플레이북>/<단계>(실행 결합 검증용 기본값) 또는 <플레이북>/<단계>#<회귀 세트의 사례 id>. 값이 {\"attempts\": [...]} 이면 첫 시도에 첫 결과를, 반려된 뒤에는 마지막 결과를 낸다. 값이 {\"open\": [주소…], \"result\": {…}} 이면 작업자가 결과를 내기 전에 그 주소들을 haven_research_open 으로 연다(회귀 세트에서는 열지 않는다). \"@source:<주소>\" 는 그 주소를 읽어 만든 증거의 ID 로 바뀐다. scripts/fake-llm.py 가 읽는다.",
+  "custom.run/draft": {
+    "sections": [
+      {"title": "요약", "body": "가을 신제품의 구매 전환이 목표입니다."},
+      {"title": "다음 주", "body": "집행 결과는 아직 모릅니다."}
+    ],
+    "sources": []
+  },
   "brief.create/draft": {
     "goal": {
       "statement": "가을 신제품 구매 전환을 늘린다",

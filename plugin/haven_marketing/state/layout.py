@@ -158,5 +158,9 @@ def agent_delivery_file(agent_id: str) -> Path:
     return haven_home() / "agent-deliveries" / f"{check_id(agent_id, '에이전트 ID')}.json"
 
 
+def custom_tasks_dir() -> Path:
+    return config_dir() / "custom-tasks"
+
+
 def custom_pipelines_dir() -> Path:
     return config_dir() / "custom-pipelines"

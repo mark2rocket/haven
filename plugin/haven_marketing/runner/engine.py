@@ -11,15 +11,17 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import jsonschema
 
-from .. import agents, pipelines, playbooks
+from .. import agents, custom_tasks, pipelines, playbooks
 from ..approvals import cards
 from ..browser import research
 from ..contracts import artifact_types, store
+from ..playbooks import custom_run
 from ..state import hashing, layout, lock, projects
-from ..state.transitions import RETRY_BUDGET
+from ..state.transitions import RETRY_BUDGET, judge_retries
 from ..state.workspace import AttemptMoved, Ctx, StateError, Tx, Workspace, new_id
 from . import attempts, review, threads
 from .delegation import card_body, request_origin
@@ -42,6 +44,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
     return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=attempts.context(caller, run),
+                       task=custom_run.frozen(run) if playbook.id == "custom.run" else None,
                        request_origin=run["request_origin"], outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 
@@ -53,8 +56,10 @@ def _input_hash(playbook: Playbook, step: Step, context: StepContext) -> str:
     return hashing.sha256_hex(json.dumps(material, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8"))
 
 
-def _problem(error: Exception) -> tuple[str, list[dict]]:
+def _problem(error: Exception, playbook_id: str) -> tuple[str, list[dict]]:
     if isinstance(error, artifact_types.ContractViolation):
+        if playbook_id == "custom.run":
+            return "기본 검사를 통과하지 못했습니다.", error.violations
         return "계약 검사를 통과하지 못했다", error.violations
     if isinstance(error, StepFailed):
         return str(error), error.violations
@@ -112,6 +117,13 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     # 비활성화 쪽도 같은 잠금 안에서 진행 중인 실행을 센다. 설정 → 프로젝트 순서로 잠근다.
     with lock.locked(layout.config_dir()):
         try:
+            task = None
+            if playbook.id == "custom.run":
+                if (caller.actor != "agent" or caller.worker_task or caller.agent != agents.find("cmo").profile
+                        or origin != "user" or board is None):
+                    raise RunError("내 작업은 채팅의 CMO만 시작할 수 있습니다.")
+                task = custom_tasks.select(args["task"])
+                playbook = replace(playbook, agent=task["agent"], title=task["name"])
             pipeline_id = pipelines.select(playbook.id, pipeline)
             if unmet:
                 raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
@@ -122,6 +134,8 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
             raise RunError(str(off)) from None
         with Workspace(project).write(caller.ctx(run)) as tx:
             check_revision_target(tx, playbook, args)
+            if task:
+                args = custom_run.snapshot(tx, run_id, task)
             move_run(tx, run, "created", step=playbook.steps[0].key, playbook_id=playbook.id, playbook_version=playbook.version,
                      args=args, agent=owner.id, origin=original, session_id=session_id, title=playbook.title,
                      **pipelines.snapshot(tx, run_id, playbook, origin, pipeline_id))
@@ -187,7 +201,16 @@ def drive(project: str, run: dict, caller: Caller, board: Board | None, *, local
             step = playbook.step(run["current_step"])
             if local_only and step is not None and step.type != "gate":
                 return run_reply(run, type=step.type)  # 같은 시도를 작업자에게 인계한다.
-            context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+            try:
+                context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+                if step and step.type != "gate":
+                    agents.find(run["agent"])
+                    if step.type == "judge":
+                        return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
+            except custom_run.DamagedInput as error:
+                attempt = recorded.get(step.key, {}).get("attempt") or 1
+                _needs_input(project, run, step, caller, "error", str(error), [], attempt, cancel_only=True)
+                continue
             if step is None or step.type == "gate":
                 if review.hold(project, run, playbook, step, context, caller, board):
                     continue
@@ -197,9 +220,6 @@ def drive(project: str, run: dict, caller: Caller, board: Board | None, *, local
                 else:
                     _open_gate(project, run, playbook, step, context, caller)
                 continue
-            agents.find(run["agent"])
-            if step.type == "judge":
-                return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
             _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
     except AttemptMoved:
         return attempts.current_reply(project, run_id)
@@ -273,25 +293,27 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
 
 
 def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str, message: str, violations: list[dict],
-                 attempt: int, input_hash: str | None = None, *, judged: bool = False) -> None:
+                 attempt: int, input_hash: str | None = None, *, judged: bool = False, cancel_only: bool = False) -> None:
     with Workspace(project).write(caller.ctx(run) if judged else attempts.context(caller, run)) as tx:
         if judged:
             attempts.require_judge(tx, run)
         error = {"message": message, "violations": violations}
         mark_step(tx, run, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
-        move_run(tx, run, "input_needed", step=step.key,
-              reason={"kind": kind, "step": step.key, "message": message, "violations": violations})
+        reason = {"kind": kind, "step": step.key, **error}
+        if cancel_only:
+            reason["cancel_only"] = True
+        move_run(tx, run, "input_needed", step=step.key, reason=reason)
 
 
 def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller: Caller, error: Exception, *,
                  attempt: int, input_hash: str | None = None) -> None:
     """code 단계의 결정론적 실패: 입력을 만든 judge 의 예산으로 돌려보낸다. judge 가 없거나 예산이 없으면 사람에게 간다."""
-    message, violations = _problem(error)
+    message, violations = _problem(error, playbook.id)
     judge = playbook.judge_before(step.key)
     with Workspace(project).read() as db:
         judged = steps_in(db, project, run["id"]).get(judge.key) if judge else None
-    if judge is None or judged is None or judged["attempt"] > RETRY_BUDGET["judge"]:
+    if judge is None or judged is None or judged["attempt"] > judge_retries(playbook.id):
         kind = "check_failed" if judge is None else "budget_exhausted"
         return _needs_input(project, run, step, caller, kind, message, violations, attempt, input_hash)
     with Workspace(project).write(attempts.context(caller, run)) as tx:
@@ -319,10 +341,11 @@ def _open_judge(project: str, run: dict, playbook: Playbook, step: Step, context
         row = {"attempt": 1, "error": None}
     return run_reply(
         run, type="judge", title=step.title, request_origin=run["request_origin"],
-        instruction=_prompt(step) + pipelines.suffix(run) + review.section(row["error"]),
+        instruction=(_prompt(step) + (custom_run.instruction(context.task) if context.task else "")
+                     + pipelines.suffix(run) + review.section(row["error"])),
         input=step.inputs(context) if step.inputs else {},
         schema=step.schema(context) if step.schema else {"type": "object"}, attempt=row["attempt"],
-        attempts_left=RETRY_BUDGET["judge"] + 2 - row["attempt"], feedback=row["error"],
+        attempts_left=judge_retries(playbook.id) + 2 - row["attempt"], feedback=row["error"],
         how="지시와 입력으로 schema 에 맞는 결과를 만들어 haven_submit 의 result 로 낸다. feedback 이 있으면 그것부터 고친다.",
     )
 
@@ -339,7 +362,11 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     row = recorded.get(step.key) if step else None
     if run["status"] != "running" or step is None or step.type != "judge" or row is None or row["status"] != "running":
         raise RunError(attempts.NOT_JUDGING)
-    context = _context(project, run, playbook, step.key, caller, recorded)
+    try:
+        context = _context(project, run, playbook, step.key, caller, recorded)
+    except custom_run.DamagedInput as error:
+        _needs_input(project, run, step, caller, "error", str(error), [], row["attempt"], judged=True, cancel_only=True)
+        return drive(project, run, caller, board)
     violations = _judge_violations(step, context, result)
     if not violations:
         with workspace.write(caller.ctx(run)) as tx:
@@ -348,7 +375,7 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
             mark_step(tx, run, step, "succeeded", attempt=row["attempt"], output_path=path)
             _advance(tx, run, playbook, step.key)
         return drive(project, run, caller, board)
-    if row["attempt"] > RETRY_BUDGET["judge"]:
+    if row["attempt"] > judge_retries(playbook.id):
         _needs_input(project, run, step, caller, "budget_exhausted", "검사를 통과하지 못했고 자동 재시도를 다 썼다",
                      violations, row["attempt"], judged=True)
         return drive(project, run, caller, board)
@@ -357,7 +384,7 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
         attempts.require_judge(tx, run)
         tx.emit("check.failed", {"kind": "step", "id": f"{run_id}/{step.key}"}, result="failed", detail=failure)
         mark_step(tx, run, step, "running", attempt=row["attempt"] + 1, error=failure)
-    return run_reply(run, status="rejected", violations=violations, attempts_left=RETRY_BUDGET["judge"] + 1 - row["attempt"],
+    return run_reply(run, status="rejected", violations=violations, attempts_left=judge_retries(playbook.id) + 1 - row["attempt"],
                   how="violations 를 고쳐 haven_submit 으로 다시 낸다.")
 
 
@@ -368,6 +395,10 @@ def _judge_violations(step: Step, context: StepContext, result: object) -> list[
         {"field": "".join(f"/{part}" for part in error.absolute_path), "kind": "schema", "message": error.message}
         for error in sorted(validator.iter_errors(result), key=lambda error: list(map(str, error.absolute_path)))
     ]
+    if context.task and violations:
+        # jsonschema의 기본 문구에는 거절한 원문도 들어간다. 로그에는 위치와 규칙만 남긴다.
+        for violation in violations:
+            violation["message"] = "필수 항목, 글자 수, 빈 글과 자료 형식을 확인해 주세요."
     if violations or step.check is None:
         return violations
     return step.check(context, result)

@@ -264,6 +264,9 @@ def test_introductions_name_the_tasks_each_agent_really_gets(home):
     def owned() -> dict[str, set[str]]:
         found: dict[str, set[str]] = {}
         for book in map(playbooks.find, playbooks.ids()):
+            if book.id == "custom.run":
+                assert book.agent == "task"
+                continue
             found.setdefault(playbooks.owner_of(book, origin="user"), set()).add(book.title)
         return found
 

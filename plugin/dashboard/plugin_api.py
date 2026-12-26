@@ -32,6 +32,7 @@ from haven_marketing.rest import agents as rest_agents  # noqa: E402
 from haven_marketing.rest import assets as rest_assets  # noqa: E402
 from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
+from haven_marketing.rest import custom_tasks as rest_tasks  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
 from haven_marketing.rest import instructions as rest_instructions  # noqa: E402
 from haven_marketing.rest import pipelines as rest_pipelines  # noqa: E402
@@ -39,7 +40,7 @@ from haven_marketing.rest import plans as rest_plans  # noqa: E402
 from haven_marketing.rest import workboard as rest_workboard  # noqa: E402
 from haven_marketing.runner import controls, engine, inbox, threads  # noqa: E402
 from haven_marketing.runner.reconcile import reconcile, review_clock  # noqa: E402
-from haven_marketing.state import layout, projects, versions  # noqa: E402
+from haven_marketing.state import artifacts, layout, projects, versions  # noqa: E402
 from haven_marketing.state.workspace import Ctx, Workspace, guard_path  # noqa: E402
 
 USER = rest.USER
@@ -51,7 +52,7 @@ REVIEW_CLOCK_SECONDS = 5.0
 WS_POLICY_VIOLATION = 1008
 folder_startup = folders.startup(watch=True)
 router = rest.new_router()
-for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_instructions, rest_pipelines, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
+for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_instructions, rest_pipelines, rest_plans, rest_tasks, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 
@@ -162,7 +163,9 @@ def list_artifacts(project_id: str):
         })
         if item["effective"]:
             artifact["effective_version"] = item["version"]
-        artifact["versions"].append({key: item[key] for key in (
+        if item.get("basic_checks_only"):
+            artifact.update(title=item["title"], **artifacts.task_fields(item))
+        artifact["versions"].append(artifacts.task_fields(item) | {key: item[key] for key in (
             "version", "status", "effective", "stale", "stale_reason", "run_id", "pipeline_id", "instruction_revision", "approved_by", "read_at", "created_at")})
     return {"artifacts": list(found.values())}
 

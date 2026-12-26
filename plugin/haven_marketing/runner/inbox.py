@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .. import enums, playbooks, settings
-from ..state import projects
+from ..state import artifacts, projects
 from ..state.workspace import Workspace
 from . import records, review
 
@@ -32,10 +32,15 @@ def items(project: str | None = None) -> list[dict]:
             if gate := records.approval_wait(run):
                 waiting.update({approval_id: run["id"] for approval_id in gate["approval_ids"]})
         for card in cards:
+            info = {}
+            if card["type"] == "custom_result":
+                from ..state import versions
+                info = artifacts.task_fields(versions.get(Workspace(slug), card["artifact_id"], card["version"]))
             found.append({
+                **info,
                 "tag": "approval", "ref": {"kind": "approval", "id": card["id"]}, "origin": card["origin"], "project_id": slug,
                 "status": card["status"], "artifact_id": card["artifact_id"], "version": card["version"], "type": card["type"],
-                "title": card["title"], "batch_id": card["batch_id"], "run_id": waiting.get(card["id"]), "since": card["created_at"],
+                "title": info.get("task_name", card["title"]), "batch_id": card["batch_id"], "run_id": waiting.get(card["id"]), "since": card["created_at"],
             })
         for run in runs:
             reason = run["reason"] or {}
@@ -43,8 +48,10 @@ def items(project: str | None = None) -> list[dict]:
                 continue
             actions = ["resume", "cancel"] if run["status"] == "interrupted" else [
                 action for action in ("retry-step", "resume", "skip-step", "cancel") if action != "skip-step" or _skippable(run)]
+            if reason.get("cancel_only"):
+                actions = ["cancel"]
             found.append({
-                "tag": "input_needed", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
+                **artifacts.task_fields(run), "tag": "input_needed", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
                 "status": run["status"], "playbook_id": run["playbook_id"], "step": run["current_step"], "reason": reason,
                 "title": reason.get("message") or run["status"], "kanban_task_id": run["kanban_task_id"], "actions": actions,
                 "since": run["updated_at"],
@@ -52,7 +59,7 @@ def items(project: str | None = None) -> list[dict]:
         for row in stalled:
             run = records.as_run(row)
             found.append({
-                "tag": "stalled", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
+                **artifacts.task_fields(run), "tag": "stalled", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
                 "status": run["status"], "playbook_id": run["playbook_id"], "step": run["current_step"], "reason": None,
                 "title": f"{run['current_step']} 단계가 응답이 없다. 한 번 다시 시켰지만 그대로다.",
                 "kanban_task_id": run["kanban_task_id"],

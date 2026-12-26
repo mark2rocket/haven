@@ -27,7 +27,7 @@ def test_the_tools_are_registered_in_the_haven_toolset(tools):
     assert all(tool["schema"]["name"] == name for name, tool in tools.ctx.tools.items())
     assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == [
         "brief.create", "research.run", "strategy.build", "mix.plan", "lift.design", "lift.analyze", "content.plan",
-        "copy.write", "creative.brief", "asset.compose", "asset.import", "tracking.build"]
+        "copy.write", "creative.brief", "asset.compose", "asset.import", "tracking.build", "custom.run"]
 
 
 def test_each_tool_is_only_visible_to_its_role(tools, hermes):
