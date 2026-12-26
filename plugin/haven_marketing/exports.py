@@ -9,6 +9,7 @@ import errno
 import html
 import io
 
+from . import enums
 from .calc import numbers
 from .calc.evidence import literal_text
 from .contracts import rules
@@ -18,6 +19,7 @@ from .state.atomic import atomic_write
 from .state.workspace import Ctx, StateError, Workspace, guard_path, read_regular
 
 FORMATS = ("csv", "html")
+BASIC_NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
 WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
 _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -50,6 +52,8 @@ def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]
         return ["level", "name", *tokens], values
     if artifact_type == "utm_table":
         return list(_UTM_COLUMNS), [[row.get(column) for column in _UTM_COLUMNS] for row in rows]
+    if artifact_type == "custom_result":
+        raise StateError("내 작업 결과는 표가 아닙니다. HTML로 내보내 주세요.")
     raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
 
 
@@ -62,9 +66,29 @@ def csv_bytes(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
-def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
+def without_sensitive(project: str, data, *, withheld: set[str] | None = None, custom_result=False):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
-    sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
+    pages = {row["id"]: row for row in evidence.list_all(project)}
+    if custom_result:
+        # 자유 글에는 인용구 경계가 없다. 로그인 출처를 단 항목은 본문 전체를 가린다.
+        hidden = set()
+        sources = []
+        for ref in data["sources"]:
+            page = pages.get(ref["evidence_id"])
+            if not page or page["sensitive"]:
+                hidden.add(ref["section"])
+            label = f"{page['title'] or '제목 없음'} · {page['source_uri']}" if page else "기록 없음"
+            sources.append(f"{ref['section']} · {label}")
+        sections = []
+        for section in data["sections"]:
+            if section["title"] in hidden:
+                if withheld is not None:
+                    withheld.add(literal_text(section["body"]))
+                section = {**section, "body": WITHHELD_QUOTE}
+            sections.append(section)
+        return {"sections": sections, "sources": sources}
+
+    sensitive = {key for key, row in pages.items() if row["sensitive"]}
 
     def clean(value):
         if isinstance(value, list):
@@ -97,7 +121,11 @@ def _html_value(value: object) -> str:
 
 
 def _html(found: dict, data: dict) -> bytes:
-    if found["type"] in ("naming_table", "utm_table"):
+    if found["type"] == "custom_result":
+        body = "".join(f"<h2>{html.escape(s['title'])}</h2><p style='white-space:pre-wrap'>{html.escape(s['body'])}</p>"
+                       for s in data["sections"])
+        body += "<h2>출처</h2>" + _html_value(data["sources"] or ["없음"])
+    elif found["type"] in ("naming_table", "utm_table"):
         columns, rows = table(found["type"], data)
         head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
         body_rows = "".join("<tr>" + "".join(f"<td>{_html_value(value)}</td>" for value in row) + "</tr>" for row in rows)
@@ -106,7 +134,10 @@ def _html(found: dict, data: dict) -> bytes:
         shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
         body = _html_value(shown)
     title = html.escape(f"{found['title']} v{found['version']}")
-    meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
+    if found["type"] == "custom_result":
+        meta = BASIC_NOTICE
+    else:
+        meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
     page = (
         f'<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><title>{title}</title>'
         "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse}th,td{border:1px solid #ccc;"
@@ -122,7 +153,10 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
         raise StateError(f"없는 내보내기 형식: {format} (쓸 수 있는 것: {', '.join(FORMATS)})")
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
-    data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]))
+    if found["type"] not in enums.values("artifact_type"):
+        raise StateError("내보낼 수 없는 산출물 유형입니다.")
+    data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]),
+                             custom_result=found["type"] == "custom_result")
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

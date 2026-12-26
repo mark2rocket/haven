@@ -1,6 +1,7 @@
 """한 번의 읽기에서 각 판이 실제로 어디까지 갔는지 정한다."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -9,7 +10,7 @@ from ..calc.evidence import literal_text
 from ..evidence import store as evidence
 from ..roster import load_roster
 from ..state import artifacts, layout, log, reviews
-from ..state.workspace import Workspace
+from ..state.workspace import StateError, Workspace
 
 
 def _label(item, last):
@@ -39,6 +40,7 @@ def list_results(meta):
         db.execute("BEGIN")
         items = [dict(row) for row in db.execute("""
             SELECT v.*, a.type, a.title, r.agent, r.status run_status, r.playbook_id, r.ended_at,
+                   CASE WHEN r.playbook_id='custom.run' THEN r.args_json END task_json,
                    c.status decision, c.resolved_at
             FROM artifact_version v
             JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id
@@ -58,7 +60,10 @@ def list_results(meta):
     names = {key: agent.display_name for agent in load_roster().agents for key in (agent.id, agent.profile)}
     zone = project_zone(meta)
     last = {(v["run_id"], v["artifact_id"]): v["version"] for v in items}
+    items = [item for item in items if item["type"] in enums.values("artifact_type")]
     for item in items:
+        if item["task_json"]:
+            item["title"] = json.loads(item["task_json"])["task"]
         rid, aid, version = item["run_id"], item["artifact_id"], item["version"]
         item["review"] = reviews.summary(history.get(rid, []), aid, version, redo_open=False)["current"]
         item["maker"] = names.get(item["agent"] or makers.get((aid, version)), "기록 없음")
@@ -68,7 +73,7 @@ def list_results(meta):
         if item["review"]:
             closed = item["review"]["closed_at"]
             item["review_time"] = local_time(meta, closed) if closed else None
-    _protect_research(project, items, zone)
+    _protect_sources(project, items, zone)
     return items
 
 
@@ -83,10 +88,11 @@ def local_time(meta, stamp):
     return datetime.fromisoformat(stamp).astimezone(project_zone(meta)).strftime("%Y-%m-%d %H:%M %Z")
 
 
-def _protect_research(project, items, zone):
+def _protect_sources(project, items, zone):
     # 미확정 조사도 질문이 제목으로 옮겨져 목차에 실릴 수 있다.
     research = [item for item in items if item["type"] == "research"]
-    if not research:
+    custom = [item for item in items if item["type"] == "custom_result" and item["confirmed"]]
+    if not research and not custom:
         return
     quotes = set()
     sources = {}
@@ -96,6 +102,17 @@ def _protect_research(project, items, zone):
     for item in research:
         data = artifacts.read_data(project, "research", item)
         item["data"] = exports.without_sensitive(project, data, withheld=quotes)
+
+    for item in custom:
+        try:
+            data = artifacts.read_data(project, "custom_result", item)
+            private = set()
+            item["data"] = exports.without_sensitive(project, data, custom_result=True, withheld=private)
+            if private and item["review"] and item["review"]["comment"]:
+                item["review"]["comment"] = "로그인 출처가 있어 검수 의견은 앱에서 확인해 주세요."
+        except (KeyError, TypeError, ValueError, OSError, StateError):
+            item["confirmed"] = False
+            item["copy_error"] = StateError("내 작업 결과를 읽지 못했습니다. 해당 판을 확인해 주세요.")
 
     def contains_quote(value):
         plain = literal_text(value)

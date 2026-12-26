@@ -1,0 +1,103 @@
+"""승인된 내 작업은 이름이 바뀌어도 한 줄기로 쌓이고, 사본에는 증거 원문을 싣지 않는다."""
+import pytest
+from conftest import approved_brief
+from test_custom_run import DRAFT, begin
+from test_custom_tasks import CREATE, TASK
+from test_folders import folder, state
+from test_review import PASS, USER, decide
+
+from haven_marketing import exports, folders
+from haven_marketing.evidence import store
+from haven_marketing.runner import engine
+from haven_marketing.state import versions
+from haven_marketing.state.workspace import Ctx
+
+NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
+URL = "https://example.org/news"
+
+
+def waiting(board, name, *, sensitive=False):
+    caller, start = begin(board, name)
+    rid = start["run_id"]
+    body = "회원만 보는 인용구" if sensitive else "결과 <내용>과 수치"
+    page = store.save_page("acme", Ctx(run_id=rid), url=URL, final_url=URL, title="주간 소식",
+                           text=body, links=[], via="aside" if sensitive else "builtin", sensitive=sensitive)
+    eid = page["evidence_id"]
+    draft = {"sections": [{"title": "요약", "body": body}, DRAFT["sections"][1]],
+             "sources": [{"section": "요약", "evidence_id": eid}]}
+    assert engine.submit("acme", rid, draft, caller, board)["status"] == "reviewing"
+    reply = decide(board, engine.get("acme", rid), "pass", "대조한 글 " + body if sensitive else PASS)
+    return reply["reason"]["approval_ids"][0], eid
+
+
+def approve(api, card):
+    reply = api.post("/approvals/" + card + "/approve")
+    assert reply["run"]["status"] == "succeeded"
+    return api.get("/approvals/" + card)["artifact_id"]
+
+
+def test_approved_copies_keep_first_stem(api, acme, board):
+    approved_brief(acme)
+    target = folder() / "7 내 작업"
+    assert not target.exists()
+    task = api.post("/custom-tasks", {**CREATE, "name": "주간/보고.서"})
+    card, eid = waiting(board, task["name"])
+    assert not (folder() / "7 내 작업").exists()
+    aid = approve(api, card)
+    first = folder() / "7 내 작업/주간 보고.서 v1.md"
+    doc = first.read_text()
+    assert NOTICE in doc and doc.index("## 요약") < doc.index("## 다음 주") < doc.index("## 출처")
+    assert "결과 &lt;내용&gt;" in doc and "모름" in doc
+    for value in ["요약", "주간 소식", URL]:
+        assert value in doc.split("## 출처")[1]
+    assert eid not in doc and aid not in doc
+    api.put("/custom-tasks/" + task["id"], {**TASK, "name": "새 이름", "base_revision": 1})
+    assert approve(api, waiting(board, "새 이름")[0]) == aid
+    api.post("/custom-tasks", {**CREATE, "name": "주간:보고.서", "request_key": "two"})
+    assert approve(api, waiting(board, "주간:보고.서")[0]) != aid
+    assert not state(api)["last_error"]
+    second = target / "주간 보고.서 v2.md"
+    other = target / "주간 보고.서 (2) v1.md"
+    assert first.read_text() == doc and second.read_text().startswith("# 새 이름 · v2")
+    assert other.read_text().startswith("# 주간:보고.서")
+    index = (folder() / "목차.md").read_text()
+    assert "새 이름" in index and "브리프 v1.md" in index
+    assert all(str(path.relative_to(folder())) in index for path in [first, second, other])
+
+
+@pytest.mark.parametrize("sensitive", [False, True])
+def test_export_and_sensitive_sources(api, acme, board, sensitive):
+    api.post("/custom-tasks", CREATE)
+    card, eid = waiting(board, TASK["name"], sensitive=sensitive)
+    aid = approve(api, card)
+    route = "/projects/acme/exports"
+    exported = api.post(route, {"artifact_id": aid, "format": "html"})
+    html = api.get(route + "/" + exported["file"]).text
+    assert NOTICE in html and URL in html and "주간 소식" in html and "요약" in html
+    assert aid not in html and eid not in html
+    error = api.post(route, {"artifact_id": aid, "format": "csv"}, status=409)["error"]
+    assert "내 작업" in error and "HTML" in error and "custom_result" not in error
+    if sensitive:
+        doc = (folder() / "7 내 작업/주간 보고 v1.md").read_text()
+        for text in [html, doc]:
+            assert "회원만 보는 인용구" not in text and exports.WITHHELD_QUOTE in text and "모름" in text
+        assert versions.read_data(acme, aid)["sections"][0]["body"] == "회원만 보는 인용구"
+    else:
+        assert "결과 &lt;내용&gt;" in html
+
+
+def test_unfamiliar_type_does_not_block_other_outputs(acme, api, monkeypatch):
+    approved_brief(acme)
+    folders.wait()
+    read = folders.list_results
+    monkeypatch.setattr(folders, "list_results", lambda meta: [{"type": "unknown", "playbook_id": None}, *read(meta)])
+    path = folder() / "1 기획/브리프 v1.md"
+    path.unlink()
+    api.post("/folders/refill")
+    assert path.exists() and "브리프 v1.md" in (folder() / "목차.md").read_text()
+
+
+def test_unknown_export_is_refused_before_reading_data(api, acme, monkeypatch):
+    monkeypatch.setattr(versions, "get", lambda *args: {"type": "unknown", "version": 1})
+    reply = api.post("/projects/acme/exports", {"artifact_id": "sample", "format": "html"}, status=409)
+    assert "내보낼 수 없는" in reply["error"]
