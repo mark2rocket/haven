@@ -101,3 +101,29 @@ def test_unknown_export_is_refused_before_reading_data(api, acme, monkeypatch):
     monkeypatch.setattr(versions, "get", lambda *args: {"type": "unknown", "version": 1})
     reply = api.post("/projects/acme/exports", {"artifact_id": "sample", "format": "html"}, status=409)
     assert "내보낼 수 없는" in reply["error"]
+
+
+def test_copied_login_quote_in_reading_material_stays_private(api, acme, board):
+    approved_brief(acme)
+    quote = "회원에게만 공개한 지난달 광고비 합계는 3,400,000원이고 전환은 120건이다."
+    eid = store.save_page("acme", USER, url=URL, final_url=URL, title="자료", text=quote, links=[],
+                          via="aside", sensitive=True)["evidence_id"]
+    researcher = engine.Caller(actor="agent", agent="haven-researcher")
+    rid = engine.start("research.run", "acme", {"request": "조사"}, engine.USER)["run_id"]
+    engine.submit("acme", rid, {"questions": ["성과는?"], "urls": []}, researcher)
+    fact = {"id": "f1", "text": quote, "quote": quote, "evidence_ids": [eid]}
+    result = {"facts": [fact], "inferences": [], "open_questions": []}
+    assert engine.submit("acme", rid, result, researcher)["status"] == "succeeded"
+    api.post("/custom-tasks", {**CREATE, "reads": ["research"]})
+    caller, start = begin(board)
+    rid = start["run_id"]
+    copied = "조사 내용 " + start["input"]["materials"][0]["data"]["facts"][0]["quote"].replace(" ", "   ")
+    draft = {**DRAFT, "sections": [{"title": "요약", "body": copied}, DRAFT["sections"][1]]}
+    assert engine.submit("acme", rid, draft, caller, board)["status"] == "reviewing"
+    reply = decide(board, engine.get("acme", rid), "pass", PASS)
+    aid = approve(api, reply["reason"]["approval_ids"][0])
+    route = "/projects/acme/exports"
+    exported = api.post(route, {"artifact_id": aid, "format": "html"})
+    html = api.get(route + "/" + exported["file"]).text
+    for text in [(folder() / "7 내 작업/주간 보고 v1.md").read_text(), html]:
+        assert "3,400,000" not in text and exports.WITHHELD_QUOTE in text and "모름" in text

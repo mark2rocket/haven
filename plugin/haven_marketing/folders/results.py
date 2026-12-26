@@ -6,7 +6,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import enums, exports
-from ..calc.evidence import literal_text
 from ..evidence import store as evidence
 from ..roster import load_roster
 from ..state import artifacts, layout, log, reviews
@@ -114,24 +113,10 @@ def _protect_sources(project, items, zone):
             item["confirmed"] = False
             item["copy_error"] = StateError("내 작업 결과를 읽지 못했습니다. 해당 판을 확인해 주세요.")
 
-    def contains_quote(value):
-        plain = literal_text(value)
-        return any(quote in plain for quote in quotes)
-
-    def redact(value):
-        if isinstance(value, str) and contains_quote(value):
-            return exports.WITHHELD_QUOTE
-        if isinstance(value, dict):
-            return {key: redact([sources.get(eid, "기록 없음") for eid in child] if key == "evidence_ids" else child)
-                    for key, child in value.items()}
-        if isinstance(value, list):
-            return [redact(child) for child in value]
-        return value
-
     for item in items:
-        item["title"] = redact(item["title"])
+        item["title"] = exports.redact_quotes(item["title"], quotes)
         if "data" in item:
-            item["data"] = redact(item["data"])
+            item["data"] = exports.redact_quotes(item["data"], quotes, sources)
         review = item["review"]
-        if review and review["comment"] and contains_quote(review["comment"]):
+        if review and review["comment"] and exports.redact_quotes(review["comment"], quotes) != review["comment"]:
             review["comment"] = "로그인 세션으로 읽은 인용구가 들어 있어 사본에 적지 않는다. 앱에서 본다"

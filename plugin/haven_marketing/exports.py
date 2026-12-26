@@ -109,6 +109,39 @@ def without_sensitive(project: str, data, *, withheld: set[str] | None = None, c
     return clean(data) if sensitive else data
 
 
+def redact_quotes(value, quotes: set[str], sources: dict[str, str] | None = None):
+    """조사에서 옮겨 쓴 로그인 인용구가 섞이면 그 글 전체를 가린다."""
+    if not quotes and sources is None:
+        return value
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if key == "evidence_ids" and sources is not None:
+                item = [sources.get(eid, "기록 없음") for eid in item]
+            result[key] = redact_quotes(item, quotes, sources)
+        return result
+    if isinstance(value, list):
+        return [redact_quotes(item, quotes, sources) for item in value]
+    if isinstance(value, str):
+        plain = literal_text(value)
+        if any(quote in plain for quote in quotes):
+            return WITHHELD_QUOTE
+    return value
+
+
+def _material_quotes(workspace: Workspace, found: dict) -> set[str]:
+    # 작성 뒤 리서치가 갱신되거나 보관돼도 해당 판을 읽는다.
+    quotes = set()
+    for pointer, digest in found["deps_hash_map"].items():
+        aid = pointer.partition("#")[0]
+        for item in versions.list_versions(workspace, aid):
+            if item["type"] == "research" and item["content_hash"] == digest:
+                source = versions.read_data(workspace, aid, item["version"])
+                without_sensitive(workspace.project, source, withheld=quotes)
+                break
+    return quotes
+
+
 def _html_value(value: object) -> str:
     if isinstance(value, dict):
         items = "".join(f"<dt>{html.escape(str(key))}</dt><dd>{_html_value(item)}</dd>" for key, item in value.items())
@@ -157,6 +190,10 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
         raise StateError("내보낼 수 없는 산출물 유형입니다.")
     data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]),
                              custom_result=found["type"] == "custom_result")
+    if found["type"] == "custom_result" and format == "html":
+        quotes = _material_quotes(workspace, found)
+        found = {**found, "title": redact_quotes(found["title"], quotes)}
+        data = redact_quotes(data, quotes)
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name
