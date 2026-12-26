@@ -5,7 +5,7 @@ import re
 import pytest
 from conftest import approved_brief
 from test_custom_run import DRAFT, START
-from test_custom_tasks import CREATE
+from test_custom_tasks import CREATE, TASK
 
 from haven_marketing.runner import engine
 from haven_marketing.runner.reconcile import reconcile
@@ -47,3 +47,27 @@ def test_damage_reaches_the_person(api, acme, tools, hermes, board, damage):
     for action in ("resume", "retry-step"):
         assert api.post(f"/runs/{rid}/{action}", status=409)["error"] == message
     assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
+
+
+def test_duplicate_start_is_refused_until_terminal(api, acme, tools, hermes):
+    row = api.post("/custom-tasks", CREATE)
+    hermes.profile = "haven-cmo"
+    first = tools("haven_start", START)
+    api.put("/custom-tasks/" + row["id"], {**TASK, "name": "새 이름", "base_revision": 1})
+    renamed = {**START, "args": {"task": "새 이름"}}
+    refusal = tools("haven_start", renamed)
+    assert "진행 중" in refusal["error"] and "끝" in refusal["error"]
+    assert not re.search(r"[a-zA-Z_/]", refusal["error"])
+    assert len(engine.list_runs("acme")) == len(tools.board.cards) == 1
+    api.post("/projects", {"slug": "other", "name": "다른 프로젝트"})
+    assert tools("haven_start", {**renamed, "project": "other"})["status"] == "queued"
+    api.post("/runs/" + first["run_id"] + "/cancel")
+    assert tools("haven_start", renamed)["status"] == "queued"
+
+
+def test_start_with_pipeline_explains_how_to_start(api, acme, tools, hermes):
+    api.post("/custom-tasks", CREATE)
+    hermes.profile = "haven-cmo"
+    refusal = tools("haven_start", {**START, "pipeline": "기획"})
+    assert "파이프라인 이름을 빼고" in refusal["error"]
+    assert not engine.list_runs("acme")

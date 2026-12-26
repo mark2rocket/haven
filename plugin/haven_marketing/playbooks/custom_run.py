@@ -35,6 +35,12 @@ def _materials(tx: Tx, task: dict) -> list[dict]:
 
 
 def snapshot(tx: Tx, run_id: str, task: dict) -> dict:
+    # 실행 생성과 같은 프로젝트 잠금 안에서 확인한다. 이름이나 판이 달라도 같은 산출물에 쓴다.
+    active = tx.db.execute(
+        "SELECT args_json FROM run WHERE project_id=? AND playbook_id='custom.run' AND ended_at IS NULL",
+        (tx.project,))
+    if any(json.loads(row["args_json"])["task_id"] == task["id"] for row in active):
+        raise StateError("이 프로젝트에서 같은 작업이 진행 중입니다. 먼저 진행 중인 작업을 끝내거나 취소해 주세요.")
     refs = _materials(tx, task)
     path = layout.run_dir(tx.project, run_id) / "custom-task.json"
     guard_path(path)

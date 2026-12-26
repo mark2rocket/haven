@@ -239,6 +239,8 @@ def select(playbook_id: str, name: str | None) -> str | None:
         reason = "이 작업이 들어 있지 않은 파이프라인입니다."
     else:
         return active[0][0]
+    if not choices:
+        raise StateError("이 작업은 파이프라인 이름을 빼고 다시 요청해 주세요.")
     raise StateError(f"{reason} 쓸 수 있는 이름은 {', '.join(choices)}입니다.")
 
 
