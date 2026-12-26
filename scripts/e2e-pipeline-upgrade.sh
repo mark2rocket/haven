@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # git archive v0.3.2 | HOME=$(scripts/new-home.sh) scripts/e2e-pipeline-upgrade.sh
-# v0.3.3·v0.3.4·v0.3.5도 같은 방식으로 별도 HOME에서 확인한다.
+# v0.3.3·v0.3.4·v0.3.5·v0.3.6도 같은 방식으로 별도 HOME에서 확인한다.
 # v0.3.4(색인 12)에서는 CMO 검수(6단계)가 생기기 전의 실행도 본다: 승인을 기다리던 실행은 검수로 돌아가지 않고 그대로 승인되며,
 # 판단 중이던 실행은 멈추지 않고 이어 가고, 끝난 실행은 "검수 기록 없음"으로 읽힌다.
 # 현재 작업 사본도 git archive에서 펼쳐 실행한다. 이전 설치는 표준 입력으로 받는다.
@@ -15,12 +15,13 @@ tar -xf - -C "$old"
 trap 'scripts/hermes-stop.sh >/dev/null' EXIT
 # 앱 배포 버전은 desktop/package.json이 소유한다. 플러그인 버전과 다르다.
 previous="$(node -p 'require(process.argv[1]).version' "$old/desktop/package.json")"
+export OLD_VERSION="$previous"
 case "$previous" in
     0.3.2) export OLD_SCHEMA=10 ;;
     0.3.3) export OLD_SCHEMA=11 ;;
     0.3.4) export OLD_SCHEMA=12 ;;
-    0.3.5) export OLD_SCHEMA=14 ;;
-    *) fail "v0.3.2, v0.3.3, v0.3.4, v0.3.5 사본이 아니다" ;;
+    0.3.5|0.3.6) export OLD_SCHEMA=14 ;;
+    *) fail "v0.3.2~v0.3.6 사본이 아니다" ;;
 esac
 plugin_python() {
     PYTHONPATH="$1/plugin" uv run --no-project --python 3.14 --with-requirements plugin/tests/requirements.txt python -
@@ -55,7 +56,8 @@ if schema == 14:
     approval, = pending["reason"]["approval_ids"]
     cards.approve(Workspace("before"), Ctx(actor="user"), approval)
     assert controls.after_decision("before", approval)["status"] == "succeeded"
-    assert not (Path.home() / "Haven").exists()
+    # 프로젝트 폴더는 v0.3.6에서 생겼다: v0.3.5 설치에는 없고 v0.3.6 설치는 승인 때 이미 채운다.
+    assert (Path.home() / "Haven").exists() == (os.environ["OLD_VERSION"] == "0.3.6")
 if schema == 12:  # 승인을 기다리는 실행과 끝난 실행(검수가 없던 판)
     import json
     draft = json.loads(Path("evals/judge-fixtures.json").read_text(encoding="utf-8"))["brief.create/draft"]
@@ -85,11 +87,13 @@ cmp "$file" "$HOME/before.json"
 scripts/hermes-start.sh >/dev/null
 if [ "$OLD_SCHEMA" = 14 ]; then
     folder="$HOME/Haven/기존 프로젝트"
-    wait_for 60 "기동 시 기존 확정본 채우기" test -f "$folder/목차.md"
+    # 목차가 확정본 파일보다 먼저 있을 수 있다(v0.3.6 설치). 확정본 파일과 목차의 그 줄을 함께 기다린다.
+    filled() { [ -f "$folder/1 기획/브리프 v1.md" ] && grep -q "브리프 v1.md" "$folder/목차.md"; }
+    wait_for 60 "기동 시 기존 확정본 채우기" filled
     grep -q '가을 신제품 구매 전환을 늘린다' "$folder/1 기획/브리프 v1.md"
     grep -q '의견 없음' "$folder/1 기획/브리프 v1.md"
     grep -q '브리프 v1.md' "$folder/목차.md"
-    echo "v0.3.5에서 승인한 판의 자동 채우기 확인"
+    echo "v${previous}에서 승인한 판이 폴더에 있음 확인"
 fi
 run="$(cat "$HOME/run-id")"
 api GET "/runs/$run" | python3 -c '
