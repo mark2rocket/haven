@@ -93,7 +93,7 @@ if [ "$OLD_SCHEMA" = 14 ]; then
     grep -q '가을 신제품 구매 전환을 늘린다' "$folder/1 기획/브리프 v1.md"
     grep -q '의견 없음' "$folder/1 기획/브리프 v1.md"
     grep -q '브리프 v1.md' "$folder/목차.md"
-    echo "v$previous에서 승인한 판이 폴더에 있음 확인"
+    echo "v${previous}에서 승인한 판이 폴더에 있음 확인"
 fi
 run="$(cat "$HOME/run-id")"
 api GET "/runs/$run" | python3 -c '
