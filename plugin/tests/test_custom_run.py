@@ -235,6 +235,18 @@ def test_custom_task_states(api, acme, tools, hermes):
     assert json.loads(fixture.read_text(encoding="utf-8")) == seen
 
 
+def test_one_material_per_type_in_creation_order(api, acme, board):
+    from test_assets import import_batch
+
+    first, second = import_batch(api)["reason"]["approval_ids"]
+    for approval in (second, first):
+        api.post(f"/approvals/{approval}/approve")
+    api.post("/custom-tasks", {**CREATE, "reads": ["asset"]})
+    _, start = begin(board)
+    material, = start["input"]["materials"]
+    assert material["artifact_id"] == "cr0002" and material["data"]["creative_code"] == "cr0002"
+
+
 def test_refill_after_basis_change_keeps_the_task_revision(api, acme, board):
     from test_research_run import _new_goal
 

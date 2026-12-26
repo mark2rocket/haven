@@ -70,7 +70,7 @@ def test_validation_and_form(api, home):
         api.post("/pipelines", {**CREATE, "name": name}, status=400)
     api.post("/pipelines", {**CREATE, "name": " 기획 "}, status=409)
     for patch in ({"request_key": ""}, {"description": "가" * 201}, {"description": "줄\n바꿈"}, {"id": "foo"},
-                  *({"playbooks": value} for value in ([], ["unknown"], [None], ["brief.create"] * 2, playbooks.ids() + ["x"]))):
+                  *({"playbooks": value} for value in ([], ["unknown"], [None], ["custom.run"], ["brief.create"] * 2, playbooks.ids() + ["x"]))):
         api.post("/pipelines", {**CREATE, **patch}, status=400)
     row = api.post("/pipelines", {**CREATE, "name": "가" * 40, "description": "나" * 200,
                                   "playbooks": ["lift.design", "tracking.build"]})
