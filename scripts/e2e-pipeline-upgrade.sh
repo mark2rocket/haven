@@ -87,7 +87,9 @@ cmp "$file" "$HOME/before.json"
 scripts/hermes-start.sh >/dev/null
 if [ "$OLD_SCHEMA" = 14 ]; then
     folder="$HOME/Haven/기존 프로젝트"
-    wait_for 60 "기동 시 기존 확정본 채우기" test -f "$folder/목차.md"
+    # 목차가 확정본 파일보다 먼저 있을 수 있다(v0.3.6 설치). 확정본 파일과 목차의 그 줄을 함께 기다린다.
+    filled() { [ -f "$folder/1 기획/브리프 v1.md" ] && grep -q "브리프 v1.md" "$folder/목차.md"; }
+    wait_for 60 "기동 시 기존 확정본 채우기" filled
     grep -q '가을 신제품 구매 전환을 늘린다' "$folder/1 기획/브리프 v1.md"
     grep -q '의견 없음' "$folder/1 기획/브리프 v1.md"
     grep -q '브리프 v1.md' "$folder/목차.md"
