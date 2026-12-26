@@ -44,7 +44,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
     return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=attempts.context(caller, run),
-                       task=custom_run.frozen(run) if playbook.id == "custom.run" else None,
+                       task=custom_run.frozen(run) if playbook.id == "custom.run" and upto != "approve" else None,
                        request_origin=run["request_origin"], outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 

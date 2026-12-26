@@ -33,8 +33,9 @@ def card_body(run_id: str, playbook: Playbook, original: dict | None) -> str:
     quote = "없음"
     if original:
         quote = original["text"] + (f"\n[{ORIGIN_LIMIT:,}자 이후 잘림]" if original["truncated"] else "")
+    scope = " 기본 검사만 하며 내용과 숫자는 검증하지 않는다." if playbook.id == "custom.run" else ""
     return (
-        f"Haven 실행 {run_id} ({playbook.title}) 의 작업 카드다.\n"
+        f"Haven 실행 {run_id} ({playbook.title}) 의 작업 카드다.{scope}\n"
         "1. 첫 응답은 사용자 원문을 어떻게 이해했고 무엇을 할지 한두 문장으로 말한다. 원문이 없으면 할 일만 말한다.\n"
         "   같은 응답에서 이어서 `haven_next` 를 불러 현재 단계의 지시를 받는다.\n"
         "2. 지시가 judge 단계면 지시대로 결과를 만들어 `haven_submit` 으로 낸다. 반려되면 위반 내용을 고쳐 다시 낸다.\n"
