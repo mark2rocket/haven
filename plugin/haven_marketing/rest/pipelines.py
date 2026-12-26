@@ -1,6 +1,7 @@
 """파이프라인 조회와 사용자 지침의 판 관리(부록 F)."""
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from functools import cache
 
@@ -10,7 +11,7 @@ from ruamel.yaml import YAML
 from .. import pipeline_definitions as definitions
 from .. import pipelines, settings
 from ..cli.provision import packaged_skills_dir
-from ..state import projects
+from ..state import artifacts, projects
 from ..state.workspace import StateError, Workspace
 from . import as_object, error, new_router
 
@@ -64,15 +65,24 @@ def _recent(project: str | None, key: str, pipe: definitions.Pipeline) -> list[d
         params.extend(members)
     with Workspace(project).read() as db:
         # 이 묶음을 읽은 뒤에 고른 줄이라 기록이 있으면 정의도 읽힌다.
-        return [{**dict(row), "pipeline_name": pipe.name if row["pipeline_id"] else None,
-                 "pipeline_archived": pipe.archived if row["pipeline_id"] else None,
-                 "pipeline_unreadable": False} for row in db.execute(
+        rows = db.execute(
             "SELECT v.artifact_id, v.version, a.type, a.title, v.status, v.created_at, v.run_id,"
+            " CASE WHEN r.playbook_id='custom.run' THEN r.args_json END task_json,"
             " r.playbook_id, r.pipeline_id, r.definition_revision, r.instruction_revision FROM artifact_version v"
             " JOIN artifact a ON a.project_id=v.project_id AND a.id=v.artifact_id"
             " JOIN run r ON r.project_id=v.project_id AND r.id=v.run_id"
             f" WHERE v.project_id=? AND ({condition}) AND a.archived=0"
-            " ORDER BY v.created_at DESC, v.rowid DESC LIMIT 5", params)]
+            " ORDER BY v.created_at DESC, v.rowid DESC LIMIT 5", params).fetchall()
+    recent = []
+    for row in rows:
+        item = dict(row)
+        if task := item.pop("task_json"):
+            info = artifacts.task_info(json.loads(task))
+            item.update(info, title=info["task_name"])
+        recent.append({**item, "pipeline_name": pipe.name if row["pipeline_id"] else None,
+                       "pipeline_archived": pipe.archived if row["pipeline_id"] else None,
+                       "pipeline_unreadable": False})
+    return recent
 
 
 def _view(key: str, project: str | None) -> dict:

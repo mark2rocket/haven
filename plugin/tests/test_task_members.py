@@ -83,3 +83,22 @@ def test_existing_pipeline_bytes(api, acme, tools, hermes):
     assert api.get("/pipelines/" + key)["definition_revision"] == 1
     assert tools("haven_start", START)["pipeline_name"] is None
     assert file.read_bytes() == original
+
+
+def test_recent_and_approval_use_the_run_name(api, acme, tools, hermes):
+    from test_custom_run import DRAFT
+
+    hermes.profile = "haven-cmo"
+    task = api.post("/custom-tasks", CREATE)
+    pipe = pipeline(api, ["custom.run:" + task["id"]])
+    path = "/pipelines/" + pipe["id"]
+    reply = tools("haven_start", {**START, "pipeline": pipe["name"]})
+    tools.as_worker(reply["assignee"], reply["kanban_task_id"])
+    tools("haven_next")
+    assert tools("haven_submit", {"result": DRAFT})["status"] == "reviewing"
+    api.put("/custom-tasks/" + task["id"], {**TASK, "name": "새 이름", "base_revision": 1})
+    approval = tools.review(reply["run_id"])["reason"]["approval_ids"][0]
+    recent, = api.get(path, project="acme")["recent"]
+    for item in (recent, api.get("/approvals/" + approval)):
+        assert item["task_name"] == TASK["name"] and item["basic_checks_only"]
+        assert item["task_id"] == task["id"] and item["task_revision"] == 1

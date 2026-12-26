@@ -510,6 +510,10 @@
     "decided_by": null,
     "created_at": "2026-12-01T00:00:00+00:00",
     "resolved_at": null,
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
     "project_id": "acme",
     "artifact": {
       "task_name": "주간 보고",
