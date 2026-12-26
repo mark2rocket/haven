@@ -56,8 +56,10 @@ def _input_hash(playbook: Playbook, step: Step, context: StepContext) -> str:
     return hashing.sha256_hex(json.dumps(material, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8"))
 
 
-def _problem(error: Exception) -> tuple[str, list[dict]]:
+def _problem(error: Exception, playbook_id: str) -> tuple[str, list[dict]]:
     if isinstance(error, artifact_types.ContractViolation):
+        if playbook_id == "custom.run":
+            return "기본 검사를 통과하지 못했습니다.", error.violations
         return "계약 검사를 통과하지 못했다", error.violations
     if isinstance(error, StepFailed):
         return str(error), error.violations
@@ -307,7 +309,7 @@ def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str,
 def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller: Caller, error: Exception, *,
                  attempt: int, input_hash: str | None = None) -> None:
     """code 단계의 결정론적 실패: 입력을 만든 judge 의 예산으로 돌려보낸다. judge 가 없거나 예산이 없으면 사람에게 간다."""
-    message, violations = _problem(error)
+    message, violations = _problem(error, playbook.id)
     judge = playbook.judge_before(step.key)
     with Workspace(project).read() as db:
         judged = steps_in(db, project, run["id"]).get(judge.key) if judge else None

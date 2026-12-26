@@ -134,7 +134,8 @@ def hold(project: str, run: dict, playbook: Playbook, step: Step | None, context
                 lapse = ("no_reviewer", str(off))
             else:
                 try:
-                    task_id = board.create_card(title=f"[Haven 검수] {playbook.title} · {run['id']}", body=card_body(run, playbook),
+                    title = run.get("task_name", playbook.title)
+                    task_id = board.create_card(title=f"[Haven 검수] {title} · {run['id']}", body=card_body(run, title),
                                                 assignee=reviewer.profile, idempotency_key=f"{run['id']}-review-{run['attempt_seq']}")
                 except Exception as error:
                     lapse = ("error", f"검수 카드를 만들지 못했다: {type(error).__name__}")
@@ -147,8 +148,7 @@ def hold(project: str, run: dict, playbook: Playbook, step: Step | None, context
         return False
 
 
-def card_body(run: dict, playbook: Playbook) -> str:
-    title = run.get("task_name", playbook.title)
+def card_body(run: dict, title: str) -> str:
     scope = "기본 검사만 한" if run.get("basic_checks_only") else "앱 검사를 통과한"
     return (
         f"Haven 실행 {run['id']} ({title}) 의 CMO 검수 카드다. {scope} 결과를 사용자에게 올리기 전에 읽고 판정한다.\n"

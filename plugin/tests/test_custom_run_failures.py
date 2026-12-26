@@ -4,12 +4,15 @@ import re
 
 import pytest
 from conftest import approved_brief
-from test_custom_run import DRAFT, START
+from test_custom_run import DRAFT, START, begin
 from test_custom_tasks import CREATE, TASK
+from test_review import open_review
 
+from haven_marketing.evidence import store
 from haven_marketing.runner import engine
 from haven_marketing.runner.reconcile import reconcile
 from haven_marketing.state import index, layout
+from haven_marketing.state.workspace import Ctx
 
 
 @pytest.mark.parametrize("damage", ["material", "material_json", "snapshot", "missing", "shape", "other_task", "submit"])
@@ -71,3 +74,27 @@ def test_start_with_pipeline_explains_how_to_start(api, acme, tools, hermes):
     refusal = tools("haven_start", {**START, "pipeline": "기획"})
     assert "파이프라인 이름을 빼고" in refusal["error"]
     assert not engine.list_runs("acme")
+
+
+def test_damaged_page_feedback_is_about_basic_checks(api, acme, board):
+    api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    rid = start["run_id"]
+    url = "https://example.org/"
+    page = store.save_page("acme", Ctx(run_id=rid), url=url, final_url=url, title="글", text="근거",
+                           links=[], via="builtin", sensitive=False)["evidence_id"]
+    (layout.evidence_dir("acme", page) / "text.txt").write_text("바뀜")
+    draft = {**DRAFT, "sources": [{"section": "요약", "evidence_id": page}]}
+    reply = engine.submit("acme", rid, draft, caller, board)
+    assert reply["attempt"] == 2 and reply["feedback"]["step"] == "save"
+    assert "기본 검사" in reply["feedback"]["message"] and "계약 검사" not in str(reply["feedback"])
+
+
+def test_review_card_keeps_original_task_name(api, acme, board):
+    row = api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    api.put("/custom-tasks/" + row["id"], {**TASK, "name": "새 이름", "base_revision": 1})
+    rid = start["run_id"]
+    engine.submit("acme", rid, DRAFT, caller, board)
+    card = open_review(engine.get("acme", rid))["task_id"]
+    assert board.cards[card]["title"] == f"[Haven 검수] {TASK['name']} · {rid}"
