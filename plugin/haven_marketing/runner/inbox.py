@@ -48,6 +48,8 @@ def items(project: str | None = None) -> list[dict]:
                 continue
             actions = ["resume", "cancel"] if run["status"] == "interrupted" else [
                 action for action in ("retry-step", "resume", "skip-step", "cancel") if action != "skip-step" or _skippable(run)]
+            if reason.get("cancel_only"):
+                actions = ["cancel"]
             found.append({
                 **artifacts.task_fields(run), "tag": "input_needed", "ref": {"kind": "run", "id": run["id"]}, "origin": run["origin"], "project_id": slug,
                 "status": run["status"], "playbook_id": run["playbook_id"], "step": run["current_step"], "reason": reason,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+from .. import custom_tasks
 from ..browser import research
 from ..connectors import access
 from ..contracts import custom_result
@@ -12,6 +13,10 @@ from ..state import hashing, layout, log, versions
 from ..state.atomic import atomic_write
 from ..state.workspace import StateError, Tx, guard_path, read_regular
 from . import find
+
+
+class DamagedInput(StateError):
+    """실행에 고정한 입력을 읽지 못해 같은 실행을 다시 시도해도 풀리지 않는다."""
 
 
 def _materials(tx: Tx, task: dict) -> list[dict]:
@@ -38,19 +43,39 @@ def snapshot(tx: Tx, run_id: str, task: dict) -> dict:
     return {"task": task["name"], "task_id": task["id"], "task_revision": task["revision"]}
 
 
-def refresh_materials(tx: Tx, run_id: str) -> None:
+def refresh_materials(tx: Tx, run: dict) -> None:
     """승인 대기에서 사람이 다시 만들 때만, 시작 판에서 고른 자료 유형의 유효 판을 다시 읽는다."""
-    path = layout.run_dir(tx.project, run_id) / "custom-task.json"
-    before = read_regular(path)
-    task = json.loads(before)
+    path = layout.run_dir(tx.project, run["id"]) / "custom-task.json"
+    task, before = _read_snapshot(path, run)
     refs = _materials(tx, task)
     if refs != task["materials"]:
         atomic_write(path, json.dumps({**task, "materials": refs}, ensure_ascii=False).encode())
         tx.on_rollback(lambda: atomic_write(path, before))
 
 
-def frozen(project: str, run_id: str) -> dict:
-    return json.loads(read_regular(layout.run_dir(project, run_id) / "custom-task.json"))
+def _read_snapshot(path, run: dict) -> tuple[dict, bytes]:
+    try:
+        raw = read_regular(path)
+        task = json.loads(raw)
+        fields = custom_tasks.validated_fields(task)
+        if (task["id"] != run["task_id"] or task["revision"] != run["task_revision"]
+                or task["name"] != run["task_name"] or any(task[k] != value for k, value in fields.items())):
+            raise ValueError
+        refs = task["materials"]
+        if not isinstance(refs, list) or [ref["type"] for ref in refs] != task["reads"]:
+            raise ValueError
+        for ref in refs:
+            layout.check_id(ref["artifact_id"], "산출물")
+            if type(ref["version"]) is not int or not isinstance(ref["content_hash"], str):
+                raise ValueError
+        return task, raw
+    except (StateError, ValueError, KeyError, TypeError, RecursionError):
+        raise DamagedInput("시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.") from None
+
+
+def frozen(run: dict) -> dict:
+    task, _ = _read_snapshot(layout.run_dir(run["project_id"], run["id"]) / "custom-task.json", run)
+    return task
 
 
 def instruction(task: dict) -> str:
@@ -69,9 +94,12 @@ def _inputs(context: StepContext) -> dict:
     task = context.task
     materials = []
     for ref in task["materials"]:
-        data, basis = versions.read_fields(context.workspace, ref["artifact_id"], ref["version"], [""])
-        if basis[ref["artifact_id"] + "#"] != ref["content_hash"]:
-            raise StateError("읽을 자료가 저장한 판과 다릅니다.")
+        try:
+            data, basis = versions.read_fields(context.workspace, ref["artifact_id"], ref["version"], [""])
+            if basis[ref["artifact_id"] + "#"] != ref["content_hash"]:
+                raise ValueError
+        except (StateError, ValueError, RecursionError):
+            raise DamagedInput("읽을 자료가 없거나 손상됐습니다. 이 실행을 취소하고 자료를 다시 확정한 뒤 채팅에서 새로 요청해 주세요.") from None
         materials.append({"type": ref["type"], "artifact_id": ref["artifact_id"], "version": ref["version"], "data": data})
     connector, _ = research.chosen(context.project)
     return {"sections": task["sections"], "materials": materials, "current": context.previous,

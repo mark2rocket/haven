@@ -44,7 +44,7 @@ def _context(project: str, run: dict, playbook: Playbook, upto: str, caller: Cal
     feedback = recorded.get(upto, {}).get("error")
     earlier = read_output(project, run["id"], upto)
     return StepContext(project=project, run_id=run["id"], agent=run["agent"], args=run["args"], origin=run["origin"], ctx=attempts.context(caller, run),
-                       task=custom_run.frozen(project, run["id"]) if playbook.id == "custom.run" else None,
+                       task=custom_run.frozen(run) if playbook.id == "custom.run" else None,
                        request_origin=run["request_origin"], outputs=outputs, feedback=feedback, previous=earlier["output"] if earlier else None)
 
 
@@ -199,7 +199,16 @@ def drive(project: str, run: dict, caller: Caller, board: Board | None, *, local
             step = playbook.step(run["current_step"])
             if local_only and step is not None and step.type != "gate":
                 return run_reply(run, type=step.type)  # 같은 시도를 작업자에게 인계한다.
-            context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+            try:
+                context = _context(project, run, playbook, step.key, caller, recorded) if step else None
+                if step and step.type != "gate":
+                    agents.find(run["agent"])
+                    if step.type == "judge":
+                        return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
+            except custom_run.DamagedInput as error:
+                attempt = recorded.get(step.key, {}).get("attempt") or 1
+                _needs_input(project, run, step, caller, "error", str(error), [], attempt, cancel_only=True)
+                continue
             if step is None or step.type == "gate":
                 if review.hold(project, run, playbook, step, context, caller, board):
                     continue
@@ -209,9 +218,6 @@ def drive(project: str, run: dict, caller: Caller, board: Board | None, *, local
                 else:
                     _open_gate(project, run, playbook, step, context, caller)
                 continue
-            agents.find(run["agent"])
-            if step.type == "judge":
-                return _open_judge(project, run, playbook, step, context, caller, recorded.get(step.key))
             _run_step(project, run, playbook, step, context, caller, recorded.get(step.key))
     except AttemptMoved:
         return attempts.current_reply(project, run_id)
@@ -285,15 +291,17 @@ def _run_step(project: str, run: dict, playbook: Playbook, step: Step, context: 
 
 
 def _needs_input(project: str, run: dict, step: Step, caller: Caller, kind: str, message: str, violations: list[dict],
-                 attempt: int, input_hash: str | None = None, *, judged: bool = False) -> None:
+                 attempt: int, input_hash: str | None = None, *, judged: bool = False, cancel_only: bool = False) -> None:
     with Workspace(project).write(caller.ctx(run) if judged else attempts.context(caller, run)) as tx:
         if judged:
             attempts.require_judge(tx, run)
         error = {"message": message, "violations": violations}
         mark_step(tx, run, step, "failed", attempt=attempt, input_hash=input_hash, error=error)
         tx.emit("check.failed", {"kind": "step", "id": f"{run['id']}/{step.key}"}, result="failed", detail=error)
-        move_run(tx, run, "input_needed", step=step.key,
-              reason={"kind": kind, "step": step.key, "message": message, "violations": violations})
+        reason = {"kind": kind, "step": step.key, **error}
+        if cancel_only:
+            reason["cancel_only"] = True
+        move_run(tx, run, "input_needed", step=step.key, reason=reason)
 
 
 def _step_failed(project: str, run: dict, playbook: Playbook, step: Step, caller: Caller, error: Exception, *,
@@ -352,7 +360,11 @@ def submit(project: str, run_id: str, result: object, caller: Caller, board: Boa
     row = recorded.get(step.key) if step else None
     if run["status"] != "running" or step is None or step.type != "judge" or row is None or row["status"] != "running":
         raise RunError(attempts.NOT_JUDGING)
-    context = _context(project, run, playbook, step.key, caller, recorded)
+    try:
+        context = _context(project, run, playbook, step.key, caller, recorded)
+    except custom_run.DamagedInput as error:
+        _needs_input(project, run, step, caller, "error", str(error), [], row["attempt"], judged=True, cancel_only=True)
+        return drive(project, run, caller, board)
     violations = _judge_violations(step, context, result)
     if not violations:
         with workspace.write(caller.ctx(run)) as tx:

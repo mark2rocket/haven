@@ -218,7 +218,7 @@ def materials(project: str, found: dict) -> dict:
                        | {"data": versions.read_data(workspace, ref["artifact_id"], ref["version"])})
     checks = [{"step": key, "type": row["type"], "status": row["status"], "attempt": row["attempt"]}
               for key, row in steps.items()]
-    task = custom_run.frozen(project, run["id"]) if run.get("basic_checks_only") else None
+    task = custom_run.frozen(run) if run.get("basic_checks_only") else None
     return {
         **({"task": task, **artifacts.task_fields(run)} if task else {}),
         "review_id": found["id"], "read_token": read_token(found), "run_id": run["id"], "project": project, "playbook": run["playbook_id"], "round": found["round"],

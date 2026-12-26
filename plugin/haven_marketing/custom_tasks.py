@@ -25,7 +25,7 @@ def _path(key: str) -> Path:
     return layout.custom_tasks_dir() / f"{key}.json"
 
 
-def _fields(body: dict) -> dict:
+def validated_fields(body: dict) -> dict:
     name = valid_name(body["name"])
     if not isinstance(body["agent"], str) or not body["agent"].strip():
         raise ValueError("담당 에이전트를 골라 주세요.")
@@ -55,7 +55,7 @@ def _read(key: str) -> dict:
                 or not isinstance(data["versions"], list) or not data["versions"]):
             raise ValueError
         for row in data["versions"]:
-            if type(row["archived"]) is not bool or row != {**_fields(row), "archived": row["archived"]}:
+            if type(row["archived"]) is not bool or row != {**validated_fields(row), "archived": row["archived"]}:
                 raise ValueError
         return data
     except FileNotFoundError:
@@ -118,7 +118,7 @@ def _write(key: str, data: dict, row: dict):
 
 
 def _new_row(body: dict) -> dict:
-    fields = _fields(body)
+    fields = validated_fields(body)
     try:
         agents.require_enabled(fields["agent"])
     except StateError as error:
