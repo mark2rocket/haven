@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import real from './custom-pipelines.json'
+import tasks from './custom-task-states.json'
 import { card, workspace } from './workspace'
 
 // 플러그인이 낸 실제 응답만 쓴다(plugin/tests/test_custom_pipelines.py 의 HAVEN_WRITE_UI_FIXTURES).
@@ -378,4 +379,14 @@ it('내 지침 저장도 다른 화면의 보관·다른 글을 덮어쓰지 않
     expect(check.disabled).toBe(after.archived)
     if (after.archived) expect(panel(app.el).textContent).toContain('보관된 파이프라인입니다. 되살리면 고칠 수 있습니다.')
   }
+})
+
+it.each([tasks.pipeline, tasks.archived_member])('내 작업이 담긴 목록·상세·편집을 열어도 기본 작업은 12개다', async (pipe) => {
+  const { el, click } = await screen({ [LIST]: { ...real.list, pipelines: [...real.list.pipelines, pipe] } })
+  await act(async () => card(el, pipe.name).click())
+  expect(panel(el).textContent).toContain(pipe.playbooks[0].title)
+  await click('이름·작업 고치기', panel(el))
+  expect(panel(el).textContent).toContain('Haven에 있는 작업 12개')
+  expect(panel(el).querySelector('.hv-order')!.textContent).toContain(pipe.playbooks[0].title)
+  expect(el.textContent).not.toMatch(/custom\.run|task-[0-9a-f]/)
 })
