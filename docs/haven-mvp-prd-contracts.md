@@ -18,6 +18,7 @@
 │   ├── roster.yaml                  # 에이전트 정의 → Hermes 프로필 생성 원본 (사용자가 더하거나 끈 에이전트 포함, B절)
 │   ├── settings.json                # 전역 설정 (운용 방식·답변 형식 H절, 정체 임계치 C.1)
 │   ├── pipelines/<pipeline_id>.json # 내 지침 판 이력 (C.4)
+│   ├── custom-tasks/<task_id>.json        # 내 작업 정의 판 이력 (C.4)
 │   ├── custom-pipelines/<pipeline_id>.json # 내 파이프라인 정의 판 이력 (C.4)
 │   ├── agent-instructions/<agent_id>.json # 에이전트 내 지침 판 이력 (H절). 처음 저장할 때 생긴다
 │   ├── connectors.json              # 연동의 상태와 실행 파일·끝점, 도메인 목록
@@ -272,6 +273,11 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - **판단 단계의 작업자 복구** — 끊김 판정과 열린 앱의 이벤트 연결에서 확인한다. 실행 카드가 연결된 `running`의 `judge` 단계에 열린 검수가 없고 C.1의 마지막 기척부터 10분이 지났다면 미완료 호출 표시가 없어도 카드를 확인한다. `ready`는 배정을 기다리고 `running`은 C.1의 정체 판정을 따른다. 명시적 종료와 사유 없는 차단은 위 끊김 판정을 따른다.
 - 사유가 있는 차단이나 `triage` 등으로 작업할 수 없으면 실행별 잠금 안에서 카드와 시도를 다시 확인하고 작업자를 한 번 부른다. 사라진 카드는 새로 연결한다. 호출 뒤 카드가 `ready` 또는 `running`이면 C.1의 `task.stalled`에 한 번 다시 시킨 사실을 남긴다. 같은 단계에서 자동 재시도는 정체 판정과 합쳐 한 번이다. 호출에 실패하거나 같은 단계에서 다시 고립되면 `waiting_human`에 `reason.kind=error`를 기록한다. 인박스의 `input_needed`에서 `retry-step`으로 다시 시킬 수 있다.
 
+**내 작업 정의**
+
+- 같은 설치에서 프로젝트마다 함께 쓴다. ID는 `task-`와 만들기 요청 키의 SHA-256 앞 56자리다. 설정 잠금 아래 파이프라인과 같은 방식으로 `{ request_hash, versions[] }`를 원자적으로 저장한다. 첫 저장이 1판이고 고치기·보관·되살리기도 각 한 판이다. 읽기만 하면 파일을 만들지 않는다. 삭제 경로는 없다.
+- 각 판은 `{ name, agent, instruction, sections[], reads[], archived }`다. 이름은 파이프라인과 같은 한 줄·정규화 규칙을 따른다. 다른 작업의 현재 이름(보관 포함)과 고정 플레이북 제목은 쓸 수 없다. 새로 만들거나 고칠 때 켜진 담당을 고른다. 지시는 공백만 쓸 수 없고 최대 2,000자다. 틀은 비어 있지 않은 한 줄 제목 1~12개(각 80자 이내), 읽을 자료는 기존 11개 산출물 유형 중 0개 이상이다. 둘 다 중복을 거부한다.
+
 **파이프라인과 내 지침** (2026-12-22 합의)
 
 - `haven_marketing/pipeline_definitions.py`의 기본 여섯 묶음은 1판이다. 기본 묶음 사이에서만 플레이북이 중복되지 않는다. 기본 ID에는 `custom-` 접두사를 쓰지 않는다. 내 파이프라인의 ID는 서버가 이 접두사와 만들기 요청 키의 SHA-256 앞 56자리(소문자 16진수)를 붙여 정한다. 화면은 ID를 주소와 참조에만 쓰고 이름을 표시한다.
@@ -455,6 +461,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | 소재 | `GET /content/catalog`, `POST /projects/{id}/assets/sources`, `GET /projects/{id}/assets`, `GET /projects/{id}/assets/{code}/versions/{n}/image` |
 | 산출물 | `GET /projects/{id}/artifacts`, `GET /artifacts/{id}/versions/{n}`, `POST /artifacts/{id}/versions/{n}/read`, `POST /artifacts/{id}/archive` |
 | 증거 | `GET /projects/{id}/evidence`, `GET /evidence/{id}`, `GET /evidence/{id}/{snapshot, screenshot}`, `POST /evidence/{id}/confirm` (L3), `GET/POST /projects/{id}/imports` (성과 CSV, 증분 CSV) |
+| 내 작업 | `GET/POST /custom-tasks`, `GET/PUT /custom-tasks/{id}`, `POST /custom-tasks/{id}/archive`, `POST /custom-tasks/{id}/restore` |
 | 파이프라인 | `GET/POST /pipelines`, `GET/PUT /pipelines/{id}`, `POST /pipelines/{id}/archive`, `POST /pipelines/{id}/restore`, `GET /pipelines/{id}/definitions/{revision}`, `PUT /pipelines/{id}/instructions`, `GET /pipelines/{id}/instructions/{revision}` |
 | 실행 | `POST /runs`, `GET /runs/{id}`, `GET /projects/{id}/runs`, `POST /runs/{id}/{resume, cancel, retry-step, skip-step}`, `GET /playbooks` |
 | 인박스·승인 | `GET /inbox`, `GET /approvals/{id}`, `POST /approvals/{id}/{approve, request-changes, approve-drifted}`, `POST /approvals/batch/{batch_id}/approve` (항목 ID 목록) |
@@ -500,6 +507,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `POST /folders/refill` | 생략 또는 `{}`이면 전체, `{ project }`이면 해당 프로젝트만 | `Folders` 전체. 없는 프로젝트는 404 |
 | `GET /health` | — | `{ ok, plugin, version, hermes{version, commit, minimum}, haven_home, problems[] }` |
 | `GET /enums` | — | `{ enums{이름: 값[]}, labels{값: 화면 표기} }` (`enums.json` 그대로) |
+| `GET /custom-tasks` | 쿼리 `include_archived?`(기본 false) | `{ tasks[CustomTask], agents[{ id, name }], read_types[], limits{ name, instruction, sections, title } }` |
+| `GET /custom-tasks/{id}` | — | `CustomTask` 상세 |
+| `POST /custom-tasks` | `{ request_key, name, agent, instruction, sections[], reads[] }` | `CustomTask` 상세 |
+| `PUT /custom-tasks/{id}` | `{ base_revision, name, agent, instruction, sections[], reads[] }` | `CustomTask` 새 판 |
+| `POST /custom-tasks/{id}/archive` | `{ base_revision }` | `CustomTask` 보관 |
+| `POST /custom-tasks/{id}/restore` | `{ base_revision }` | `CustomTask` 되살림 |
 | `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create, limits }`. `limits`는 `{ name, description, playbooks }`로 이름·설명 글자 수와 작업 수의 상한(40·200·12)이다. 화면은 이 값으로 입력을 막는다 |
 | `POST /pipelines` | `{ request_key, name, description, playbooks[] }` 또는 `{ request_key, name, copy_from }`(원본 ID). 키는 영숫자·밑줄·붙임표 1~128자 | `Pipeline`. 같은 키와 본문을 재전송하면 같은 항목의 현재 상태, 다른 본문이면 409 |
 | `PUT /pipelines/{id}` | `{ base_revision, name, description, playbooks[] }` | `Pipeline` 새 판 |

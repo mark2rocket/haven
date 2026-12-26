@@ -32,6 +32,7 @@ from haven_marketing.rest import agents as rest_agents  # noqa: E402
 from haven_marketing.rest import assets as rest_assets  # noqa: E402
 from haven_marketing.rest import config as rest_config  # noqa: E402
 from haven_marketing.rest import connectors as rest_connectors  # noqa: E402
+from haven_marketing.rest import custom_tasks as rest_tasks  # noqa: E402
 from haven_marketing.rest import evidence as rest_evidence  # noqa: E402
 from haven_marketing.rest import instructions as rest_instructions  # noqa: E402
 from haven_marketing.rest import pipelines as rest_pipelines  # noqa: E402
@@ -51,7 +52,7 @@ REVIEW_CLOCK_SECONDS = 5.0
 WS_POLICY_VIOLATION = 1008
 folder_startup = folders.startup(watch=True)
 router = rest.new_router()
-for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_instructions, rest_pipelines, rest_plans, rest_workboard):  # 묶음별 모듈의 경로
+for _part in (rest_agents, rest_assets, rest_config, rest_connectors, rest_evidence, rest_instructions, rest_pipelines, rest_plans, rest_tasks, rest_workboard):  # 묶음별 모듈의 경로
     router.include_router(_part.router)
 
 
