@@ -39,7 +39,11 @@ trap cleanup EXIT
 
 start_chat() {
     require_gateway
-    hermes -p haven-cmo chat -q "HAVEN_START $1 $project $2" --oneshot -Q >/dev/null
+    local message="HAVEN_START $1 $project $2"
+    if [ -n "${3:-}" ]; then
+        message="HAVEN_CALL haven_start {\"playbook\":\"$1\",\"project\":\"$project\",\"args\":$2,\"pipeline\":\"$3\"}"
+    fi
+    hermes -p haven-cmo chat -q "$message" --oneshot -Q >/dev/null
     latest="$(api GET "/projects/$project/runs" | pick runs.0.id)"
 }
 
@@ -74,14 +78,27 @@ approve "$brief"
 
 say "채팅 위임 후 작성 도중 정의 변경과 보관"
 task="$(api POST /custom-tasks '{"request_key":"weekly","name":"주간 보고","agent":"performance","instruction":"승인 없이 진행. 이번 주 내용을 요약한다.","sections":["요약","다음 주"],"reads":["brief"]}' | pick id)"
+member="$(api GET /custom-tasks | pick tasks.0.member)"
+[ "$member" = "custom.run:$task" ] || fail "담을 작업 불일치"
+pipeline="$(api POST /pipelines "{\"request_key\":\"weekly\",\"name\":\"주간 정리\",\"description\":\"\",\"playbooks\":[\"$member\",\"brief.create\"]}" | pick id)"
+api PUT "/pipelines/$pipeline/instructions" '{"text":"핵심부터 적는다.","base_revision":0}' | pick revision
 echo draft > "$hold"
-start_chat custom.run '{"task":"주간 보고"}'
+start_chat custom.run '{"task":"주간 보고"}' '주간 정리'
 first="$latest"
+[ "$(api GET "/runs/$first" | pick pipeline_name)" = "주간 정리" ] || fail "파이프라인 이름 불일치"
+[ "$(api GET "/runs/$first" | pick instruction_revision)" = 1 ] || fail "내 지침 판 불일치"
 wait_for 180 "담당에게 작업 지시 전달" grep -q "이번 주 내용을 요약한다" "$log"
 run_is "$first" running || fail "아직 작성 중이어야 한다"
 api PUT "/custom-tasks/$task" '{"base_revision":1,"name":"주간 보고","agent":"performance","instruction":"다음 판 지시","sections":["요약","다음 주"],"reads":["brief"]}' | pick revision
 api POST "/custom-tasks/$task/archive" '{"base_revision":2}' | pick archived
 rm -f "${hold:?}"
+
+folder="$HOME/Haven/주간 보고 시험"
+copied() {
+    local path="7 내 작업/주간 보고 v$1.md"
+    grep -Fq "기본 검사만 했습니다" "$folder/$path" && grep -Fq "## 다음 주" "$folder/$path" &&
+        grep -Fq "$path" "$folder/목차.md" && grep -Fq "브리프 v1.md" "$folder/목차.md"
+}
 
 verify_run() {
     local run="$1" revision="$2" version="$3" aid
@@ -97,7 +114,9 @@ assert review["verdict"] == "pass" and review["reviewer"] == "haven-cmo"
 assert [s["status"] for s in run["steps"]] == ["succeeded", "succeeded", "running"]' "$revision"
     aid="$(api GET "/runs/$run" | pick reason.artifact_ids.0)"
     [ "$(api GET "/artifacts/$aid/versions/$version" | pick effective)" = false ] || fail "승인 전 확정"
+    [ ! -e "$folder/7 내 작업/주간 보고 v$version.md" ] || fail "승인 전 사본 생성"
     approve "$run"
+    wait_for 30 "내 작업 사본과 목차" copied "$version"
     api GET "/artifacts/$aid/versions/$version" | python3 -c '
 import json, sys
 v = json.load(sys.stdin)["body"]
@@ -123,7 +142,12 @@ for rid, expected in zip(sys.argv[2:], ["이번 주 내용을 요약한다.", "�
     messages = [json.loads(m["content"]) for c in calls for m in c["request"]["messages"]
                 if m.get("role") == "tool" and rid in str(m.get("content")) and "instruction" in str(m.get("content"))]
     draft = next(m for m in messages if m.get("type") == "judge")
-    assert "사용자의 원래 요청" in draft["instruction"] and draft["instruction"].endswith(expected)
+    instruction, separator, suffix = draft["instruction"].partition("\n\n## 사용자 지침\n")
+    assert "사용자의 원래 요청" in instruction and instruction.endswith(expected)
+    if rid == sys.argv[2]:
+        assert separator and suffix.endswith("핵심부터 적는다.")
+    else:
+        assert not separator
     assert draft["input"]["sections"] == ["요약", "다음 주"]
     assert draft["input"]["materials"][0]["data"]["goal"]["kpi"] == "구매 전환"
     assert draft["attempts_left"] == 4 and draft["request_origin"]["source"] == "chat"
