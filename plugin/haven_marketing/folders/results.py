@@ -96,10 +96,7 @@ def _protect_sources(project, items, zone):
         return
     quotes = set()
     by_version = {}
-    sources = {}
-    for source in evidence.list_all(project):
-        date = datetime.fromisoformat(source["captured_at"]).astimezone(zone).date()
-        sources[source["id"]] = f"{source['title'] or '제목 없음'} · {source['source_uri']} · 읽은 날 {date}"
+    sources = exports.source_labels(project, zone)
     for item in research:
         data = artifacts.read_data(project, "research", item)
         raw = set()
@@ -107,17 +104,18 @@ def _protect_sources(project, items, zone):
         by_version[item["content_hash"]] = raw
         quotes.update(literal_text(quote) for quote in raw)
 
+    opened = evidence.pages_by_run(project, sensitive_only=True) if custom else {}
     for item in custom:
         try:
             data = artifacts.read_data(project, "custom_result", item)
             basis = json.loads(item["deps_hash_map"])
             materials = {quote for digest in basis.values() for quote in by_version.get(digest, ())}
-            private = set()
-            item["data"] = exports.without_sensitive(project, data, custom_result=True, withheld=private,
-                                                     material_quotes=materials)
             review = item["review"]
-            if review and review["comment"] and (private or exports.login_fragments([review["comment"]], materials)):
-                review["comment"] = "로그인 출처가 있어 검수 의견은 앱에서 확인해 주세요."
+            item["data"], comment = exports.custom_copy(
+                project, data, labels=sources, login_pages=opened.get(item["run_id"], set()),
+                material_quotes=materials, comment=review["comment"] if review else None)
+            if review:
+                review["comment"] = comment
         except exports.UnreadableLoginSource as error:
             item["confirmed"] = False
             item["copy_error"] = error
@@ -126,8 +124,9 @@ def _protect_sources(project, items, zone):
             item["copy_error"] = StateError("내 작업 결과를 읽지 못했습니다. 해당 판을 확인해 주세요.")
 
     for item in items:
-        if item["type"] != "custom_result":
-            item["title"] = exports.redact_quotes(item["title"], quotes)
+        if item["type"] == "custom_result":
+            continue
+        item["title"] = exports.redact_quotes(item["title"], quotes)
         if "data" in item:
             item["data"] = exports.redact_quotes(item["data"], quotes, sources)
         review = item["review"]

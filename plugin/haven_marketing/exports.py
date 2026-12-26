@@ -9,6 +9,7 @@ import errno
 import html
 import io
 import re
+from datetime import datetime
 
 from . import enums
 from .calc import numbers
@@ -22,7 +23,8 @@ from .state.workspace import Ctx, StateError, Workspace, guard_path, read_regula
 FORMATS = ("csv", "html")
 BASIC_NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
 WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
-_MIN_FRAGMENT = 8
+WITHHELD_TASK_TEXT = "로그인 자료를 보호하기 위해 이 글을 가렸습니다."
+_MIN_FRAGMENT = 16
 _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
@@ -89,7 +91,7 @@ def _fragments(text):
             yield from _windows(literal_text(sentence))
 
 
-def login_fragments(values, originals):
+def _login_fragments(values, originals):
     """긴 페이지 전부를 색인하지 않고 결과에 실제로 들어간 조각만 남긴다."""
     if not originals:
         return set()
@@ -97,51 +99,56 @@ def login_fragments(values, originals):
     return candidates.intersection(part for text in originals for part in _fragments(text))
 
 
-def _custom_copy(project, data, pages, withheld, material_quotes):
-    # 자유 글에는 인용구 경계가 없다. 출처가 없는 항목도 대조하려고 먼저 가릴 글을 모두 모은다.
+def source_labels(project: str, zone=None) -> dict[str, str]:
+    labels = {}
+    for page in evidence.list_all(project):
+        label = f"{page['title'] or '제목 없음'} · {page['source_uri']}"
+        if zone is not None:
+            date = datetime.fromisoformat(page["captured_at"]).astimezone(zone).date()
+            label += f" · 읽은 날 {date}"
+        labels[page["id"]] = label
+    return labels
+
+
+def custom_copy(project: str, data: dict, *, labels: dict[str, str], login_pages: set[str], material_quotes: set[str],
+                comment: str | None = None) -> tuple[dict, str | None]:
+    """해당 판을 만든 실행의 로그인 원문과 읽을 자료의 인용구만 본문·검수 의견과 대조한다."""
     hidden = set()
-    sensitive = set()
     sources = []
     for ref in data["sources"]:
-        page = pages.get(ref["evidence_id"])
-        if not page or page["sensitive"]:
+        key = ref["evidence_id"]
+        if key not in labels or key in login_pages:
             hidden.add(ref["section"])
-            if page:
-                sensitive.add(page["id"])
-        label = f"{page['title'] or '제목 없음'} · {page['source_uri']}" if page else "기록 없음"
-        sources.append(f"{ref['section']} · {label}")
-    private = {s["body"] for s in data["sections"] if s["title"] in hidden}
-    for key in sensitive:
+        sources.append(f"{ref['section']} · {labels.get(key, '기록 없음')}")
+
+    originals = set(material_quotes)
+    for key in login_pages:
         try:
             saved = evidence.get(project, key)
         except (OSError, StateError):
             saved = None
         if not saved or not saved["intact"] or saved["text"] is None:
-            raise UnreadableLoginSource("로그인 출처의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
-        private.add(saved["text"])
-    if withheld is not None:
-        withheld.update(private)
+            raise UnreadableLoginSource("로그인 페이지의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
+        originals.add(saved["text"])
 
-    values = [s[key] for s in data["sections"] for key in ("title", "body")] + sources
-    matches = login_fragments(values, private.union(material_quotes))
+    bodies = [s["body"] for s in data["sections"] if s["title"] not in hidden]
+    if comment:
+        bodies.append(comment)
+    matches = _login_fragments(bodies, originals)
 
     def redact(value):
-        return WITHHELD_QUOTE if matches and not matches.isdisjoint(_windows(literal_text(value))) else value
+        if matches and not matches.isdisjoint(_windows(literal_text(value))):
+            return WITHHELD_TASK_TEXT
+        return value
 
-    sections = []
-    for section in data["sections"]:
-        title = redact(section["title"])
-        hide_body = section["title"] in hidden or title != section["title"]
-        sections.append({"title": title, "body": WITHHELD_QUOTE if hide_body else redact(section["body"])})
-    return {"sections": sections, "sources": [redact(source) for source in sources]}
+    sections = [{"title": s["title"], "body": WITHHELD_TASK_TEXT if s["title"] in hidden else redact(s["body"])}
+                for s in data["sections"]]
+    return {"sections": sections, "sources": sources}, redact(comment) if comment else comment
 
 
-def without_sensitive(project: str, data, *, withheld: set[str] | None = None, custom_result=False, material_quotes=()):
+def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     pages = {row["id"]: row for row in evidence.list_all(project)}
-    if custom_result:
-        return _custom_copy(project, data, pages, withheld, material_quotes)
-
     sensitive = {key for key, row in pages.items() if row["sensitive"]}
 
     def clean(value):
@@ -242,10 +249,13 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     found = versions.get(workspace, artifact_id, version)
     if found["type"] not in enums.values("artifact_type"):
         raise StateError("내보낼 수 없는 산출물 유형입니다.")
-    custom = found["type"] == "custom_result"
-    quotes = _material_quotes(workspace, found) if custom and format == "html" else ()
-    data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]),
-                             custom_result=custom, material_quotes=quotes)
+    data = versions.read_data(workspace, artifact_id, found["version"])
+    if found["type"] == "custom_result" and format == "html":
+        opened = evidence.pages_by_run(project, sensitive_only=True)
+        data, _ = custom_copy(project, data, labels=source_labels(project), login_pages=opened.get(found["run_id"], set()),
+                              material_quotes=_material_quotes(workspace, found))
+    else:
+        data = without_sensitive(project, data)
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

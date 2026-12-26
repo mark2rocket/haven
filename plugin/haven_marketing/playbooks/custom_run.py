@@ -9,7 +9,7 @@ from ..connectors import access
 from ..contracts import custom_result
 from ..evidence import store as evidence
 from ..runner.playbook import StepContext, StepFailed
-from ..state import hashing, layout, log, versions
+from ..state import hashing, layout, versions
 from ..state.atomic import atomic_write
 from ..state.workspace import StateError, Tx, guard_path, read_regular
 from . import find
@@ -89,11 +89,7 @@ def instruction(task: dict) -> str:
 
 
 def _pages(context: StepContext) -> set[str]:
-    # 증거 색인은 프로젝트별이다. 실행과의 연결은 증거를 만든 로그 줄이 원본이다.
-    lines, _ = log.read_from(layout.state_log_file(context.project), 0, 0)
-    return {line["target"]["id"] for line in lines if line["action"] == "evidence.saved"
-            and line["run_id"] == context.run_id and line["detail"]["source_type"] == "web_url"
-            and line["detail"]["event"] == "saved"}
+    return evidence.pages_by_run(context.project).get(context.run_id, set())
 
 
 def _inputs(context: StepContext) -> dict:
