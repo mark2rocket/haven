@@ -1,4 +1,16 @@
 {
+  "agent_settings": {
+    "response_format": {
+      "custom_instructions": "숫자에는 출처를 붙인다."
+    },
+    "effective": {
+      "conclusion_first": true,
+      "key_summary": true,
+      "cite_sources": true,
+      "separate_fact_inference": true,
+      "custom_instructions": "숫자에는 출처를 붙인다."
+    }
+  },
   "import_candidate": {
     "agent": "researcher",
     "max_length": 4000,
@@ -16,6 +28,33 @@
       "text": "숫자에는 출처를 붙인다.",
       "source": "agent"
     }
+  },
+  "first_failed": {
+    "agent": "researcher",
+    "max_length": 4000,
+    "editable": true,
+    "current": {
+      "revision": 1,
+      "saved_at": "2026-12-25T05:10:00.000+00:00",
+      "personality": "숫자에는 출처를 붙인다.",
+      "rules": ""
+    },
+    "revisions": [
+      {
+        "revision": 1,
+        "saved_at": "2026-12-25T05:10:00.000+00:00",
+        "empty": false,
+        "first_line": "숫자에는 출처를 붙인다."
+      }
+    ],
+    "delivery": {
+      "status": "failed",
+      "revision": null,
+      "at": "2026-12-25T05:10:00.000+00:00",
+      "message": "지침 파일을 쓸 수 없습니다.",
+      "can_redeliver": true
+    },
+    "import_candidate": null
   },
   "first": {
     "agent": "researcher",
@@ -353,6 +392,133 @@
       "can_redeliver": false
     },
     "import_candidate": null
+  },
+  "no_legacy_settings": {
+    "response_format": {},
+    "effective": {
+      "conclusion_first": true,
+      "key_summary": true,
+      "cite_sources": true,
+      "separate_fact_inference": true,
+      "custom_instructions": ""
+    }
+  },
+  "failed_without_legacy": {
+    "agent": "performance",
+    "max_length": 4000,
+    "editable": true,
+    "current": {
+      "revision": 1,
+      "saved_at": "2026-12-25T05:10:00.000+00:00",
+      "personality": "짧게 말한다.",
+      "rules": ""
+    },
+    "revisions": [
+      {
+        "revision": 1,
+        "saved_at": "2026-12-25T05:10:00.000+00:00",
+        "empty": false,
+        "first_line": "짧게 말한다."
+      }
+    ],
+    "delivery": {
+      "status": "failed",
+      "revision": null,
+      "at": "2026-12-25T05:10:00.000+00:00",
+      "message": "지침 파일을 쓸 수 없습니다.",
+      "can_redeliver": true
+    },
+    "import_candidate": null
+  },
+  "content_candidate": {
+    "agent": "content",
+    "max_length": 4000,
+    "editable": true,
+    "current": null,
+    "revisions": [],
+    "delivery": {
+      "status": "none",
+      "revision": null,
+      "at": null,
+      "message": null,
+      "can_redeliver": false
+    },
+    "import_candidate": {
+      "text": "숫자에는 출처를 붙인다.",
+      "source": "agent"
+    }
+  },
+  "saved_without_import": {
+    "agent": "content",
+    "max_length": 4000,
+    "editable": true,
+    "current": {
+      "revision": 1,
+      "saved_at": "2026-12-25T05:10:00.000+00:00",
+      "personality": "짧게 말한다.",
+      "rules": ""
+    },
+    "revisions": [
+      {
+        "revision": 1,
+        "saved_at": "2026-12-25T05:10:00.000+00:00",
+        "empty": false,
+        "first_line": "짧게 말한다."
+      }
+    ],
+    "delivery": {
+      "status": "failed",
+      "revision": null,
+      "at": "2026-12-25T05:10:00.000+00:00",
+      "message": "지침 파일을 쓸 수 없습니다.",
+      "can_redeliver": true
+    },
+    "import_candidate": null
+  },
+  "second_failed": {
+    "agent": "content",
+    "max_length": 4000,
+    "editable": true,
+    "current": {
+      "revision": 2,
+      "saved_at": "2026-12-25T05:10:00.000+00:00",
+      "personality": "존댓말로 말한다.",
+      "rules": ""
+    },
+    "revisions": [
+      {
+        "revision": 2,
+        "saved_at": "2026-12-25T05:10:00.000+00:00",
+        "empty": false,
+        "first_line": "존댓말로 말한다."
+      },
+      {
+        "revision": 1,
+        "saved_at": "2026-12-25T05:10:00.000+00:00",
+        "empty": false,
+        "first_line": "짧게 말한다."
+      }
+    ],
+    "delivery": {
+      "status": "failed",
+      "revision": null,
+      "at": "2026-12-25T05:10:00.000+00:00",
+      "message": "지침 파일을 쓸 수 없습니다.",
+      "can_redeliver": true
+    },
+    "import_candidate": null
+  },
+  "content_settings": {
+    "response_format": {
+      "custom_instructions": "숫자에는 출처를 붙인다."
+    },
+    "effective": {
+      "conclusion_first": true,
+      "key_summary": true,
+      "cite_sources": true,
+      "separate_fact_inference": true,
+      "custom_instructions": ""
+    }
   },
   "unreadable": {
     "agent": "cmo",

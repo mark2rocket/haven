@@ -334,8 +334,12 @@ def test_the_text_never_reaches_the_logs(api, soul, caplog, acme):
 def test_ui_fixture_is_what_the_plugin_really_answers(api, soul):
     seen = {}
     api.put("/agents/researcher/settings", {"response_format": {"custom_instructions": "숫자에는 출처를 붙인다."}})
+    seen["agent_settings"] = api.get("/agents/researcher/settings")
     seen["import_candidate"] = api.get(PATH)
-    seen["first"] = api.put(PATH, text("숫자에는 출처를 붙인다."))
+    soul.chmod(0o400)
+    seen["first_failed"] = api.put(PATH, text("숫자에는 출처를 붙인다."))
+    soul.chmod(0o600)
+    seen["first"] = api.post(PATH + "/deliver")
     second = text("근거 없는 추측은 하지 않는다. 존댓말로 짧게 말한다.",
                   "경쟁사는 국내 3곳과 해외 2곳을 본다.\n2년보다 오래된 자료는 쓰지 않는다.", 1)
     seen["delivered"] = api.put(PATH, second)
@@ -354,6 +358,19 @@ def test_ui_fixture_is_what_the_plugin_really_answers(api, soul):
     seen["revision"] = api.get(PATH + "/2")
     seen["restored"] = api.post(PATH + "/restore", {"revision": 2, "base_revision": 4})
     seen["never_saved"] = api.get("/agents/content/instructions")
+    seen["no_legacy_settings"] = api.get("/agents/performance/settings")
+    performance = soul.parent.parent / "haven-performance" / "SOUL.md"
+    performance.chmod(0o400)
+    seen["failed_without_legacy"] = api.put("/agents/performance/instructions", text("짧게 말한다."))
+    performance.chmod(0o600)
+    api.put("/agents/content/settings", {"response_format": seen["agent_settings"]["response_format"]})
+    content = soul.parent.parent / "haven-content" / "SOUL.md"
+    seen["content_candidate"] = api.get("/agents/content/instructions")
+    content.chmod(0o400)
+    seen["saved_without_import"] = api.put("/agents/content/instructions", text("짧게 말한다."))
+    seen["second_failed"] = api.put("/agents/content/instructions", text("존댓말로 말한다.", base=1))
+    content.chmod(0o600)
+    seen["content_settings"] = api.get("/agents/content/settings")
     layout.agent_instructions_file("cmo").write_text("[")
     seen["unreadable"] = api.get("/agents/cmo/instructions")
     seen["too_long"] = api.put(PATH, text("가" * 4001, base=5), status=400)

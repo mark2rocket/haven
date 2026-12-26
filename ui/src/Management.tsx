@@ -2,17 +2,22 @@ import { useContext, useState } from 'react'
 import { Connectors, Permissions, roleText, type Agent, type Connector } from './Connectors'
 import type { Project } from './model'
 import { Service, useAction, useResource, Wait } from './state'
+import { AgentInstructions } from './AgentInstructions'
 import { ResponseSettings } from './Settings'
 
 
 function Agents({
   agents,
   connectors,
+  detail,
+  setDetail,
   project,
   models
 }: {
   agents: Agent[]
   connectors: Connector[]
+  detail: string
+  setDetail: (id: string) => void
   project: Project
   models: () => void
 }) {
@@ -20,7 +25,6 @@ function Agents({
     a = useAction()
   const [source, edit] = useState<Agent | null>(),
     [checking, check] = useState('')
-  const [detail, setDetail] = useState('')
   const sourceText = source ? roleText(source, agents) : undefined
   function submit(path: string, name: string, body?: object) {
     void a.act(async () => {
@@ -133,13 +137,14 @@ function Agents({
             </div>
             {detail === id && (
               <>
+                <AgentInstructions agent={id} />
+                <ResponseSettings project={project} agent={id} />
                 <h3>연동 권한</h3>
                 <Permissions reverse rows={connectors.map((connector) => ({ agent, connector }))} />
                 <p>
                   리서치 도구는 허용한 브라우저로 페이지만 읽습니다. 터미널, 코드 실행, 일반 파일 도구는
                   사용할 수 없습니다.
                 </p>
-                <ResponseSettings project={project} agent={id} />
               </>
             )}
           </section>
@@ -149,6 +154,7 @@ function Agents({
   )
 }
 export function Management({ project, center, models }: { project: Project; center: boolean; models: () => void }) {
+  const [detail, setDetail] = useState('')
   const [tab, set] = useState(center ? '연동' : '에이전트 목록')
   const agents = useResource<{ agents: Agent[] }>('/agents')
   const list = useResource<{ connectors: Connector[] }>('/connectors')
@@ -156,7 +162,10 @@ export function Management({ project, center, models }: { project: Project; cent
     <>
       <nav className="hv-actions" aria-label="관리 항목">
         {['에이전트 목록', '연동'].map((t) => (
-          <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => set(t)}>
+          <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => {
+            if (t !== tab) setDetail('')
+            set(t)
+          }}>
             {t}
           </button>
         ))}
@@ -166,7 +175,8 @@ export function Management({ project, center, models }: { project: Project; cent
       ) : tab === '연동' ? (
         <Connectors agents={agents.data.agents} connectors={list.data.connectors} project={project} />
       ) : (
-        <Agents agents={agents.data.agents} connectors={list.data.connectors} project={project} models={models} />
+        <Agents agents={agents.data.agents} connectors={list.data.connectors} project={project}
+          models={models} detail={detail} setDetail={setDetail} />
       )}
     </>
   )

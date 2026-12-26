@@ -80,7 +80,10 @@ it('등록 코드 제외는 저장 전 초안이고 프로젝트에서 바꾼 �
 })
 it('에이전트 설정은 상위 설정으로 돌린 키를 빼고 저장한다', async () => {
   await button('답변 형식')
+  expect(container.querySelector('textarea')).toBeTruthy()
   await select('적용 범위', 'agent:performance')
+  expect(container.textContent).not.toContain('어조·길이')
+  expect(container.querySelector('textarea')).toBeNull()
   await select('결론 먼저', 'inherit')
   await select('핵심 요약', 'false')
   await button('답변 형식 저장')

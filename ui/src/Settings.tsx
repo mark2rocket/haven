@@ -36,14 +36,18 @@ function FormatEditor({ initial, scope, project }: { initial: Format; scope: str
             await host.request('/projects/' + project.id, 'PATCH', {
               settings: { ...latest.settings, response_format: draft }
             })
-          } else
-            await host.request(
-              scope === 'global' ? '/settings' : '/agents/' + scope.slice(6) + '/settings',
-              'PUT',
-              {
-                response_format: draft
-              }
-            )
+          } else if (scope === 'global') {
+            await host.request('/settings', 'PUT', { response_format: draft })
+          } else {
+            // 에이전트 설정은 통째로 교체하므로 화면에서 숨긴 옛 글은 저장 직전에 다시 읽는다.
+            const path = '/agents/' + scope.slice(6) + '/settings'
+            const latest = await host.request<{ response_format: Format }>(path)
+            const format = { ...draft }
+            const text = latest.response_format.custom_instructions
+            if (text === undefined) delete format.custom_instructions
+            else format.custom_instructions = text
+            await host.request(path, 'PUT', { response_format: format })
+          }
         }, '저장했습니다. 새 세션부터 적용됩니다.')
       }}
     >
@@ -71,7 +75,7 @@ function FormatEditor({ initial, scope, project }: { initial: Format; scope: str
           </label>
         )
       )}
-      {partial && (
+      {scope === 'project' && (
         <label className="hv-check">
           <input
             type="checkbox"
@@ -81,7 +85,7 @@ function FormatEditor({ initial, scope, project }: { initial: Format; scope: str
           어조·길이 직접 설정
         </label>
       )}
-      {(!partial || draft.custom_instructions !== undefined) && (
+      {(!partial || (scope === 'project' && draft.custom_instructions !== undefined)) && (
         <label>
           어조·길이 지시
           <textarea

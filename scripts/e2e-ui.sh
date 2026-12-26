@@ -4,6 +4,7 @@
 # 작업 보드와 파이프라인(--pipeline, --pipeline-video <폴더>)은 실행 중에 플레이북 판을 바꿔 실제 실패를 만들므로 저장소 사본에서만 돈다.
 # 내 파이프라인(--custom, --custom-video <폴더>)은 캡처를 사본의 docs/captures/custom 에 쓰고 정의 파일을 망가뜨리므로 저장소 사본에서만 돈다.
 # CMO 검수(--review, --review-video <폴더>)는 사본의 docs/captures/review 에 캡처를 남긴다.
+# 에이전트 내 지침(--agent, --agent-video <폴더>)은 격리 프로필에서 전달 실패와 외부 변경을 재현한다.
 # 프로젝트 폴더(--folder, --folder-video <폴더>)는 사본의 docs/captures/folder 에 캡처를 남긴다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
@@ -54,12 +55,16 @@ if [[ "${1:-}" = --folder* ]]; then
     [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "프로젝트 폴더 화면 검증은 저장소 사본에서 돌린다"
     [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
 fi
+if [[ "${1:-}" = --agent* ]]; then
+    [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "에이전트 지침 화면 검증은 저장소 사본에서 돌린다"
+    [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
+fi
 case "${1:-}" in
     --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --model-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --pipeline-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --review-video|--custom-video|--folder-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --team|--model|--pipeline|--custom|--review|--folder|"") ;;
+    --review-video|--custom-video|--folder-video|--agent-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|--model|--pipeline|--custom|--review|--folder|--agent|"") ;;
     *) fail "지원하지 않는 인자입니다" ;;
 esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
@@ -139,6 +144,14 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
 done
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
+if [[ "${1:-}" = --agent* ]]; then
+    TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-agent.mjs "${2:-}"
+    cleanup
+    trap - EXIT
+    launchd_unchanged
+    echo 'e2e-ui: 에이전트 내 지침과 모델 화면 통과'
+    exit 0
+fi
 if [[ "${1:-}" = --folder* ]]; then
     TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-folder.mjs "${2:-}"
     cleanup
