@@ -219,3 +219,44 @@ def test_custom_task_states(api, acme, tools, hermes):
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assert json.loads(fixture.read_text(encoding="utf-8")) == seen
+
+
+def test_refill_after_basis_change_keeps_the_task_revision(api, acme, board):
+    from test_research_run import _new_goal
+
+    brief = approved_brief(acme)
+    task = api.post("/custom-tasks", {**CREATE, "reads": ["brief"]})
+    caller, first = begin(board)
+    rid = first["run_id"]
+    _new_goal(acme, brief)
+    assert engine.submit("acme", rid, DRAFT, caller, board)["status"] == "reviewing"
+    pending = decide(board, engine.get("acme", rid), "pass", PASS)
+    approval = api.get("/approvals/" + pending["reason"]["approval_ids"][0])
+    assert approval["status"] == "drifted" and approval["changes"][0]["before_version"] == 1
+    api.put("/custom-tasks/" + task["id"], {**TASK, "instruction": "바꾼 지시", "base_revision": 1})
+    api.post("/runs/" + rid + "/retry-step")
+    caller = worker(board, first["kanban_task_id"], "haven-performance")
+    again = engine.next_step("acme", rid, caller, board)
+    assert again["instruction"] == first["instruction"]
+    assert again["input"]["materials"][0]["version"] == 2
+    assert engine.submit("acme", rid, DRAFT, caller, board)["status"] == "reviewing"
+    pending = decide(board, engine.get("acme", rid), "pass", PASS)
+    new = api.get("/approvals/" + pending["reason"]["approval_ids"][0])
+    assert new["status"] == "pending" and new["version"] == 2 and new["artifact"]["task_revision"] == 1
+
+
+def test_worker_opens_a_page_and_must_cite_it(api, acme, hermes, tools, fake_cdp):
+    from test_research_run import REPORT, PAGES
+
+    hermes.chromium_endpoint = fake_cdp(PAGES).endpoint
+    api.post("/custom-tasks", {**CREATE, "agent": "researcher"})
+    hermes.profile = "haven-cmo"
+    start = tools("haven_start", START)
+    tools.as_worker(start["assignee"], start["kanban_task_id"])
+    assert tools("haven_next")["input"]["web_allowed"]
+    page = tools("haven_research_open", {"project": "acme", "url": REPORT})
+    assert page["level"] == "L1"
+    assert tools("haven_submit", {"result": DRAFT})["status"] == "rejected"
+    cited = {**DRAFT, "sources": [{"evidence_id": page["evidence_id"], "section": "요약"}]}
+    assert tools("haven_submit", {"result": cited})["status"] == "reviewing"
+    assert tools.review(start["run_id"])["status"] == "waiting_human"

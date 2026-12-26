@@ -9,6 +9,7 @@ import logging
 import jsonschema
 
 from .. import agents, playbooks
+from ..playbooks import custom_run
 from ..state import layout, lock, reviews
 from ..state.transitions import ENDED_RUN
 from ..state.workspace import AttemptMoved, StateError, Workspace
@@ -205,6 +206,8 @@ def retry_step(project: str, run_id: str, board: Board | None = None, *, caller:
             raise
     with Workspace(project).write(attempts.context(caller, run)) as tx:
         current = _still_stopped(tx, project, run_id)
+        if kind == "approval" and playbook.id == "custom.run":
+            custom_run.refresh_materials(tx, run_id)
         if first is not None:
             row = steps_in(tx.db, project, run_id).get(first)
             reset_steps_from(tx, current, playbook, first)

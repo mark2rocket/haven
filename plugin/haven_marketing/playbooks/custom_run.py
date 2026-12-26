@@ -14,7 +14,7 @@ from ..state.workspace import StateError, Tx, guard_path, read_regular
 from . import find
 
 
-def snapshot(tx: Tx, run_id: str, task: dict) -> dict:
+def _materials(tx: Tx, task: dict) -> list[dict]:
     """같은 유형이 여럿이면 가장 최근에 만든 유효 판을 고른다. 본문은 로그에 남기지 않는다."""
     refs = []
     for kind in task["reads"]:
@@ -26,11 +26,27 @@ def snapshot(tx: Tx, run_id: str, task: dict) -> dict:
         if not row:
             raise StateError(f"custom.run 를 시작할 수 없다: {kind} 산출물의 유효 버전이 없다")
         refs.append(dict(row))
+    return refs
+
+
+def snapshot(tx: Tx, run_id: str, task: dict) -> dict:
+    refs = _materials(tx, task)
     path = layout.run_dir(tx.project, run_id) / "custom-task.json"
     guard_path(path)
     atomic_write(path, json.dumps({**task, "materials": refs}, ensure_ascii=False).encode())
     tx.on_rollback(lambda: path.unlink(missing_ok=True))
     return {"task": task["name"], "task_id": task["id"], "task_revision": task["revision"]}
+
+
+def refresh_materials(tx: Tx, run_id: str) -> None:
+    """승인 대기에서 사람이 다시 만들 때만, 시작 판에서 고른 자료 유형의 유효 판을 다시 읽는다."""
+    path = layout.run_dir(tx.project, run_id) / "custom-task.json"
+    before = read_regular(path)
+    task = json.loads(before)
+    refs = _materials(tx, task)
+    if refs != task["materials"]:
+        atomic_write(path, json.dumps({**task, "materials": refs}, ensure_ascii=False).encode())
+        tx.on_rollback(lambda: atomic_write(path, before))
 
 
 def frozen(project: str, run_id: str) -> dict:
