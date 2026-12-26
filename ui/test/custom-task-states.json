@@ -483,7 +483,8 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/draft.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "작성"
       },
       {
         "step_key": "save",
@@ -493,7 +494,8 @@
         "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "output_path": "runs/r-weekly/steps/save.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "기본 검사와 저장"
       },
       {
         "step_key": "approve",
@@ -503,9 +505,11 @@
         "input_hash": null,
         "output_path": null,
         "attempt": 0,
-        "error": null
+        "error": null,
+        "title": "내 승인"
       }
     ],
+    "step_title": "내 승인",
     "pipeline_name": null,
     "pipeline_archived": null,
     "pipeline_unreadable": false,
@@ -590,6 +594,7 @@
           "message": "승인을 기다린다",
           "step": "approve"
         },
+        "step_title": "내 승인",
         "tag": "approval",
         "review": {
           "recorded": true,
@@ -957,7 +962,8 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/draft.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "작성"
       },
       {
         "step_key": "save",
@@ -967,7 +973,8 @@
         "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "output_path": "runs/r-weekly/steps/save.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "기본 검사와 저장"
       },
       {
         "step_key": "approve",
@@ -977,9 +984,11 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/approve.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "내 승인"
       }
     ],
+    "step_title": null,
     "pipeline_name": null,
     "pipeline_archived": null,
     "pipeline_unreadable": false,
@@ -1103,7 +1112,8 @@
         "error": {
           "message": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
           "violations": []
-        }
+        },
+        "title": "작성"
       },
       {
         "step_key": "save",
@@ -1113,7 +1123,8 @@
         "input_hash": null,
         "output_path": null,
         "attempt": 0,
-        "error": null
+        "error": null,
+        "title": "기본 검사와 저장"
       },
       {
         "step_key": "approve",
@@ -1123,9 +1134,11 @@
         "input_hash": null,
         "output_path": null,
         "attempt": 0,
-        "error": null
+        "error": null,
+        "title": "내 승인"
       }
     ],
+    "step_title": "작성",
     "pipeline_name": "보고 준비",
     "pipeline_archived": false,
     "pipeline_unreadable": false,

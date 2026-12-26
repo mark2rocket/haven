@@ -203,6 +203,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     hermes.profile = "haven-cmo"
     start = tools("haven_start", START)
     assert start["assignee"] == "haven-performance"
+    assert start["step_title"] == "작성"
     rid = start["run_id"]
     names = {rid: "r-weekly", start["kanban_task_id"]: "t-weekly"}
     tools.as_worker(start["assignee"], start["kanban_task_id"])
@@ -217,6 +218,8 @@ def test_custom_task_states(api, acme, tools, hermes):
     assert seen["archived_member"]["playbooks"][0]["unavailable_reason"] == "보관됨"
     seen["with_archived"] = api.get("/custom-tasks", include_archived=True)
     seen["reviewing"] = api.get("/runs/" + rid)
+    assert [step["title"] for step in seen["reviewing"]["steps"]] == ["작성", "기본 검사와 저장", "내 승인"]
+    assert seen["reviewing"]["step_title"] == "내 승인"
     current = open_review(seen["reviewing"])
     names.update({current["id"]: "rev-weekly", current["task_id"]: "t-review"})
     reply = tools.review(rid)
@@ -224,6 +227,8 @@ def test_custom_task_states(api, acme, tools, hermes):
     approval = reply["reason"]["approval_ids"][0]
     names[approval] = "a-weekly"
     seen["board"] = api.get("/projects/acme/board")
+    assert seen["board"]["cards"][0]["step_title"] == "내 승인"
+    assert api.get("/projects/acme/runs")["runs"][0]["step_title"] == "내 승인"
     seen["inbox"] = api.get("/inbox", project="acme")
     seen["approval"] = api.get("/approvals/" + approval)
     aid = seen["approval"]["artifact_id"]
@@ -232,6 +237,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["approved"] = api.get(f"/artifacts/{aid}/versions/1")
     seen["artifacts"] = api.get("/projects/acme/artifacts")
     seen["run"] = api.get("/runs/" + rid)
+    assert seen["run"]["step_title"] is None
     for item in [seen["run"], seen["board"]["cards"][0], seen["inbox"]["items"][0], seen["approval"]["artifact"],
                  seen["approved"], seen["artifacts"]["artifacts"][0]]:
         assert item["basic_checks_only"] and item["task_name"] == TASK["name"] and item["task_revision"] == 1
@@ -252,6 +258,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     (layout.run_dir("acme", rid) / "custom-task.json").write_text("{")
     assert tools("haven_next")["reason"]["cancel_only"]
     seen["cancel_only"] = api.get("/runs/" + rid)
+    assert seen["cancel_only"]["step_title"] == "작성"
     seen["cancel_inbox"] = api.get("/inbox", project="acme")
     assert seen["cancel_inbox"]["items"][0]["actions"] == ["cancel"]
     assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
