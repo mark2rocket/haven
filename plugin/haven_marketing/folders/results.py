@@ -110,6 +110,9 @@ def _protect_sources(project, items, zone):
             item["title"] = exports.redact_quotes(item["title"], private)
             if private and item["review"] and item["review"]["comment"]:
                 item["review"]["comment"] = "로그인 출처가 있어 검수 의견은 앱에서 확인해 주세요."
+        except exports.UnreadableLoginSource as error:
+            item["confirmed"] = False
+            item["copy_error"] = error
         except (KeyError, TypeError, ValueError, OSError, StateError):
             item["confirmed"] = False
             item["copy_error"] = StateError("내 작업 결과를 읽지 못했습니다. 해당 판을 확인해 주세요.")

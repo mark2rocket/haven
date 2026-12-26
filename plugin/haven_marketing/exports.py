@@ -25,6 +25,10 @@ _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
+class UnreadableLoginSource(StateError):
+    """원문 대조를 못 해 사본을 만들 수 없는 경우."""
+
+
 def _cell(value: object) -> str:
     """CSV 칸. 스프레드시트가 수식으로 읽을 수 있는 글은 앞에 ' 를 붙인다."""
     text = "" if value is None else str(value)
@@ -87,7 +91,7 @@ def _custom_copy(project, data, pages, withheld):
         except (OSError, StateError):
             saved = None
         if not saved or not saved["intact"] or saved["text"] is None:
-            raise StateError("로그인 출처의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
+            raise UnreadableLoginSource("로그인 출처의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
         quotes.add(literal_text(saved["text"]))
     quotes.discard("")
     return redact_quotes({"sections": data["sections"], "sources": sources}, quotes)

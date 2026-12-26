@@ -128,6 +128,8 @@ def test_unreadable_login_text_stops_export_with_guidance(api, acme, board, monk
         (layout.evidence_dir("acme", eid) / "text.txt").write_text("달라진 글")
     reply = api.post("/projects/acme/exports", {"artifact_id": aid, "format": "html"}, status=409)
     assert "로그인" in reply["error"] and "PermissionError" not in reply["error"]
+    api.post("/folders/refill")
+    assert state(api)["last_error"]["message"] == reply["error"]
 
 
 def test_unfamiliar_type_does_not_block_other_outputs(acme, api, monkeypatch):
