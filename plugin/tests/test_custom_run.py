@@ -1,5 +1,8 @@
 """채팅에서 고른 작업은 시작 판으로 작성·검수·승인된다."""
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from conftest import approved_brief, brief_data, read_log
@@ -63,9 +66,18 @@ def test_snapshot_survives_definition_loss_and_replay(api, acme, board):
     file.write_text("{")
     assert engine.next_step("acme", rid, caller, board) == start
     file.unlink()
-    playbooks._registry.cache_clear()
-    index.reindex()
-    assert engine.next_step("acme", rid, caller, board) == start
+    # 게이트웨이의 메모리가 전혀 없는 새 프로세스에서 기록만으로 단계를 다시 연다.
+    replay = subprocess.check_output([sys.executable, "-c", """
+import json
+import sys
+from haven_marketing.runner import engine
+from haven_marketing.state import index
+
+index.reindex()
+caller = engine.Caller(actor="agent", agent="haven-performance", worker_task=sys.argv[2])
+print(json.dumps(engine.next_step("acme", sys.argv[1], caller)))
+""", rid, caller.worker_task], cwd=Path(__file__).resolve().parents[1])
+    assert json.loads(replay) == start
     assert engine.submit("acme", rid, DRAFT, caller, board)["status"] == "reviewing"
     run = engine.get("acme", rid)
     assert run["args"] == START["args"] and run["task_revision"] == 1
@@ -178,7 +190,6 @@ def test_separate_results_rewrite_and_redo(api, acme, board):
 def test_custom_task_states(api, acme, tools, hermes):
     """ID와 시각·해시만 고정하고 화면이 쓰는 실제 응답을 대조한다."""
     import os
-    from pathlib import Path
     from test_board_lanes import _fixed
 
     seen = {"empty": api.get("/custom-tasks"), "created": api.post("/custom-tasks", CREATE)}
@@ -191,7 +202,9 @@ def test_custom_task_states(api, acme, tools, hermes):
     names = {rid: "r-weekly", start["kanban_task_id"]: "t-weekly"}
     tools.as_worker(start["assignee"], start["kanban_task_id"])
     assert tools("haven_next")["instruction"].endswith(TASK["instruction"])
-    assert tools("haven_submit", {"result": DRAFT})["status"] == "reviewing"
+    submitted = tools("haven_submit", {"result": DRAFT})
+    assert submitted["status"] == "reviewing"
+    assert "기본 검사만" in submitted["check_summary"] and "내용·숫자는 검증되지 않았습니다" in submitted["check_summary"]
     seen["edited"] = api.put(path, {**TASK, "name": "새 이름", "base_revision": 1})
     seen["conflict"] = api.put(path, {**TASK, "base_revision": 1}, status=409)
     seen["archived"] = api.post(path + "/archive", {"base_revision": 2})
@@ -200,6 +213,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     current = open_review(seen["reviewing"])
     names.update({current["id"]: "rev-weekly", current["task_id"]: "t-review"})
     reply = tools.review(rid)
+    assert reply["check_summary"] == submitted["check_summary"]
     approval = reply["reason"]["approval_ids"][0]
     names[approval] = "a-weekly"
     seen["board"] = api.get("/projects/acme/board")
