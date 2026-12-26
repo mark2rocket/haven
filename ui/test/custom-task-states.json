@@ -79,7 +79,8 @@
           "다음 주"
         ],
         "reads": [],
-        "archived": false
+        "archived": false,
+        "member": "custom.run:task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0"
       }
     ],
     "agents": [

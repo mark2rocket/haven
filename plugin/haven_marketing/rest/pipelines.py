@@ -8,7 +8,7 @@ from fastapi import Body
 from ruamel.yaml import YAML
 
 from .. import pipeline_definitions as definitions
-from .. import pipelines, playbooks, settings
+from .. import pipelines, settings
 from ..cli.provision import packaged_skills_dir
 from ..state import projects
 from ..state.workspace import StateError, Workspace
@@ -33,8 +33,12 @@ def _skills() -> dict[str, list[dict]]:
 
 
 def _playbook(key: str) -> dict:
-    book = playbooks.find(key)
+    book, reason = definitions.member(key)
+    extra = {}
+    if book.id == "custom.run":
+        extra = {"available": reason is None, "unavailable_reason": reason, "basic_checks_only": True}
     return {
+        **extra,
         "id": key, "title": book.title, "agent": book.agent,
         "requires": [asdict(req) for req in book.requires],
         "produces": list(book.produces),

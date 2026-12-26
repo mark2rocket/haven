@@ -81,7 +81,7 @@ def get_enums() -> dict:
 
 @router.get("/playbooks")
 def get_playbooks() -> dict:
-    return {"playbooks": playbooks.catalog()}
+    return {"playbooks": [book for book in playbooks.catalog() if book["id"] != "custom.run"]}
 
 
 # ---- 프로젝트 ----

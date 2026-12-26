@@ -124,7 +124,7 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
                     raise RunError("내 작업은 채팅의 CMO만 시작할 수 있습니다.")
                 task = custom_tasks.select(args["task"])
                 playbook = replace(playbook, agent=task["agent"], title=task["name"])
-            pipeline_id = pipelines.select(playbook.id, pipeline)
+            pipeline_id = pipelines.select(custom_tasks.member(task["id"]) if task else playbook.id, pipeline)
             if unmet:
                 raise RunError(f"{playbook_id} 를 시작할 수 없다: {'; '.join(unmet)}")
             owner = agents.require_enabled(playbooks.owner_of(playbook, origin=origin))
