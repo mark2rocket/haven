@@ -66,27 +66,38 @@ def csv_bytes(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
+def _custom_copy(project, data, pages, withheld):
+    # 자유 글에는 인용구 경계가 없다. 출처가 없는 항목도 대조하려고 먼저 가릴 글을 모두 모은다.
+    hidden = set()
+    sensitive = set()
+    sources = []
+    for ref in data["sources"]:
+        page = pages.get(ref["evidence_id"])
+        if not page or page["sensitive"]:
+            hidden.add(ref["section"])
+            if page:
+                sensitive.add(page["id"])
+        label = f"{page['title'] or '제목 없음'} · {page['source_uri']}" if page else "기록 없음"
+        sources.append(f"{ref['section']} · {label}")
+    quotes = withheld if withheld is not None else set()
+    quotes.update(literal_text(s["body"]) for s in data["sections"] if s["title"] in hidden)
+    for key in sensitive:
+        try:
+            saved = evidence.get(project, key)
+        except (OSError, StateError):
+            saved = None
+        if not saved or not saved["intact"] or saved["text"] is None:
+            raise StateError("로그인 출처의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
+        quotes.add(literal_text(saved["text"]))
+    quotes.discard("")
+    return redact_quotes({"sections": data["sections"], "sources": sources}, quotes)
+
+
 def without_sensitive(project: str, data, *, withheld: set[str] | None = None, custom_result=False):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
     pages = {row["id"]: row for row in evidence.list_all(project)}
     if custom_result:
-        # 자유 글에는 인용구 경계가 없다. 로그인 출처를 단 항목은 본문 전체를 가린다.
-        hidden = set()
-        sources = []
-        for ref in data["sources"]:
-            page = pages.get(ref["evidence_id"])
-            if not page or page["sensitive"]:
-                hidden.add(ref["section"])
-            label = f"{page['title'] or '제목 없음'} · {page['source_uri']}" if page else "기록 없음"
-            sources.append(f"{ref['section']} · {label}")
-        sections = []
-        for section in data["sections"]:
-            if section["title"] in hidden:
-                if withheld is not None:
-                    withheld.add(literal_text(section["body"]))
-                section = {**section, "body": WITHHELD_QUOTE}
-            sections.append(section)
-        return {"sections": sections, "sources": sources}
+        return _custom_copy(project, data, pages, withheld)
 
     sensitive = {key for key, row in pages.items() if row["sensitive"]}
 
@@ -110,7 +121,7 @@ def without_sensitive(project: str, data, *, withheld: set[str] | None = None, c
 
 
 def redact_quotes(value, quotes: set[str], sources: dict[str, str] | None = None):
-    """조사에서 옮겨 쓴 로그인 인용구가 섞이면 그 글 전체를 가린다."""
+    """로그인 원문이나 가린 글이 섞이면 그 글 전체를 가린다."""
     if not quotes and sources is None:
         return value
     if isinstance(value, dict):
@@ -188,12 +199,12 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
     found = versions.get(workspace, artifact_id, version)
     if found["type"] not in enums.values("artifact_type"):
         raise StateError("내보낼 수 없는 산출물 유형입니다.")
+    custom = found["type"] == "custom_result"
+    quotes = _material_quotes(workspace, found) if custom and format == "html" else None
     data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]),
-                             custom_result=found["type"] == "custom_result")
-    if found["type"] == "custom_result" and format == "html":
-        quotes = _material_quotes(workspace, found)
+                             custom_result=custom, withheld=quotes)
+    if quotes is not None:
         found = {**found, "title": redact_quotes(found["title"], quotes)}
-        data = redact_quotes(data, quotes)
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

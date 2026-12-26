@@ -107,6 +107,7 @@ def _protect_sources(project, items, zone):
             data = artifacts.read_data(project, "custom_result", item)
             private = set()
             item["data"] = exports.without_sensitive(project, data, custom_result=True, withheld=private)
+            item["title"] = exports.redact_quotes(item["title"], private)
             if private and item["review"] and item["review"]["comment"]:
                 item["review"]["comment"] = "로그인 출처가 있어 검수 의견은 앱에서 확인해 주세요."
         except (KeyError, TypeError, ValueError, OSError, StateError):

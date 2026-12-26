@@ -9,7 +9,7 @@ from test_review import PASS, USER, decide
 from haven_marketing import exports, folders
 from haven_marketing.evidence import store
 from haven_marketing.runner import engine
-from haven_marketing.state import versions
+from haven_marketing.state import layout, versions
 from haven_marketing.state.workspace import Ctx
 
 NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
@@ -84,6 +84,50 @@ def test_export_and_sensitive_sources(api, acme, board, sensitive):
         assert versions.read_data(acme, aid)["sections"][0]["body"] == "회원만 보는 인용구"
     else:
         assert "결과 &lt;내용&gt;" in html
+
+
+@pytest.mark.parametrize("page, cited, copied", [
+    ("회원만 보는 광고비", "회원만 보는 광고비", "회원만 보는 광고비"),
+    ("회원만 보는 광고비", "지난달 정리", "회원만   보는 광고비"),
+    ("페이지의 기록", "비공개 집계 결과", "비공개 집계 결과"),
+])
+def test_uncited_section_cannot_repeat_login_text(api, acme, board, page, cited, copied):
+    api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    rid = start["run_id"]
+    eid = store.save_page("acme", Ctx(run_id=rid), url=URL, final_url=URL, title="회원 자료",
+                          text=page, links=[], via="aside", sensitive=True)["evidence_id"]
+    draft = {"sections": [{"title": "요약", "body": cited}, {"title": "다음 주", "body": "확인할 것 " + copied}],
+             "sources": [{"section": "요약", "evidence_id": eid}]}
+    assert engine.submit("acme", rid, draft, caller, board)["status"] == "reviewing"
+    card, = decide(board, engine.get("acme", rid), "pass", PASS)["reason"]["approval_ids"]
+    aid = approve(api, card)
+    route = "/projects/acme/exports"
+    name = api.post(route, {"artifact_id": aid, "format": "html"})["file"]
+    html = api.get(route + "/" + name).text
+    doc = (folder() / "7 내 작업/주간 보고 v1.md").read_text()
+    for text in (doc, html):
+        assert copied not in text and text.count(exports.WITHHELD_QUOTE) == 2
+        assert "다음 주" in text and "회원 자료" in text and URL in text
+    assert versions.read_data(acme, aid)["sections"] == draft["sections"]
+
+
+@pytest.mark.parametrize("damage", ["permission", "changed"])
+def test_unreadable_login_text_stops_export_with_guidance(api, acme, board, monkeypatch, damage):
+    api.post("/custom-tasks", CREATE)
+    card, eid = waiting(board, TASK["name"], sensitive=True)
+    aid = approve(api, card)
+    folders.wait()
+
+    def denied(*args):
+        raise PermissionError()
+
+    if damage == "permission":
+        monkeypatch.setattr(store, "get", denied)
+    else:
+        (layout.evidence_dir("acme", eid) / "text.txt").write_text("달라진 글")
+    reply = api.post("/projects/acme/exports", {"artifact_id": aid, "format": "html"}, status=409)
+    assert "로그인" in reply["error"] and "PermissionError" not in reply["error"]
 
 
 def test_unfamiliar_type_does_not_block_other_outputs(acme, api, monkeypatch):
