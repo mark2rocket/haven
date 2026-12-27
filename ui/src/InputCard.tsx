@@ -15,6 +15,16 @@ import { explain, useVocab } from './Validation'
 import { BasicChecks } from './TaskResult'
 import { RunForm } from './RunForm'
 
+// 내 작업의 위반 경로와 원문은 에이전트가 다시 쓸 때 쓰는 안내다.
+const taskProblems: Record<string, string> = {
+  evidence_missing: '이번 실행에서 연 페이지인지 확인할 수 없는 출처가 있습니다.',
+  required: '웹 페이지를 열었지만 출처가 없습니다.',
+  section: '출처에 적힌 항목이 결과물 틀에 없습니다.',
+  sections: '항목 이름이나 순서가 결과물 틀과 다릅니다.',
+  text: '본문에 읽을 수 없는 글자가 있습니다.',
+  schema: '필수 항목, 글자 수 또는 자료 형식이 맞지 않습니다.'
+}
+
 export function InputCard({ item, project }: { item: Input; project: Project }) {
   const { host, labels } = useContext(Service),
     a = useAction(),
@@ -63,7 +73,10 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
         {stage} {item.since && new Date(item.since).toLocaleString('ko-KR')}
       </span>
       {vocab.error && <Wait resource={vocab} />}
-      {!cancelOnly && item.reason?.violations?.map((v, i) => (
+      {!cancelOnly && item.basic_checks_only && [...new Set(item.reason?.violations?.map(v =>
+        taskProblems[v.kind] ?? '결과물이 기본 검사 기준에 맞지 않습니다.'
+      ))].map(problem => <p key={problem}>{problem}</p>)}
+      {!cancelOnly && !item.basic_checks_only && item.reason?.violations?.map((v, i) => (
         <div key={i}>
           <p>
             {fieldLabel(v.field)} · {production ? <>

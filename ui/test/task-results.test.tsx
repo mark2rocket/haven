@@ -147,6 +147,21 @@ it('내 차례와 작업 보드의 기본 검사만 표시는 격자 너비로 �
   checkBadge('.hv-board button')
 })
 
+it.each([
+  ['evidence_missing', '이번 실행에서 연 페이지인지 확인할 수 없는 출처가 있습니다.'],
+  ['required', '웹 페이지를 열었지만 출처가 없습니다.'],
+  ['section', '출처에 적힌 항목이 결과물 틀에 없습니다.'],
+  ['sections', '항목 이름이나 순서가 결과물 틀과 다릅니다.'],
+  ['schema', '필수 항목, 글자 수 또는 자료 형식이 맞지 않습니다.']
+] as const)('자동 다시 쓰기를 다 쓰면 내부 이름 대신 이유를 알린다 · %s', async (kind, message) => {
+  const { el, click } = await result({ '/inbox?project=p': progress[kind] })
+  await click('홈')
+  const article = el.querySelector('article.hv-card')!
+  expect.soft(article.textContent).not.toMatch(/sources|sections|body|evidence_id|haven_|custom\./)
+  expect(article.textContent).toContain(message)
+  expect([...article.querySelectorAll('button')].map(b => b.textContent)).toEqual(['재시도', '재개', '취소'])
+})
+
 it('시작 자료 손상 시 서버의 까닭과 취소만 남는다', async () => {
   const { el, click, request } = await result({ '/inbox?project=p': t.cancel_inbox })
   await click('홈')
