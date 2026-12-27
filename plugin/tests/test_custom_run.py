@@ -264,6 +264,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     assert seen["cancel_only"]["step_title"] == "작성"
     seen["cancel_inbox"] = api.get("/inbox", project="acme")
     assert seen["cancel_inbox"]["items"][0]["actions"] == ["cancel"]
+    seen["cancel_board"] = api.get("/projects/acme/board")
     assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
     seen["team_flow"] = api.get("/projects/acme/team-flow", run_id=start["run_id"], limit=100)
     seen["reverted"] = api.put(path, {**TASK, "base_revision": 4})

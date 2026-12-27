@@ -1254,6 +1254,121 @@
     ],
     "unread": []
   },
+  "cancel_board": {
+    "cards": [
+      {
+        "task_name": "새 이름",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 4,
+        "basic_checks_only": true,
+        "run_id": "r-damaged",
+        "project_id": "acme",
+        "playbook_id": "custom.run",
+        "agent": "performance",
+        "pipeline_name": "보고 준비",
+        "pipeline_archived": false,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "waiting_human",
+        "step": "draft",
+        "reason": {
+          "cancel_only": true,
+          "kind": "error",
+          "message": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
+          "step": "draft",
+          "violations": []
+        },
+        "step_title": "작성",
+        "tag": "input_needed",
+        "review": {
+          "recorded": false,
+          "current": null,
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 1
+        },
+        "kanban_task_id": "t-damaged",
+        "artifacts": [],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": null,
+        "lane": "planning",
+        "flag": null,
+        "turn": true,
+        "block_kind": null,
+        "step_known": true
+      },
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "run_id": "r-weekly",
+        "project_id": "acme",
+        "playbook_id": "custom.run",
+        "agent": "performance",
+        "pipeline_name": null,
+        "pipeline_archived": null,
+        "pipeline_unreadable": false,
+        "origin": "user",
+        "status": "succeeded",
+        "step": null,
+        "reason": null,
+        "step_title": null,
+        "tag": null,
+        "review": {
+          "recorded": true,
+          "current": {
+            "id": "rev-weekly",
+            "run_id": "r-weekly",
+            "round": 1,
+            "versions": [
+              {
+                "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+                "version": 1
+              }
+            ],
+            "reviewer": "haven-cmo",
+            "self_review": false,
+            "task_id": "t-review",
+            "status": "decided",
+            "verdict": "pass",
+            "outcome": "forwarded",
+            "comment": "원문과 대조했고 맞습니다.",
+            "refusal": null,
+            "close_reason": null,
+            "opened_at": "2026-12-01T00:00:00+00:00",
+            "closed_at": "2026-12-01T00:00:00+00:00"
+          },
+          "redo": null,
+          "redo_used": 0,
+          "redo_left": 0
+        },
+        "kanban_task_id": "t-weekly",
+        "artifacts": [
+          {
+            "task_name": "주간 보고",
+            "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+            "task_revision": 1,
+            "basic_checks_only": true,
+            "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+            "version": 1,
+            "type": "custom_result",
+            "title": "주간 보고",
+            "status": "approved"
+          }
+        ],
+        "started_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+        "ended_at": "2026-12-01T00:00:00+00:00",
+        "lane": "done",
+        "flag": null,
+        "turn": false,
+        "block_kind": null,
+        "step_known": true
+      }
+    ]
+  },
   "team_flow": {
     "items": [
       {
