@@ -8,7 +8,10 @@ import csv
 import errno
 import html
 import io
+import re
+from datetime import datetime
 
+from . import enums
 from .calc import numbers
 from .calc.evidence import literal_text
 from .contracts import rules
@@ -18,9 +21,16 @@ from .state.atomic import atomic_write
 from .state.workspace import Ctx, StateError, Workspace, guard_path, read_regular
 
 FORMATS = ("csv", "html")
+BASIC_NOTICE = "기본 검사만 했습니다(틀의 항목, 출처가 실제로 연 페이지인지). 내용과 숫자는 검증되지 않았습니다."
 WITHHELD_QUOTE = "(로그인 세션으로 읽은 증거의 인용구라 내보내지 않는다)"
+WITHHELD_TASK_TEXT = "로그인 자료를 보호하기 위해 이 글을 가렸습니다."
+_MIN_FRAGMENT = 16
 _UTM_COLUMNS = ("landing_url", *rules.UTM_PARAMS, "final_url", "creative_code")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+class UnreadableLoginSource(StateError):
+    """원문 대조를 못 해 사본을 만들 수 없는 경우."""
 
 
 def _cell(value: object) -> str:
@@ -50,6 +60,8 @@ def table(artifact_type: str, data: dict) -> tuple[list[str], list[list[object]]
         return ["level", "name", *tokens], values
     if artifact_type == "utm_table":
         return list(_UTM_COLUMNS), [[row.get(column) for column in _UTM_COLUMNS] for row in rows]
+    if artifact_type == "custom_result":
+        raise StateError("내 작업 결과는 표가 아닙니다. HTML로 내보내 주세요.")
     raise StateError(f"{artifact_type} 유형은 CSV 로 내보낼 수 없다 (HTML 로 내보낸다)")
 
 
@@ -62,9 +74,82 @@ def csv_bytes(artifact_type: str, data: dict) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")  # BOM: 엑셀이 한글을 깨지 않게
 
 
+def _windows(text):
+    # 앞뒤에 말을 덧붙이거나 문장 일부만 옮겨도 최소 길이만큼 연속해서 겹치면 찾는다.
+    for start in range(len(text) - _MIN_FRAGMENT + 1):
+        if text[start] == " ":
+            continue
+        end = start + _MIN_FRAGMENT
+        if text[end - 1] == " ":
+            end += 1  # 공백 하나로 줄인 글이므로 그 다음 글자까지 대조한다.
+        yield text[start:end]
+
+
+def _fragments(text):
+    for line in text.splitlines():
+        for sentence in re.split(r"(?<=[.!?。！？])\s+", line):
+            yield from _windows(literal_text(sentence))
+
+
+def _login_fragments(values, originals):
+    """긴 페이지 전부를 색인하지 않고 결과에 실제로 들어간 조각만 남긴다."""
+    if not originals:
+        return set()
+    candidates = {part for value in values for part in _windows(literal_text(value))}
+    return candidates.intersection(part for text in originals for part in _fragments(text))
+
+
+def source_labels(project: str, zone=None) -> dict[str, str]:
+    labels = {}
+    for page in evidence.list_all(project):
+        label = f"{page['title'] or '제목 없음'} · {page['source_uri']}"
+        if zone is not None:
+            date = datetime.fromisoformat(page["captured_at"]).astimezone(zone).date()
+            label += f" · 읽은 날 {date}"
+        labels[page["id"]] = label
+    return labels
+
+
+def custom_copy(project: str, data: dict, *, labels: dict[str, str], login_pages: set[str], material_quotes: set[str],
+                comment: str | None = None) -> tuple[dict, str | None]:
+    """해당 판을 만든 실행의 로그인 원문과 읽을 자료의 인용구만 본문·검수 의견과 대조한다."""
+    hidden = set()
+    sources = []
+    for ref in data["sources"]:
+        key = ref["evidence_id"]
+        if key not in labels or key in login_pages:
+            hidden.add(ref["section"])
+        sources.append(f"{ref['section']} · {labels.get(key, '기록 없음')}")
+
+    originals = set(material_quotes)
+    for key in login_pages:
+        try:
+            saved = evidence.get(project, key)
+        except (OSError, StateError):
+            saved = None
+        if not saved or not saved["intact"] or saved["text"] is None:
+            raise UnreadableLoginSource("로그인 페이지의 원문을 확인할 수 없습니다. 저장된 자료를 확인한 뒤 다시 시도해 주세요.")
+        originals.add(saved["text"])
+
+    bodies = [s["body"] for s in data["sections"] if s["title"] not in hidden]
+    if comment:
+        bodies.append(comment)
+    matches = _login_fragments(bodies, originals)
+
+    def redact(value):
+        if matches and not matches.isdisjoint(_windows(literal_text(value))):
+            return WITHHELD_TASK_TEXT
+        return value
+
+    sections = [{"title": s["title"], "body": WITHHELD_TASK_TEXT if s["title"] in hidden else redact(s["body"])}
+                for s in data["sections"]]
+    return {"sections": sections, "sources": sources}, redact(comment) if comment else comment
+
+
 def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
     """로그인 증거의 인용구와 그 안에서 그대로 옮긴 주장을 가린다(부록 K)."""
-    sensitive = {row["id"] for row in evidence.list_all(project) if row["sensitive"]}
+    pages = {row["id"]: row for row in evidence.list_all(project)}
+    sensitive = {key for key, row in pages.items() if row["sensitive"]}
 
     def clean(value):
         if isinstance(value, list):
@@ -77,12 +162,45 @@ def without_sensitive(project: str, data, *, withheld: set[str] | None = None):
             cleaned["quote"] = WITHHELD_QUOTE
             text, quote = value.get("text"), value["quote"]
             if withheld is not None and isinstance(quote, str) and literal_text(quote):
-                withheld.add(literal_text(quote))
+                withheld.add(quote)  # 내 작업에서 줄 경계를 대조할 때까지 보존한다.
             if isinstance(text, str) and isinstance(quote, str) and literal_text(text) in literal_text(quote):
                 cleaned["text"] = WITHHELD_QUOTE
         return cleaned
 
     return clean(data) if sensitive else data
+
+
+def redact_quotes(value, quotes: set[str], sources: dict[str, str] | None = None):
+    """로그인 원문이나 가린 글이 섞이면 그 글 전체를 가린다."""
+    if not quotes and sources is None:
+        return value
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if key == "evidence_ids" and sources is not None:
+                item = [sources.get(eid, "기록 없음") for eid in item]
+            result[key] = redact_quotes(item, quotes, sources)
+        return result
+    if isinstance(value, list):
+        return [redact_quotes(item, quotes, sources) for item in value]
+    if isinstance(value, str):
+        plain = literal_text(value)
+        if any(quote in plain for quote in quotes):
+            return WITHHELD_QUOTE
+    return value
+
+
+def _material_quotes(workspace: Workspace, found: dict) -> set[str]:
+    # 작성 뒤 리서치가 갱신되거나 보관돼도 해당 판을 읽는다.
+    quotes = set()
+    for pointer, digest in found["deps_hash_map"].items():
+        aid = pointer.partition("#")[0]
+        for item in versions.list_versions(workspace, aid):
+            if item["type"] == "research" and item["content_hash"] == digest:
+                source = versions.read_data(workspace, aid, item["version"])
+                without_sensitive(workspace.project, source, withheld=quotes)
+                break
+    return quotes
 
 
 def _html_value(value: object) -> str:
@@ -97,7 +215,11 @@ def _html_value(value: object) -> str:
 
 
 def _html(found: dict, data: dict) -> bytes:
-    if found["type"] in ("naming_table", "utm_table"):
+    if found["type"] == "custom_result":
+        body = "".join(f"<h2>{html.escape(s['title'])}</h2><p style='white-space:pre-wrap'>{html.escape(s['body'])}</p>"
+                       for s in data["sections"])
+        body += "<h2>출처</h2>" + _html_value(data["sources"] or ["없음"])
+    elif found["type"] in ("naming_table", "utm_table"):
         columns, rows = table(found["type"], data)
         head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
         body_rows = "".join("<tr>" + "".join(f"<td>{_html_value(value)}</td>" for value in row) + "</tr>" for row in rows)
@@ -106,7 +228,10 @@ def _html(found: dict, data: dict) -> bytes:
         shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
         body = _html_value(shown)
     title = html.escape(f"{found['title']} v{found['version']}")
-    meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
+    if found["type"] == "custom_result":
+        meta = BASIC_NOTICE
+    else:
+        meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
     page = (
         f'<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><title>{title}</title>'
         "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse}th,td{border:1px solid #ccc;"
@@ -122,7 +247,15 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
         raise StateError(f"없는 내보내기 형식: {format} (쓸 수 있는 것: {', '.join(FORMATS)})")
     workspace = Workspace(project)
     found = versions.get(workspace, artifact_id, version)
-    data = without_sensitive(project, versions.read_data(workspace, artifact_id, found["version"]))
+    if found["type"] not in enums.values("artifact_type"):
+        raise StateError("내보낼 수 없는 산출물 유형입니다.")
+    data = versions.read_data(workspace, artifact_id, found["version"])
+    if found["type"] == "custom_result" and format == "html":
+        opened = evidence.pages_by_run(project, sensitive_only=True)
+        data, _ = custom_copy(project, data, labels=source_labels(project), login_pages=opened.get(found["run_id"], set()),
+                              material_quotes=_material_quotes(workspace, found))
+    else:
+        data = without_sensitive(project, data)
     content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name

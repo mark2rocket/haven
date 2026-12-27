@@ -11,7 +11,11 @@ router = new_router()
 
 @router.get("/custom-tasks")
 def list_tasks(include_archived: bool = False):
-    return {"tasks": custom_tasks.list_tasks(include_archived),
+    tasks = custom_tasks.list_tasks(include_archived)
+    for task in tasks:
+        if not task.get("archived", True):
+            task["member"] = custom_tasks.member(task["id"])
+    return {"tasks": tasks,
             "agents": [{"id": a.id, "name": a.display_name} for a in load_roster().agents if not agents.held(a)],
             "read_types": custom_tasks.READ_TYPES,
             "limits": {"name": MAX_NAME, "instruction": settings.MAX_CUSTOM_INSTRUCTIONS,

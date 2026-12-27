@@ -34,6 +34,7 @@ FORMATS = {
         "visual_direction": "시각 방향", "source_requirements": "원본 요건", "forbidden": "금지 사항",
         "template_ids": "사용할 틀", "selected": "선택한 문안"}),
     "asset": ("소재", "asset.compose", {}),
+    "custom_result": ("내 작업", "custom.run", {}),
 }
 
 _LABELS = {
@@ -132,6 +133,12 @@ def document(project, item, kind, data):
              f"- 만든 에이전트 · {text(item['maker'])}", f"- CMO 검수 · {_review(item['review'])}"]
     if item.get("review_time"):
         lines.append(f"- 검수 시각 · {item['review_time']}")
+    if kind == "custom_result":
+        lines[2:2] = [exports.BASIC_NOTICE, ""]
+        for section in data["sections"]:
+            lines += ["", "## " + text(section["title"]), "", *map(text, section["body"].splitlines())]
+        lines += ["", "## 출처", "", *("- " + text(source) for source in data["sources"] or ["없음"])]
+        return ("\n".join(lines) + "\n").encode()
     extra = {k: v for k, v in data.items() if k not in _METADATA and k not in sections}
     for key, heading in sections.items():
         value = data.get(key)

@@ -16,7 +16,7 @@ import sqlite3
 
 from .. import calc, enums
 from ..contracts import store as contracts_store
-from ..state import hashing, layout
+from ..state import hashing, layout, log
 from ..state.atomic import write_durable
 from ..state.workspace import Ctx, StateError, Workspace, new_id
 
@@ -185,6 +185,21 @@ def mark_matched(project: str, ctx: Ctx, evidence_id: str) -> list[dict]:
     if not found["intact"]:
         raise StateError(f"증거 {evidence_id} 의 파일이 저장한 뒤에 바뀌었다")
     return _raise_level(project, ctx, evidence_id, "matched")
+
+
+def pages_by_run(project: str, *, sensitive_only: bool = False) -> dict[str, set[str]]:
+    """증거 색인은 프로젝트별이므로 실행과의 연결은 증거를 저장한 로그 줄에서 읽는다."""
+    lines, _ = log.read_from(layout.state_log_file(project), 0, 0)
+    pages = {}
+    for line in lines:
+        if line["action"] != "evidence.saved" or not line["run_id"]:
+            continue
+        detail = line["detail"]
+        if detail["source_type"] != "web_url" or detail["event"] != "saved":
+            continue
+        if not sensitive_only or detail["sensitive"]:
+            pages.setdefault(line["run_id"], set()).add(line["target"]["id"])
+    return pages
 
 
 def list_all(project: str) -> list[dict]:

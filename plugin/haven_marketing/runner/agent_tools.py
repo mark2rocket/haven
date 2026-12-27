@@ -218,7 +218,7 @@ def register(ctx, roster: Roster) -> None:
         if run["pipeline_id"] and run["definition_revision"]:
             try:
                 pipe = pipeline_definitions.definition(run["pipeline_id"], run["definition_revision"])
-                order = [playbooks.find(member).title for member in pipe.playbooks]
+                order = [book.title for book in pipeline_definitions.recommended(pipe.playbooks)]
             except StateError:
                 pass  # 카드 생성 뒤 정의가 손상돼도 시작한 실행을 실패로 알리지 않는다.
         after = ("실행을 시작했습니다. 기본 검사와 CMO 검수 뒤 사용자 승인을 기다립니다." if run.get("basic_checks_only")

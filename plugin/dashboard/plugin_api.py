@@ -81,7 +81,7 @@ def get_enums() -> dict:
 
 @router.get("/playbooks")
 def get_playbooks() -> dict:
-    return {"playbooks": playbooks.catalog()}
+    return {"playbooks": [book for book in playbooks.catalog() if book["id"] != "custom.run"]}
 
 
 # ---- 프로젝트 ----
@@ -270,7 +270,7 @@ def get_approval(approval_id: str):
     workspace = Workspace(project)
     card = cards.get(workspace, approval_id)
     artifact = versions.get(workspace, card["artifact_id"], card["version"])
-    return {**card, "project_id": project, "artifact": artifact, "changes": drift.diff(workspace, approval_id),
+    return {**card, **artifacts.task_fields(artifact), "project_id": project, "artifact": artifact, "changes": drift.diff(workspace, approval_id),
             "evidence_counts": claims.counts(project, card["artifact_id"], card["version"]),
             "checks": claims.checks(project, artifact["run_id"]),
             "warnings": artifact_types.warnings(artifact["type"], versions.read_data(workspace, card["artifact_id"], card["version"])),

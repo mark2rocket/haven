@@ -18,6 +18,14 @@ _FIELDS = {"name", "agent", "instruction", "sections", "reads"}
 READ_TYPES = [kind for kind in enums.values("artifact_type") if kind != "custom_result"]
 
 
+def member(key: str) -> str:
+    return "custom.run:" + key
+
+
+def member_task(value: str) -> str | None:
+    key = value.removeprefix("custom.run:")
+    return key if key != value and _KEY.fullmatch(key) else None
+
 
 def _path(key: str) -> Path:
     if not _KEY.fullmatch(key):

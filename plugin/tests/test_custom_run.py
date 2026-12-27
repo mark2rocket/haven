@@ -188,16 +188,22 @@ def test_separate_results_rewrite_and_redo(api, acme, board):
 
 
 def test_custom_task_states(api, acme, tools, hermes):
-    """ID와 시각·해시만 고정하고 화면이 쓰는 실제 응답을 대조한다."""
+    """ID와 시각·해시·임시 홈만 고정하고 화면이 쓰는 실제 응답을 대조한다."""
     import os
     from test_board_lanes import _fixed
 
     seen = {"empty": api.get("/custom-tasks"), "created": api.post("/custom-tasks", CREATE)}
     path = "/custom-tasks/" + seen["created"]["id"]
     seen["list"] = api.get("/custom-tasks")
+    member = seen["list"]["tasks"][0]["member"]
+    pipe = api.post("/pipelines", {"name": "보고 준비", "request_key": "weekly", "description": "",
+                                   "playbooks": [member, "brief.create"]})
+    pipe_path = "/pipelines/" + pipe["id"]
+    seen["pipeline"] = api.get(pipe_path, project="acme")
     hermes.profile = "haven-cmo"
     start = tools("haven_start", START)
     assert start["assignee"] == "haven-performance"
+    assert start["step_title"] == "작성"
     rid = start["run_id"]
     names = {rid: "r-weekly", start["kanban_task_id"]: "t-weekly"}
     tools.as_worker(start["assignee"], start["kanban_task_id"])
@@ -208,8 +214,12 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["edited"] = api.put(path, {**TASK, "name": "새 이름", "base_revision": 1})
     seen["conflict"] = api.put(path, {**TASK, "base_revision": 1}, status=409)
     seen["archived"] = api.post(path + "/archive", {"base_revision": 2})
+    seen["archived_member"] = api.get(pipe_path, project="acme")
+    assert seen["archived_member"]["playbooks"][0]["unavailable_reason"] == "보관됨"
     seen["with_archived"] = api.get("/custom-tasks", include_archived=True)
     seen["reviewing"] = api.get("/runs/" + rid)
+    assert [step["title"] for step in seen["reviewing"]["steps"]] == ["작성", "기본 검사와 저장", "내 승인"]
+    assert seen["reviewing"]["step_title"] == "내 승인"
     current = open_review(seen["reviewing"])
     names.update({current["id"]: "rev-weekly", current["task_id"]: "t-review"})
     reply = tools.review(rid)
@@ -217,6 +227,8 @@ def test_custom_task_states(api, acme, tools, hermes):
     approval = reply["reason"]["approval_ids"][0]
     names[approval] = "a-weekly"
     seen["board"] = api.get("/projects/acme/board")
+    assert seen["board"]["cards"][0]["step_title"] == "내 승인"
+    assert api.get("/projects/acme/runs")["runs"][0]["step_title"] == "내 승인"
     seen["inbox"] = api.get("/inbox", project="acme")
     seen["approval"] = api.get("/approvals/" + approval)
     aid = seen["approval"]["artifact_id"]
@@ -225,9 +237,31 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["approved"] = api.get(f"/artifacts/{aid}/versions/1")
     seen["artifacts"] = api.get("/projects/acme/artifacts")
     seen["run"] = api.get("/runs/" + rid)
+    assert seen["run"]["step_title"] is None
     for item in [seen["run"], seen["board"]["cards"][0], seen["inbox"]["items"][0], seen["approval"]["artifact"],
                  seen["approved"], seen["artifacts"]["artifacts"][0]]:
         assert item["basic_checks_only"] and item["task_name"] == TASK["name"] and item["task_revision"] == 1
+    from test_folders import folder
+
+    directory = folder()
+    names[str(Path.home())] = "~"
+    seen["folders"] = api.get("/folders")
+    seen["folder_files"] = sorted(str(f.relative_to(directory)) for f in directory.rglob("*") if f.is_file())
+    assert "7 내 작업/주간 보고 v1.md" in seen["folder_files"]
+    assert seen["folders"]["projects"][0]["file_count"] == len(seen["folder_files"])
+    api.post(path + "/restore", {"base_revision": 3})
+    hermes.profile, hermes.worker_task = "haven-cmo", None
+    damaged = tools("haven_start", {**START, "args": {"task": "새 이름"}, "pipeline": pipe["name"]})
+    rid = damaged["run_id"]
+    names.update({rid: "r-damaged", damaged["kanban_task_id"]: "t-damaged"})
+    tools.as_worker(damaged["assignee"], damaged["kanban_task_id"])
+    (layout.run_dir("acme", rid) / "custom-task.json").write_text("{")
+    assert tools("haven_next")["reason"]["cancel_only"]
+    seen["cancel_only"] = api.get("/runs/" + rid)
+    assert seen["cancel_only"]["step_title"] == "작성"
+    seen["cancel_inbox"] = api.get("/inbox", project="acme")
+    assert seen["cancel_inbox"]["items"][0]["actions"] == ["cancel"]
+    assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
     seen = _fixed(seen, names)
     fixture = Path(__file__).resolve().parents[2] / "ui/test/custom-task-states.json"
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
@@ -286,3 +320,15 @@ def test_worker_opens_a_page_and_must_cite_it(api, acme, hermes, tools, fake_cdp
     cited = {**DRAFT, "sources": [{"evidence_id": page["evidence_id"], "section": "요약"}]}
     assert tools("haven_submit", {"result": cited})["status"] == "reviewing"
     assert tools.review(start["run_id"])["status"] == "waiting_human"
+
+
+def test_basic_checks_never_raise_the_contract_rate(api, acme, board):
+    from test_review import to_review
+
+    api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    assert engine.submit("acme", start["run_id"], DRAFT, caller, board)["status"] == "reviewing"
+    path = "/projects/acme/trust"
+    assert api.get(path)["contract_pass_rate"] == {"count": 0, "total": 0, "rate": None}
+    to_review(board)
+    assert api.get(path)["contract_pass_rate"] == {"count": 1, "total": 1, "rate": 1}

@@ -127,7 +127,12 @@ if os.environ["OLD_SCHEMA"] == "10":
     assert "사용자 지침" not in continued["instruction"]
 else:
     assert continued["instruction"].endswith("첫 지침")
-assert engine.start("brief.create", "before", {"request": "새 요청"}, engine.USER)["instruction"].endswith("둘째 지침")
+new = engine.start("brief.create", "before", {"request": "새 요청"}, engine.USER)
+assert new["instruction"].endswith("둘째 지침")
+# 이어 하기와 새 지침을 확인한 두 실행은 더 이상 판단을 기다릴 필요가 없다.
+from haven_marketing.runner import controls
+for reply in (continued, new):
+    assert controls.cancel("before", reply["run_id"])["status"] == "cancelled"
 PY
 if [ "$OLD_SCHEMA" = 12 ]; then
     gated="$(cat "$HOME/gated-id")"
@@ -150,4 +155,7 @@ run = json.load(sys.stdin)["body"]
 assert run["reviews"] == [] and "review_opened" not in json.dumps(run), run["reviews"]
 print("승인 대기 실행: 검수로 돌아가지 않고 사람 승인으로 완료")'
 fi
+api GET /projects/before/runs | python3 -c '
+import json, sys
+assert all(run["status"] in ("succeeded", "cancelled", "failed") for run in json.load(sys.stdin)["body"]["runs"])'
 echo "v$previous 실행 열기·이어 하기, 시도 순번 재생과 두 판 보존, 신규 실행에만 새 지침 적용, 옛 실행은 검수 기록 없음 확인"

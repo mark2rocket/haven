@@ -117,3 +117,44 @@ def test_rejected_body_stays_out_of_feedback_and_log(api, acme, board):
     assert reply["status"] == "rejected" and reply["violations"][0]["field"] == "/sections/0/body"
     assert "원문노출표식" not in str(read_log())
     assert "원문노출표식" not in str(reply)
+
+
+@pytest.mark.parametrize("verdict", ["pass", "redo"])
+def test_damage_during_review_keeps_saved_version_for_approval(api, acme, board, verdict):
+    from test_review import PASS, decide
+    from haven_marketing.runner import review
+
+    task = api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    rid = start["run_id"]
+    engine.submit("acme", rid, DRAFT, caller, board)
+    run = engine.get("acme", rid)
+    api.put("/custom-tasks/" + task["id"], {**TASK, "name": "바뀐 이름", "base_revision": 1})
+    (layout.run_dir("acme", rid) / "custom-task.json").write_text("{")
+    data = review.materials("acme", open_review(run))
+    assert data["task_name"] == TASK["name"] and data["basic_checks_only"]
+    assert data["task"] is None and data["redo_left"] == 0 and "손상" in data["redo_unavailable"]
+    assert data["results"][0]["data"]["sections"] == DRAFT["sections"] and "기본 검사만" in data["check_summary"]
+    reply = decide(board, run, verdict, PASS)
+    assert reply["reason"]["kind"] == "approval"
+    if verdict == "redo":
+        assert reply["review"]["refusal"] == data["redo_unavailable"]
+    card = reply["reason"]["approval_ids"][0]
+    assert api.post("/approvals/" + card + "/approve")["run"]["status"] == "succeeded"
+
+
+def test_recreated_card_keeps_start_name_and_checks(api, acme, board):
+    from test_review import REDO, decide
+
+    task = api.post("/custom-tasks", CREATE)
+    caller, start = begin(board)
+    rid = start["run_id"]
+    original = board.cards[start["kanban_task_id"]]
+    engine.submit("acme", rid, DRAFT, caller, board)
+    api.put("/custom-tasks/" + task["id"], {**TASK, "name": "바뀐 이름", "base_revision": 1})
+    original["status"] = "archived"
+    again = decide(board, engine.get("acme", rid), "redo", REDO)
+    assert again["kanban_task_id"] != start["kanban_task_id"]
+    renewed = board.cards[again["kanban_task_id"]]
+    assert renewed["title"] == original["title"] and TASK["name"] in renewed["body"]
+    assert "기본 검사만" in original["body"] and "기본 검사만" in renewed["body"]

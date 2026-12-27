@@ -111,8 +111,17 @@ def steps_in(db: sqlite3.Connection, project: str, run_id: str) -> dict[str, dic
     return {row["step_key"]: as_step(row) for row in rows}
 
 
+def _step_title(run: dict) -> dict:
+    # 내 작업은 화면의 기본 작업 목록에 없으므로 실행과 함께 단계 이름을 준다.
+    if run["playbook_id"] != "custom.run":
+        return {}
+    book = playbooks.find(run["playbook_id"])
+    step = book.step(run["current_step"]) if book else None
+    return {"step_title": step.title if step else None}
+
+
 def _public(run: dict) -> dict:
-    return {k: v for k, v in run.items() if k not in ("attempt_seq", "pending_review")}
+    return {k: v for k, v in run.items() if k not in ("attempt_seq", "pending_review")} | _step_title(run)
 
 
 def get(project: str, run_id: str) -> dict:
@@ -130,6 +139,9 @@ def get(project: str, run_id: str) -> dict:
                               "output_path": None, "attempt": 0, "error": None}
         for key in order
     ]
+    if playbook and playbook.id == "custom.run":
+        for row, step in zip(run["steps"], playbook.steps, strict=True):
+            row["title"] = step.title
     # CMO 검수(6단계): 기록만으로 준다. 옛 실행은 recorded=false("검수 기록 없음").
     return {**_public(run), **attribution(run["pipeline_id"]), "review": reviews.summary(made, redo_open=redo_open(run)), "reviews": made}
 
@@ -318,4 +330,4 @@ def run_reply(run: dict, **more) -> dict:
         more["check_summary"] = SUMMARY
     return {"run_id": run["id"], "project": run["project_id"], "playbook": run["playbook_id"], "status": run["status"],
             "step": run["current_step"], "reason": run["reason"], "kanban_task_id": run["kanban_task_id"],
-            **attribution(run["pipeline_id"]), **artifacts.task_fields(run), **more}
+            **attribution(run["pipeline_id"]), **artifacts.task_fields(run), **_step_title(run), **more}

@@ -19,6 +19,7 @@ from .results import list_results
 
 logger = logging.getLogger("haven_marketing")
 DIRECTORIES = {key: f"{i} {pipe.name}" for i, pipe in enumerate(DEFINITIONS.values(), 1) for key in pipe.playbooks}
+DIRECTORIES["custom.run"] = f"{len(DEFINITIONS) + 1} 내 작업"
 
 
 def _message(error):
@@ -31,7 +32,7 @@ def _message(error):
                 errno.ENOTSUP: "이 디스크는 필요한 파일 작업을 지원하지 않습니다. 다른 위치를 선택해 주세요.",
                 errno.ELOOP: "경로에 심볼릭 링크가 있습니다."}.get(
                     error.errno, "파일을 쓸 수 없습니다. 디스크 연결과 쓰기 권한을 확인한 뒤 다시 채워 주세요.")
-    return f"사본을 만들 수 없습니다. {type(error).__name__}"
+    return "사본을 만들 수 없습니다. 산출물을 확인한 뒤 다시 채워 주세요."
 
 
 def status(previous=None):
@@ -66,7 +67,7 @@ def _outputs(meta, item, base, kind):
         data = exports.without_sensitive(slug, artifacts.read_data(slug, item["type"], item))
     if kind in {"naming_table", "utm_table"}:
         yield base.with_suffix(".csv"), exports.csv_bytes(kind, data)
-    yield base.with_suffix(".md"), documents.document(meta["name"], item, kind, data)
+    yield base.with_name(base.name + ".md"), documents.document(meta["name"], item, kind, data)
 
 
 def _fill(fd, meta, entry):
@@ -75,18 +76,21 @@ def _fill(fd, meta, entry):
     entry["preserved"] = []
     errors = []
     for item in list_results(meta):
-        if item["type"] == "custom_result":
-            continue  # 내 작업의 사본 형식이 없는 동안에도 기존 산출물은 계속 채운다.
         kind = "design" if item["playbook_id"] == "lift.design" else item["type"]
+        if kind not in documents.FORMATS:
+            continue
         title, task, _ = documents.FORMATS[kind]
         directory = Path(DIRECTORIES[task])
         if kind == "asset":
             directory /= "소재"
         key = directory, item["artifact_id"]
         if key not in stems:
-            stems[key] = storage.unique(title, used.setdefault(directory, set()))
+            stem = item["title"] if kind == "custom_result" else title
+            stems[key] = storage.unique(stem, used.setdefault(directory, set()))
         base = directory / f"{stems[key]} v{item['version']}"
         files = []
+        if "copy_error" in item:
+            errors.append(item["copy_error"])
         if item["confirmed"]:
             try:
                 for path, data in _outputs(meta, item, base, kind):

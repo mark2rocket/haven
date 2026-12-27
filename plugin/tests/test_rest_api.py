@@ -72,7 +72,9 @@ def test_every_m1_route_is_under_a_path_of_the_overview_table():
 def test_enums_and_playbooks_are_served_from_their_one_source(api):
     source = json.loads(Path(enums.__file__).with_name("enums.json").read_text(encoding="utf-8"))
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
-    assert api.get("/playbooks") == {"playbooks": playbooks.catalog()}
+    selectable = [book for book in playbooks.catalog() if book["id"] != "custom.run"]
+    assert len(selectable) == 12
+    assert api.get("/playbooks") == {"playbooks": selectable}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
         "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals",
         "lift.design", "lift.two_group", "lift.geo_did",

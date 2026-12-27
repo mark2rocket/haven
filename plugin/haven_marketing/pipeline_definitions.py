@@ -6,10 +6,11 @@ import json
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import playbooks
+from .runner.playbook import Playbook, Requirement
 from .state import layout, lock
 from .state.atomic import atomic_write
 from .state.workspace import StateError, guard_path, read_regular
@@ -95,11 +96,38 @@ def valid_name(name: object) -> str:
     return name
 
 
+def _valid_member(key: object) -> bool:
+    from . import custom_tasks
+
+    return isinstance(key, str) and key != "custom.run" and bool(playbooks.find(key) or custom_tasks.member_task(key))
+
+
+def member(key: str) -> tuple[Playbook, str | None]:
+    """정의에는 참조만 남긴다. 표시할 때 현재 작업을 못 읽어도 다른 구성원은 그대로 쓴다."""
+    from . import custom_tasks
+
+    task_id = custom_tasks.member_task(key)
+    if not task_id:
+        return playbooks.find(key), None
+    book = playbooks.find("custom.run")
+    try:
+        task = custom_tasks.get(task_id, history=False)
+    except StateError:
+        return replace(book, title="쓸 수 없는 내 작업", agent=""), "읽을 수 없음"
+    requires = tuple(Requirement(kind, state="effective") for kind in task["reads"])
+    return (replace(book, title=task["name"], agent=task["agent"], requires=requires),
+            "보관됨" if task["archived"] else None)
+
+
+def recommended(keys: tuple[str, ...]) -> list[Playbook]:
+    return [book for book, reason in map(member, keys) if not reason]
+
+
 def _fields(name, description, members, archived=False) -> dict:
     name = valid_name(name)
     description = single_line(description, MAX_DESCRIPTION, "설명")
     if (not isinstance(members, list) or not 1 <= len(members) <= MAX_PLAYBOOKS
-            or any(not isinstance(k, str) or k == "custom.run" or not playbooks.find(k) for k in members)
+            or any(not _valid_member(k) for k in members)
             or len(set(members)) != len(members)):
         raise ValueError(f"기존 작업을 중복 없이 1~{MAX_PLAYBOOKS}개 골라 주세요.")
     if type(archived) is not bool:
@@ -137,10 +165,12 @@ def definition(key: str, revision: int | None = None) -> Pipeline:
     if not 1 <= revision <= len(rows):
         raise StateError("없는 정의 판")
     row = rows[revision - 1]
-    first = playbooks.find(row["playbooks"][0])
-    request = f"「{row['name']}」 파이프라인으로 {first.title}부터 시작해 주세요."
-    return Pipeline(row["name"], row["description"], "있음", tuple(row["playbooks"]),
-                    None if row["archived"] or first.id == "lift.design" else request, revision, row["archived"])
+    members = tuple(row["playbooks"])
+    first = next((book for book, reason in map(member, members) if not reason), None)
+    request = None
+    if not row["archived"] and first and first.id != "lift.design":
+        request = f"「{row['name']}」 파이프라인으로 {first.title}부터 시작해 주세요."
+    return Pipeline(row["name"], row["description"], "있음", members, request, revision, row["archived"])
 
 
 def available() -> dict[str, Pipeline]:
@@ -153,7 +183,12 @@ def available() -> dict[str, Pipeline]:
     return result
 
 
-def _write(key: str, data: dict, row: dict):
+def _write(key: str, data: dict, row: dict, *, copying: bool = False):
+    previous = data["versions"][-1]["playbooks"] if data["versions"] else ()
+    if any(member(k)[1] for k in row["playbooks"] if k not in previous):
+        if copying:
+            raise ValueError("원본 파이프라인에서 쓸 수 없는 내 작업을 뺀 뒤 복사해 주세요.")
+        raise ValueError("보관했거나 읽을 수 없는 내 작업은 새로 담을 수 없습니다.")
     if not row["archived"] and any(k != key and not pipe.archived and pipe.name == row["name"]
                                    for k, pipe in available().items()):
         raise StateError("이미 쓰는 파이프라인 이름입니다.")
@@ -192,7 +227,7 @@ def create(body: dict) -> str:
             row = _fields(body["name"], body["description"], body["playbooks"])
         else:
             raise ValueError("복사할 원본 또는 설명과 작업 목록을 보내 주세요.")
-        _write(key, {"request_hash": digest, "versions": []}, row)
+        _write(key, {"request_hash": digest, "versions": []}, row, copying="copy_from" in body)
     return key
 
 

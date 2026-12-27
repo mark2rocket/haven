@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import jsonschema
 
@@ -117,6 +118,8 @@ def dispatch_card(project: str, run: dict, caller: Caller, board: Board, status:
     # 해제 직후 끊겼다면 이미 호출된 카드를 다시 깨우지 않고 연결만 확정한다.
     if status in (None, "done", "archived"):
         playbook = _playbook_of(run)
+        if run.get("task_name"):
+            playbook = replace(playbook, title=run["task_name"])
         task = board.create_card(title=f"[Haven] {playbook.title} · {run_id}",
                                  body=card_body(run_id, playbook, run["request_origin"]), assignee=owner.profile,
                                  idempotency_key=f"{run_id}-card-{run['attempt_seq']}")
@@ -314,6 +317,8 @@ def decide_review(project: str, review_id: str, verdict: object, comment: object
                 refusal = review.NO_JUDGE
             elif verdict == "redo" and reviews.redo_used(tx.db, project, run["id"]) >= review.REVIEW_REDO_LIMIT:
                 refusal = review.LIMIT_REACHED
+            elif verdict == "redo" and current.get("basic_checks_only") and review.review_task_snapshot(current) is None:
+                refusal = review.DAMAGED_TASK
             returned = verdict == "redo" and refusal is None
             tx.emit("review.decided", {"kind": "review", "id": review_id}, detail={
                 "run_id": run["id"], "verdict": verdict, "outcome": "returned" if returned else "forwarded", "comment": text,

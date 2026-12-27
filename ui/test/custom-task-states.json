@@ -79,7 +79,8 @@
           "다음 주"
         ],
         "reads": [],
-        "archived": false
+        "archived": false,
+        "member": "custom.run:task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0"
       }
     ],
     "agents": [
@@ -119,6 +120,92 @@
       "sections": 12,
       "title": 80
     }
+  },
+  "pipeline": {
+    "id": "custom-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "name": "보고 준비",
+    "description": "",
+    "status": "있음",
+    "custom": true,
+    "definition_revision": 1,
+    "archived": false,
+    "definition_editable": true,
+    "uses_instructions": true,
+    "playbooks": [
+      {
+        "available": true,
+        "unavailable_reason": null,
+        "basic_checks_only": true,
+        "id": "custom.run:task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "title": "주간 보고",
+        "agent": "performance",
+        "requires": [],
+        "produces": [
+          "custom_result"
+        ],
+        "steps": [
+          {
+            "key": "draft",
+            "title": "작성",
+            "type": "judge",
+            "has_fixed_instruction": true
+          },
+          {
+            "key": "save",
+            "title": "기본 검사와 저장",
+            "type": "code",
+            "has_fixed_instruction": false
+          },
+          {
+            "key": "approve",
+            "title": "내 승인",
+            "type": "gate",
+            "has_fixed_instruction": false
+          }
+        ],
+        "uses_instructions": true,
+        "skills": [],
+        "start": "chat"
+      },
+      {
+        "id": "brief.create",
+        "title": "브리프 만들기",
+        "agent": "cmo",
+        "requires": [],
+        "produces": [
+          "brief"
+        ],
+        "steps": [
+          {
+            "key": "draft",
+            "title": "브리프 초안",
+            "type": "judge",
+            "has_fixed_instruction": true
+          },
+          {
+            "key": "save",
+            "title": "계약 검사와 저장",
+            "type": "code",
+            "has_fixed_instruction": false
+          },
+          {
+            "key": "approve",
+            "title": "브리프 승인",
+            "type": "gate",
+            "has_fixed_instruction": false
+          }
+        ],
+        "uses_instructions": true,
+        "skills": [],
+        "start": "chat"
+      }
+    ],
+    "request": "「보고 준비」 파이프라인으로 주간 보고부터 시작해 주세요.",
+    "editable": true,
+    "max_length": 2000,
+    "current": null,
+    "revisions": [],
+    "recent": []
   },
   "edited": {
     "id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
@@ -213,6 +300,92 @@
         "archived": false
       }
     ]
+  },
+  "archived_member": {
+    "id": "custom-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "name": "보고 준비",
+    "description": "",
+    "status": "있음",
+    "custom": true,
+    "definition_revision": 1,
+    "archived": false,
+    "definition_editable": true,
+    "uses_instructions": true,
+    "playbooks": [
+      {
+        "available": false,
+        "unavailable_reason": "보관됨",
+        "basic_checks_only": true,
+        "id": "custom.run:task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "title": "새 이름",
+        "agent": "performance",
+        "requires": [],
+        "produces": [
+          "custom_result"
+        ],
+        "steps": [
+          {
+            "key": "draft",
+            "title": "작성",
+            "type": "judge",
+            "has_fixed_instruction": true
+          },
+          {
+            "key": "save",
+            "title": "기본 검사와 저장",
+            "type": "code",
+            "has_fixed_instruction": false
+          },
+          {
+            "key": "approve",
+            "title": "내 승인",
+            "type": "gate",
+            "has_fixed_instruction": false
+          }
+        ],
+        "uses_instructions": true,
+        "skills": [],
+        "start": "chat"
+      },
+      {
+        "id": "brief.create",
+        "title": "브리프 만들기",
+        "agent": "cmo",
+        "requires": [],
+        "produces": [
+          "brief"
+        ],
+        "steps": [
+          {
+            "key": "draft",
+            "title": "브리프 초안",
+            "type": "judge",
+            "has_fixed_instruction": true
+          },
+          {
+            "key": "save",
+            "title": "계약 검사와 저장",
+            "type": "code",
+            "has_fixed_instruction": false
+          },
+          {
+            "key": "approve",
+            "title": "브리프 승인",
+            "type": "gate",
+            "has_fixed_instruction": false
+          }
+        ],
+        "uses_instructions": true,
+        "skills": [],
+        "start": "chat"
+      }
+    ],
+    "request": "「보고 준비」 파이프라인으로 브리프 만들기부터 시작해 주세요.",
+    "editable": true,
+    "max_length": 2000,
+    "current": null,
+    "revisions": [],
+    "recent": []
   },
   "with_archived": {
     "tasks": [
@@ -310,7 +483,8 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/draft.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "작성"
       },
       {
         "step_key": "save",
@@ -320,7 +494,8 @@
         "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "output_path": "runs/r-weekly/steps/save.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "기본 검사와 저장"
       },
       {
         "step_key": "approve",
@@ -330,9 +505,11 @@
         "input_hash": null,
         "output_path": null,
         "attempt": 0,
-        "error": null
+        "error": null,
+        "title": "내 승인"
       }
     ],
+    "step_title": "내 승인",
     "pipeline_name": null,
     "pipeline_archived": null,
     "pipeline_unreadable": false,
@@ -417,6 +594,7 @@
           "message": "승인을 기다린다",
           "step": "approve"
         },
+        "step_title": "내 승인",
         "tag": "approval",
         "review": {
           "recorded": true,
@@ -509,6 +687,10 @@
     "decided_by": null,
     "created_at": "2026-12-01T00:00:00+00:00",
     "resolved_at": null,
+    "task_name": "주간 보고",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 1,
+    "basic_checks_only": true,
     "project_id": "acme",
     "artifact": {
       "task_name": "주간 보고",
@@ -780,7 +962,8 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/draft.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "작성"
       },
       {
         "step_key": "save",
@@ -790,7 +973,8 @@
         "input_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "output_path": "runs/r-weekly/steps/save.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "기본 검사와 저장"
       },
       {
         "step_key": "approve",
@@ -800,9 +984,11 @@
         "input_hash": null,
         "output_path": "runs/r-weekly/steps/approve.json",
         "attempt": 1,
-        "error": null
+        "error": null,
+        "title": "내 승인"
       }
     ],
+    "step_title": null,
     "pipeline_name": null,
     "pipeline_archived": null,
     "pipeline_unreadable": false,
@@ -858,5 +1044,145 @@
         "closed_at": "2026-12-01T00:00:00+00:00"
       }
     ]
+  },
+  "folders": {
+    "root": "~/Haven",
+    "recovered": false,
+    "previous_root": null,
+    "previous_kept": false,
+    "projects": [
+      {
+        "project": "acme",
+        "name": "Acme 가을 캠페인",
+        "path": "~/Haven/Acme 가을 캠페인",
+        "filled_at": "2026-12-01T00:00:00+00:00",
+        "file_count": 3,
+        "last_error": null,
+        "pending": false,
+        "preserved": []
+      }
+    ]
+  },
+  "folder_files": [
+    "7 내 작업/주간 보고 v1.md",
+    "목차.md",
+    "읽어보기.md"
+  ],
+  "cancel_only": {
+    "project_id": "acme",
+    "id": "r-damaged",
+    "playbook_id": "custom.run",
+    "playbook_version": "1.0.0",
+    "pipeline_id": "custom-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "definition_revision": 1,
+    "instruction_revision": null,
+    "request_origin": null,
+    "origin": "user",
+    "agent": "performance",
+    "status": "waiting_human",
+    "current_step": "draft",
+    "reason": {
+      "cancel_only": true,
+      "kind": "error",
+      "message": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
+      "step": "draft",
+      "violations": []
+    },
+    "kanban_task_id": "t-damaged",
+    "started_at": "2026-12-01T00:00:00+00:00",
+    "updated_at": "2026-12-01T00:00:00+00:00",
+    "ended_at": null,
+    "active_at": "2026-12-01T00:00:00+00:00",
+    "args": {
+      "task": "새 이름"
+    },
+    "task_name": "새 이름",
+    "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+    "task_revision": 4,
+    "basic_checks_only": true,
+    "steps": [
+      {
+        "step_key": "draft",
+        "type": "judge",
+        "status": "failed",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 1,
+        "error": {
+          "message": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
+          "violations": []
+        },
+        "title": "작성"
+      },
+      {
+        "step_key": "save",
+        "type": "code",
+        "status": "pending",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null,
+        "title": "기본 검사와 저장"
+      },
+      {
+        "step_key": "approve",
+        "type": "gate",
+        "status": "pending",
+        "agent": "performance",
+        "input_hash": null,
+        "output_path": null,
+        "attempt": 0,
+        "error": null,
+        "title": "내 승인"
+      }
+    ],
+    "step_title": "작성",
+    "pipeline_name": "보고 준비",
+    "pipeline_archived": false,
+    "pipeline_unreadable": false,
+    "review": {
+      "recorded": false,
+      "current": null,
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    },
+    "reviews": []
+  },
+  "cancel_inbox": {
+    "items": [
+      {
+        "task_name": "새 이름",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 4,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-damaged"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "cancel_only": true,
+          "kind": "error",
+          "message": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
+          "step": "draft",
+          "violations": []
+        },
+        "title": "시작할 때 저장한 작업 정보가 없거나 손상됐습니다. 이 실행을 취소한 뒤 채팅에서 새로 요청해 주세요.",
+        "kanban_task_id": "t-damaged",
+        "actions": [
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
   }
 }

@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import playbooks, settings
-from .pipeline_definitions import DEFINITIONS, definition, select, writable
+from . import settings
+from .pipeline_definitions import DEFINITIONS, definition, member, select, writable
 from .runner.playbook import Playbook
 from .state import layout, lock
 from .state.atomic import atomic_write
@@ -21,7 +21,7 @@ def _path(pipeline_id: str) -> Path:
 
 def _applies(pipeline_id: str) -> bool:
     """판단 작업이 하나라도 있어야 지침이 어딘가에 붙는다."""
-    return any(playbooks.find(key).has_judge for key in definition(pipeline_id).playbooks)
+    return any(member(key)[0].has_judge for key in definition(pipeline_id).playbooks)
 
 
 def editable(pipeline_id: str) -> bool:
