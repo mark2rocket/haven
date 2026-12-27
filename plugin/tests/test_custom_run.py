@@ -265,12 +265,17 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["cancel_inbox"] = api.get("/inbox", project="acme")
     assert seen["cancel_inbox"]["items"][0]["actions"] == ["cancel"]
     assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
+    seen["team_flow"] = api.get("/projects/acme/team-flow", run_id=start["run_id"], limit=100)
     seen["reverted"] = api.put(path, {**TASK, "base_revision": 4})
     hermes.profile, hermes.worker_task = "haven-cmo", None
     again = tools("haven_start", {**START, "pipeline": pipe["name"]})
     rid = again["run_id"]
     tools.as_worker(again["assignee"], again["kanban_task_id"])
     tools("haven_next")
+    assert tools("haven_submit", {"result": {}})["status"] == "rejected"
+    names[again["kanban_task_id"]] = "t-next"
+    seen["rewriting"] = api.get("/runs/" + rid)
+    seen["rewriting_board"] = api.get("/projects/acme/board")
     from test_task_copies import PAGE, QUOTE, URL
 
     page = store.save_page("acme", Ctx(run_id=rid), url=URL, final_url=URL, title="주간 소식",
