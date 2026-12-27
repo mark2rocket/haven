@@ -409,3 +409,23 @@ it('대시보드 이벤트가 연결된 동안에도 게이트웨이 중단과 �
     vi.useRealTimers()
   }
 })
+
+it('연결 중 실행 목록이 먼저 비고 승인 알림을 놓쳐도 인박스가 갱신된다', async () => {
+  vi.useFakeTimers()
+  host.subscribe = (_, connected) => {
+    connected(true)
+    return () => {}
+  }
+  try {
+    db['/inbox?project=fall'] = { items: [] }
+    await draw(<App host={host} />)
+    await act(async () => vi.advanceTimersByTime(150))
+    await click('홈')
+    expect(container.textContent).not.toContain(item.title)
+    db['/inbox?project=fall'] = responses['/inbox?project=fall']
+    await act(async () => vi.advanceTimersByTime(30000))
+    expect(container.textContent).toContain(item.title)
+  } finally {
+    vi.useRealTimers()
+  }
+})

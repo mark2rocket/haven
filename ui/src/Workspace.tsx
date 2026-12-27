@@ -143,8 +143,9 @@ export function Workspace({
   const processing = runs.data?.runs.filter((r) => ['running', 'queued', 'reviewing'].includes(r.status)).length
   // 정체는 로그가 멈춘 뒤 실행·인박스를 다시 읽을 때 판정된다.
   useEffect(() => {
-    if (!live || !processing) return
-    const timer = setInterval(refresh, 5000)
+    if (!live) return
+    // 실행 목록이 먼저 갱신되고 마지막 인박스 알림이 빠져도 다시 읽는다.
+    const timer = setInterval(refresh, processing ? 5000 : 30000)
     return () => clearInterval(timer)
   }, [live, processing, refresh])
   useEffect(() => {
