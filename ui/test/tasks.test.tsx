@@ -151,3 +151,59 @@ it('작업을 만든 직후 새 작업 만들기를 다시 누르면 새 칸이 
   await click('+ 새 작업 만들기')
   expect(field('이름').value).toBe('')
 })
+
+it('충돌 판을 다시 읽지 못하면 재저장을 막고, 다시 열어 비교한 뒤에만 새 판을 기준으로 쓴다', async () => {
+  const { choose, click, change, field, db, button, el, request } = await screen({ ['PUT ' + path]: failure(t.conflict) })
+  await choose(t.created.name)
+  await change(field('이름'), '내가 쓴 이름')
+  db[path] = Error('연결 끊김')
+  await click('저장')
+  expect(button('저장').disabled).toBe(true)
+  db[path] = t.edited
+  await click('최신 판 보기')
+  expect(el.textContent).toContain(t.edited.name)
+  expect(field('이름').value).toBe('내가 쓴 이름')
+  db['PUT ' + path] = failure(t.duplicate)
+  await click('저장')
+  expect(request).toHaveBeenCalledWith(path, 'PUT', expect.objectContaining({ base_revision: 2 }))
+  expect(field('이름').closest('label')!.textContent).toContain(t.duplicate.error)
+  expect(el.textContent).not.toContain('다른 창에서 먼저 저장했습니다')
+})
+
+it('같은 만들기 응답을 잃으면 화면 전환 뒤에도 같은 요청 키와 원문을 보낸다', async () => {
+  const { click, change, field, request, db } = await screen({ [list]: t.empty, 'POST /custom-tasks': Error('응답 유실') })
+  await click('+ 새 작업 만들기')
+  await change(field('이름'), t.created.name)
+  await change(field('맡을 에이전트'), t.created.agent)
+  await change(field('무엇을 하는 작업인가'), t.created.instruction)
+  await change(field('결과물 틀'), t.created.sections.join('\n'))
+  await click('저장')
+  await click('홈')
+  await click('파이프라인')
+  await click('+ 새 작업 만들기')
+  db['POST /custom-tasks'] = t.created
+  await click('저장')
+  const writes = request.mock.calls.filter(([url, method]) => url === '/custom-tasks' && method === 'POST')
+  expect(writes).toHaveLength(2)
+  expect(writes[0][2]).toEqual(writes[1][2])
+})
+
+it('요청 칸에서 고친 문장과 공백은 그대로 CMO 채팅으로 간다', async () => {
+  const { choose, click, change, el, chat } = await screen()
+  await choose(t.created.name)
+  await click('CMO 에이전트에게 요청')
+  const text = '  주간 보고를 부탁합니다.\n중요한 내용부터 써 주세요.  '
+  await change(el.querySelector('textarea')!, text)
+  await click('보내기')
+  expect(chat).toHaveBeenCalledWith(expect.objectContaining({ profile: 'haven-cmo', text }))
+})
+
+it('빈 항목을 남기거나 입력을 지우면 저장할 수 없는 이유가 해당 칸에 보인다', async () => {
+  const { click, change, field, button } = await screen({ [list]: t.empty })
+  await click('+ 새 작업 만들기')
+  await change(field('이름'), t.created.name)
+  await change(field('결과물 틀'), '첫 줄')
+  await change(field('결과물 틀'), '')
+  expect(button('저장').disabled).toBe(true)
+  expect(field('결과물 틀').closest('label')!.textContent).toContain('빈 줄')
+})

@@ -50,6 +50,7 @@ export function TaskEditor({ initial, catalog, ask, close }: {
   const base = task?.revision ?? 0
   const [draft, setDraft] = useState(() => drafts.get(id))
   const value = draft?.fields ?? task ?? empty
+  const [touched, touch] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [history, toggle] = useState(false)
@@ -63,14 +64,18 @@ export function TaskEditor({ initial, catalog, ask, close }: {
   const remaining = catalog.limits.instruction - [...value.instruction].length
   const field = /항목/.test(error) ? 'sections' : /이름/.test(error) ? 'name' : /에이전트/.test(error) ? 'agent'
     : /지시/.test(error) ? 'instruction' : /자료/.test(error) ? 'reads' : undefined
-  const issue = (key: keyof Fields) => field === key ? error
-    : draft && (task || value[key].length && (key !== 'sections' || value.sections.join('\n'))) ? errors[key] : undefined
+  function issue(key: keyof Fields) {
+    if (field === key) return error
+    const typed = key === 'sections' ? value.sections.join('\n') : value[key].length
+    if (draft && (task || touched.includes(key) || typed)) return errors[key]
+  }
   const alert = (key: keyof Fields) => issue(key) && <span role="alert">{issue(key)}</span>
   const path = '/custom-tasks' + (id ? '/' + id : '')
 
   function discard() {
     if (drafts.get(id) === draft) drafts.delete(id)
     setDraft(undefined)
+    touch([])
     compare(undefined)
     report('')
   }
@@ -83,6 +88,7 @@ export function TaskEditor({ initial, catalog, ask, close }: {
       discard()
       return
     }
+    touch(keys => [...new Set([...keys, ...Object.keys(patch)])])
     drafts.set(id, next)
     setDraft(next)
   }
