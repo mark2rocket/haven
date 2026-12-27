@@ -4,6 +4,7 @@ import type { Artifact } from '../src/model'
 import { act } from 'react'
 import { expect, it } from 'vitest'
 import t from './custom-task-states.json'
+import progress from './custom-task-progress.json'
 import pipes from './custom-pipelines.json'
 import { card, workspace } from './workspace'
 
@@ -43,6 +44,41 @@ it('보드와 상세에 실행 시작 이름과 서버 단계 이름을 쓰고 �
   await click('검사 결과')
   for (const step of t.run.steps) expect(drawer.textContent).toContain(step.title)
   expect(drawer.textContent).not.toMatch(/1단계|custom\.run/)
+})
+
+it.each([
+  ['취소됨', '취소', progress.ended],
+  ['실패', '실패', progress.ended],
+  ['중단됨', '중단', progress.interrupted]
+] as const)('%s 상태를 진행 중인 작성으로 알리지 않는다', async (label, status, state) => {
+  const { el, click } = await result({ '/projects/p/board': state.board, '/projects/p/runs': state.runs })
+  await click('홈')
+  const row = [...el.querySelectorAll('.hv-between.hv-sheet')].find(n => n.querySelector('.hv-chip')?.textContent === status)!
+  expect.soft(row.textContent).not.toContain(' · 작성')
+  await click('작업 보드')
+  const tile = [...el.querySelectorAll<HTMLButtonElement>('.hv-board button')].find(n => n.textContent?.includes(label))!
+  expect(tile.textContent).not.toContain('지금:')
+  await act(async () => tile.click())
+  const drawer = el.querySelector('[aria-label="카드 상세"]')!
+  expect.soft(drawer.textContent).toContain(label)
+  expect(drawer.textContent).not.toMatch(/지금:|custom\.run/)
+})
+
+it('CMO 검수 중에는 보드와 상세, 홈에 다음 단계인 내 승인을 내보이지 않는다', async () => {
+  const { el, click } = await result({
+    '/projects/p/board': progress.reviewing.board, '/projects/p/runs': progress.reviewing.runs
+  })
+  await click('홈')
+  const row = [...el.querySelectorAll('.hv-between.hv-sheet')].find(n => n.textContent?.includes('CMO 검수 중'))!
+  expect.soft(row.textContent).not.toContain('내 승인')
+  await click('작업 보드')
+  const tile = el.querySelector<HTMLButtonElement>('.hv-board [aria-label="검수"] button')!
+  expect(tile.textContent).toContain('CMO 검수 중')
+  expect.soft(tile.textContent).not.toContain('내 승인')
+  await act(async () => tile.click())
+  const drawer = el.querySelector('[aria-label="카드 상세"]')!
+  expect(drawer.textContent).toContain('CMO 검수 중')
+  expect(drawer.textContent).not.toContain('내 승인')
 })
 
 it('다시 작성하는 중에는 실행 상세가 준 시도 횟수를 쓴다', async () => {

@@ -9,7 +9,7 @@ import { Management } from './Management'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Service, useResource, useAction, Wait } from './state'
-import { names, versionPath } from './model'
+import { names, showsCurrentStep, versionPath } from './model'
 import type { Project, Approval, Artifact, Input, Run } from './model'
 import type { Enums } from './enums'
 import { Chat } from './Chat'
@@ -271,7 +271,7 @@ export function Workspace({
                     ) : runs.data.runs.length ? (
                       runs.data.runs.map((r) => (
                         <div className="hv-between hv-sheet" key={r.id}>
-                          <span>{r.task_name || names[r.playbook_id] || '플레이북'}{r.step_title && ' · ' + r.step_title}</span>
+                          <span>{r.task_name || names[r.playbook_id] || '플레이북'}{showsCurrentStep(r) && r.step_title && ' · ' + r.step_title}</span>
                           <span>{roster.data?.agents.find(a => a.id === r.agent)?.name}</span>
                           <span className="hv-chip">{names[r.status]}</span>
                         </div>

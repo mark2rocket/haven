@@ -78,12 +78,17 @@ export interface Violation {
 }
 export interface Run extends TaskInfo {
   step_title?: string | null
+  reason?: { cancel_only?: boolean } | null
   started_at?: string
   agent: string
   id: string
   status: Enums['run_status']
   playbook_id: string
   args: Dict
+}
+// 검수 중에는 다음 승인 단계, 종료·중단 뒤에는 마지막 단계가 응답에 남는다.
+export function showsCurrentStep(run: Pick<Run, 'status' | 'reason'>) {
+  return run.status === 'running' || (run.status === 'waiting_human' && !run.reason?.cancel_only)
 }
 export interface Contract {
   name: Enums['contract_name']

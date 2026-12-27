@@ -6,7 +6,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Service, useResource, Wait } from './state'
 import type { Enums } from './enums'
 import type { Agent } from './Connectors'
-import { agentMessage, names, type Input, type Approval, type Project, type Artifact } from './model'
+import { agentMessage, names, showsCurrentStep, type Input, type Approval, type Project, type Artifact } from './model'
 import { Inbox } from './Inbox'
 import { startedWith, type Attribution } from './pipeline'
 
@@ -60,6 +60,15 @@ function Writing({ card }: { card: Card }) {
   return draft?.status === 'running' && draft.attempt > 1 && draft.error
     ? <strong>다시 쓰는 중 · 시도 {draft.attempt}회</strong> : null
 }
+function boardStep(card: Card, book?: Book) {
+  if (card.status === 'reviewing' || card.status === 'succeeded' || card.lane === 'ready') return
+  if (!card.step_known) return '단계 확인 불가'
+  const title = card.step_title || book?.steps.find(s => s.key === card.step)?.title
+  if (!title) return
+  if (!showsCurrentStep(card)) return '멈춘 단계: ' + title
+  if (card.status === 'running' && card.review?.current?.outcome === 'returned' && !card.step_title) return
+  return '지금: ' + title
+}
 function Checks({ card, book, agents }: { card: Card; book?: Book; agents: Agent[] }) {
   const run = useResource<{ steps: Step[] }>('/runs/' + card.run_id)
   const status = { pending: '대기', running: '진행', succeeded: '완료', failed: '실패', skipped: '건너뜀' }
@@ -97,6 +106,8 @@ function Drawer({
     heading.current?.focus()
   }, [])
   const actions = items.filter((i) => (i.tag === 'approval' ? i.run_id : i.ref.id) === card.run_id)
+  const { labels } = useContext(Service)
+  const stage = card.step_title && boardStep(card)
   return (
     <aside
       className="hv-panel hv-drawer"
@@ -113,7 +124,7 @@ function Drawer({
           <button onClick={close}>닫기</button>
         </div>
         <BasicChecks item={card} />
-        {card.step_title && <span className="hv-meta">지금: {card.step_title}</span>}
+        {stage && <span className="hv-meta">{card.flag && labels[card.flag] + ' · '}{stage}</span>}
         {startedWith(card) && <p className="hv-meta">{startedWith(card)}</p>}
         {actions.length > 0 ? (
           <Inbox project={project} items={actions} open={open} />
@@ -200,7 +211,7 @@ export function Board(props: Props) {
                 </h2>
                 {!group.length && <p className="hv-meta">카드 없음</p>}
                 {group.map(({ card, book }) => {
-                  const stage = card.step_title || book?.steps.find((s) => s.key === card.step)?.title
+                  const stage = boardStep(card, book)
                   const activity = card.status === 'reviewing' ? names.reviewing
                     : card.status === 'running' && card.review?.current?.outcome === 'returned' ? '다시 만드는 중' : ''
                   const stopped = card.flag === 'failed' || card.flag === 'interrupted'
@@ -232,10 +243,7 @@ export function Board(props: Props) {
                       <span className="hv-meta">
                         {lane === 'done'
                           ? (card.flag ? '' : labels.done + ' · ') + when(card.ended_at || card.updated_at)
-                          : [activity && !card.step_title ? '' : !card.step_known
-                              ? '단계 확인 불가'
-                              : lane !== 'ready' && stage && (stopped ? '멈춘 단계: ' : '지금: ') + stage,
-                            when(card.updated_at)].filter(Boolean).join(' · ')}
+                          : [stage, when(card.updated_at)].filter(Boolean).join(' · ')}
                       </span>
                       {startedWith(card) && <span className="hv-meta">{startedWith(card)}</span>}
                       {card.artifacts.length > 0 && (
