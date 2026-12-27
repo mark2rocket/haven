@@ -15,6 +15,13 @@ test('화면 요청을 Haven API에만 연결한다', () => {
     ['/agents/researcher/instructions', 'PUT'],
     ['/agents/researcher/instructions/restore', 'POST'],
     ['/agents/researcher/instructions/deliver', 'POST'],
+    ['/custom-tasks', 'GET'],
+    ['/custom-tasks?include_archived=true', 'GET'],
+    ['/custom-tasks', 'POST'],
+    ['/custom-tasks/task-123', 'GET'],
+    ['/custom-tasks/task-123', 'PUT'],
+    ['/custom-tasks/task-123/archive', 'POST'],
+    ['/custom-tasks/task-123/restore', 'POST'],
     ['/folders', 'GET'],
     ['/folders', 'PUT'],
     ['/folders/refill', 'POST']

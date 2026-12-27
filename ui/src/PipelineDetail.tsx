@@ -130,7 +130,7 @@ export function Delegate({ pipe, cmo, ask, form }: {
   form: (playbook: string) => void
 }) {
   // 내 파이프라인은 첫 작업이 폼일 때만 폼으로 안내한다(그 뒤 작업은 위임 문장 뒤에 CMO 에이전트가 잇는다).
-  const forms = pipe.custom ? pipe.playbooks.slice(0, pipe.request ? 0 : 1).filter((b) => b.start === 'form')
+  const forms = pipe.custom ? pipe.playbooks.filter(b => b.available !== false).slice(0, pipe.request ? 0 : 1).filter((b) => b.start === 'form')
     : pipe.playbooks.filter((b) => b.start === 'form')
   return (
     <>

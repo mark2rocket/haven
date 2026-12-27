@@ -6,12 +6,13 @@ import { needs, toBook, type Book, type Limits, type Pipeline } from './pipeline
 import { change, type Written } from './pipelineWrite'
 import { Instructions } from './Instructions'
 import { Delegate, Drawer, Heading, Recents } from './PipelineDetail'
+import { MemberStatus } from './Tasks'
 import { Editor } from './PipelineEditor'
 import { Notice, type Action } from './PipelineNotice'
 
 export type Report = { result: Written; action: Action }
 
-export function CustomDetail({ pipe: listed, catalog, limits, project, agents, owner, open, ask, form, close, initial }: {
+export function CustomDetail({ pipe: listed, catalog, limits, project, agents, owner, open, ask, form, close, initial, made }: {
   pipe: Pipeline
   catalog?: Book[]
   limits?: Limits
@@ -23,9 +24,11 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
   form: (playbook: string) => void
   close: () => void
   initial?: Report
+  made: (result: Written) => void
 }) {
   const { host, refresh } = useContext(Service)
   const [report, setReport] = useState(initial)
+  const [copying, setCopying] = useState(false)
   const [editing, setEditing] = useState(false)
   // 보관·되살리기 확인을 연 때 본 판. 확인 중에 목록이 새로 읽혀도 이 판으로 보낸다.
   const [asking, setAsking] = useState<{ base: number; action: Action }>()
@@ -62,7 +65,10 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
     <Drawer label="파이프라인 상세" close={close}>
       <Heading text={pipe.name + (pipe.archived ? ' (보관됨)' : '')} close={close} />
       {report && <Notice result={report.result} action={report.action} />}
-      {editing && catalog && limits ? (
+      {copying && limits ? (
+        <Editor draft={{ kind: 'copy', source: pipe }} catalog={catalog ?? []} limits={limits} project={project} owner={owner}
+          cancel={() => setCopying(false)} done={made} />
+      ) : editing && catalog && limits ? (
         <Editor draft={{ kind: 'edit', pipe }} catalog={catalog} limits={limits} project={project} owner={owner}
           cancel={() => setEditing(false)}
           done={(result) => {
@@ -80,6 +86,7 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
               <li key={b.id}>
                 <span>{b.title}</span>
                 <span className="hv-owner">{owner(b.agent)}</span>
+                <MemberStatus book={b} />
                 {notes[b.id]?.map((note) => <p key={note} className="hv-meta">{note}</p>)}
               </li>
             ))}
@@ -88,6 +95,7 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
             catalog && limits ? <button onClick={() => { setReport(undefined); setEditing(true) }}>이름·작업 고치기</button>
               : <p className="hv-meta">작업 목록을 읽지 못해 지금은 고칠 수 없습니다.</p>
           ) : !pipe.archived && <p className="hv-meta">파이프라인 설정을 저장할 수 없어(읽기 전용) 고칠 수 없습니다.</p>}
+          {canEdit && limits && <button onClick={() => setCopying(true)}>복사해서 내 것 만들기</button>}
           <p className="hv-lock">작업 안의 단계·검사·승인은 바뀌지 않습니다.</p>
         </>
       )}

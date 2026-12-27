@@ -6,6 +6,7 @@ import type { Written } from './pipelineWrite'
 import { Detail, Drawer, Heading, owners } from './PipelineDetail'
 import { CustomDetail, type Report } from './CustomPipeline'
 import { Editor } from './PipelineEditor'
+import { TaskArea, TaskList, type Selection } from './Tasks'
 import { Notice } from './PipelineNotice'
 
 export type { Pipeline } from './pipeline'
@@ -24,7 +25,7 @@ export function PipelineStarters({ fill, disabled }: { fill: (text: string) => v
       <button key={pipe.id} disabled={disabled} onClick={() => fill(pipe.request!)}>{pipe.name}</button>
     ) : (
       <span key={pipe.id} className="hv-meta">
-        {pipe.name} · {pipe.definition_error ? '읽지 못함' : pipe.custom ? '첫 작업은 화면에서 시작' : '아직 없음'}
+        {pipe.name} · {pipe.definition_error ? '읽지 못함' : pipe.custom && pipe.playbooks.every(b => b.available === false) ? '쓸 수 있는 작업 없음' : pipe.custom ? '첫 작업은 화면에서 시작' : '아직 없음'}
       </span>
     )
   return (
@@ -53,6 +54,7 @@ export function Pipelines({ project, open, ask, form }: {
   const list = useResource<PipelineList>('/pipelines?project=' + encodeURIComponent(project) + '&include_archived=true')
   const settings = useResource<{ team_mode: string }>('/settings')
   const catalog = useResource<{ playbooks: Book[] }>('/playbooks', false)
+  const [selected, select] = useState<Selection>()
   const [panel, setPanel] = useState<Panel>()
   const [copying, setCopying] = useState('')
   const [notice, setNotice] = useState<Report>()
@@ -73,6 +75,7 @@ export function Pipelines({ project, open, ask, form }: {
   const why = data.can_create === false ? '파이프라인 설정을 저장할 수 없어(읽기 전용) 새로 만들 수 없습니다.'
     : '만들 수 있는지 확인하지 못했습니다.'
   const choose = (next: Panel) => (e: React.MouseEvent<HTMLElement>) => {
+    select(undefined)
     trigger.current = e.currentTarget
     setCopying('')
     setNotice(undefined)
@@ -111,8 +114,42 @@ export function Pipelines({ project, open, ask, form }: {
         </span>
       </button>
     )
+  const panels = (
+    <>
+      {panel?.kind === 'new' && (
+        <Drawer label="새 파이프라인" close={close}>
+          <Heading text="새 파이프라인" close={close} />
+          {catalog.data && limits ? (
+            <Editor draft={{ kind: 'pick' }} catalog={catalog.data.playbooks} limits={limits} project={project} owner={owner}
+              done={made} cancel={close} />
+          ) : <Wait resource={catalog} />}
+        </Drawer>
+      )}
+      {current && (current.custom ? (
+        <CustomDetail made={made} key={current.id} pipe={current} catalog={catalog.data?.playbooks} limits={limits} project={project}
+          agents={agents} owner={owner} open={open} ask={ask} form={form} close={close}
+          initial={panel?.kind === 'view' ? panel.initial : undefined} />
+      ) : (
+        <Detail key={current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
+          copy={current.playbooks.length > 0 && (
+            <>
+              <h3>내 파이프라인으로</h3>
+              {!can ? <p className="hv-meta">{why}</p> : copying === current.id ? (
+                <Editor draft={{ kind: 'copy', source: current }} catalog={catalog.data?.playbooks ?? []} limits={limits!}
+                  project={project} owner={owner} done={made} cancel={() => setCopying('')} />
+              ) : (
+                <>
+                  <button onClick={() => setCopying(current.id)}>복사해서 내 것 만들기</button>
+                  <p className="hv-meta">기본 파이프라인은 고칠 수 없습니다. 복사한 뒤 이름·작업·순서를 고칩니다.</p>
+                </>
+              )}
+            </>
+          )} />
+      ))}
+    </>
+  )
   return (
-    <div className="hv-split">
+    <TaskArea ask={ask} selected={selected} select={select} panels={panels}>
       <div className="hv-stack">
         {!list.data && (
           <p role="alert">
@@ -178,37 +215,8 @@ export function Pipelines({ project, open, ask, form }: {
             <div className="hv-pipelines" aria-label="보관한 파이프라인">{archived.map(custom)}</div>
           </details>
         )}
+        <TaskList owner={owner} />
       </div>
-      {panel?.kind === 'new' && (
-        <Drawer label="새 파이프라인" close={close}>
-          <Heading text="새 파이프라인" close={close} />
-          {catalog.data && limits ? (
-            <Editor draft={{ kind: 'pick' }} catalog={catalog.data.playbooks} limits={limits} project={project} owner={owner}
-              done={made} cancel={close} />
-          ) : <Wait resource={catalog} />}
-        </Drawer>
-      )}
-      {current && (current.custom ? (
-        <CustomDetail key={current.id} pipe={current} catalog={catalog.data?.playbooks} limits={limits} project={project}
-          agents={agents} owner={owner} open={open} ask={ask} form={form} close={close}
-          initial={panel?.kind === 'view' ? panel.initial : undefined} />
-      ) : (
-        <Detail key={current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
-          copy={current.playbooks.length > 0 && (
-            <>
-              <h3>내 파이프라인으로</h3>
-              {!can ? <p className="hv-meta">{why}</p> : copying === current.id ? (
-                <Editor draft={{ kind: 'copy', source: current }} catalog={catalog.data?.playbooks ?? []} limits={limits!}
-                  project={project} owner={owner} done={made} cancel={() => setCopying('')} />
-              ) : (
-                <>
-                  <button onClick={() => setCopying(current.id)}>복사해서 내 것 만들기</button>
-                  <p className="hv-meta">기본 파이프라인은 고칠 수 없습니다. 복사한 뒤 이름·작업·순서를 고칩니다.</p>
-                </>
-              )}
-            </>
-          )} />
-      ))}
-    </div>
+    </TaskArea>
   )
 }
