@@ -85,7 +85,10 @@ try {
     if (file) return Array.from(res.body)
     return path === '/folders' ? displayFolders(res.json, '~') : res.json
   })
-  await page.exposeFunction('chatHaven', turn => chat(hermes, turn))
+  await page.exposeFunction('chatHaven', turn => {
+    assert.equal(turn.project, project)
+    return chat(hermes, turn)
+  })
   await page.addInitScript(() => {
     window.havenShell = {
       embedded: false, chat: window.chatHaven,
@@ -101,6 +104,10 @@ try {
   })
   await page.goto(pathToFileURL(resolve('../plugin/dashboard/dist/haven.html')).href)
   stop = watchEvents(hermes, type => page.evaluate(t => window.onHaven?.(t), type).catch(() => {}))
+  // 새 설치의 샘플이 먼저 올 수 있다. 채팅과 실행을 같은 프로젝트에 연결한다.
+  const selected = root.locator('header select')
+  await selected.selectOption(project)
+  assert.equal(await selected.inputValue(), project)
   await pipelines()
   await root.getByText('주간 보고처럼', { exact: false }).waitFor()
   await capture('empty')
