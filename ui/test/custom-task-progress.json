@@ -1,0 +1,716 @@
+{
+  "interrupted": {
+    "board": {
+      "cards": [
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-closed",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "interrupted",
+          "step": "draft",
+          "reason": {
+            "kind": "card_closed",
+            "message": "칸반 카드가 Haven 실행 밖에서 닫혔다. 재개하면 새 카드로 잇는다."
+          },
+          "step_title": "작성",
+          "tag": "input_needed",
+          "review": {
+            "recorded": false,
+            "current": null,
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 1
+          },
+          "kanban_task_id": "t-closed",
+          "artifacts": [],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": null,
+          "lane": "working",
+          "flag": "interrupted",
+          "turn": true,
+          "block_kind": null,
+          "step_known": true
+        }
+      ]
+    },
+    "runs": {
+      "runs": [
+        {
+          "project_id": "acme",
+          "id": "r-closed",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "interrupted",
+          "current_step": "draft",
+          "reason": {
+            "kind": "card_closed",
+            "message": "칸반 카드가 Haven 실행 밖에서 닫혔다. 재개하면 새 카드로 잇는다."
+          },
+          "kanban_task_id": "t-closed",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": null,
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "작성"
+        }
+      ]
+    }
+  },
+  "ended": {
+    "board": {
+      "cards": [
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-failed",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "failed",
+          "step": "draft",
+          "reason": {
+            "kind": "error",
+            "message": "플레이북 custom.run@1.0.0 의 정의가 없다"
+          },
+          "step_title": "작성",
+          "tag": null,
+          "review": {
+            "recorded": false,
+            "current": null,
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 0
+          },
+          "kanban_task_id": "t-failed",
+          "artifacts": [],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "lane": "working",
+          "flag": "failed",
+          "turn": false,
+          "block_kind": null,
+          "step_known": true
+        },
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-closed",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "cancelled",
+          "step": "draft",
+          "reason": {
+            "kind": "user",
+            "message": "사용자가 취소"
+          },
+          "step_title": "작성",
+          "tag": null,
+          "review": {
+            "recorded": false,
+            "current": null,
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 0
+          },
+          "kanban_task_id": "t-closed",
+          "artifacts": [],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "lane": "done",
+          "flag": "cancelled",
+          "turn": false,
+          "block_kind": null,
+          "step_known": true
+        }
+      ]
+    },
+    "runs": {
+      "runs": [
+        {
+          "project_id": "acme",
+          "id": "r-failed",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "failed",
+          "current_step": "draft",
+          "reason": {
+            "kind": "error",
+            "message": "플레이북 custom.run@1.0.0 의 정의가 없다"
+          },
+          "kanban_task_id": "t-failed",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "작성"
+        },
+        {
+          "project_id": "acme",
+          "id": "r-closed",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "cancelled",
+          "current_step": "draft",
+          "reason": {
+            "kind": "user",
+            "message": "사용자가 취소"
+          },
+          "kanban_task_id": "t-closed",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "작성"
+        }
+      ]
+    }
+  },
+  "reviewing": {
+    "board": {
+      "cards": [
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-review",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "reviewing",
+          "step": "approve",
+          "reason": {
+            "artifact_ids": [
+              "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8"
+            ],
+            "kind": "review",
+            "message": "CMO 검수 중",
+            "review_id": "rev-open"
+          },
+          "step_title": "내 승인",
+          "tag": null,
+          "review": {
+            "recorded": true,
+            "current": {
+              "id": "rev-open",
+              "run_id": "r-review",
+              "round": 1,
+              "versions": [
+                {
+                  "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+                  "version": 1
+                }
+              ],
+              "reviewer": "haven-cmo",
+              "self_review": false,
+              "task_id": "t-cmo",
+              "status": "open",
+              "verdict": null,
+              "outcome": null,
+              "comment": null,
+              "refusal": null,
+              "close_reason": null,
+              "opened_at": "2026-12-01T00:00:00+00:00",
+              "closed_at": null
+            },
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 1
+          },
+          "kanban_task_id": "t-review",
+          "artifacts": [
+            {
+              "task_name": "주간 보고",
+              "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+              "task_revision": 1,
+              "basic_checks_only": true,
+              "artifact_id": "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8",
+              "version": 1,
+              "type": "custom_result",
+              "title": "주간 보고",
+              "status": "checked"
+            }
+          ],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": null,
+          "lane": "review",
+          "flag": null,
+          "turn": false,
+          "block_kind": null,
+          "step_known": true
+        },
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-failed",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "failed",
+          "step": "draft",
+          "reason": {
+            "kind": "error",
+            "message": "플레이북 custom.run@1.0.0 의 정의가 없다"
+          },
+          "step_title": "작성",
+          "tag": null,
+          "review": {
+            "recorded": false,
+            "current": null,
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 0
+          },
+          "kanban_task_id": "t-failed",
+          "artifacts": [],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "lane": "working",
+          "flag": "failed",
+          "turn": false,
+          "block_kind": null,
+          "step_known": true
+        },
+        {
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "run_id": "r-closed",
+          "project_id": "acme",
+          "playbook_id": "custom.run",
+          "agent": "performance",
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "origin": "user",
+          "status": "cancelled",
+          "step": "draft",
+          "reason": {
+            "kind": "user",
+            "message": "사용자가 취소"
+          },
+          "step_title": "작성",
+          "tag": null,
+          "review": {
+            "recorded": false,
+            "current": null,
+            "redo": null,
+            "redo_used": 0,
+            "redo_left": 0
+          },
+          "kanban_task_id": "t-closed",
+          "artifacts": [],
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "lane": "done",
+          "flag": "cancelled",
+          "turn": false,
+          "block_kind": null,
+          "step_known": true
+        }
+      ]
+    },
+    "runs": {
+      "runs": [
+        {
+          "project_id": "acme",
+          "id": "r-review",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "reviewing",
+          "current_step": "approve",
+          "reason": {
+            "artifact_ids": [
+              "art_370e1bb6c8c6f9305391ae651353ab29b2105a8e02aa238c881ce9d8"
+            ],
+            "kind": "review",
+            "message": "CMO 검수 중",
+            "review_id": "rev-open"
+          },
+          "kanban_task_id": "t-review",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": null,
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "내 승인"
+        },
+        {
+          "project_id": "acme",
+          "id": "r-failed",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "failed",
+          "current_step": "draft",
+          "reason": {
+            "kind": "error",
+            "message": "플레이북 custom.run@1.0.0 의 정의가 없다"
+          },
+          "kanban_task_id": "t-failed",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "작성"
+        },
+        {
+          "project_id": "acme",
+          "id": "r-closed",
+          "playbook_id": "custom.run",
+          "playbook_version": "1.0.0",
+          "pipeline_id": null,
+          "definition_revision": null,
+          "instruction_revision": null,
+          "request_origin": null,
+          "origin": "user",
+          "agent": "performance",
+          "status": "cancelled",
+          "current_step": "draft",
+          "reason": {
+            "kind": "user",
+            "message": "사용자가 취소"
+          },
+          "kanban_task_id": "t-closed",
+          "started_at": "2026-12-01T00:00:00+00:00",
+          "updated_at": "2026-12-01T00:00:00+00:00",
+          "ended_at": "2026-12-01T00:00:00+00:00",
+          "active_at": "2026-12-01T00:00:00+00:00",
+          "args": {
+            "task": "주간 보고"
+          },
+          "task_name": "주간 보고",
+          "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+          "task_revision": 1,
+          "basic_checks_only": true,
+          "pipeline_name": null,
+          "pipeline_archived": null,
+          "pipeline_unreadable": false,
+          "step_title": "작성"
+        }
+      ]
+    }
+  },
+  "evidence_missing": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-evidence_missing"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "kind": "budget_exhausted",
+          "message": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+          "step": "draft",
+          "violations": [
+            {
+              "field": "/sources/0/evidence_id",
+              "kind": "evidence_missing",
+              "message": "이번 실행에서 haven_research_open으로 읽은 페이지의 evidence_id를 써 주세요."
+            }
+          ]
+        },
+        "title": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+        "kanban_task_id": "t-evidence_missing",
+        "actions": [
+          "retry-step",
+          "resume",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "required": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-required"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "kind": "budget_exhausted",
+          "message": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+          "step": "draft",
+          "violations": [
+            {
+              "field": "/sources",
+              "kind": "required",
+              "message": "이번 실행에서 읽은 웹 페이지의 출처를 붙여 주세요."
+            }
+          ]
+        },
+        "title": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+        "kanban_task_id": "t-required",
+        "actions": [
+          "retry-step",
+          "resume",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "section": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-section"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "kind": "budget_exhausted",
+          "message": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+          "step": "draft",
+          "violations": [
+            {
+              "field": "/sources/0/section",
+              "kind": "section",
+              "message": "틀에 있는 항목 이름을 써 주세요."
+            }
+          ]
+        },
+        "title": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+        "kanban_task_id": "t-section",
+        "actions": [
+          "retry-step",
+          "resume",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "sections": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-sections"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "kind": "budget_exhausted",
+          "message": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+          "step": "draft",
+          "violations": [
+            {
+              "field": "/sections",
+              "kind": "sections",
+              "message": "틀의 항목을 제목과 순서 그대로 모두 채워 주세요."
+            }
+          ]
+        },
+        "title": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+        "kanban_task_id": "t-sections",
+        "actions": [
+          "retry-step",
+          "resume",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "schema": {
+    "items": [
+      {
+        "task_name": "주간 보고",
+        "task_id": "task-8850eced986ec360f9b350835a621bcfaf8d5ce779db0110f7b824f0",
+        "task_revision": 1,
+        "basic_checks_only": true,
+        "tag": "input_needed",
+        "ref": {
+          "kind": "run",
+          "id": "r-schema"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "waiting_human",
+        "playbook_id": "custom.run",
+        "step": "draft",
+        "reason": {
+          "kind": "budget_exhausted",
+          "message": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+          "step": "draft",
+          "violations": [
+            {
+              "field": "/sections/0/body",
+              "kind": "schema",
+              "message": "필수 항목, 글자 수, 빈 글과 자료 형식을 확인해 주세요."
+            }
+          ]
+        },
+        "title": "검사를 통과하지 못했고 자동 재시도를 다 썼다",
+        "kanban_task_id": "t-schema",
+        "actions": [
+          "retry-step",
+          "resume",
+          "cancel"
+        ],
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  }
+}
