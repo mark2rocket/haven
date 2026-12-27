@@ -242,6 +242,7 @@ export const names: Labels = {
   succeeded: '완료',
   failed: '실패',
   cancelled: '취소',
+  cancel_only: '취소 필요',
   lower: '소문자',
   upper: '대문자',
   any: '그대로',

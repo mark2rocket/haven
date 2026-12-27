@@ -78,6 +78,14 @@ it('최근 결과와 그 판의 본문·출처를 일반 글로 열고 HTML 사�
   expect(viewer.textContent).toContain('로그인 자료를 보호하기 위해 이 글을 가렸습니다.')
 })
 
+it('취소만 되는 실행은 내 차례 카드와 보드에 취소 필요로 보인다', async () => {
+  const { el, click } = await result({ '/inbox?project=p': t.cancel_inbox, '/projects/p/board': t.cancel_board })
+  await click('홈')
+  expect.soft(el.querySelector('article.hv-card .hv-attention')?.textContent).toBe('● 취소 필요')
+  await click('작업 보드')
+  expect(el.querySelector('.hv-board button.hv-card .hv-attention')?.textContent).toBe('● 내 차례 · 취소 필요')
+})
+
 it('시작 자료 손상 시 서버의 까닭과 취소만 남는다', async () => {
   const { el, click, request } = await result({ '/inbox?project=p': t.cancel_inbox })
   await click('홈')

@@ -47,7 +47,7 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
   return (
     <article className="hv-card" tabIndex={0}>
       <div className="hv-between">
-        <strong className="hv-attention">● {labels[item.tag]}</strong>
+        <strong className="hv-attention">● {cancelOnly ? names.cancel_only : labels[item.tag]}</strong>
         <span className="hv-chip">{labels[item.origin] || names[item.origin]}</span>
       </div>
       <h3>{item.task_name || names[item.playbook_id] || '플레이북'}</h3>

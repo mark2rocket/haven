@@ -21,7 +21,7 @@ export interface Card extends Attribution, TaskInfo {
   tag: Enums['inbox_tag'] | null
   updated_at: string
   ended_at: string | null
-  reason: { message: string } | null
+  reason: { message: string; cancel_only?: boolean } | null
   artifacts: (Pick<Artifact, 'artifact_id' | 'title' | 'type'> & { version: number })[]
   lane: Enums['board_lane']
   flag: Enums['board_flag'] | null
@@ -224,7 +224,8 @@ export function Board(props: Props) {
                       {activity && <strong>{activity}</strong>}
                       {card.turn && (
                         <span className="hv-attention">
-                          ● 내 차례 · {labels[card.tag || (lane === 'review' ? 'approval' : 'input_needed')]}
+                          ● 내 차례 · {card.reason?.cancel_only ? names.cancel_only
+                            : labels[card.tag || (lane === 'review' ? 'approval' : 'input_needed')]}
                         </span>
                       )}
                       {flag && <span>{flag}</span>}
