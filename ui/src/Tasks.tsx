@@ -23,7 +23,7 @@ export interface Catalog {
   read_types: string[]
   limits: { name: number; instruction: number; sections: number; title: number }
 }
-export type TaskDraft = { fields: Fields; base: number; key?: string }
+export type TaskDraft = { fields: Fields; base: number; key?: string; unconfirmed?: boolean }
 export const TaskDrafts = createContext<Map<string, TaskDraft>>(null!)
 export const Tasks = createContext<{
   list: ReturnType<typeof useResource<Catalog>>

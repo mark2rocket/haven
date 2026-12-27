@@ -170,6 +170,35 @@ it('충돌 판을 다시 읽지 못하면 재저장을 막고, 다시 열어 비
   expect(el.textContent).not.toContain('다른 창에서 먼저 저장했습니다')
 })
 
+it.each(['다시 저장', '다시 열기', '이어서 고치기'])('고치기 응답 유실 후 저장 주체를 단정하지 않는다 · %s', async action => {
+  const { click, choose, field, change, db, el } = await screen({ ['PUT ' + path]: Error('응답 유실') })
+  await choose(t.created.name)
+  await change(field('이름'), t.edited.name)
+  await click('저장')
+  expect(el.textContent).toContain('저장 결과를 확인하지 못했습니다')
+  db[path] = t.edited
+  db['PUT ' + path] = failure(t.conflict)
+  if (action === '다시 열기') {
+    await click('홈')
+    await click('파이프라인')
+    await choose(t.created.name)
+  } else {
+    if (action === '이어서 고치기') await change(field('이름'), '더 고친 이름')
+    await click('저장')
+  }
+  expect(el.textContent).not.toContain('다른 창에서 먼저 저장했습니다')
+  if (action === '이어서 고치기') {
+    await click('최신 판 보기')
+    expect(field('이름').value).toBe('더 고친 이름')
+    expect(el.textContent).toContain('저장하지 않은 글입니다')
+  } else {
+    expect(field('이름').value).toBe(t.edited.name)
+    expect(el.textContent).toContain('2판')
+    expect(el.textContent).not.toContain('저장하지 않은 글입니다')
+    expect(el.textContent).toContain('CMO 에이전트에게 요청')
+  }
+})
+
 it('같은 만들기 응답을 잃으면 화면 전환 뒤에도 같은 요청 키와 원문을 보낸다', async () => {
   const { click, change, field, request, db } = await screen({ [list]: t.empty, 'POST /custom-tasks': Error('응답 유실') })
   await click('+ 새 작업 만들기')

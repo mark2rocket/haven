@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { names } from './model'
 import { Heading } from './PipelineDetail'
 import { requestKey } from './pipelineWrite'
@@ -72,6 +72,17 @@ export function TaskEditor({ initial, catalog, ask, close }: {
   const alert = (key: keyof Fields) => issue(key) && <span role="alert">{issue(key)}</span>
   const path = '/custom-tasks' + (id ? '/' + id : '')
 
+  // 다시 연 작업과 충돌 뒤 읽은 판 모두 실제로 같은 글일 때만 초안을 정리한다.
+  const matched = task && draft && draft.base < task.revision && same(draft.fields, task)
+  useEffect(() => {
+    if (!matched || !task) return
+    if (drafts.get(id) === draft) drafts.delete(id)
+    setDraft(undefined)
+    compare(undefined)
+    notify(task.revision + '판의 내용이 적던 글과 같습니다.')
+    refresh()
+  }, [drafts, id, task, draft, matched, refresh])
+
   function discard() {
     if (drafts.get(id) === draft) drafts.delete(id)
     setDraft(undefined)
@@ -81,7 +92,7 @@ export function TaskEditor({ initial, catalog, ask, close }: {
   }
 
   function edit(patch: Partial<Fields>) {
-    const next = { fields: { ...fields(value), ...patch }, base: draft?.base ?? base }
+    const next = { fields: { ...fields(value), ...patch }, base: draft?.base ?? base, unconfirmed: draft?.unconfirmed }
     report('')
     notify('')
     if (same(next.fields, task ?? empty)) {
@@ -134,7 +145,15 @@ export function TaskEditor({ initial, catalog, ask, close }: {
     } catch (e) {
       const { status, message } = e as Error & { status?: number }
       if (status === 409 && task) await latest(message)
-      else report(status && status < 500 ? message : '저장 결과를 확인하지 못했습니다. 판 기록이나 목록을 확인해 주세요.')
+      else if (status && status < 500) report(message)
+      else {
+        if (task && draft && !flip && drafts.get(id) === draft) {
+          const pending = { ...draft, unconfirmed: true }
+          drafts.set(id, pending)
+          setDraft(pending)
+        }
+        report('저장 결과를 확인하지 못했습니다. 판 기록이나 목록을 확인해 주세요.')
+      }
     } finally {
       setBusy(false)
       refresh()
@@ -155,8 +174,10 @@ export function TaskEditor({ initial, catalog, ask, close }: {
       <button disabled={busy} onClick={discard}>적던 글 버리기</button>
     </div>}
     {error && !field && <p role="alert">{error}</p>}
-    {conflict && task && <section className="hv-stack">
-      {conflict !== 'unread' && <p role="alert">다른 창에서 먼저 저장했습니다. 최신 판과 비교한 뒤 저장하세요.</p>}
+    {conflict && task && !matched && <section className="hv-stack">
+      {conflict !== 'unread' && <p role="alert">
+        {draft?.unconfirmed ? '저장 결과를 확인하지 못한 사이 판이 바뀌었습니다.' : '다른 창에서 먼저 저장했습니다.'} 최신 판과 비교한 뒤 저장하세요.
+      </p>}
       {conflict === 'shown' ? <Preview row={task} catalog={catalog} />
         : <button disabled={busy} onClick={() => conflict === 'new' ? compare('shown') : void latest()}>최신 판 보기</button>}
     </section>}
