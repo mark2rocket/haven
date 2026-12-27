@@ -48,7 +48,10 @@ const task = root.getByLabel('작업 칸', { exact: true })
 const detail = root.getByLabel('파이프라인 상세', { exact: true })
 const button = (name, where = root) => where.getByRole('button', { name, exact: true })
 const press = (name, where) => button(name, where).press('Enter')
-const card = name => root.locator('.hv-pipelines button').filter({ has: page.getByText(name, { exact: true }) })
+// 파이프라인의 작업 순서에도 같은 이름이 있으므로 카드 제목만 찾는다.
+const card = name => root.locator('.hv-pipelines button').filter({
+  has: page.locator('strong').and(page.getByText(name, { exact: true }))
+})
 const pipelines = () => press('파이프라인', side.locator('.hv-switch'))
 const pause = async () => { if (videoDir) await page.waitForTimeout(1800) }
 async function capture(name, theme = 'light') {
