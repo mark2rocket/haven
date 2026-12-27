@@ -19,6 +19,12 @@ if pgrep -fl hermes | awk -v runtime="$HERMES_HOME/" '
 fi
 # 운영자가 이미 설치해 열어 둔 데스크톱 앱(자동 시작 항목 포함)만 전후 동일할 수 있다. 새 작업이나 기존 작업의 변경은 실패한다.
 launchd_guard
+task_ui=""
+if [[ "${1:-}" = --task* ]]; then
+    task_ui=1
+    [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "내 작업 화면 검증은 저장소 사본에서 돌린다"
+    [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
+fi
 link="$HERMES_HOME/plugins/haven-marketing"
 prior="$(readlink "$link" || true)"
 scratch="$(mktemp -d "$HOME/ui-XXXXXX")"
@@ -27,8 +33,6 @@ cdp_pid=""
 prepared=""
 save_config "$HAVEN_HOME/config/roster.yaml" "$HAVEN_HOME/config/access.json" "$HAVEN_HOME/config/connectors.json" "$HAVEN_HOME/config/settings.json"
 dashboard_pid=""
-task_ui=""
-if [[ "${1:-}" = --task* ]]; then task_ui=1; fi
 cleanup() {
     if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
     if [ -n "$task_ui" ]; then
@@ -62,10 +66,6 @@ if [[ "${1:-}" = --review* ]] && [ -e "$HAVEN_REPO_ROOT/.git" ]; then
 fi
 if [[ "${1:-}" = --folder* ]]; then
     [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "프로젝트 폴더 화면 검증은 저장소 사본에서 돌린다"
-    [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
-fi
-if [ -n "$task_ui" ]; then
-    [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "내 작업 화면 검증은 저장소 사본에서 돌린다"
     [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
 fi
 if [[ "${1:-}" = --agent* ]]; then
