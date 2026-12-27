@@ -47,7 +47,7 @@ export function PipelineStarters({ fill, disabled }: { fill: (text: string) => v
 export function Pipelines({ project, open, ask, form }: {
   project: string
   open: (id: string, n: number) => void
-  ask: (prompt: string) => void
+  ask: (prompt: string, keepPanel?: boolean) => void
   form: (playbook: string) => void
 }) {
   const { agents = [] } = useContext(Service)
@@ -149,7 +149,10 @@ export function Pipelines({ project, open, ask, form }: {
     </>
   )
   return (
-    <TaskArea ask={ask} selected={selected} select={select} panels={panels}>
+    <TaskArea ask={prompt => {
+      select(undefined)
+      ask(prompt, !!panel)
+    }} selected={selected} select={select} panels={panels}>
       <div className="hv-stack">
         {!list.data && (
           <p role="alert">

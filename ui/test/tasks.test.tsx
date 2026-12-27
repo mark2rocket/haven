@@ -135,6 +135,36 @@ it('두 묶음과 새 작업 칸을 열고 돌아와도 파이프라인 이름�
   expect(el.textContent).not.toMatch(internal)
 })
 
+it.each(['새 파이프라인', '파이프라인 고치기'])('%s 도중 작업을 만들어 요청해도 편집 내용이 남는다', async label => {
+  const { el, choose, change, click, field, chat } = await screen({ 'POST /custom-tasks': t.created })
+  if (label === '새 파이프라인') await choose('+ 새 파이프라인')
+  else {
+    await choose(t.pipeline.name)
+    await click('이름·작업 고치기')
+  }
+  const editor = () => el.querySelector<HTMLFormElement>('form[aria-label="' + label + '"]')!
+  const [name, description] = editor().querySelectorAll('input')
+  await change(name, '적던 파이프라인')
+  await change(description, '확인 전 설명')
+  await change(editor().querySelector('select')!, pipes.catalog.playbooks.find(b => b.title === '콘텐츠 기획')!.id)
+  await click('작업 더하기', editor())
+  const order = editor().querySelector('ol')!.textContent
+  await click('+ 새 작업 만들기', editor())
+  await change(field('이름'), t.created.name)
+  await change(field('맡을 에이전트'), t.created.agent)
+  await change(field('무엇을 하는 작업인가'), t.created.instruction)
+  await change(field('결과물 틀'), t.created.sections.join('\n'))
+  await click('저장', field('작업 칸'))
+  await click('CMO 에이전트에게 요청', field('작업 칸'))
+  expect(field('메시지').value).toContain(t.created.name)
+  expect(chat).not.toHaveBeenCalled()
+  await click('파이프라인')
+  expect(editor()).not.toBeNull()
+  expect(field('작업 칸')).toBeNull()
+  expect([...editor().querySelectorAll('input')].map(input => input.value)).toEqual(['적던 파이프라인', '확인 전 설명'])
+  expect(editor().querySelector('ol')!.textContent).toBe(order)
+})
+
 it.each([[t.archived_member, '보관된 내 작업'], [t.broken, '읽을 수 없는 내 작업']] as const)(
   '쓸 수 없는 구성원은 상세와 편집에서 사유를 보이고 빼거나 되살린다', async (pipe, reason) => {
     const { choose, el, click } = await screen({ [list]: t.with_archived, [path]: t.archived }, pipe)

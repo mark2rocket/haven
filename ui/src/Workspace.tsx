@@ -6,7 +6,7 @@ import { Imports } from './Imports'
 import { Board, type Card } from './Board'
 import { Pipelines } from './Pipelines'
 import { Management } from './Management'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { Activity, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Service, useResource, useAction, Wait } from './state'
 import { names, showsCurrentStep, versionPath } from './model'
@@ -46,6 +46,7 @@ export function Workspace({
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
   const [expandedFrom, expandFrom] = useState('')
+  const [keepPipeline, keepPanel] = useState(false)
   const [center, showCenter] = useState(false)
   const [settingsTab, openSettings] = useState<string>()
   const [hub, showHub] = useState(false)
@@ -95,6 +96,7 @@ export function Workspace({
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const board = useResource<{ cards: Card[] }>(prefix + '/board')
   const go = (t: string) => {
+    if (t === '파이프라인') keepPanel(false)
     if (t === '에이전트') {
       filter(allTeam)
       // 다른 창에서 기존 방에 이어 쓴 경우 연결 이벤트가 없다.
@@ -343,9 +345,14 @@ export function Workspace({
                 ) : (
                   <Wait resource={inbox.data ? artifacts : inbox} />
                 ))}
-              {tab === '파이프라인' && (
-                <Pipelines project={project.id} open={open} ask={(prompt) => converse({ prompt })}
-                  form={(book) => start(book)} />
+              {(tab === '파이프라인' || keepPipeline) && (
+                // 작업 칸에서 채팅으로 넘어갈 때 뒤에 열어 둔 편집 내용과 기준 판을 함께 보존한다.
+                <Activity mode={tab === '파이프라인' ? 'visible' : 'hidden'}>
+                  <Pipelines project={project.id} open={open} ask={(prompt, keep = false) => {
+                    keepPanel(keep)
+                    converse({ prompt })
+                  }} form={(book) => start(book)} />
+                </Activity>
               )}
               {tab === '작업 보드' &&
                 (inbox.data ? (
