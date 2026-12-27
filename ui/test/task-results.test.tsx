@@ -86,6 +86,18 @@ it('취소만 되는 실행은 내 차례 카드와 보드에 취소 필요로 �
   expect(el.querySelector('.hv-board button.hv-card .hv-attention')?.textContent).toBe('● 내 차례 · 취소 필요')
 })
 
+it('내 차례와 작업 보드의 기본 검사만 표시는 격자 너비로 늘어나지 않는다', async () => {
+  const { el, click } = await result({ '/inbox?project=p': t.cancel_inbox })
+  function checkBadge(selector: string) {
+    const badge = [...el.querySelectorAll(selector + ' .hv-chip')].find(s => s.textContent === '기본 검사만')!
+    expect.soft(getComputedStyle(badge).justifySelf).toBe('start')
+  }
+  await click('홈')
+  checkBadge('article.hv-card')
+  await click('작업 보드')
+  checkBadge('.hv-board button')
+})
+
 it('시작 자료 손상 시 서버의 까닭과 취소만 남는다', async () => {
   const { el, click, request } = await result({ '/inbox?project=p': t.cancel_inbox })
   await click('홈')

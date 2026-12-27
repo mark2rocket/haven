@@ -3,7 +3,7 @@ import type { Detail, Labels, TaskInfo } from './model'
 import { Sources } from './Research'
 
 export function BasicChecks({ item }: { item?: TaskInfo }) {
-  return item?.basic_checks_only ? <span className="hv-chip">기본 검사만</span> : null
+  return item?.basic_checks_only ? <span className="hv-chip" style={{ justifySelf: 'start' }}>기본 검사만</span> : null
 }
 
 // 일반 산출물의 checked 표시 문구는 내 작업에 맞지 않는다.
