@@ -51,6 +51,19 @@ it('다시 작성하는 중에는 실행 상세가 준 시도 횟수를 쓴다',
   expect(el.querySelector('.hv-board')!.textContent).toContain('다시 쓰는 중 · 시도 2회')
 })
 
+it('내 작업 결과 목록과 상세의 선택 칸, 상태, 대화 버튼에는 판을 쓴다', async () => {
+  const { el, click } = await result({ [path + '1']: t.approved })
+  await click('산출물')
+  const row = [...el.querySelectorAll('button')].find(b => b.querySelector('strong')?.textContent === t.created.name)!
+  expect.soft(row.textContent).toContain('유효 판')
+  await act(async () => row.click())
+  const viewer = el.querySelector('[aria-label="산출물 상세"]')!
+  expect.soft(viewer.querySelector('label')?.firstChild?.textContent).toBe('판')
+  expect.soft(viewer.querySelector('option')?.textContent).toContain('유효 판')
+  expect.soft([...viewer.querySelectorAll('button')].some(b => b.textContent === '이 판을 만든 대화')).toBe(true)
+  expect(viewer.textContent?.includes('버전')).toBe(false)
+})
+
 it('최근 결과와 그 판의 본문·출처를 일반 글로 열고 HTML 사본의 가림 범위를 안내한다', async () => {
   const { el, click } = await result()
   await click('파이프라인')

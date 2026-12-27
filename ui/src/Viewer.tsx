@@ -13,6 +13,7 @@ import type { Artifact, Detail, Dict, Labels, Version } from './model'
 
 // 승인한 것이 사람이 아니라 샘플을 넣은 설치 절차면 그렇게 적는다(부록 C.3).
 const approver = (v: Pick<Version, 'approved_by'>, labels: Labels) => (v.approved_by === 'system' ? ' · ' + labels.sample : '')
+const versionLabel = (type?: Artifact['type']) => type === 'custom_result' ? '판' : '버전'
 
 export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: string, n: number) => void }) {
   const { labels } = useContext(Service)
@@ -64,7 +65,7 @@ export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: stri
           <span>
             v{v.version} · {resultStatus(labels, v.status, v)}
             {approver(v, labels)}
-            {v.effective ? ' · 유효 버전' : ''}
+            {v.effective ? ' · 유효 ' + versionLabel(x.type) : ''}
             {v.stale ? ' · ' + labels.stale : ''}
           </span>
         </button>
@@ -173,6 +174,7 @@ export function Viewer({
   const run = runs?.find(r => r.id === detail?.run_id)
   const owner = agents?.find(a => a.id === run?.agent)
   const unread = detail?.read_at === null
+  const unit = versionLabel(detail?.type)
   useEffect(() => {
     heading.current?.focus()
   }, [id])
@@ -234,13 +236,13 @@ export function Viewer({
             </> : <h3>{detail.title}</h3>}
             {owner && <span className="hv-meta">담당 · {owner.name}</span>}
             <label>
-              버전
+              {unit}
               <select value={n} onChange={(e) => select(Number(e.target.value))}>
                 {item?.versions.map((v) => (
                   <option key={v.version} value={v.version}>
                     v{v.version} · {resultStatus(labels, v.status, v)}
                     {approver(v, labels)}
-                    {v.effective ? ' · 유효 버전' : ''}
+                    {v.effective ? ' · 유효 ' + unit : ''}
                     {v.stale ? ' · ' + labels.stale : ''}
                   </option>
                 ))}
@@ -249,7 +251,7 @@ export function Viewer({
             <span>
               {resultStatus(labels, detail.status, detail)}
               {approver(detail, labels)}
-              {detail.effective ? ' · 유효 버전' : ''}
+              {detail.effective ? ' · 유효 ' + unit : ''}
             </span>
             {detail.stale && (
               <p>
@@ -257,7 +259,7 @@ export function Viewer({
               </p>
             )}
             {(detail.basic_checks_only || nonGate?.includes(detail.type)) && <ResultReview detail={detail} />}
-            <button onClick={converse}>이 버전을 만든 대화</button>
+            <button onClick={converse}>이 {unit}을 만든 대화</button>
             {detail.type === 'custom_result' ? (
               <>
                 <TaskBody detail={detail} />
