@@ -3,6 +3,7 @@ import { Content } from './Content'
 import { Lift } from './Lift'
 import { MediaPlan } from './MediaPlan'
 import { Strategy } from './Strategy'
+import { BasicChecks, resultStatus, TaskBody } from './TaskResult'
 import { Research } from './Research'
 import { ResultReview } from './Review'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -45,7 +46,8 @@ export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: stri
             <option value="">모든 상태</option>
             {Array.from(new Set(all.flatMap((x) => x.versions.map((v) => v.status)))).map((s) => (
               <option key={s} value={s}>
-                {labels[s]}
+                {s === 'checked' && (type === 'custom_result' || (!type && all.some(a => a.basic_checks_only)))
+                  ? '검사 단계 완료' : labels[s]}
               </option>
             ))}
           </select>
@@ -57,9 +59,10 @@ export function ArtifactList({ list, open }: { list: Artifact[]; open: (id: stri
       </div>
       {rows.map(({ x, v }) => (
         <button className="hv-between" key={x.artifact_id} onClick={() => open(x.artifact_id, v.version)}>
-          <strong>{x.title}</strong>
+          <strong>{v.task_name || x.title}</strong>
+          <BasicChecks item={v} />
           <span>
-            v{v.version} · {labels[v.status]}
+            v{v.version} · {resultStatus(labels, v.status, v)}
             {approver(v, labels)}
             {v.effective ? ' · 유효 버전' : ''}
             {v.stale ? ' · ' + labels.stale : ''}
@@ -196,7 +199,8 @@ export function Viewer({
     const url = URL.createObjectURL(new Blob([buffer], { type: format === 'csv' ? 'text/csv' : 'text/html' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = file
+    link.download = detail.basic_checks_only
+      ? (detail.task_name || detail.title).replace(/[\\/:*?"<>|]/g, ' ') + ' v' + n + '.html' : file
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
@@ -221,14 +225,20 @@ export function Viewer({
           <Wait resource={result} />
         ) : (
           <>
-            <h3>{detail.title}</h3>
+            {detail.type === 'custom_result' ? <>
+              <div className="hv-between">
+                <h3>{detail.task_name || detail.title} v{detail.version}</h3>
+                <BasicChecks item={detail} />
+              </div>
+              <p className="hv-lock">Haven이 내용·숫자·출처를 검증하지 않은 결과입니다. 틀의 항목이 채워졌는지와 출처가 실제로 연 페이지인지만 확인했습니다.</p>
+            </> : <h3>{detail.title}</h3>}
             {owner && <span className="hv-meta">담당 · {owner.name}</span>}
             <label>
               버전
               <select value={n} onChange={(e) => select(Number(e.target.value))}>
                 {item?.versions.map((v) => (
                   <option key={v.version} value={v.version}>
-                    v{v.version} · {labels[v.status]}
+                    v{v.version} · {resultStatus(labels, v.status, v)}
                     {approver(v, labels)}
                     {v.effective ? ' · 유효 버전' : ''}
                     {v.stale ? ' · ' + labels.stale : ''}
@@ -237,7 +247,7 @@ export function Viewer({
               </select>
             </label>
             <span>
-              {labels[detail.status]}
+              {resultStatus(labels, detail.status, detail)}
               {approver(detail, labels)}
               {detail.effective ? ' · 유효 버전' : ''}
             </span>
@@ -246,9 +256,16 @@ export function Viewer({
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
-            {nonGate?.includes(detail.type) && <ResultReview detail={detail} />}
+            {(detail.basic_checks_only || nonGate?.includes(detail.type)) && <ResultReview detail={detail} />}
             <button onClick={converse}>이 버전을 만든 대화</button>
-            {detail.type === 'asset' ? (
+            {detail.type === 'custom_result' ? (
+              <>
+                <TaskBody detail={detail} />
+                <p>승인한 결과는 프로젝트 폴더의 ‘7 내 작업’에 사본으로 저장됩니다. 갱신 상태는 프로젝트 폴더에서 확인하세요.</p>
+                <p className="hv-meta">내보내기는 HTML만 가능합니다. 폴더 사본과 HTML에서는 로그인한 페이지의 글이 든 항목 본문을 “로그인 자료를 보호하기 위해 이 글을 가렸습니다.”로 바꿉니다.</p>
+                <button disabled={a.busy} onClick={() => void a.act(() => download('html'), '내보냈습니다.')}>HTML 내보내기</button>
+              </>
+            ) : detail.type === 'asset' ? (
               <AssetDetail key={n} detail={detail} list={list} open={open} track={track} />
             ) : ['content_plan', 'copy', 'creative_brief'].includes(detail.type) ? (
               <Content key={n} detail={detail} home={home} />

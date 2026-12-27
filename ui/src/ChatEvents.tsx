@@ -1,4 +1,5 @@
 import { useContext, type ReactElement } from 'react'
+import { BasicChecks, resultStatus } from './TaskResult'
 import { Inbox, summary } from './Inbox'
 import { names, versionPath, type Approval, type Artifact, type Detail, type Input, type Project, type Run, type Version } from './model'
 import { Service, useResource, Wait } from './state'
@@ -23,8 +24,9 @@ function Result({ item, version, open }: { item: Artifact; version: Version; ope
   return (
     <div className="hv-sheet">
       <div className="hv-between">
-        <h3>{item.title} · v{n}</h3>
-        <span className="hv-chip">{labels[version.status]}{version.stale && ' · 근거 낡음'}</span>
+        <h3>{version.task_name || item.title} · v{n}</h3>
+        <BasicChecks item={version} />
+        <span className="hv-chip">{resultStatus(labels, version.status, version)}{version.stale && ' · 근거 낡음'}</span>
       </div>
       <p>{line || (typeof description === 'string' && description) || names[item.type]}</p>
       {item.type === 'research' && (detail.data ? <ResearchSources detail={detail.data} /> : <Wait resource={detail} />)}
@@ -76,12 +78,12 @@ export function chatEvents({ project, list, items, related, agents, runs, open, 
     if (r.status !== 'running' || !related.some(t => t.run_id === r.id) || (run && run !== r.id)) continue
     if (version && !list.find(x => x.artifact_id === version.id)?.versions.some(v => v.version === version.n && v.run_id === r.id)) continue
     const owner = agents.find(a => a.id === r.agent)
-    if (!owner || owner.id === 'cmo' || !names[r.playbook_id]) continue
+    if (!owner || owner.id === 'cmo' || !(r.task_name || names[r.playbook_id])) continue
     const fromCMO = related.some(t => t.run_id === r.id && t.agent === agents.find(a => a.id === 'cmo')?.profile)
     events.push({
       time: r.started_at,
       card: <p key={'run:' + r.id} className="hv-meta">
-        {fromCMO && 'CMO 에이전트 → '}{owner.name}에게 {names[r.playbook_id]} {delegation} · 진행 중
+        {fromCMO && 'CMO 에이전트 → '}{owner.name}에게 {r.task_name || names[r.playbook_id]} {delegation} · 진행 중
       </p>
     })
   }

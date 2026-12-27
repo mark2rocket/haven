@@ -1,5 +1,5 @@
 // 파이프라인 화면이 함께 쓰는 응답 모양과, 응답만으로 정하는 표시 문구(부록 F).
-import { names } from './model'
+import { names, type TaskInfo } from './model'
 
 export interface Requirement {
   type: string
@@ -27,7 +27,7 @@ export interface Attribution {
   pipeline_archived?: boolean | null
   pipeline_unreadable?: boolean
 }
-export interface Recent extends Attribution {
+export interface Recent extends Attribution, TaskInfo {
   artifact_id: string
   version: number
   title: string

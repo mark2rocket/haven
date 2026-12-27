@@ -271,7 +271,7 @@ export function Workspace({
                     ) : runs.data.runs.length ? (
                       runs.data.runs.map((r) => (
                         <div className="hv-between hv-sheet" key={r.id}>
-                          <span>{names[r.playbook_id] || '플레이북'}</span>
+                          <span>{r.task_name || names[r.playbook_id] || '플레이북'}{r.step_title && ' · ' + r.step_title}</span>
                           <span>{roster.data?.agents.find(a => a.id === r.agent)?.name}</span>
                           <span className="hv-chip">{names[r.status]}</span>
                         </div>

@@ -11,7 +11,11 @@ export interface Project {
   settings: { response_format?: Format; research_browser?: string }
 }
 export type Format = Record<string, boolean | string>
-export interface Version {
+export interface TaskInfo {
+  task_name?: string
+  basic_checks_only?: boolean
+}
+export interface Version extends TaskInfo {
   run_id: string | null
   version: number
   effective: boolean
@@ -22,7 +26,7 @@ export interface Version {
   read_at: string | null
   created_at: string
 }
-export interface Artifact {
+export interface Artifact extends TaskInfo {
   artifact_id: string
   type: Enums['artifact_type']
   title: string
@@ -37,7 +41,7 @@ export interface Detail extends Version {
   data: Dict
   project_id: string
 }
-export interface Approval {
+export interface Approval extends TaskInfo {
   tag: 'approval'
   ref: { id: string }
   title: string
@@ -51,7 +55,7 @@ export interface Approval {
   batch_id: string | null
   run_id: string | null
 }
-export interface Input {
+export interface Input extends TaskInfo {
   tag: 'input_needed' | 'stalled'
   step: string
   since: string
@@ -61,7 +65,7 @@ export interface Input {
   origin: Enums['origin']
   actions: string[]
   playbook_id: string
-  reason: { message?: string; violations?: Violation[] } | null
+  reason: { cancel_only?: boolean; message?: string; violations?: Violation[] } | null
 }
 export interface Violation {
   kind: string
@@ -72,7 +76,8 @@ export interface Violation {
   contract: string | null
   vocab: string | null
 }
-export interface Run {
+export interface Run extends TaskInfo {
+  step_title?: string | null
   started_at?: string
   agent: string
   id: string
@@ -120,6 +125,7 @@ export interface Host {
   mode?: string
 }
 export const names: Labels = {
+  custom_result: '내 작업 결과',
   content_plan: '콘텐츠 기획', copy: '카피', creative_brief: '소재 브리프', asset: '소재', brand_kit: '브랜드 키트',
   'content.plan': '콘텐츠 기획', 'copy.write': '카피 작성', 'creative.brief': '소재 브리프 만들기',
   'asset.compose': '소재 합성', 'asset.import': '소재 가져오기',
