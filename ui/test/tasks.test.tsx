@@ -8,6 +8,9 @@ const list = '/custom-tasks?include_archived=true'
 const path = '/custom-tasks/' + t.created.id
 const internal = /custom\.run|custom_result|task-[0-9a-f]{6}/
 const failure = (reply: { error: string }, status = 409) => Object.assign(Error(reply.error), { status })
+function description(input: Element) {
+  return input.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)?.textContent).join(' ') ?? ''
+}
 async function screen(extra = {}, pipe = t.pipeline) {
   const chat = vi.fn()
   const app = await workspace({
@@ -40,6 +43,7 @@ it('빈 목록에서 새 작업을 만들고 이름 거절과 틀 오류를 고�
   await change(field('결과물 틀'), t.created.sections.join('\n'))
   await click('저장')
   expect(field('이름').closest('label')?.textContent).toContain(t.duplicate.error)
+  expect(description(field('이름'))).toContain(t.duplicate.error)
   db['POST /custom-tasks'] = t.created
   db[list] = t.list
   await click('저장')
@@ -50,6 +54,25 @@ it('빈 목록에서 새 작업을 만들고 이름 거절과 틀 오류를 고�
   expect(el.querySelector('textarea')!.value).toContain(name)
   expect(chat).not.toHaveBeenCalled()
   expect(request.mock.calls.some(([url, method]) => url === '/runs' && method === 'POST')).toBe(false)
+})
+
+it('오류가 난 칸에 돌아가면 안내와 오류가 함께 읽히고 고치면 오류 연결도 사라진다', async () => {
+  const { click, field, change } = await screen({ [list]: t.empty })
+  await click('+ 새 작업 만들기')
+  await change(field('이름'), '가'.repeat(41))
+  await change(field('맡을 에이전트'), t.created.agent)
+  await change(field('맡을 에이전트'), '')
+  await change(field('무엇을 하는 작업인가'), ' ')
+  await change(field('결과물 틀'), '요약\n')
+  expect.soft(description(field('이름'))).toContain('40자')
+  expect.soft(description(field('맡을 에이전트'))).toContain('골라 주세요')
+  expect.soft(description(field('무엇을 하는 작업인가'))).toMatch(/자 남음.*지시를/)
+  expect.soft(description(field('결과물 틀'))).toMatch(/한 줄에 하나.*빈 줄/)
+  await change(field('이름'), t.created.name)
+  await change(field('결과물 틀'), '요약')
+  expect(field('이름').hasAttribute('aria-describedby')).toBe(false)
+  expect(description(field('결과물 틀'))).toContain('한 줄에 하나')
+  expect(description(field('결과물 틀'))).not.toContain('빈 줄')
 })
 
 it('다른 화면을 거쳐도 초안과 기준 판을 유지하고 충돌 뒤 비교하고 버릴 수 있다', async () => {

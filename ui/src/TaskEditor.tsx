@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useId, useState } from 'react'
 import { names } from './model'
 import { Heading } from './PipelineDetail'
 import { requestKey } from './pipelineWrite'
@@ -69,7 +69,13 @@ export function TaskEditor({ initial, catalog, ask, close }: {
     const typed = key === 'sections' ? value.sections.join('\n') : value[key].length
     if (draft && (task || touched.includes(key) || typed)) return errors[key]
   }
-  const alert = (key: keyof Fields) => issue(key) && <span role="alert">{issue(key)}</span>
+  const prefix = useId()
+  const alert = (key: keyof Fields) => issue(key) && <span id={prefix + key} role="alert">{issue(key)}</span>
+  function feedback(key: keyof Fields, hint?: string) {
+    const invalid = !!issue(key)
+    const ids = [hint, invalid && prefix + key].filter(Boolean).join(' ')
+    return { 'aria-invalid': invalid, 'aria-describedby': ids || undefined }
+  }
   const path = '/custom-tasks' + (id ? '/' + id : '')
 
   // 다시 연 작업과 충돌 뒤 읽은 판 모두 실제로 같은 글일 때만 초안을 정리한다.
@@ -184,11 +190,11 @@ export function TaskEditor({ initial, catalog, ask, close }: {
     <fieldset disabled={busy || confirm || task?.archived} className="hv-stack">
       <div className="hv-fields">
         <label>이름
-          <input aria-label="이름" value={value.name} onChange={e => edit({ name: e.target.value })} aria-invalid={!!issue('name')} />
+          <input aria-label="이름" value={value.name} onChange={e => edit({ name: e.target.value })} {...feedback('name')} />
           {alert('name')}
         </label>
         <label>맡을 에이전트
-          <select aria-label="맡을 에이전트" value={value.agent} onChange={e => edit({ agent: e.target.value })} aria-invalid={!!issue('agent')}>
+          <select aria-label="맡을 에이전트" value={value.agent} onChange={e => edit({ agent: e.target.value })} {...feedback('agent')}>
             <option value="">고르세요</option>
             {value.agent && errors.agent && <option value={value.agent} disabled>지금은 맡길 수 없음</option>}
             {catalog.agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -198,18 +204,18 @@ export function TaskEditor({ initial, catalog, ask, close }: {
       </div>
       <label>
         <span className="hv-between">무엇을 하는 작업인가 <span id="task-count" className="hv-meta">{remaining}자 남음</span></span>
-        <textarea aria-label="무엇을 하는 작업인가" aria-describedby="task-count" aria-invalid={!!issue('instruction')}
+        <textarea aria-label="무엇을 하는 작업인가" {...feedback('instruction', 'task-count')}
           value={value.instruction} onChange={e => edit({ instruction: e.target.value })} />
         {alert('instruction')}
       </label>
       <label>
         <span>결과물 틀 <span className="hv-meta" id="task-lines">한 줄에 하나 · 1~{catalog.limits.sections}개</span></span>
-        <textarea aria-label="결과물 틀" aria-describedby="task-lines" aria-invalid={!!issue('sections')}
+        <textarea aria-label="결과물 틀" {...feedback('sections', 'task-lines')}
           value={value.sections.join('\n')} onChange={e => edit({ sections: e.target.value.split('\n') })} />
         {alert('sections')}
       </label>
       <strong>읽을 자료 <span className="hv-meta">선택 · 프로젝트에서 확정한 결과</span></strong>
-      <div className="hv-actions" role="group" aria-label="읽을 자료">
+      <div className="hv-actions" role="group" aria-label="읽을 자료" {...feedback('reads')}>
         {catalog.read_types.map(t => <label key={t} className="hv-check">
           <input type="checkbox" checked={value.reads.includes(t)} onChange={e => edit({
             reads: e.target.checked ? [...value.reads, t] : value.reads.filter(r => r !== t)
