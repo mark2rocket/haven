@@ -197,6 +197,8 @@ def decide(body: dict) -> dict:
 
     if last.get("role") == "tool":
         result = _tool_result(last)
+        if os.getenv("E2E_TASK_PROJECT") and result.get("playbook") == "custom.run" and result.get("status") == "queued":
+            return {"text": "요청하신 작업을 담당 에이전트에게 맡겼습니다."}
         if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
             return {"text": "퍼포먼스 에이전트에게 네이밍과 UTM 표를 맡겼습니다."}
         if result.get("playbook") in PIPELINE_REQUESTS.values() and result.get("status") == "queued":
@@ -241,6 +243,10 @@ def decide(body: dict) -> dict:
         if "별개위임, 안내 링크" in text and os.getenv("E2E_LINK_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_LINK_PROJECT"],
                                              "args": {"request": "링크를 넣은 브리프"}})}
+        task = re.search(r"「([^」]+)」 작업을 시작해 주세요[.]", text)
+        if task and os.getenv("E2E_TASK_PROJECT"):
+            return {"tool": ("haven_start", {"playbook": "custom.run", "project": os.environ["E2E_TASK_PROJECT"],
+                                             "args": {"task": task[1]}})}
         custom = re.search(r"「([^」]+)」 파이프라인으로 브리프 만들기부터 시작해 주세요[.]", text)
         if custom and os.getenv("E2E_PIPELINE_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_PIPELINE_PROJECT"],
@@ -343,7 +349,9 @@ class Handler(BaseHTTPRequestHandler):
         if not key_ok:
             self._send_json(401, {"error": {"message": "invalid api key"}})
             return
-        if decision.get("tool", ("",))[0] in ("haven_submit", "haven_research_open"):
+        action = decision.get("tool", ("",))[0]
+        # 내 작업의 두 번째 요청은 시작 판 손상을 재현하기 위해 첫 읽기 전에 잠시 멈춘다.
+        if action in ("haven_submit", "haven_research_open") or (action == "haven_next" and os.getenv("E2E_TASK_PROJECT")):
             waited = 0.0
             while _held(body.get("messages") or []) and waited < HANG_LIMIT_SECONDS:  # 응답 없는 모델. 깃발을 지우면 이어서 답한다
                 time.sleep(0.2)
