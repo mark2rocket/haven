@@ -110,6 +110,8 @@ try {
   await press('저장', task)
   await task.getByText('1판으로 저장했습니다.').waitFor()
   await press('닫기', task)
+  // 저장 응답에는 member가 없다. 목록을 다시 읽어 작업 카드가 나타난 뒤에 고른다.
+  await card(title).waitFor()
   await card('+ 새 파이프라인').press('Enter')
   const form = root.locator('form[aria-label="새 파이프라인"]')
   await form.getByLabel('이름').fill(pipeline)
