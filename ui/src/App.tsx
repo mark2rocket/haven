@@ -5,9 +5,11 @@ import type { Enums } from './enums'
 import { GatewayStatus } from './GatewayStatus'
 import { FirstRun } from './FirstRun'
 import { AgentDrafts, type AgentDraft } from './AgentInstructions'
+import { TaskDrafts, type TaskDraft } from './Tasks'
 import { Workspace } from './Workspace'
 
 export function App({ host }: { host: Host }) {
+  const [tasks] = useState(() => new Map<string, TaskDraft>())
   const [drafts] = useState(() => new Map<string, AgentDraft>())
   const [pending, setPending] = useState<boolean | undefined>(host.teamPending ? undefined : false)
   const [setupError, report] = useState('')
@@ -58,14 +60,16 @@ export function App({ host }: { host: Host }) {
         {pending === undefined ? <Wait resource={{ error: setupError, retry: checkSetup }} /> : pending ? (
           <FirstRun finish={() => setPending(false)} />
         ) : (
-          <AgentDrafts.Provider value={drafts}>
-            <Bootstrap
-              unconfirmed={unconfirmed}
-              live={live}
-              theme={theme}
-              toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            />
-          </AgentDrafts.Provider>
+          <TaskDrafts.Provider value={tasks}>
+            <AgentDrafts.Provider value={drafts}>
+              <Bootstrap
+                unconfirmed={unconfirmed}
+                live={live}
+                theme={theme}
+                toggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              />
+            </AgentDrafts.Provider>
+          </TaskDrafts.Provider>
         )}
       </Service.Provider>
     </div>

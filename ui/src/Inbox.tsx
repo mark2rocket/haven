@@ -1,3 +1,4 @@
+import { BasicChecks, TaskBody } from './TaskResult'
 import { ReviewNotes, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
@@ -140,8 +141,9 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
       </div>
       <div>
         <h3>
-          {item.title} · v{item.version}
+          {item.task_name || item.title} · v{item.version}
         </h3>
+        <BasicChecks item={item} />
         {!inline && <span className="hv-meta">
           {project.name} · {names[item.type] || '산출물'} · {new Date(item.since).toLocaleString('ko-KR')}
         </span>}
@@ -161,7 +163,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
           ) : (
             <Wait resource={current} />
           )}
-          <ReviewNotes summary={card.data.review} id={item.artifact_id} version={item.version}
+          <ReviewNotes task={item} summary={card.data.review} id={item.artifact_id} version={item.version}
             previous={card.data.status === 'superseded'} />
           <Warnings items={card.data.warnings} compact />
           {drifted && (
@@ -188,7 +190,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
                 .join(' · ')}
             </p>
           )}
-          {card.data.checks && (
+          {!item.basic_checks_only && card.data.checks && (
             <details>
               <summary>
                 검사 통과 {card.data.checks.passed}건 · 실패 {card.data.checks.failed}건
@@ -255,7 +257,12 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
           {compare &&
             (comparePlan && !vocab.data ? <Wait resource={vocab} /> : prior.data && current.data ? (
               <div className="hv-sheet">
-                {Object.keys({ ...prior.data.data, ...current.data.data })
+                {item.basic_checks_only ? <>
+                  <h3>이전 · v{prior.data.version}</h3>
+                  <TaskBody detail={prior.data} />
+                  <h3>현재 · v{current.data.version}</h3>
+                  <TaskBody detail={current.data} />
+                </> : Object.keys({ ...prior.data.data, ...current.data.data })
                   .filter(
                     (k) =>
                       !['schema_version', 'playbook_version', 'contract_versions', 'calculators'].includes(k) && !k.endsWith('_id') &&

@@ -6,10 +6,10 @@ import { Imports } from './Imports'
 import { Board, type Card } from './Board'
 import { Pipelines } from './Pipelines'
 import { Management } from './Management'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { Activity, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Service, useResource, useAction, Wait } from './state'
-import { names, versionPath } from './model'
+import { names, showsCurrentStep, versionPath } from './model'
 import type { Project, Approval, Artifact, Input, Run } from './model'
 import type { Enums } from './enums'
 import { Chat } from './Chat'
@@ -46,6 +46,7 @@ export function Workspace({
     [form, setForm] = useState(''),
     [detail, setDetail] = useState<{ id: string; n: number } | null>(null)
   const [expandedFrom, expandFrom] = useState('')
+  const [keepPipeline, keepPanel] = useState(false)
   const [center, showCenter] = useState(false)
   const [settingsTab, openSettings] = useState<string>()
   const [hub, showHub] = useState(false)
@@ -95,6 +96,7 @@ export function Workspace({
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const board = useResource<{ cards: Card[] }>(prefix + '/board')
   const go = (t: string) => {
+    if (t === '파이프라인') keepPanel(false)
     if (t === '에이전트') {
       filter(allTeam)
       // 다른 창에서 기존 방에 이어 쓴 경우 연결 이벤트가 없다.
@@ -143,8 +145,9 @@ export function Workspace({
   const processing = runs.data?.runs.filter((r) => ['running', 'queued', 'reviewing'].includes(r.status)).length
   // 정체는 로그가 멈춘 뒤 실행·인박스를 다시 읽을 때 판정된다.
   useEffect(() => {
-    if (!live || !processing) return
-    const timer = setInterval(refresh, 5000)
+    if (!live) return
+    // 실행 목록이 먼저 갱신되고 마지막 인박스 알림이 빠져도 다시 읽는다.
+    const timer = setInterval(refresh, processing ? 5000 : 30000)
     return () => clearInterval(timer)
   }, [live, processing, refresh])
   useEffect(() => {
@@ -270,7 +273,7 @@ export function Workspace({
                     ) : runs.data.runs.length ? (
                       runs.data.runs.map((r) => (
                         <div className="hv-between hv-sheet" key={r.id}>
-                          <span>{names[r.playbook_id] || '플레이북'}</span>
+                          <span>{r.task_name || names[r.playbook_id] || '플레이북'}{showsCurrentStep(r) && r.step_title && ' · ' + r.step_title}</span>
                           <span>{roster.data?.agents.find(a => a.id === r.agent)?.name}</span>
                           <span className="hv-chip">{names[r.status]}</span>
                         </div>
@@ -342,9 +345,14 @@ export function Workspace({
                 ) : (
                   <Wait resource={inbox.data ? artifacts : inbox} />
                 ))}
-              {tab === '파이프라인' && (
-                <Pipelines project={project.id} open={open} ask={(prompt) => converse({ prompt })}
-                  form={(book) => start(book)} />
+              {(tab === '파이프라인' || keepPipeline) && (
+                // 작업 칸에서 채팅으로 넘어갈 때 뒤에 열어 둔 편집 내용과 기준 판을 함께 보존한다.
+                <Activity mode={tab === '파이프라인' ? 'visible' : 'hidden'}>
+                  <Pipelines project={project.id} open={open} ask={(prompt, keep = false) => {
+                    keepPanel(keep)
+                    converse({ prompt })
+                  }} form={(book) => start(book)} />
+                </Activity>
               )}
               {tab === '작업 보드' &&
                 (inbox.data ? (

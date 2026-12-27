@@ -1,5 +1,6 @@
 import type { Enums } from './enums'
-import type { Detail } from './model'
+import { BasicChecks } from './TaskResult'
+import type { Detail, TaskInfo } from './model'
 import { useResource, Wait } from './state'
 
 export interface ReviewEvent {
@@ -34,7 +35,8 @@ const reasons: Record<Enums['review_close_reason'], string> = {
   run_cancelled: '검수 중 작업이 취소됐습니다.'
 }
 
-export function Opinion({ review, at, previous, artifact }: {
+export function Opinion({ review, at, previous, artifact, task }: {
+  task?: TaskInfo
   review: ReviewEvent
   at: string | null
   previous?: boolean
@@ -53,6 +55,7 @@ export function Opinion({ review, at, previous, artifact }: {
       </strong>
       {at && <time className="hv-meta" dateTime={at}>{new Date(at).toLocaleString('ko-KR')}</time>}
     </div>
+    {task?.basic_checks_only && <p>{task.task_name} <BasicChecks item={task} /></p>}
     {review.comment && <p className="hv-prose">{review.comment}</p>}
     {review.refusal && <p>{review.refusal}</p>}
     {review.close_reason && <p>{reasons[review.close_reason.kind]}</p>}
@@ -68,7 +71,8 @@ function covers(review: ReviewEvent, id: string, version: number) {
   return review.versions.some(v => v.artifact_id === id && v.version === version)
 }
 
-export function ReviewNotes({ summary, id, version, previous }: {
+export function ReviewNotes({ summary, id, version, previous, task }: {
+  task?: TaskInfo
   summary?: ReviewSummary
   id: string
   version: number
@@ -82,6 +86,7 @@ export function ReviewNotes({ summary, id, version, previous }: {
       <strong>CMO 에이전트 검수 의견</strong>
       {redo_used > 0 && <span className="hv-meta">다시 요청 {redo_used}회 사용</span>}
     </div>
+    {task?.basic_checks_only && <p>{task.task_name} <BasicChecks item={task} /></p>}
     {rows.some(r => r.self_review && r.status === 'decided') && <SelfReview />}
     {rows.map(r => <Opinion key={r.id} review={r} artifact={id} at={r.closed_at ?? r.opened_at}
       previous={previous || !covers(r, id, version)} />)}
@@ -97,5 +102,5 @@ export function ResultReview({ detail }: { detail: Detail }) {
   // 실행 요약은 최신 검수이므로 선택한 판에 속한 마지막 기록을 따로 찾는다.
   const current = run.data?.reviews?.filter(r => covers(r, id, version)).at(-1)
   const summary = current && run.data && { ...run.data.review, current }
-  return <ReviewNotes summary={summary} id={id} version={version} />
+  return <ReviewNotes task={detail} summary={summary} id={id} version={version} />
 }

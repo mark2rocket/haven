@@ -195,6 +195,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen = {"empty": api.get("/custom-tasks"), "created": api.post("/custom-tasks", CREATE)}
     path = "/custom-tasks/" + seen["created"]["id"]
     seen["list"] = api.get("/custom-tasks")
+    seen["duplicate"] = api.post("/custom-tasks", {**CREATE, "request_key": "again"}, status=409)
     member = seen["list"]["tasks"][0]["member"]
     pipe = api.post("/pipelines", {"name": "보고 준비", "request_key": "weekly", "description": "",
                                    "playbooks": [member, "brief.create"]})
@@ -216,6 +217,8 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["archived"] = api.post(path + "/archive", {"base_revision": 2})
     seen["archived_member"] = api.get(pipe_path, project="acme")
     assert seen["archived_member"]["playbooks"][0]["unavailable_reason"] == "보관됨"
+    seen["copy_error"] = api.post("/pipelines", {"name": "복사본", "request_key": "copy",
+                                                 "copy_from": pipe["id"]}, status=400)
     seen["with_archived"] = api.get("/custom-tasks", include_archived=True)
     seen["reviewing"] = api.get("/runs/" + rid)
     assert [step["title"] for step in seen["reviewing"]["steps"]] == ["작성", "기본 검사와 저장", "내 승인"]
@@ -249,7 +252,7 @@ def test_custom_task_states(api, acme, tools, hermes):
     seen["folder_files"] = sorted(str(f.relative_to(directory)) for f in directory.rglob("*") if f.is_file())
     assert "7 내 작업/주간 보고 v1.md" in seen["folder_files"]
     assert seen["folders"]["projects"][0]["file_count"] == len(seen["folder_files"])
-    api.post(path + "/restore", {"base_revision": 3})
+    seen["restored"] = api.post(path + "/restore", {"base_revision": 3})
     hermes.profile, hermes.worker_task = "haven-cmo", None
     damaged = tools("haven_start", {**START, "args": {"task": "새 이름"}, "pipeline": pipe["name"]})
     rid = damaged["run_id"]
@@ -261,7 +264,36 @@ def test_custom_task_states(api, acme, tools, hermes):
     assert seen["cancel_only"]["step_title"] == "작성"
     seen["cancel_inbox"] = api.get("/inbox", project="acme")
     assert seen["cancel_inbox"]["items"][0]["actions"] == ["cancel"]
+    seen["cancel_board"] = api.get("/projects/acme/board")
     assert api.post(f"/runs/{rid}/cancel")["status"] == "cancelled"
+    seen["team_flow"] = api.get("/projects/acme/team-flow", run_id=start["run_id"], limit=100)
+    seen["reverted"] = api.put(path, {**TASK, "base_revision": 4})
+    hermes.profile, hermes.worker_task = "haven-cmo", None
+    again = tools("haven_start", {**START, "pipeline": pipe["name"]})
+    rid = again["run_id"]
+    tools.as_worker(again["assignee"], again["kanban_task_id"])
+    tools("haven_next")
+    assert tools("haven_submit", {"result": {}})["status"] == "rejected"
+    names[again["kanban_task_id"]] = "t-next"
+    seen["rewriting"] = api.get("/runs/" + rid)
+    seen["rewriting_board"] = api.get("/projects/acme/board")
+    from test_task_copies import PAGE, QUOTE, URL
+
+    page = store.save_page("acme", Ctx(run_id=rid), url=URL, final_url=URL, title="주간 소식",
+                           text=PAGE, via="aside", sensitive=True, links=[])
+    eid = page["evidence_id"]
+    draft = {"sections": [{"title": "요약", "body": QUOTE},
+                          {"title": "다음 주", "body": "<script>예시</script>\n**다음 주**"}],
+             "sources": [{"section": "요약", "evidence_id": eid}]}
+    assert tools("haven_submit", {"result": draft})["status"] == "reviewing"
+    approval = tools.review(rid)["reason"]["approval_ids"][0]
+    names.update({eid: "e-weekly", rid: "r-next", approval: "a-next"})
+    api.post("/approvals/" + approval + "/approve")
+    seen["sourced"] = api.get(f"/artifacts/{aid}/versions/2")
+    seen["evidence"] = api.get("/projects/acme/evidence")
+    seen["recent"] = api.get(pipe_path, project="acme")
+    (layout.custom_tasks_dir() / (seen["created"]["id"] + ".json")).write_text("{")
+    seen["broken"] = api.get(pipe_path, project="acme")
     seen = _fixed(seen, names)
     fixture = Path(__file__).resolve().parents[2] / "ui/test/custom-task-states.json"
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):

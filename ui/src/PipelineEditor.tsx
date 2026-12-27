@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Service } from './state'
 import { flow, needs, toBook, type Book, type Limits, type Pipeline } from './pipeline'
 import { change, create, requestKey, type Written } from './pipelineWrite'
+import { MemberStatus, Tasks } from './Tasks'
 import { Notice, summary } from './PipelineNotice'
 
 export type Draft = { kind: 'copy'; source: Pipeline } | { kind: 'pick' } | { kind: 'edit'; pipe: Pipeline }
@@ -20,6 +21,7 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
   cancel: () => void
 }) {
   const { host, refresh } = useContext(Service)
+  const tasks = useContext(Tasks)
   const start = draft.kind === 'edit' ? draft.pipe : draft.kind === 'copy' ? draft.source : undefined
   const [name, setName] = useState(draft.kind === 'edit' ? draft.pipe.name : '')
   const [description, setDescription] = useState(start?.description ?? '')
@@ -37,7 +39,9 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
   const review = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     // 맨 끝으로 옮겨 같은 쪽 버튼이 꺼지면 반대쪽 버튼으로 초점을 옮긴다.
-    const [id, way] = focus?.split(':') ?? []
+    const at = focus?.lastIndexOf(':') ?? -1
+    const id = focus?.slice(0, at)
+    const way = focus?.slice(at + 1)
     if (id) (list.current?.querySelector<HTMLButtonElement>(`[data-move="${id}:${way}"]:not(:disabled)`) ??
       list.current?.querySelector<HTMLButtonElement>(`[data-move="${id}:${way === 'up' ? 'down' : 'up'}"]`))?.focus()
   }, [focus, order])
@@ -45,7 +49,7 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
     if (stage === 'confirm') review.current?.focus()
   }, [stage])
   // 복사할 때는 카탈로그를 읽지 못해도 원본의 작업으로 보인다.
-  const known = [...catalog, ...(start?.playbooks.map(toBook) ?? []).filter((b) => !catalog.some((c) => c.id === b.id))]
+  const known = [...catalog, ...tasks.books, ...(start?.playbooks.map(toBook) ?? []).filter((b) => !catalog.some((c) => c.id === b.id))]
   const book = (id: string) => known.find((b) => b.id === id)
   const notes = needs(order, known)
   const locked = outcome?.kind === 'unknown' && draft.kind !== 'edit'
@@ -167,6 +171,7 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
                       <button type="button" aria-label={book(id)?.title + ' 빼기'}
                         onClick={() => setOrder(order.filter((other) => other !== id))}>빼기</button>
                     </span>
+                    {book(id) && <MemberStatus book={book(id)!} />}
                     {notes[id]?.map((note) => <p key={note} className="hv-meta">{note}</p>)}
                   </li>
                 ))}
@@ -177,18 +182,23 @@ export function Editor({ draft, catalog, limits, project, owner, done, cancel }:
                 더할 작업
                 <select value={adding} onChange={(e) => setAdding(e.target.value)} disabled={order.length >= limits.playbooks}>
                   <option value="">고르세요</option>
-                  {catalog.filter((b) => !order.includes(b.id)).map((b) => (
-                    <option key={b.id} value={b.id}>{b.title} · {owner(b.agent)}</option>
+                  {[catalog, tasks.books].map((group, i) => (
+                    <optgroup key={i} label={(i ? '내 작업 ' : 'Haven에 있는 작업 ') + group.length + '개'}>
+                      {group.filter(b => !order.includes(b.id)).map(b => (
+                        <option key={b.id} value={b.id}>{b.title} · {owner(b.agent)}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>
-              <button type="button" disabled={!adding} onClick={() => {
+              <button type="button" disabled={!adding || ![...catalog, ...tasks.books].some(b => b.id === adding)} onClick={() => {
                 setOrder([...order, adding])
                 setAdding('')
               }}>작업 더하기</button>
+              <button type="button" onClick={() => tasks.edit()}>+ 새 작업 만들기</button>
             </div>
             <p className="hv-meta">
-              Haven에 있는 작업 {catalog.length}개 중에서 {limits.playbooks}개까지 고릅니다. 각 작업 안의 단계·검사·승인은 바뀌지 않습니다.
+              Haven에 있는 작업 {catalog.length}개 · {tasks.list.data ? '내 작업 ' + tasks.books.length + '개' : '내 작업 확인 중'} 중 {limits.playbooks}개까지 고릅니다. 각 작업 안의 단계·검사·승인은 바뀌지 않습니다.
             </p>
           </>
         )}

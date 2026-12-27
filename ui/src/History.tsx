@@ -90,7 +90,7 @@ export function History({ thread, name, events, onTitle, direct }: {
     // 칸반 작업자의 첫 메시지는 경로·다른 카드 기록이 든 자동 지시문이다.
     if (worker && m.role === 'user' && content.startsWith('# Kanban task ')) {
       const request = run.data?.args.request
-      content = typeof request === 'string' ? request : names[run.data?.playbook_id || ''] || '위임한 작업'
+      content = typeof request === 'string' ? request : run.data?.task_name || names[run.data?.playbook_id || ''] || '위임한 작업'
     }
     const messages: string[] = m.role === 'assistant'
       ? [...submissions(m), content.trim()].map(text => recordedReply(text, runStatuses)).filter(Boolean)

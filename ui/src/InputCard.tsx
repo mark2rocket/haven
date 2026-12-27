@@ -12,7 +12,18 @@ import {
 } from './model'
 import { contentBooks } from './ContentForm'
 import { explain, useVocab } from './Validation'
+import { BasicChecks } from './TaskResult'
 import { RunForm } from './RunForm'
+
+// 내 작업의 위반 경로와 원문은 에이전트가 다시 쓸 때 쓰는 안내다.
+const taskProblems: Record<string, string> = {
+  evidence_missing: '이번 실행에서 연 페이지인지 확인할 수 없는 출처가 있습니다.',
+  required: '웹 페이지를 열었지만 출처가 없습니다.',
+  section: '출처에 적힌 항목이 결과물 틀에 없습니다.',
+  sections: '항목 이름이나 순서가 결과물 틀과 다릅니다.',
+  text: '본문에 읽을 수 없는 글자가 있습니다.',
+  schema: '필수 항목, 글자 수 또는 자료 형식이 맞지 않습니다.'
+}
 
 export function InputCard({ item, project }: { item: Input; project: Project }) {
   const { host, labels } = useContext(Service),
@@ -27,7 +38,8 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
   const roster = useResource<{ agents: { id: string; name: string }[] }>(
     item.reason?.message ? '/agents' : null
   )
-  const message = item.reason?.message && agentMessage(item.reason.message, roster.data?.agents)
+  const cancelOnly = item.reason?.cancel_only
+  const message = cancelOnly ? item.reason?.message : item.reason?.message && agentMessage(item.reason.message, roster.data?.agents)
   const production = contentBooks.includes(item.playbook_id)
   const vocab = useVocab(production && item.reason?.violations?.some(v => v.field.endsWith('/cta') && v.allowed?.length)
     ? project.id : null)
@@ -45,12 +57,13 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
   return (
     <article className="hv-card" tabIndex={0}>
       <div className="hv-between">
-        <strong className="hv-attention">● {labels[item.tag]}</strong>
+        <strong className="hv-attention">● {cancelOnly ? names.cancel_only : labels[item.tag]}</strong>
         <span className="hv-chip">{labels[item.origin] || names[item.origin]}</span>
       </div>
-      <h3>{names[item.playbook_id] || '플레이북'}</h3>
+      <h3>{item.task_name || names[item.playbook_id] || '플레이북'}</h3>
+      <BasicChecks item={item} />
       <p>
-        {item.tag === 'stalled' ? (
+        {cancelOnly ? message : item.tag === 'stalled' ? (
           <>자동으로 한 번 재시도했지만 {item.stall?.threshold_seconds}초 동안 응답이 없습니다.</>
         ) : (
           production && message ? explain(message) : message || names[item.title] || item.title
@@ -60,7 +73,10 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
         {stage} {item.since && new Date(item.since).toLocaleString('ko-KR')}
       </span>
       {vocab.error && <Wait resource={vocab} />}
-      {item.reason?.violations?.map((v, i) => (
+      {!cancelOnly && item.basic_checks_only && [...new Set(item.reason?.violations?.map(v =>
+        taskProblems[v.kind] ?? '결과물이 기본 검사 기준에 맞지 않습니다.'
+      ))].map(problem => <p key={problem}>{problem}</p>)}
+      {!cancelOnly && !item.basic_checks_only && item.reason?.violations?.map((v, i) => (
         <div key={i}>
           <p>
             {fieldLabel(v.field)} · {production ? <>
@@ -90,14 +106,14 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
         </div>
       ))}
       <div className="hv-actions">
-        {item.actions.includes('resume') && <button onClick={() => edit(true)}>답하기</button>}
-        {restart && <button className="hv-primary" disabled={a.busy} onClick={() => void a.act(async () => {
+        {!item.basic_checks_only && !cancelOnly && item.actions.includes('resume') && <button onClick={() => edit(true)}>답하기</button>}
+        {!cancelOnly && restart && <button className="hv-primary" disabled={a.busy} onClick={() => void a.act(async () => {
           // 인자를 다시 보내야 멈춘 단계 대신 상위 선택부터 재검사한다.
           const { args } = await host.request<Run>(path)
           await host.request(path + '/resume', 'POST', { args })
         })}>처음부터 다시 실행</button>}
         {item.actions
-          .filter((k) => actions[k] && (!restart || k === 'cancel'))
+          .filter((k) => actions[k] && (!(cancelOnly || restart) || k === 'cancel'))
           .map((k) => (
             <button
               disabled={a.busy}
@@ -108,7 +124,7 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
             </button>
           ))}
       </div>
-      {editing &&
+      {!cancelOnly && editing &&
         (run.data ? (
           <RunForm playbook={item.playbook_id} project={project.id} run={run.data} done={() => edit(false)} />
         ) : (

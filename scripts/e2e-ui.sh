@@ -5,6 +5,7 @@
 # 내 파이프라인(--custom, --custom-video <폴더>)은 캡처를 사본의 docs/captures/custom 에 쓰고 정의 파일을 망가뜨리므로 저장소 사본에서만 돈다.
 # CMO 검수(--review, --review-video <폴더>)는 사본의 docs/captures/review 에 캡처를 남긴다.
 # 에이전트 내 지침(--agent, --agent-video <폴더>)은 격리 프로필에서 전달 실패와 외부 변경을 재현한다.
+# 내 작업(--task, --task-video <폴더>)은 사본의 docs/captures/task에 캡처를 남긴다.
 # 프로젝트 폴더(--folder, --folder-video <폴더>)는 사본의 docs/captures/folder 에 캡처를 남긴다.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/e2e-lib.sh"
@@ -18,6 +19,12 @@ if pgrep -fl hermes | awk -v runtime="$HERMES_HOME/" '
 fi
 # 운영자가 이미 설치해 열어 둔 데스크톱 앱(자동 시작 항목 포함)만 전후 동일할 수 있다. 새 작업이나 기존 작업의 변경은 실패한다.
 launchd_guard
+task_ui=""
+if [[ "${1:-}" = --task* ]]; then
+    task_ui=1
+    [ ! -e "$HAVEN_REPO_ROOT/.git" ] || fail "내 작업 화면 검증은 저장소 사본에서 돌린다"
+    [ ! -e "$HAVEN_HOME" ] || fail "새 격리 HOME이 필요하다"
+fi
 link="$HERMES_HOME/plugins/haven-marketing"
 prior="$(readlink "$link" || true)"
 scratch="$(mktemp -d "$HOME/ui-XXXXXX")"
@@ -28,7 +35,13 @@ save_config "$HAVEN_HOME/config/roster.yaml" "$HAVEN_HOME/config/access.json" "$
 dashboard_pid=""
 cleanup() {
     if [ -n "$dashboard_pid" ]; then kill "$dashboard_pid" 2>/dev/null || true; wait "$dashboard_pid" 2>/dev/null || true; fi
-    "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+    if [ -n "$task_ui" ]; then
+        "$E2E_SCRIPTS/hermes-stop.sh"
+        launchd_unchanged
+        if pgrep -f "$HERMES_HOME/" >/dev/null; then fail "격리 게이트웨이 프로세스가 남았습니다"; fi
+    else
+        "$E2E_SCRIPTS/hermes-stop.sh" >/dev/null 2>&1 || true
+    fi
     if [ -n "$fake_pid" ]; then kill "$fake_pid" 2>/dev/null || true; wait "$fake_pid" 2>/dev/null || true; fi
     if [ -n "$cdp_pid" ]; then kill "$cdp_pid" 2>/dev/null || true; wait "$cdp_pid" 2>/dev/null || true; fi
     if [ -n "$prepared" ]; then hermes haven uninstall >/dev/null; fi
@@ -63,8 +76,8 @@ case "${1:-}" in
     --team-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --model-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
     --pipeline-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --review-video|--custom-video|--folder-video|--agent-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
-    --team|--model|--pipeline|--custom|--review|--folder|--agent|"") ;;
+    --review-video|--custom-video|--folder-video|--agent-video|--task-video) [[ "${2:-}" = /* ]] || fail "녹화 폴더의 절대 경로가 필요합니다" ;;
+    --team|--model|--pipeline|--custom|--review|--folder|--agent|--task|"") ;;
     *) fail "지원하지 않는 인자입니다" ;;
 esac
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/haven-ui"
@@ -128,7 +141,12 @@ settings["review_seconds"] = 60
 path.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
 PYTHON
 fi
-python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$scratch/model.log" --hang-flag "$scratch/hang" --review-plan "$scratch/review.plan" &
+model_log="$scratch/model.log"
+if [ -n "$task_ui" ]; then
+    export E2E_TASK_PROJECT=weekly
+    model_log=/dev/null
+fi
+python3 "$scratch/scripts/fake-llm.py" --port-file "$scratch/model.port" --log "$model_log" --hang-flag "$scratch/hang" --review-plan "$scratch/review.plan" &
 fake_pid=$!
 wait_for 10 "고정 응답 공급자" test -s "$scratch/model.port"
 uv run --quiet --no-project --with "$(grep '^websockets' "$HAVEN_REPO_ROOT/plugin/tests/requirements.txt")" \
@@ -144,6 +162,14 @@ for profile in haven-cmo haven-content haven-researcher haven-performance; do
 done
 "${runner[@]}" bash "$E2E_SCRIPTS/hermes-start.sh" >/dev/null
 require_gateway
+if [ -n "$task_ui" ]; then
+    TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-task.mjs "$scratch/hang" "${2:-}"
+    cleanup
+    trap - EXIT
+    launchd_unchanged
+    echo 'e2e-ui: 내 작업 화면 통과'
+    exit 0
+fi
 if [[ "${1:-}" = --agent* ]]; then
     TMPDIR="$scratch" CFFIXED_USER_HOME="$HOME" "${runner[@]}" node test/real-agent.mjs "${2:-}"
     cleanup

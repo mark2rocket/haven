@@ -1,6 +1,7 @@
 // Haven 기본 파이프라인의 상세. 4단계 화면 그대로이고 "복사해서 내 것 만들기"만 더했다.
 import { useContext, useEffect, useRef } from 'react'
 import { Service } from './state'
+import { BasicChecks, resultStatus } from './TaskResult'
 import { names } from './model'
 import type { Agent } from './Connectors'
 import { day, startedWith, type Pipeline, type Recent } from './pipeline'
@@ -115,7 +116,8 @@ export function Recents({ pipe, open }: { pipe: Pipeline; open: (id: string, n: 
       <h3>최근 결과</h3>
       {pipe.recent.length ? pipe.recent.map((r) => (
         <button key={r.artifact_id + ':' + r.version} onClick={() => open(r.artifact_id, r.version)}>
-          {r.title} · v{r.version} · {day(r.created_at)} · {labels[r.status] || names[r.status] || r.status}
+          {r.task_name || r.title} · v{r.version} · {day(r.created_at)} · {resultStatus(labels, r.status, r) || names[r.status] || r.status}
+          <BasicChecks item={r} />
           <span className="hv-meta"> · {[applied(r, pipe), startedWith(r)].filter(Boolean).join(' · ')}</span>
         </button>
       )) : <p className="hv-meta">아직 결과가 없습니다.</p>}
@@ -130,7 +132,7 @@ export function Delegate({ pipe, cmo, ask, form }: {
   form: (playbook: string) => void
 }) {
   // 내 파이프라인은 첫 작업이 폼일 때만 폼으로 안내한다(그 뒤 작업은 위임 문장 뒤에 CMO 에이전트가 잇는다).
-  const forms = pipe.custom ? pipe.playbooks.slice(0, pipe.request ? 0 : 1).filter((b) => b.start === 'form')
+  const forms = pipe.custom ? pipe.playbooks.filter(b => b.available !== false).slice(0, pipe.request ? 0 : 1).filter((b) => b.start === 'form')
     : pipe.playbooks.filter((b) => b.start === 'form')
   return (
     <>

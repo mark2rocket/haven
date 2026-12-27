@@ -1,12 +1,16 @@
 // 파이프라인 화면이 함께 쓰는 응답 모양과, 응답만으로 정하는 표시 문구(부록 F).
-import { names } from './model'
+import { names, type TaskInfo } from './model'
 
 export interface Requirement {
   type: string
   state: 'approved' | 'effective'
   optional?: boolean
 }
-export interface Playbook {
+interface Availability {
+  available?: boolean
+  unavailable_reason?: '보관됨' | '읽을 수 없음' | null
+}
+export interface Playbook extends Availability {
   id: string
   title: string
   agent: string
@@ -23,7 +27,7 @@ export interface Attribution {
   pipeline_archived?: boolean | null
   pipeline_unreadable?: boolean
 }
-export interface Recent extends Attribution {
+export interface Recent extends Attribution, TaskInfo {
   artifact_id: string
   version: number
   title: string
@@ -64,7 +68,7 @@ export interface PipelineList {
   limits?: Limits
 }
 /** GET /playbooks 의 작업 하나(카탈로그). 작업 더하기와 앞서 필요한 것 안내에 쓴다. */
-export interface Book {
+export interface Book extends Availability {
   id: string
   title: string
   agent: string
@@ -73,7 +77,7 @@ export interface Book {
 }
 
 /** 응답의 작업도 requires·produces 를 가진다: 카탈로그 없이 안내를 계산할 때 쓴다. */
-export const toBook = (b: Playbook): Book => ({ id: b.id, title: b.title, agent: b.agent, requires: b.requires ?? [], produces: b.produces ?? [] })
+export const toBook = (b: Playbook): Book => ({ ...b, requires: b.requires ?? [], produces: b.produces ?? [] })
 export const day = (at: string) => new Date(at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })
 export const flow = (books: { title: string }[]) => books.map((b) => b.title).join(' → ')
 

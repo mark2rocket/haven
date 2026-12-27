@@ -89,7 +89,21 @@ try {
   stop = watchEvents(hermes, type => page.evaluate(t => window.onHaven?.(t), type).catch(() => {}))
   await button('프로젝트', root.locator('.hv-sidebar')).click()
   const approve = button('승인', root.getByRole('article'))
-  await approve.waitFor({ timeout: 180000 })
+  try {
+    await approve.waitFor({ timeout: 180000 })
+  } catch (error) {
+    const run = await api('/runs/' + brief.run_id).catch(() => null)
+    const inbox = await api('/inbox?project=' + project).catch(() => null)
+    const id = run?.reason?.approval_ids?.[0] ?? inbox?.items.find(i => i.tag === 'approval' && i.run_id === brief.run_id)?.ref.id
+    const card = id ? await request('/approvals/' + id).catch(() => null) : null
+    console.error('승인 대기 실패', {
+      실행: run?.status, 까닭: run?.reason?.kind, 단계: run?.reason?.step,
+      프로젝트: await root.locator('header select').evaluateAll(nodes => nodes[0]?.value).catch(() => null),
+      인박스: inbox?.items.length, 승인조회: id ? card?.status ?? '조회 실패' : '카드 없음',
+      경고: await root.getByRole('alert').count().catch(() => null)
+    })
+    throw error
+  }
   assert.equal((await api('/runs/' + brief.run_id)).status, 'waiting_human')
   await api('/folders/refill', 'POST')
   // 갱신 대기를 놓치지 않게 격리된 사본 기록 디렉터리만 승인 직전부터 잠근다.

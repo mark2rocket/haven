@@ -4,6 +4,7 @@ import { recordedReply, Answer } from './History'
 import { Inbox } from './Inbox'
 import { names, type Approval, type Artifact, type Input, type Project } from './model'
 import { Service } from './state'
+import { BasicChecks, resultStatus } from './TaskResult'
 import { Opinion, type ReviewEvent } from './Review'
 import type { ChatEvent } from './ChatEvents'
 
@@ -45,14 +46,16 @@ function Original({ origin }: { origin: Origin | null }) {
     : <div className="hv-origin"><strong className="hv-meta">내 원래 요청</strong>{body}</div>
 }
 
-export function handoffs(entries: Entry[], agents: Agent[], statuses: string[]): ChatEvent[] {
+export function handoffs(entries: Entry[], agents: Agent[], statuses: string[], list: Artifact[] = []): ChatEvent[] {
   const events: ChatEvent[] = []
   for (const e of entries) {
     if (e.kind === 'review') {
+      const target = e.versions[0]
+      const task = target && list.find(a => a.artifact_id === target.artifact_id)?.versions.find(v => v.version === target.version)
       const previous = e.status === 'decided' && e.versions.some(v =>
         e.artifacts.some(a => a.artifact_id === v.artifact_id && a.version > v.version))
       events.push({ time: e.ts ?? undefined, seq: e.seq,
-        card: <Opinion key={e.kind + e.seq} review={e} at={e.ts} previous={previous} /> })
+        card: <Opinion key={e.kind + e.seq} review={e} task={task} at={e.ts} previous={previous} /> })
       continue
     }
     if (e.kind !== 'delegation' && e.kind !== 'reply') continue
@@ -80,12 +83,14 @@ function Result({ event, list, open, owner }: Pick<Cards, 'list' | 'open'> & {
 }) {
   const { labels } = useContext(Service)
   const item = list.find(x => x.artifact_id === event.artifact_id)
+  const version = item?.versions.find(v => v.version === event.version)
   const fields = new Set(event.differences.map(d => names[d.field.split('.')[0]]).filter(Boolean))
   return <div className="hv-sheet">
     <strong className="hv-meta">{owner} → CMO 에이전트 · 결과</strong>
     <div className="hv-between">
-      <h3>{item?.title || '산출물'} · v{event.version}</h3>
-      <span className="hv-chip">{labels[event.status]}</span>
+      <h3>{version?.task_name || item?.title || '산출물'} · v{event.version}</h3>
+      <BasicChecks item={version} />
+      <span className="hv-chip">{resultStatus(labels, event.status, version)}</span>
     </div>
     {!!fields.size && <p>요청과 다름: {[...fields].join(' · ')}</p>}
     {item && <div><button onClick={() => open(item.artifact_id, event.version)}>옆에서 열기</button></div>}
@@ -95,7 +100,7 @@ function Result({ event, list, open, owner }: Pick<Cards, 'list' | 'open'> & {
 // 새 기록부터 보면서 같은 버전의 초안·검사·승인을 마지막 상태 한 장으로 합친다.
 export function teamEvents(entries: Entry[], agents: Agent[], statuses: string[], cards: Cards, only: boolean) {
   const seen = new Set<string>()
-  const events = only ? [] : handoffs(entries, agents, statuses)
+  const events = only ? [] : handoffs(entries, agents, statuses, cards.list)
   for (const e of entries) {
     const owner = name(agents, e.agent)
     const time = e.ts ?? undefined
