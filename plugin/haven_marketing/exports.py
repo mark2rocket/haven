@@ -14,7 +14,7 @@ from datetime import datetime
 from . import enums
 from .calc import numbers
 from .calc.evidence import literal_text
-from .contracts import performance_summary, rules
+from .contracts import rules
 from .evidence import store as evidence
 from .state import layout, versions
 from .state.atomic import atomic_write
@@ -214,7 +214,7 @@ def _html_value(value: object) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def _html(found: dict, data: dict) -> bytes:
+def _html(project: str, found: dict, data: dict) -> bytes:
     if found["type"] == "custom_result":
         body = "".join(f"<h2>{html.escape(s['title'])}</h2><p style='white-space:pre-wrap'>{html.escape(s['body'])}</p>"
                        for s in data["sections"])
@@ -224,19 +224,18 @@ def _html(found: dict, data: dict) -> bytes:
         head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
         body_rows = "".join("<tr>" + "".join(f"<td>{_html_value(value)}</td>" for value in row) + "</tr>" for row in rows)
         body = f"<table><thead><tr>{head}</tr></thead><tbody>{body_rows}</tbody></table>"
+    elif found["type"] == "performance_summary":
+        from .folders.documents import performance_html
+
+        body = "".join(performance_html(project, data))
     else:
         shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
-        if found["type"] == "performance_summary":
-            unused = shown.pop("unused_files")
-            if unused:
-                shown["쓰지 않은 파일"] = [f"{item['file_name']} · {performance_summary.UNUSED_REASONS[item['reason']]}"
-                                        for item in unused]
-            body = f"<p>{performance_summary.NOTICE}</p>" + _html_value(shown)
-        else:
-            body = _html_value(shown)
+        body = _html_value(shown)
     title = html.escape(f"{found['title']} v{found['version']}")
     if found["type"] == "custom_result":
         meta = BASIC_NOTICE
+    elif found["type"] == "performance_summary":
+        meta = enums.LABELS[found["status"]]
     else:
         meta = html.escape(f"{found['type']} · {found['artifact_id']} · {found['status']} · {found['content_hash'][:12]}")
     page = (
@@ -263,7 +262,7 @@ def export(project: str, artifact_id: str, ctx: Ctx, *, version: int | None = No
                               material_quotes=_material_quotes(workspace, found))
     else:
         data = without_sensitive(project, data)
-    content = csv_bytes(found["type"], data) if format == "csv" else _html(found, data)
+    content = csv_bytes(found["type"], data) if format == "csv" else _html(project, found, data)
     name = f"{found['type']}-{artifact_id}-v{found['version']}.{format}"
     path = layout.exports_dir(project) / name
     with workspace.write(ctx) as tx:
