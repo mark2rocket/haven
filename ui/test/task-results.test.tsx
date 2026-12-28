@@ -195,7 +195,11 @@ it('결과에서 해당 판의 승인 카드로 돌아가 수정 요청과 승�
   await click('홈')
   await click('열기', el.querySelector('article')!)
   const viewer = el.querySelector('[aria-label="산출물 상세"]')!
-  expect.soft(viewer.querySelector('.hv-stack > span:not(.hv-meta)')?.textContent).toBe('내 승인 대기')
+  const status = viewer.querySelector('.hv-stack > span:not(.hv-meta)')
+  expect.soft(status?.textContent).toBe('내 승인 대기')
+  const move = button('승인 카드로 이동', viewer)
+  expect.soft(status?.nextElementSibling === move).toBe(true)
+  expect.soft(move.classList.contains('hv-primary')).toBe(true)
   expect([...el.querySelectorAll('button')].filter(b => b.textContent === '승인')).toHaveLength(1)
   await click('승인 카드로 이동', viewer)
   expect(el.querySelector('[aria-label="산출물 상세"]')).toBeNull()

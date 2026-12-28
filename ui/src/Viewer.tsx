@@ -255,14 +255,14 @@ export function Viewer({
               {approver(detail, labels)}
               {detail.effective ? ' · 유효 ' + unit : ''}
             </span>
+            {showApproval && (detail.status === 'in_review' || detail.status === 'checked') &&
+              <button className="hv-primary" onClick={showApproval}>승인 카드로 이동</button>}
             {detail.stale && (
               <p>
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}
               </p>
             )}
             {(detail.basic_checks_only || nonGate?.includes(detail.type)) && <ResultReview detail={detail} />}
-            {showApproval && (detail.status === 'in_review' || detail.status === 'checked') &&
-              <button onClick={showApproval}>승인 카드로 이동</button>}
             <button onClick={converse}>이 {unit}을 만든 대화</button>
             {detail.type === 'custom_result' ? (
               <>
