@@ -95,6 +95,13 @@ export function Workspace({
   const artifacts = useResource<{ artifacts: Artifact[] }>(prefix + '/artifacts')
   const runs = useResource<{ runs: Run[] }>(prefix + '/runs')
   const board = useResource<{ cards: Card[] }>(prefix + '/board')
+  const [approvalTarget, targetApproval] = useState<string>()
+  const approval = inbox.data?.items.find(i => i.tag === 'approval' && i.artifact_id === detail?.id &&
+    i.version === detail.n && (i.status === 'pending' || i.status === 'drifted'))
+  const showApproval = approval && (() => {
+    go('홈')
+    targetApproval(approval.ref.id)
+  })
   const [failureVisit, visitFailure] = useState(0)
   const failed = board.data?.cards.filter(card => card.flag === 'failed') ?? []
   const failures = failed.length > 0 && <button onClick={() => {
@@ -102,6 +109,7 @@ export function Workspace({
     visitFailure(failureVisit + 1)
   }}>확인 필요 {failed.length}건</button>
   const go = (t: string) => {
+    targetApproval(undefined)
     visitFailure(0)
     if (t === '파이프라인') keepPanel(false)
     if (t === '에이전트') {
@@ -237,7 +245,8 @@ export function Workspace({
                       />
                     )}
                     {inbox.data ? (
-                      <Inbox items={inbox.data.items} project={project} open={open} />
+                      <Inbox items={inbox.data.items} project={project} open={open}
+                        target={approvalTarget} onFocused={() => targetApproval(undefined)} />
                     ) : (
                       <Wait resource={inbox} />
                     )}
@@ -309,7 +318,7 @@ export function Workspace({
                 !detail && !hub &&
                 (artifacts.data ? <ArtifactList list={list} open={open} /> : <Wait resource={artifacts} />)}
               {tab === '산출물' && detail && (
-                <Viewer
+                <Viewer showApproval={showApproval}
                   project={project.id} home={() => go('홈')} track={track}
                   open={open}
                   wide
@@ -402,7 +411,7 @@ export function Workspace({
           )}
           {detail && tab !== '산출물' && (
             <div hidden={!!source} className="hv-detail-host">
-              <Viewer
+              <Viewer showApproval={showApproval}
                 project={project.id} home={() => go('홈')} track={track}
                 open={open}
                 expand={() => { if (team) expandFrom(tab); setTab('산출물') }}

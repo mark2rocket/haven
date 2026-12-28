@@ -76,7 +76,7 @@
   "labels": {
     "draft": "초안",
     "checked": "검사 통과",
-    "in_review": "검토 중",
+    "in_review": "내 승인 대기",
     "approved": "승인",
     "superseded": "대체됨",
     "delegation": "위임",

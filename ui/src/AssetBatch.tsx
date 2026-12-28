@@ -46,7 +46,9 @@ function ReviewNotes({ card, open }: { card: Review; open: Open }) {
   </>
 }
 
-export function AssetBatch({ items, project, open, onConflict, inline }: {
+export function AssetBatch({ items, project, open, onConflict, inline, target, focus }: {
+  target?: string
+  focus?: React.RefCallback<HTMLElement>
   inline?: boolean
   items: Approval[]; project: Project; open: Open; onConflict: (message: string) => void
 }) {
@@ -120,7 +122,7 @@ export function AssetBatch({ items, project, open, onConflict, inline }: {
         const path = '/approvals/' + id
         const request = () => { edit(id); write('') }
         const canApprove = eligible.includes(id)
-        return <article key={id} className="hv-sheet" aria-label={item.artifact_id + ' 승인 카드'} tabIndex={0}
+        return <article key={id} ref={card && target === id ? focus : undefined} className="hv-sheet" aria-label={item.artifact_id + ' 승인 카드'} tabIndex={0}
           onKeyDown={e => {
             if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
             if (!['enter', 'r', 'a'].includes(e.key.toLowerCase())) return

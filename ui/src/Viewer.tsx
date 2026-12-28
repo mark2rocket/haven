@@ -136,6 +136,7 @@ export function Table({ detail }: { detail: Detail }) {
   )
 }
 export function Viewer({
+  showApproval,
   project,
   home,
   track,
@@ -149,6 +150,7 @@ export function Viewer({
   expand,
   wide = false
 }: {
+  showApproval?: () => void
   project: string
   home: () => void
   track: (asset: Asset) => void
@@ -259,6 +261,8 @@ export function Viewer({
               </p>
             )}
             {(detail.basic_checks_only || nonGate?.includes(detail.type)) && <ResultReview detail={detail} />}
+            {showApproval && (detail.status === 'in_review' || detail.status === 'checked') &&
+              <button onClick={showApproval}>승인 카드로 이동</button>}
             <button onClick={converse}>이 {unit}을 만든 대화</button>
             {detail.type === 'custom_result' ? (
               <>
