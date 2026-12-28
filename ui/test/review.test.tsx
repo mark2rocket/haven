@@ -5,6 +5,7 @@ import { handoffs, type Page } from '../src/TeamEvents'
 import { ReviewNotes, type ReviewSummary } from '../src/Review'
 import { workspace } from './workspace'
 import states from './review-states.json'
+import plan from './plan-review-states.json'
 
 const { content, runs, board, team_flow, inbox } = states
 const redo = states['approval-redo']
@@ -85,6 +86,9 @@ it('승인 전에 판별 의견과 시각·자기 검수·사용 횟수·시간 
   expect([...first.querySelectorAll('time')].map(t => t.dateTime)).toEqual(runs.redo.reviews.map(r => r.closed_at))
   expect(second.textContent).toMatch(/검수 의견 없음.*시간 초과/s)
   expect(second.textContent).not.toContain('다시 읽었습니다')
+  expect(first.querySelector('.hv-review')?.hasAttribute('data-undecided')).toBe(false)
+  expect(first.textContent).not.toContain('직접 확인한 뒤 승인하세요.')
+  expect(second.textContent).toContain('직접 확인한 뒤 승인하세요.')
   await click('승인', first)
   expect(request).toHaveBeenCalledWith('/approvals/approval-redo/approve', 'POST', undefined)
   await click('수정 요청', second)
@@ -112,6 +116,7 @@ it.each(states.closed)('채팅에 $close_reason.kind 사유와 시각만 표시�
   expect(events).toHaveLength(1)
   const html = renderToStaticMarkup(events[0].card)
   expect(html).toContain('검수 의견 없음')
+  expect(html).toContain('data-undecided')
   expect(html).toContain(reasons[event.close_reason.kind as keyof typeof reasons])
   expect(html).toContain(event.ts)
   expect(html).not.toMatch(/그대로 올림|다시 읽었습니다|haven-cmo|art-/)
@@ -148,4 +153,17 @@ it('판단 단계가 없어 거절한 요청은 사용 횟수에 넣지 않는�
   expect(html).toContain('다시 요청 거절')
   expect(html).toContain(states.review_submit_refused.review.refusal)
   expect(html).not.toContain('1회 사용')
+})
+
+it('판정 없이 올라온 미디어 플랜은 경고와 추정을 펼치고 승인 여부를 사람이 정한다', async () => {
+  const { el, click, button } = await workspace({
+    '/inbox?project=p': plan.inbox,
+    '/approvals/approval-plan': plan.approval
+  })
+  await click('홈')
+  const card = el.querySelector('article')!
+  const warnings = [...card.querySelectorAll('details')].find(d => d.textContent?.includes('경고 12건 · 추정 10건'))
+  expect.soft(warnings?.open).toBe(true)
+  expect.soft(card.textContent).toContain('CMO 에이전트 검수 없이 올라온 결과입니다. 직접 확인한 뒤 승인하세요.')
+  expect(button('승인', card).disabled).toBe(false)
 })

@@ -53,13 +53,13 @@ export function Issues({ error }: { error?: Failure }) {
   </div>
 }
 
-export function Warnings({ items, compact }: { items?: Violation[]; compact?: boolean }) {
+export function Warnings({ items, compact, expanded }: { items?: Violation[]; compact?: boolean; expanded?: boolean }) {
   if (!items?.length) return null
   const list = items.map((item, i) => <p key={i}>
     {item.field && item.field !== '/' && explain(item.field) + ' · '}{explain(item.message)}
   </p>)
   const guesses = items.filter(x => x.kind === 'llm_guess').length
   const title = '⚠ 경고 ' + items.length + '건' + (guesses ? ' · 추정 ' + guesses + '건' : '')
-  return compact ? <details><summary>{title}</summary>{list}</details> :
+  return compact ? <details open={expanded}><summary>{title}</summary>{list}</details> :
     <div><strong>{title}</strong>{list}</div>
 }

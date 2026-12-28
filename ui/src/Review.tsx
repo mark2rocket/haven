@@ -1,6 +1,8 @@
 import type { Enums } from './enums'
 import { BasicChecks } from './TaskResult'
-import type { Detail, TaskInfo } from './model'
+import type { Approval, Detail, TaskInfo } from './model'
+import { Warnings } from './Validation'
+import type { CardDetail } from './Inbox'
 import { useResource, Wait } from './state'
 
 export interface ReviewEvent {
@@ -35,6 +37,10 @@ const reasons: Record<Enums['review_close_reason'], string> = {
   run_cancelled: '검수 중 작업이 취소됐습니다.'
 }
 
+function undecided(review: ReviewEvent) {
+  return review.status === 'lapsed' || review.status === 'cancelled'
+}
+
 export function Opinion({ review, at, previous, artifact, task }: {
   task?: TaskInfo
   review: ReviewEvent
@@ -44,10 +50,10 @@ export function Opinion({ review, at, previous, artifact, task }: {
 }) {
   const versions = review.versions.filter(v => !artifact || v.artifact_id === artifact)
   const label = review.status === 'open' ? '검수 시작'
-    : review.status !== 'decided' ? '검수 의견 없음'
+    : undecided(review) ? '검수 의견 없음'
     : review.verdict === 'pass' ? '그대로 올림'
     : review.outcome === 'returned' ? '다시 요청' : '다시 요청 거절'
-  return <div className="hv-opinion">
+  return <div className="hv-opinion" data-undecided={undecided(review) || undefined}>
     <div className="hv-between">
       <strong>{!artifact && 'CMO 에이전트 · '}{label}
         {versions.length > 0 && ' · ' + [...new Set(versions.map(v => 'v' + v.version))].join(', ')}
@@ -81,7 +87,7 @@ export function ReviewNotes({ summary, id, version, previous, task }: {
   if (!summary?.recorded || !summary.current) return <p className="hv-meta">검수 기록 없음</p>
   const { current, redo, redo_used } = summary
   const rows = redo && redo.id !== current.id ? [redo, current] : [current]
-  return <section className="hv-review" aria-label="CMO 에이전트 검수 의견">
+  return <section className="hv-review" data-undecided={undecided(current) || undefined} aria-label="CMO 에이전트 검수 의견">
     <div className="hv-between">
       <strong>CMO 에이전트 검수 의견</strong>
       {redo_used > 0 && <span className="hv-meta">다시 요청 {redo_used}회 사용</span>}
@@ -91,6 +97,17 @@ export function ReviewNotes({ summary, id, version, previous, task }: {
     {rows.map(r => <Opinion key={r.id} review={r} artifact={id} at={r.closed_at ?? r.opened_at}
       previous={previous || !covers(r, id, version)} />)}
   </section>
+}
+
+export function ApprovalReview({ item, card }: { item: Approval; card: CardDetail }) {
+  const current = card.review?.current
+  const missed = !!current && undecided(current) && covers(current, item.artifact_id, item.version)
+  return <>
+    <ReviewNotes task={item} summary={card.review} id={item.artifact_id} version={item.version}
+      previous={card.status === 'superseded'} />
+    {missed && <strong>CMO 에이전트 검수 없이 올라온 결과입니다. 직접 확인한 뒤 승인하세요.</strong>}
+    <Warnings items={card.warnings} compact={!item.batch_id} expanded={missed} />
+  </>
 }
 
 export function ResultReview({ detail }: { detail: Detail }) {

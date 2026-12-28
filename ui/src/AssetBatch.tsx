@@ -2,8 +2,8 @@ import { useContext, useEffect, useState } from 'react'
 import { AssetPreview, useAssets, VersionComparison } from './Assets'
 import { Service, useAction, Wait } from './state'
 import { fieldLabel, names, type Approval, type Dict, type Project, type Value } from './model'
-import { explain, Warnings, type Failure } from './Validation'
-import { ReviewNotes as CmoReview } from './Review'
+import { explain, type Failure } from './Validation'
+import { ApprovalReview } from './Review'
 import type { CardDetail } from './Inbox'
 
 type Open = (id: string, n: number) => void
@@ -30,7 +30,6 @@ function basis(value: Value): string {
 
 function ReviewNotes({ card, open }: { card: Review; open: Open }) {
   return <>
-    <Warnings items={card.warnings} />
     {card.checks && <details>
       <summary>검사 통과 {card.checks.passed}건 · 수정 전 실패 {card.checks.failed}건</summary>
       {card.checks.items.map((item, i) => <p key={i}>{fieldLabel(item.field)} · {explain(item.message)}</p>)}
@@ -138,7 +137,7 @@ export function AssetBatch({ items, project, open, onConflict, inline }: {
             !card ? <p role="status">승인 정보 불러오는 중…</p> : <>
               {stale && <p>⚠ 근거 낡음 · 연결된 원본과 계약을 확인하세요.</p>}
               {drifted && <strong>근거 변경 · 바뀐 내용을 확인한 뒤 결정하세요.</strong>}
-              <CmoReview summary={card.review} id={item.artifact_id} version={item.version} />
+              <ApprovalReview item={item} card={card} />
               <ReviewNotes card={card} open={open} />
               {card.status === 'drifted' && !card.artifact.archived && !asset?.archived && <div className="hv-actions">
                 {item.run_id && <button className="hv-primary" disabled={lock} onClick={() =>

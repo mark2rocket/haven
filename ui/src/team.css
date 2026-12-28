@@ -115,3 +115,10 @@
   padding-top: var(--hv-sm);
   margin-top: var(--hv-xs);
 }
+.hv-review[data-undecided],
+.hv-history > .hv-opinion[data-undecided] {
+  border-inline-start-color: var(--hv-muted);
+}
+.hv-opinion[data-undecided] strong {
+  color: var(--hv-ink);
+}

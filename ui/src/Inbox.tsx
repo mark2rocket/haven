@@ -1,5 +1,5 @@
 import { BasicChecks, TaskBody } from './TaskResult'
-import { ReviewNotes, type ReviewSummary } from './Review'
+import { ApprovalReview, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -163,9 +163,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
           ) : (
             <Wait resource={current} />
           )}
-          <ReviewNotes task={item} summary={card.data.review} id={item.artifact_id} version={item.version}
-            previous={card.data.status === 'superseded'} />
-          <Warnings items={card.data.warnings} compact />
+          <ApprovalReview item={item} card={card.data} />
           {drifted && (
             <div className="hv-sheet">
               <h3>바뀐 근거</h3>
