@@ -15,22 +15,25 @@ async function screen(extra: Record<string, unknown> = {}, list: object = real.l
 const panel = (el: Element) => el.querySelector('[aria-label="파이프라인 상세"]')!
 const internal = /brief\.create|research\.run|mix\.plan|lift\.|tracking\.build|copy\.write|content\.plan|art_|run_|haven-/
 
-it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기능은 없다고 보인다', async () => {
+it('작업에는 담당·최근 날짜를 보이고 대시보드는 위임 없이 화면을 연다', async () => {
   const { el } = await screen()
   const cards = [...el.querySelectorAll('[aria-label="Haven 기본"] > *')]
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['기획', '리서치', '미디어믹스', '컨텐츠 제작', '분석', '대시보드'])
   expect(cards[2].textContent).toBe('미디어믹스미디어 플랜 만들기 · 홀드아웃 설계 · 네이밍·UTM 표 만들기퍼포먼스 에이전트 · 최근 결과 없음')
   expect(cards[4].textContent).toContain('성과 요약 · 증분 분석')
   expect(cards[1].textContent).toMatch(/리서치 에이전트 · 최근 \d+\. \d+\./)
-  expect(cards[5].tagName).toBe('DIV')
-  expect(cards[5].getAttribute('aria-disabled')).toBe('true')
-  expect(cards[5].textContent).toBe('대시보드아직 없음누를 수 없음')
+  expect(cards[5].tagName).toBe('BUTTON')
+  expect(cards[5].getAttribute('aria-disabled')).toBeNull()
+  expect(cards[5].textContent).toBe('대시보드가져온 성과 자료의 합계와 추이를 봅니다.화면 열기')
   expect(el.textContent).not.toMatch(internal)
 })
 
-it('1인 모드에서는 모든 파이프라인의 담당을 CMO 에이전트로 보인다', async () => {
+it('1인 모드에서는 작업 담당은 모두 CMO 에이전트이고 대시보드는 담당이 없다', async () => {
   const { el } = await screen({}, real.list, 'solo')
-  for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) expect(c.textContent).toContain('CMO 에이전트 · 최근')
+  const buttons = [...el.querySelectorAll('[aria-label="Haven 기본"] button')]
+  expect(buttons).toHaveLength(6)
+  for (const c of buttons.slice(0, 5)) expect(c.textContent).toContain('CMO 에이전트 · 최근')
+  expect(buttons[5].textContent).not.toContain('CMO 에이전트')
 })
 
 it('상세는 고정 순서·Haven 고정 지시 표시·작업 시작 안내·내 지침과 적용된 판을 실제 자료로 보인다', async () => {
@@ -310,7 +313,8 @@ it('비운 판은 판 없음과 구분해 내 지침 없이 실행한다고 보�
 it('운영 방식 설정을 읽지 못하면 팀 담당으로 추측하지 않고 확인 불가로 보인다', async () => {
   const { el } = await screen({ '/settings': Error('응답을 받지 못했습니다') })
   for (const c of [...el.querySelectorAll('[aria-label="Haven 기본"] button')]) {
-    expect(c.textContent).toContain('담당 확인 불가 · 최근')
+    if (c === card(el, '대시보드')) expect(c.textContent).not.toContain('담당')
+    else expect(c.textContent).toContain('담당 확인 불가 · 최근')
     expect(c.textContent).not.toMatch(/리서치 에이전트|퍼포먼스 에이전트|콘텐츠 에이전트/)
   }
   await act(async () => card(el, '미디어믹스').click())

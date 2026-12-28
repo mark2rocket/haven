@@ -272,7 +272,7 @@ it('새 대화 빈 화면의 시작 버튼에 내 파이프라인이 구분되�
   const { el, click } = await workspace({ '/pipelines': real.starters,
     '/agents': real.agents, ...chatting })
   await click('채팅')
-  expect(el.querySelector('[aria-label="파이프라인"]')!.textContent).toBe('파이프라인으로 시작기획리서치미디어믹스컨텐츠 제작분석대시보드 · 아직 없음')
+  expect(el.querySelector('[aria-label="파이프라인"]')!.textContent).toBe('파이프라인으로 시작기획리서치미디어믹스컨텐츠 제작분석대시보드 · 파이프라인에서 열기')
   expect(el.querySelector('[role=group][aria-label="내 파이프라인"]')!.textContent).toBe(
     '내 파이프라인실험 설계 · 첫 작업은 화면에서 시작가을 출시여름 기획주간 콘텐츠읽을 수 없는 파이프라인 · 읽지 못함')
   expect(el.textContent).not.toContain('봄 출시')

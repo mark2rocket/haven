@@ -150,6 +150,7 @@ export const names: Labels = {
   attachments: '첨부 파일', 'image.png': '이미지', source_id: '원본', source_ids: '원본 목록', count: '변형 수',
   strategy: '전략',
   media_plan: '미디어 플랜',
+  performance_summary: '성과 요약', 'perf.summarize': '성과 요약',
   incrementality: '증분 분석',
   'strategy.build': '전략 만들기',
   'mix.plan': '미디어 플랜 만들기',

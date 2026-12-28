@@ -1,0 +1,100 @@
+.hv-dates-form {
+  display: flex;
+  align-items: end;
+}
+.hv-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--hv-sm);
+}
+.hv-kpis div, .hv-perf-note {
+  padding: var(--hv-md);
+  border-radius: var(--hv-radius);
+  background: var(--hv-side);
+}
+.hv-kpis dt, .hv-axis, .hv-dates {
+  font-size: var(--hv-small);
+  color: var(--hv-muted);
+}
+.hv-kpis dd {
+  font-size: 1.35em;
+  color: var(--hv-ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin-top: var(--hv-xs);
+}
+.hv-perf-table {
+  margin-top: var(--hv-sm);
+}
+.hv-perf-table tfoot {
+  font-weight: 650;
+  background: var(--hv-side);
+}
+.hv-app .hv-perf-table tfoot th {
+  position: static;
+}
+.hv-perf-table .hv-number, .hv-perf-table thead th {
+  white-space: nowrap;
+}
+.hv-file-row {
+  border-top: 1px solid var(--hv-line);
+  padding-block: var(--hv-sm);
+}
+.hv-perf-note summary {
+  padding-block: var(--hv-xs);
+}
+.hv-trend {
+  border: 1px solid var(--hv-line);
+  border-radius: var(--hv-radius);
+  padding: var(--hv-lg);
+  font-variant-numeric: tabular-nums;
+}
+.hv-trend output {
+  color: var(--hv-accent);
+  font-weight: 650;
+}
+.hv-plot {
+  display: grid;
+  grid-template-columns: fit-content(30%) minmax(0, 1fr);
+  gap: var(--hv-md);
+  margin: var(--hv-lg) var(--hv-sm) var(--hv-sm) 0;
+}
+.hv-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  margin-block: -0.7em;
+}
+.hv-axis span:only-child {
+  margin-top: auto;
+}
+.hv-plot svg {
+  border-block: 1px solid var(--hv-line);
+  border-left: 1px solid var(--hv-line);
+  overflow: visible;
+  stroke: var(--hv-accent);
+  stroke-width: 2;
+  fill: var(--hv-bg);
+}
+.hv-plot circle:is(:hover, :focus) {
+  fill: var(--hv-accent);
+  stroke-width: 4;
+}
+.hv-dates {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--hv-md);
+}
+.hv-dates span:only-child {
+  margin: auto;
+}
+@container (max-width: 620px) {
+  .hv-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hv-app .hv-perf-table :is(th, td) {
+    padding-inline: var(--hv-sm);
+  }
+}
