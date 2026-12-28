@@ -625,6 +625,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 
 | 경로 | 요청 | 응답 |
 |---|---|---|
+| `GET /projects/{id}/performance` | 쿼리 `date_from?`, `date_to?`(YYYY-MM-DD, 양끝 포함). 날짜 오류·역순은 422 | `{ state, currency, files[], excluded[], currency_mismatch[], damaged[], overlaps[], available, period, output }`. I절의 파일 선택 결과. `ready`에서만 `output`이 L절의 `perf.overview` 출력이다. 자료가 없는 `empty`, 겹치는 `overlap`에서는 null이다 |
 | `GET /projects/{id}/imports` | — | `{ imports[{ evidence_id, level, captured_at, kind, file_name, currency, rows, bytes, rounded, warnings[], summary, excluded }], columns{ <종류>: [{ name, type, required }] }, presets[{ id, title, verified }], limits{ bytes, rows, columns, cell_chars } }`. 그 프로젝트가 가져온 파일들(읽은 순서)과 가져오기 화면이 그릴 것(I절의 표준 열, 매핑 프리셋, 상한) |
 | `POST /projects/{id}/imports/{evidence_id}/exclude` | — | `{ evidence_id, excluded }`. 성과 CSV를 대시보드·성과 요약과 미디어 플랜 기본 선택에서 뺀다(true). 증거와 기존 플랜·계산 기록의 저장 검사는 그대로다. 두 경로 모두 없는 증거는 404, 성과 CSV가 아니면 409다 |
 | `POST /projects/{id}/imports/{evidence_id}/restore` | — | `{ evidence_id, excluded }`. 다시 넣는다(false). 같은 선택을 반복해도 기록을 늘리지 않는다 |
@@ -785,6 +786,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `revenue` | 수 | 아니오 |
 
 가져오기 화면에서 원본 열을 표준 열에 매핑하고 사용자가 확인한다(F절의 `dry_run`). 매핑을 주지 않은 표준 열은 프리셋의 후보 이름들과 표준 열의 이름으로 원본 열을 찾는다(호환 정규화 NFKC와 대소문자 무시: 전각으로 적은 `ｓｐｅｎｄ`도 `spend`다. 열 이름을 견주는 곳은 이 기준 하나를 쓴다). **그렇게 찾은 원본 열이 하나일 때만 고른다.** 둘 이상이면(`spend`와 `Spend`, 프리셋 `meta`의 `Results`와 `Purchases`) 고르지 않는다: 그 표준 열은 없는 열이 아니라 사용자가 정할 열이다. 필수가 아닌 열도 같고, 프리셋의 상수가 그 자리를 채우지도 않는다. 미리보기는 그 열을 `missing[]`에 돌려주고, 저장하는 요청은 `422`(`ambiguous_column`, `allowed`에 후보 열)다. 원본에 채널 열이 없으면 `constants.channel`로 정하고, 원본의 채널 값이 계약의 코드와 다르면 `channel_map`으로 잇는다. **파일과 요청이 프리셋보다 먼저다**: 프리셋의 상수는 파일에서 그 열을 찾지 못했을 때만 쓴다(요청의 매핑, 프리셋의 후보, 같은 이름 가운데 어느 것으로든 찾았으면 그 열을 읽는다: 프리셋 `meta`의 `channel=meta`가 다른 채널의 줄을 덮지 않는다). 요청의 `constants`는 비어 있어도 프리셋의 상수를 대신하고, 사용자가 정한 것이므로 파일의 같은 열보다 먼저다. **통화의 보증은 사용자의 확인이다.** 금액 열(`spend`, `revenue`. 세 종류 공통)의 통화는 파일만 보고는 알 수 없다: 요청의 `currency`(사용자가 매핑 화면에서 확인한 그 파일의 금액 통화, 필수)를 받아 프로젝트의 통화와 다르면 저장하지 않는다(`422` `currency_mismatch`. 환산하지 않는다). 받은 통화는 `table.json`과 응답의 `currency`에 적고, 다른 통화의 미디어 플랜은 그 파일의 값을 쓰지 못한다(C.5). **열 이름 검사는 보조다**: 금액 열에 매핑된 원본 열의 이름이 다른 통화를 밝히면 사용자의 확인과 어긋나므로 읽지 않는다(`422` `currency_mismatch`. 프리셋이 찾은 열, 사용자가 매핑한 열, 미리보기가 같다). 위의 기준(NFKC와 대소문자 무시)으로 맞춘 이름을 글자가 아닌 곳에서 끊은 낱말 가운데 ISO 4217 통화 코드가 있고 프로젝트의 통화와 다를 때다(`Amount spent (KRW)`, `spend_krw`, `Cost USD`, 켈빈 기호 K나 전각 글자로 적은 것). **못 알아보는 표기는 한계다**(이 검사가 통화를 보증하지 않는다): 기호(`₩`, `$`, `원`), 붙여 쓴 이름(`spendKRW`), 다른 문자의 닮은 글자, 통화를 따로 적은 열(`Currency code`)은 알아보지 못하고 사용자가 확인한 통화로 읽는다. 통화 코드와 같은 낱말이 든 금액 열 이름(`Cost (all)`: ALL)은 거부된다(열 이름을 고쳐 올린다). Meta·GA4 매핑 프리셋(`plugin/haven_marketing/import_presets.json`)은 열 이름의 **후보**이고 실제 내보내기 파일로 확정하지 못했다(`verified: false`. 계정 언어와 열 설정에 따라 이름이 다르면 사용자가 직접 매핑한다).
+
+**성과 파일 선택** (F절의 `performance`, 응답 예시는 `ui/test/performance-states.json`)
+
+- 프로젝트의 성과 CSV만 읽는다. 해시가 맞지 않으면 `damaged[{ evidence_id, file_name, excluded, reason: "snapshot_changed" }]`로 따로 알린다. 나머지는 사용자가 뺀 파일(`excluded`), 현재 프로젝트와 통화가 다른 파일(`currency_mismatch`, 같은 이름의 `reason`을 붙인다), 합칠 후보 순으로 나눈다. 환산하지 않는다. 각 파일은 `{ evidence_id, file_name, currency, rows, date_from, date_to, channels[] }`이며 줄 수·기간·매체는 파일 전체 기준이다.
+- 후보 전체에서 같은 매체와 날짜가 서로 다른 증거에 있으면 기간을 좁혀도 계산하지 않는다. `files`에는 후보 전체, `overlaps[{ evidence_ids, channel, date_from, date_to }]`에는 파일 쌍별 겹치는 연속 날짜 구간을 준다. 한 파일 안의 여러 줄은 허용한다. 겹침이 없으면 `files`에는 선택 기간의 줄이 있는 파일만 싣는다.
+- `available`은 후보 전체의 첫날과 끝날, `period`는 선택한 범위(생략한 쪽은 전체 범위의 해당 끝, 역순이 되면 지정한 하루)다. 둘 다 `{ date_from, date_to }`이며 후보가 없으면 null이다. 실제로 값이 있는 기간은 `output.period`다. 선택 기간에 줄이 없으면 빈 상태다. 화면을 조회해도 실행·승인·모델 호출이 생기지 않는다.
 
 **CSV는 믿을 수 없는 입력이다** (세 종류 공통. 원본은 `plugin/haven_marketing/imports.py`와 `import_checks.py`)
 - 상한: 파일 5MiB, 데이터 줄 50,000개, 열 100개, 칸 1,000자. 넘으면 읽지 않는다.

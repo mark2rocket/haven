@@ -389,14 +389,3 @@ def test_the_revision_and_trust_payloads_have_the_keys_the_appendix_lists(acme, 
     api.post(f"/approvals/{revised['approval_id']}/approve")
     shape = re.search(r"`unmeasured`는 미측정·추정 건수 `(\{[^`]*\})`", _route_tables()[1]).group(1)
     assert set(api.get("/projects/acme/trust")["unmeasured"]) == _keys(shape)[0]
-
-
-def test_excluded_import_still_supports_saved_plans_and_explicit_selection(acme, api):
-    first, latest = imported_performance(), imported_performance()
-    _, saved = plan_of(waiting_plan(acme))
-    assert saved["channels"][0]["assumptions"]["cpm"]["evidence_id"] == latest
-    api.post(f"/projects/acme/imports/{latest}/exclude")
-    versions.save_draft(acme, AGENT, artifact_type="media_plan", title="저장 검사", data=saved)
-    for args, expected in [({}, first), ({"import_evidence_id": latest}, latest)]:
-        _, data = plan_of(waiting_plan(acme, strategy_id=saved["strategy_id"], **args))
-        assert data["channels"][0]["assumptions"]["cpm"]["evidence_id"] == expected

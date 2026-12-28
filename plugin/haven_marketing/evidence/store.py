@@ -161,6 +161,18 @@ def for_check(db: sqlite3.Connection, project: str, evidence_id: str) -> dict | 
             "calc": json.loads(files["calc.json"]) if intact and "calc.json" in files else None, "content_hash": row["content_hash"]}
 
 
+def verified_import(project: str, record: dict) -> tuple[dict, dict] | None:
+    """목록의 파일 하나에서 검증한 요약과 표를 같은 읽기로 돌려준다."""
+    try:
+        files, meta = _on_disk(project, record["id"])
+        if (not meta or meta.get("content_hash") != record["content_hash"]
+                or _verified(record["content_hash"], files, meta) is None):
+            return None
+        return meta["import"], json.loads(files["table.json"])
+    except (OSError, ValueError, RecursionError, KeyError):
+        return None
+
+
 def get(project: str, evidence_id: str) -> dict:
     """증거 하나: 인덱스의 상태(등급 포함), meta.json, 글, 계산 기록(파일이 바뀐 증거의 기록은 주지 않는다)."""
     with Workspace(project).read() as db:

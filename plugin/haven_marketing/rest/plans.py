@@ -3,11 +3,16 @@ from __future__ import annotations
 
 from fastapi import Body
 
-from .. import imports, media_plan
+from .. import imports, media_plan, performance
 from ..state import projects
 from . import USER, as_object, new_router
 
 router = new_router()
+
+
+@router.get("/projects/{project_id}/performance")
+def get_performance(project_id: str, date_from: str | None = None, date_to: str | None = None):
+    return performance.read(project_id, date_from, date_to)
 
 
 @router.get("/projects/{project_id}/imports")
