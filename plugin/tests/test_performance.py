@@ -90,6 +90,7 @@ def test_dashboard_responses(api, acme, monkeypatch):
     import os
     from pathlib import Path
 
+    from test_board_lanes import _fixed
     from haven_marketing.state import projects
     from haven_marketing.state.workspace import Ctx
 
@@ -107,6 +108,11 @@ def test_dashboard_responses(api, acme, monkeypatch):
     other = upload(api, HEADER + "2026-12-07,meta,다른 이름,55,100,10,2,80\n", "추가.csv")
     states["overlap"] = api.get(DASHBOARD)
     assert states["overlap"]["output"] is None
+    states["overlap_imports"] = _fixed(api.get(IMPORTS), {})
+    states["exclude"] = api.post(f"{IMPORTS}/{other}/exclude")
+    states["excluded_imports"] = _fixed(api.get(IMPORTS), {})
+    states["restore"] = api.post(f"{IMPORTS}/{other}/restore")
+    assert api.get(DASHBOARD) == states["overlap"]
     api.post(f"{IMPORTS}/{other}/exclude")
     states["excluded"] = api.get(DASHBOARD)
     assert states["excluded"]["output"] == states["merged"]["output"]
@@ -121,6 +127,13 @@ def test_dashboard_responses(api, acme, monkeypatch):
     states["missing_values"] = api.get(DASHBOARD)
     assert states["missing_values"]["output"]["total"]["impressions"] is None
     assert states["missing_values"]["output"]["total"]["spend"] == 55
+    last = api.post(IMPORTS, body(HEADER + "2026-12-11,meta,예시,10,100,10,0,0\n",
+                                  file_name="마지막.csv", currency="USD"))["evidence_id"]
+    states["gap"] = api.get(DASHBOARD)
+    states["empty_period"] = api.get(DASHBOARD, date_from="2026-12-10", date_to="2026-12-10")
+    (layout.evidence_dir("acme", last) / "source.csv").write_text("바뀜")
+    states["damaged"] = api.get(DASHBOARD)
+    states["damaged_imports"] = _fixed(api.get(IMPORTS), {})
     fixture = Path(__file__).resolve().parents[2] / "ui/test/performance-states.json"
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(states, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

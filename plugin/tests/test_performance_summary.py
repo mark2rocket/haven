@@ -198,6 +198,10 @@ def test_model_requests_and_screen_responses(api, acme, tools, hermes):
     assert [r["verdict"] for r in states["done"]["run"]["reviews"]] == ["redo", "pass"]
     assert states["done"]["inbox"]["unread"][0]["version"] == 2
     states["detail"] = api.get(f"/artifacts/{aid}/versions/2")
+    states["calculation"] = api.get("/evidence/" + data["calc_evidence_id"])
+    names[excluded] = "ev_excluded"
+    states["evidence"] = api.get("/projects/acme/evidence")
+    states["artifacts"] = api.get("/projects/acme/artifacts")
     states["folder"] = state(api)
     assert not states["folder"]["last_error"]
     assert PRIVATE in str(states["detail"]) and PRIVATE not in json.dumps(read_log(), ensure_ascii=False)
