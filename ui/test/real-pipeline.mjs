@@ -124,7 +124,8 @@ try {
     await pause()
     await button('파이프라인', side.locator('.hv-switch')).press('Enter')
     await pipeCard('리서치').waitFor()
-    assert.equal(await root.locator('.hv-pipelines [aria-disabled=true]').innerText().then(t => /대시보드[\s\S]*아직 없음/.test(t)), true)
+    assert.ok(await pipeCard('대시보드').isEnabled())
+    assert.match(await pipeCard('대시보드').innerText(), /대시보드[\s\S]*화면 열기/)
     await capture('pipeline', 'cards')
     await pause()
 
