@@ -919,6 +919,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `mix.allocate` | 예산 배분, 합계·비중, 상·하한 제약 확인. `{ currency, total_budget, channels[{ channel, share, min_share?, max_share? }] }` → `{ currency, total_budget, rows[{ channel, share, budget }], share_total, allocated, unallocated, warnings[] }` |
 | `mix.forecast` | 가정치로 노출·클릭·전환·CPA·ROAS 산출, 증분 계수 적용. `{ currency, channels[{ channel, budget, assumptions{ cpm, ctr, cvr, aov?, incrementality? } }] }`(가정치 하나는 `{ value, source }`) → `{ currency, rows[{ channel, budget, impressions, clicks, conversions, cpa, revenue, roas, incremental_conversions, icpa, incremental_revenue, iroas }], total{ 줄과 같은 수 키 }, warnings[] }` |
 | `mix.actuals` | 가져온 성과 줄(I절 (1))을 채널별로 더해 관측 지표를 낸다. `imported` 가정치의 원본이다. `{ currency, rows[{ channel, spend, impressions?, clicks?, conversions, revenue? }] }` → `{ currency, rows[{ channel, spend, impressions, clicks, conversions, revenue, cpm, ctr, cvr, aov, cpa, roas }], total{ 줄과 같은 수 키 }, warnings[] }` |
+| `perf.overview` | 성과 CSV 요약. `{ currency, rows[{ date, campaign?, …mix.actuals의 입력 열 }], date_from?, date_to? }` → `{ currency, total, rows[], daily[], weekly[], campaigns[], period, warnings[] }`. 모든 묶음은 `mix.actuals`와 같은 지표와 자릿수를 쓴다 |
 | `lift.design` | 2집단 홀드아웃 표본·기간 산출. `{ baseline_rate, mde_relative 또는 sample_per_group, daily_users, alpha?, power? }` → `{ baseline_rate, expected_rate, mde_absolute, mde_relative, sample_per_group, total_sample, days, alpha, power, warnings[] }` |
 | `lift.two_group` | 2집단 분석. `{ test{ users, conversions, revenue?, spend }, control{ users, conversions, revenue? }, alpha?, design_days?, observed_days? }` → `{ rate_test, rate_control, rate_diff, rate_diff_low, rate_diff_high, z, p_value, significant, lift, lift_low, lift_high, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
 | `lift.geo_did` | 지역 전후 비교. `{ rows[I절 (3)의 줄], alpha? }` → `{ estimate, ci_low, ci_high, t, df, p_value, significant, test_change, control_change, geos{ test, control }, days{ pre, post }, incremental_conversions, incremental_conversions_low, incremental_conversions_high, icpa, incremental_revenue, iroas, incrementality_factor, alpha, warnings[] }` |
@@ -969,6 +970,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `below_min`, `above_max` | `mix.allocate` | 비중이 그 채널의 하한(`min_share`)보다 작거나 상한(`max_share`)보다 크다 | 막음 |
 | `llm_guess` | `mix.forecast` | 가정치(`cpm`, `ctr`, `cvr`, `aov`, 증분 계수)의 출처가 `llm_guess`다 | 남김 |
 | `unmeasured` | `mix.forecast` | 증분 계수가 없거나 출처가 `measured`가 아니다(미측정 가정). 모델이 추정한 증분 계수에는 `llm_guess`와 함께 둘 다 붙는다 | 남김 |
+| `missing_values` | `perf.overview` | 한 묶음의 열에 빈 칸이 있다. `field`는 결과의 묶음과 열을 가리키는 JSON 포인터, `value`는 빈 줄 수다. 합과 그 값이 필요한 지표를 비운다 | 남김 |
 | `undefined_ratio` | 전부 | 분모가 0이라 값을 낼 수 없다 | 남김 |
 | `small_sample` | `lift.*` | 표본 부족: 집단당 전환이 100건 미만이다(설계는 예상 전환, 지역 비교는 사후 기간의 전환) | 남김 |
 | `short_period` | `lift.two_group` | 관측 기간(`observed_days`)이 설계 기간(`design_days`)보다 짧다 | 남김 |
@@ -985,6 +987,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - `mix.allocate`: 채널 예산 = 총예산 × 비중. 금액의 가장 작은 단위(0.01)로 내림한 뒤, 목표 합계(총예산 × 비중의 합을 반올림한 값)에서 모자란 금액을 0.01씩, 버린 나머지가 큰 채널부터(같으면 입력 순서) 더한다(최대 잔여법). 비중의 합이 1이면 예산의 합은 총예산과 같다. `unallocated` = 총예산 − 배분한 합(비중의 합이 1을 넘으면 음수). 계산기는 상·하한을 확인만 하고 비중을 고치지 않는다.
 - `mix.forecast` (채널마다): 노출 = 예산 ÷ CPM × 1000, 클릭 = 노출 × CTR, 전환 = 클릭 × CVR, CPA = 예산 ÷ 전환, 매출 = 전환 × 객단가, ROAS = 매출 ÷ 예산, 증분 전환 = 전환 × 증분 계수, iCPA = 예산 ÷ 증분 전환, 증분 매출 = 매출 × 증분 계수, iROAS = 증분 매출 ÷ 예산. 객단가나 증분 계수가 없는 채널은 그것을 쓰는 값이 `null`이고, 그런 채널이 하나라도 있으면 그 열의 합계도 `null`이다.
 - `mix.actuals`: 채널별로 지출·노출·클릭·전환·매출을 더한다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다). CPM = 지출 ÷ 노출 × 1000, CTR = 클릭 ÷ 노출, CVR = 전환 ÷ 클릭, 객단가 = 매출 ÷ 전환, CPA = 지출 ÷ 전환, ROAS = 매출 ÷ 지출.
+- `perf.overview`는 양끝을 포함한 날짜(YYYY-MM-DD)로 거른다. `period`는 실제 줄의 첫날과 끝날(`date_from`, `date_to`)이다. 해당 줄이 없으면 계산을 거절한다. `rows`는 매체별로 첫 등장 순서, `daily`는 날짜(`date`), `weekly`는 ISO 주의 월요일(`week_start`) 오름차순이다. 빈 날·주는 만들지 않는다. `campaigns`는 이름이 있는 줄만 매체와 이름(`channel`, `campaign`)으로 묶어 지출 내림차순으로 싣는다. 이름 없는 줄도 다른 묶음과 합계에는 포함한다.
 - **가정치**는 `cpm`, `ctr`, `cvr`, `aov`이고 **증분 계수**(`incrementality`, 0~1: 전환 가운데 광고가 없었으면 일어나지 않았을 몫)는 따로 센다. 둘 다 `{ value, source }`로 계산기에 들어간다. 비중은 가정치가 아니라 계획의 결정값이다(출처가 없고 사람이 승인한다).
 
 **통계 정의** (유의수준 `alpha` 0.05 양측, 검정력 `power` 0.8 기본. 정규·t 분포는 십진 60자리로 구한다: 정규 분포는 erf의 급수, t 분포는 정수 자유도의 닫힌 식, 분위수는 뉴턴법. 공표된 분포표(`test_calc_lift.py`)와, 다른 방법으로 구한 값(`test_calc_exact.py`)과 대조한다)
