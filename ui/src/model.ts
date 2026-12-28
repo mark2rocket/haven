@@ -77,6 +77,7 @@ export interface Violation {
   vocab: string | null
 }
 export interface Run extends TaskInfo {
+  request_origin?: { source: 'chat' | 'form'; text: string; truncated: boolean } | null
   step_title?: string | null
   reason?: { cancel_only?: boolean } | null
   started_at?: string

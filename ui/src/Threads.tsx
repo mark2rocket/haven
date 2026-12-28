@@ -80,7 +80,8 @@ function when(t: Thread) {
 
 export const projectTabs = ['홈', '작업 보드', '산출물']
 
-export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members, board }: {
+export function Sidebar({ tab, go, count, links, list, active, converse, titles, remember, members, board, failures }: {
+  failures: React.ReactNode
   members?: React.ReactNode
   board: BoardResource
   titles: Record<string, string | undefined>
@@ -142,6 +143,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
     <aside className="hv-sidebar">
       <nav className="hv-nav" aria-label="작업 공간">
         <button className={count ? 'hv-attention' : ''} onClick={() => go('홈')}>● 내 차례 {count ?? '…'}</button>
+        {failures}
         {page('작업 보드')}
         <BoardCounts board={board} />
         {members || <>
