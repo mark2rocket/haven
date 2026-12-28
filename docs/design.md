@@ -284,7 +284,7 @@ Post-MVP
 
 | 내부 이름 | 화면 |
 |---|---|
-| `draft / checked / in_review / approved / superseded` | 초안 / 검사 통과 / 검토 중 / 승인 / 대체됨 |
+| `draft / checked / in_review / approved / superseded` | 초안 / 검사 통과 / 내 승인 대기 / 승인 / 대체됨 |
 | `delegation` | 위임 |
 | `stale` | 근거 낡음 |
 | `drifted` | 근거 변경 |

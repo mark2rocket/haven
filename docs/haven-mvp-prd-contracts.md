@@ -190,7 +190,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 
 ### C.2 산출물 버전
 
-**상태 Enum (전부)**: `draft | checked | in_review | approved | superseded`. 화면 표기: 초안, 검사 통과, 검토 중, 승인, 대체됨. 읽음(`read_at`), 근거 낡음(`stale`), 보관(`archived`)은 상태가 아닌 별도 표시다.
+**상태 Enum (전부)**: `draft | checked | in_review | approved | superseded`. 화면 표기: 초안, 검사 통과, 내 승인 대기, 승인, 대체됨. 읽음(`read_at`), 근거 낡음(`stale`), 보관(`archived`)은 상태가 아닌 별도 표시다.
 
 | 전이 | 조건 | 원인 키 |
 |---|---|---|
