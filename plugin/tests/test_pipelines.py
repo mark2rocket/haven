@@ -9,7 +9,7 @@ from haven_marketing.state.workspace import StateError
 
 def test_playbooks_belong_to_exactly_one_pipeline():
     members = [key for pipe in pipelines.DEFINITIONS.values() for key in pipe.playbooks]
-    assert len(members) == 12 and sorted([*members, "custom.run"]) == playbooks.ids()
+    assert len(members) == 13 and sorted([*members, "custom.run"]) == playbooks.ids()
 
 
 def test_revision_history_survives_update_and_reinstall(profiles):
@@ -105,7 +105,10 @@ def test_no_judge_does_not_use_media_instructions(acme):
 def test_pipeline_catalog_and_entry_points(api, acme):
     rows = api.get("/pipelines", project="acme")["pipelines"]
     assert [row["name"] for row in rows] == ["기획", "리서치", "미디어믹스", "컨텐츠 제작", "분석", "대시보드"]
-    assert [row["status"] for row in rows] == ["있음"] * 4 + ["일부", "있음"]
+    assert [row["status"] for row in rows] == ["있음"] * 6
+    assert rows[4]["description"] == "성과를 요약하고 증분 효과를 분석합니다."
+    assert [b["id"] for b in rows[4]["playbooks"]] == ["perf.summarize", "lift.analyze"]
+    assert rows[4]["request"] == "가져온 성과 자료를 요약해 주세요."
     assert rows[-1]["description"] == "가져온 성과 자료의 합계와 추이를 봅니다."
     assert [row.get("view") for row in rows] == [None] * 5 + ["performance"]
     assert api.get("/pipelines/dashboard", project="acme") == rows[-1]
@@ -114,7 +117,10 @@ def test_pipeline_catalog_and_entry_points(api, acme):
     from pathlib import Path
 
     fixture = Path(__file__).resolve().parents[2] / "ui/test/pipelines.json"
-    assert json.loads(fixture.read_text(encoding="utf-8"))["list"]["pipelines"][-1] == rows[-1]
+    assert json.loads(fixture.read_text(encoding="utf-8"))["list"]["pipelines"][-2:] == rows[-2:]
+    screen = json.loads(fixture.with_name("pipeline-screen.json").read_text(encoding="utf-8"))
+    for key in ("list", "broken"):
+        assert screen[key]["pipelines"][4] == rows[4]
     assert not rows[-1]["playbooks"] and not rows[-1]["editable"]
     books = {b["id"]: b for row in rows for b in row["playbooks"]}
     assert {key for key, b in books.items() if b["start"] == "form"} == {"lift.design"}

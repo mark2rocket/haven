@@ -219,7 +219,7 @@ def _check_assumption(data: dict, check, channel: str, key: str, given: dict, ba
         if found is None:
             return
         record = found["calc"]
-        factor = record["output"].get("incrementality_factor") if record["channel"] == channel else None
+        factor = record["output"].get("incrementality_factor") if record.get("channel") == channel else None
         if factor is None or not numbers.same(factor, given["value"]):
             check.fail(f"{base}/value", given["value"], "measured_mismatch",
                        "그 채널의 증분 분석 계산 기록에 있는 증분 계수와 다르다", [] if factor is None else _shown(factor))
@@ -227,9 +227,14 @@ def _check_assumption(data: dict, check, channel: str, key: str, given: dict, ba
         problem = measurement_problem(record, check.evidence)
         if problem:
             check.fail(f"{base}/evidence_id", given["evidence_id"], "snapshot_changed", problem, [], "evidence_rules")
-    elif given["evidence_id"] is not None and (given["source"] != "benchmark" or check.evidence(given["evidence_id"]) is None):
-        check.fail(f"{base}/evidence_id", given["evidence_id"], "evidence_missing",
-                   "사용자 입력과 추정에는 증거가 붙지 않는다. 벤치마크의 증거는 있는 증거여야 한다", [])
+    elif given["evidence_id"] is not None:
+        found = check.evidence(given["evidence_id"]) if given["source"] == "benchmark" else None
+        if found is None:
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "evidence_missing",
+                       "사용자 입력과 추정에는 증거가 붙지 않는다. 벤치마크의 증거는 있는 증거여야 한다", [])
+        elif (found.get("calc") or {}).get("calculator_id") == "perf.overview":
+            check.fail(f"{base}/evidence_id", given["evidence_id"], "evidence_type",
+                       "성과 요약의 계산 기록은 미디어 플랜의 근거로 쓸 수 없습니다.", [])
 
 
 def check_media_plan(data: dict, check) -> None:

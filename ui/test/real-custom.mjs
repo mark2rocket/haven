@@ -313,10 +313,10 @@ try {
   await card('소식 정리').press('Enter')
   for (const title of ['주간 소식', '월간 소식']) await detail.getByText(title, { exact: true }).waitFor()
   await button('이름·작업 고치기', detail).press('Enter')
-  await detail.getByText('Haven에 있는 작업 12개', { exact: false }).waitFor()
-  assert.equal(await detail.getByLabel('더할 작업').locator('option:not([value=""])').count(), 12)
+  await detail.getByText('Haven에 있는 작업 13개', { exact: false }).waitFor()
+  assert.equal(await detail.getByLabel('더할 작업').locator('option:not([value=""])').count(), 13)
   assert.doesNotMatch(await detail.innerText(), /custom\.run|task-[0-9a-f]{6}/)
-  console.log('내 작업·보관한 작업이 담긴 상세와 편집 열림 · 기본 작업 12개 확인')
+  console.log('내 작업·보관한 작업이 담긴 상세와 편집 열림 · 기본 작업 13개 확인')
   console.log('복사·고치기·확인 뒤 저장 · 내 지침이 실제 모델 요청에 · 보드에 파이프라인 이름 · 실행 중 보관 뒤 완료 · 되살리기 응답 유실 · 작업 골라 만들기 · 두 화면 판 충돌 · 읽지 못한 정의')
 } finally {
   await release()

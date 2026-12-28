@@ -14,7 +14,7 @@ from datetime import datetime
 from . import enums
 from .calc import numbers
 from .calc.evidence import literal_text
-from .contracts import rules
+from .contracts import performance_summary, rules
 from .evidence import store as evidence
 from .state import layout, versions
 from .state.atomic import atomic_write
@@ -226,7 +226,14 @@ def _html(found: dict, data: dict) -> bytes:
         body = f"<table><thead><tr>{head}</tr></thead><tbody>{body_rows}</tbody></table>"
     else:
         shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
-        body = _html_value(shown)
+        if found["type"] == "performance_summary":
+            unused = shown.pop("unused_files")
+            if unused:
+                shown["쓰지 않은 파일"] = [f"{item['file_name']} · {performance_summary.UNUSED_REASONS[item['reason']]}"
+                                        for item in unused]
+            body = f"<p>{performance_summary.NOTICE}</p>" + _html_value(shown)
+        else:
+            body = _html_value(shown)
     title = html.escape(f"{found['title']} v{found['version']}")
     if found["type"] == "custom_result":
         meta = BASIC_NOTICE

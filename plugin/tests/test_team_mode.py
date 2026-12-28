@@ -7,6 +7,7 @@ from planning import approved_strategy, plan_answer
 from test_assets import import_batch, upload
 from test_content import produce
 from test_lift_playbooks import TWO_GROUP, approved_plan, imported
+from test_performance import upload as upload_performance
 from test_runner_engine import ITEMS
 
 from haven_marketing import agents, playbooks, sample, settings
@@ -55,6 +56,7 @@ def test_every_playbook_dispatches_to_its_owner(api, acme, tools, hermes, mode):
     produce(acme, "creative.brief")
     source = upload(api)
     csv = imported(TWO_GROUP, "lift_two_group")
+    upload_performance(api)
     from test_custom_tasks import CREATE
     api.post("/custom-tasks", CREATE)
     cases = {
@@ -65,6 +67,7 @@ def test_every_playbook_dispatches_to_its_owner(api, acme, tools, hermes, mode):
         "mix.plan": ("performance", {}),
         "lift.design": ("performance", {"channel": "meta", "baseline_rate": 0.05, "mde_relative": 0.2, "daily_users": 2000}),
         "lift.analyze": ("performance", {"channel": "meta", "import_evidence_id": csv}),
+        "perf.summarize": ("performance", {}),
         "tracking.build": ("performance", {"items": ITEMS}),
         "content.plan": ("content", {}),
         "copy.write": ("content", {}),
@@ -81,7 +84,7 @@ def test_every_playbook_dispatches_to_its_owner(api, acme, tools, hermes, mode):
     for book, (team_owner, args) in cases.items():
         expected = "cmo" if mode == "solo" else team_owner
         body = {"playbook": book, "project": "acme", "args": args}
-        queued = tools("haven_start", body) if book == "custom.run" else api.post("/runs", body)
+        queued = tools("haven_start", body) if book in ("custom.run", "perf.summarize") else api.post("/runs", body)
         assert tools.board.cards[queued["kanban_task_id"]]["assignee"] == "haven-" + expected
         run = engine.get("acme", queued["run_id"])
         assert run["agent"] == expected and {step["agent"] for step in run["steps"]} == {expected}

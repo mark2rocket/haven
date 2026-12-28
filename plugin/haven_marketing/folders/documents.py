@@ -6,6 +6,7 @@ import re
 
 from .. import exports
 from ..calc import numbers
+from ..contracts import performance_summary, store
 from .results import local_time
 
 # 기본 파이프라인의 작업으로 위치를 찾는다. 증분은 같은 유형 안에서 설계와 분석이 갈린다.
@@ -23,6 +24,7 @@ FORMATS = {
         "period": "기간", "total_budget": "총예산", "currency": "통화", "rationale": "배분 근거",
         "allocation": "예산 배분", "forecast": "성과 예측", "channels": "채널별 가정과 출처"}),
     "design": ("홀드아웃 설계", "lift.design", {"channel": "채널", "design": "실험 설계", "params": "계산 조건"}),
+    "performance_summary": ("성과 요약", "perf.summarize", {}),
     "incrementality": ("증분 분석", "lift.analyze", {
         "channel": "채널", "interpretation": "해석", "two_group": "두 집단 비교", "geo_did": "지역 전후 비교", "params": "계산 조건"}),
     "naming_table": ("네이밍 표", "tracking.build", {"rows": "단계별 이름"}),
@@ -38,6 +40,7 @@ FORMATS = {
 }
 
 _LABELS = {
+    "date": "날짜", "week_start": "시작일", "campaign": "캠페인",
     "statement": "목표 문장", "kpi": "성과 지표", "target": "대상·목표", "start": "시작일", "end": "종료일",
     "name": "이름", "category": "분류", "benefit": "혜택", "reason_to_believe": "근거", "description": "설명",
     "baseline": "기준선", "targeting": "타기팅", "value": "값", "key": "항목", "message": "메시지", "proof": "근거",
@@ -126,6 +129,39 @@ def _review(review):
     return f'{verdict}{reason} — “{text(review["comment"])}”'
 
 
+def performance_lines(data):
+    output, interpretation = data["output"], data["interpretation"]
+    yield from ["", f"{output['currency']} · 파일 {len(data['files'])}개", "", performance_summary.NOTICE,
+                "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
+    yield from _lines(interpretation["cautions"])
+    if data["unused_files"]:
+        yield from ["", "## 쓰지 않은 파일", ""]
+        for item in data["unused_files"]:
+            yield f"- {text(item['file_name'])} · {performance_summary.UNUSED_REASONS[item['reason']]}"
+    metrics = list(output["total"])
+    for heading, keys, items in [
+        ("합계", [], [output["total"]]), ("매체별", ["channel"], output["rows"]),
+        ("날짜별", ["date"], output["daily"]), ("주별", ["week_start"], output["weekly"]),
+        ("캠페인별", ["channel", "campaign"], output["campaigns"]),
+    ]:
+        if items:
+            columns = keys + metrics
+            yield from ["", "## " + heading, "", row(map(_label, columns)), row(["---"] * len(columns))]
+            for item in items:
+                yield row(item[key] for key in columns)
+    if output["warnings"]:
+        yield from ["", "## 계산 경고", ""]
+        channels = store.default("channel_vocab")["channels"]
+        for warning in data["missing_days"]:
+            channel = warning["channel"]
+            label = channels.get(channel, {}).get("label", channel)
+            metric = _label(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
+            yield f"- {text(label)} · {metric} · {warning['missing_days']}일 비어 있음"
+        groups = {"rows": "매체별", "daily": "날짜별", "weekly": "주별", "campaigns": "캠페인별", "total": "합계"}
+        for warning in performance_summary.ratio_warnings(output, groups):
+            yield f"- {groups[warning['group']]} · {_label(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음"
+
+
 def document(project, item, kind, data):
     title, _, sections = FORMATS[kind]
     lines = [f"# {text(item['title'])} · v{item['version']}", "", f"- 프로젝트 · {text(project)}",
@@ -133,6 +169,8 @@ def document(project, item, kind, data):
              f"- 만든 에이전트 · {text(item['maker'])}", f"- CMO 검수 · {_review(item['review'])}"]
     if item.get("review_time"):
         lines.append(f"- 검수 시각 · {item['review_time']}")
+    if kind == "performance_summary":
+        return ("\n".join([*lines, *performance_lines(data), ""])).encode()
     if kind == "custom_result":
         lines[2:2] = [exports.BASIC_NOTICE, ""]
         for section in data["sections"]:

@@ -1101,6 +1101,12 @@
       }
     ]
   },
+  "perf.summarize/interpret": {
+    "attempts": [
+      {"summary": "전환이 2배 늘었습니다.", "cautions": ["매체가 보고한 수치이며 증분 효과가 아닙니다."]},
+      {"summary": "지출과 전환이 늘었습니다.", "cautions": ["매체가 보고한 수치이며 증분 효과가 아닙니다."]}
+    ]
+  },
   "lift.analyze/interpret": {
     "summary": "광고를 본 집단의 전환이 뚜렷하게 많았다",
     "cautions": []

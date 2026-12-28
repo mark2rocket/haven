@@ -19,7 +19,7 @@ from .. import agents, custom_tasks, pipelines, playbooks
 from ..approvals import cards
 from ..browser import research
 from ..contracts import artifact_types, store
-from ..playbooks import custom_run
+from ..playbooks import custom_run, perf
 from ..state import hashing, layout, lock, projects
 from ..state.transitions import RETRY_BUDGET, judge_retries
 from ..state.workspace import AttemptMoved, Ctx, StateError, Tx, Workspace, new_id
@@ -110,6 +110,11 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
     projects.load(project)
     if caller.actor == "agent" and session_id:
         threads.require_delegation_project(project, session_id, caller.agent)
+    if playbook.id == "perf.summarize":
+        if (caller.actor != "agent" or caller.worker_task or caller.agent != agents.find("cmo").profile
+                or origin != "user" or board is None):
+            raise RunError("성과 요약은 채팅의 CMO만 시작할 수 있습니다.")
+        args = perf.snapshot(project, args)
     unmet = [*unmet_requirements(project, playbook), *(playbook.precheck(project, args) if playbook.precheck else [])]
     run_id = new_id("run")
     run = {"id": run_id, "origin": origin, "status": None}
@@ -152,6 +157,8 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         raise RunError(f"칸반 카드를 만들지 못했다: {error}") from error
     with Workspace(project).write(caller.ctx(run)) as tx:
         link_task(tx, task_id, run_id, playbook.steps[0].key)
+    if playbook.id == "perf.summarize":
+        return run_reply(get(project, run_id), unused_files=args["unused_files"])
     return run_reply(get(project, run_id))
 
 

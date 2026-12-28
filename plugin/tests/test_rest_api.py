@@ -73,7 +73,7 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     source = json.loads(Path(enums.__file__).with_name("enums.json").read_text(encoding="utf-8"))
     assert api.get("/enums") == {"enums": source["enums"], "labels": source["labels"]}
     selectable = [book for book in playbooks.catalog() if book["id"] != "custom.run"]
-    assert len(selectable) == 12
+    assert len(selectable) == 13
     assert api.get("/playbooks") == {"playbooks": selectable}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
         "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals", "perf.overview",
@@ -95,7 +95,7 @@ def test_the_playbook_catalog_is_the_appendix_list_for_what_is_implemented():
     """부록 C.5: 구현된 플레이북의 담당·산출물·선행 조건이 표와 같다."""
     agents = {agent.display_name: agent.id for agent in load_roster(packaged_roster_file()).agents}
     rows = {row[0].strip("`"): row for row in table_rows(section("### C.5 플레이북 목록과 선행 조건"))}
-    assert len(rows) == 13 and sorted(rows) == playbooks.ids()
+    assert len(rows) == 14 and sorted(rows) == playbooks.ids()
     agents["내 작업에서 지정"] = "task"
     for entry in playbooks.catalog():
         _, agent, produces, requires = rows[entry["id"]]

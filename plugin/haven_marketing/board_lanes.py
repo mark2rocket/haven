@@ -15,6 +15,7 @@ LANES: dict[str, dict[str, str]] = {
     "strategy.build": {"load": "planning", "draft": "working", "save": "review", "approve": "review"},
     "mix.plan": {"load": "planning", "assume": "working", "compute": "working", "save": "review", "approve": "review"},
     "lift.design": {"load": "working", "compute": "working", "save": "review"},
+    "perf.summarize": {"load": "working", "compute": "working", "interpret": "working", "save": "review"},
     "lift.analyze": {"load": "working", "compute": "working", "interpret": "working", "save": "review"},
     "content.plan": {"load": "planning", "angles": "planning", "score": "working", "select": "working",
                      "outline": "working", "save": "review"},

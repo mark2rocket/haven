@@ -3,11 +3,11 @@
   "enums": {
     "project_status": ["active", "paused", "archived"],
     "artifact_type": [
-      "brief", "research", "strategy", "media_plan", "incrementality", "content_plan",
+      "brief", "research", "strategy", "media_plan", "incrementality", "performance_summary", "content_plan",
       "copy", "creative_brief", "asset", "naming_table", "utm_table", "custom_result"
     ],
     "gate_artifact_type": ["brief", "strategy", "media_plan", "asset", "naming_table", "utm_table", "custom_result"],
-    "non_gate_artifact_type": ["research", "incrementality", "content_plan", "copy", "creative_brief"],
+    "non_gate_artifact_type": ["research", "incrementality", "performance_summary", "content_plan", "copy", "creative_brief"],
     "origin_kind": ["generated", "imported"],
     "version_status": ["draft", "checked", "in_review", "approved", "superseded"],
     "approval_status": ["pending", "approved", "rejected", "superseded", "drifted"],

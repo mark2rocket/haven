@@ -205,6 +205,28 @@
       ]
     },
     {
+      "id": "perf.summarize",
+      "version": "1.0.0",
+      "title": "성과 요약",
+      "agent": "performance",
+      "produces": ["performance_summary"],
+      "requires": [],
+      "args_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date_from": {"type": "string", "format": "date", "description": "시작일. 생략하면 자료의 첫날"},
+          "date_to": {"type": "string", "format": "date", "description": "종료일. 생략하면 자료의 마지막 날"}
+        }
+      },
+      "steps": [
+        {"key": "load", "type": "code", "title": "성과 자료 불러오기"},
+        {"key": "compute", "type": "code", "title": "성과 계산"},
+        {"key": "interpret", "type": "judge", "title": "해석", "prompt": "perf.summarize.interpret.md"},
+        {"key": "save", "type": "code", "title": "검사와 저장"}
+      ]
+    },
+    {
       "id": "content.plan",
       "version": "1.0.0",
       "title": "콘텐츠 기획",

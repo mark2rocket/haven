@@ -129,11 +129,11 @@ def save_import(project: str, ctx: Ctx, *, file_name: str, source: bytes, table:
 
 def save_calc(project: str, ctx: Ctx, *, record: dict, title: str) -> dict:
     """계산기를 한 번 돌린 기록을 증거로 저장한다(`calc`, L2: 코드가 낸 값이다).
-    `record`: `{ calculator_id, calculator_version, channel, input_evidence_id, input_content_hash, params, output }`."""
+    성과 요약은 여러 파일을 쓰므로 채널과 단일 입력 대신 파일 목록과 기간을 기록한다."""
+    inputs = ("files", "period") if record["calculator_id"] == "perf.overview" else ("channel", "input_evidence_id", "input_content_hash")
     files = {"calc.json": (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")}
     return _save(project, ctx, source_uri=f"calc:{record['calculator_id']}", via=None, sensitive=False, event="saved", title=title,
-                 files=files, meta={"calc": {key: record[key] for key in ("calculator_id", "calculator_version", "channel",
-                                                                         "input_evidence_id", "input_content_hash")}},
+                 files=files, meta={"calc": {key: record[key] for key in ("calculator_id", "calculator_version", *inputs)}},
                  source_type="calc")
 
 

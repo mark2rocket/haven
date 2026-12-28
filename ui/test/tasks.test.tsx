@@ -125,7 +125,7 @@ it('두 묶음과 새 작업 칸을 열고 돌아와도 파이프라인 이름�
   const form = el.querySelector('form[aria-label="새 파이프라인"]')!
   await change(form.querySelector('input')!, '주간 정리')
   const select = form.querySelector('select')!
-  expect([...select.querySelectorAll('optgroup')].map(g => g.label)).toEqual(['Haven에 있는 작업 12개', '내 작업 1개'])
+  expect([...select.querySelectorAll('optgroup')].map(g => g.label)).toEqual(['Haven에 있는 작업 13개', '내 작업 1개'])
   await click('+ 새 작업 만들기', form)
   await click('닫기', el.querySelector('[aria-label="작업 칸"]')!)
   expect(form.querySelector('input')!.value).toBe('주간 정리')
