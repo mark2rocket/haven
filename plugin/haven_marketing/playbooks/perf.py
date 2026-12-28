@@ -1,6 +1,6 @@
 """성과 요약. 시작할 때 고른 파일만 읽고 캠페인별 표는 계산 기록과 산출물에만 남긴다."""
 from .. import calc, performance
-from ..contracts import artifact_types, performance_summary as summary, recalc
+from ..contracts import artifact_types, performance_summary as summary, recalc, store
 from ..evidence import store as evidence
 from ..folders.documents import performance_lines
 from ..runner.playbook import StepFailed
@@ -9,9 +9,18 @@ from ..state import versions
 from . import find
 
 
+def _calculate(snapshot, rows, contracts):
+    try:
+        output = calc.run(summary.CALCULATOR, {"rows": rows, "currency": snapshot["currency"], **snapshot["period"]}, contracts)
+    except calc.CalcError as error:
+        raise calc.CalcError(["성과 자료의 수치와 기간을 확인해 주세요."]) from error
+    missing = summary.missing_days(rows)
+    return output, missing, summary.model_input(output, missing)
+
+
 def snapshot(project, args):
     try:
-        result, _, files = performance.select(project, **args)
+        result, rows, files = performance.select(project, **args)
     except calc.CalcError as error:
         raise RunError(str(error)) from error
     if result["overlaps"]:
@@ -22,7 +31,13 @@ def snapshot(project, args):
         if result["available"]:
             raise RunError("선택한 기간에 해당하는 성과 자료가 없습니다.")
         raise RunError("쓸 수 있는 성과 자료가 없습니다. 프로젝트 통화에 맞는 성과 CSV를 가져와 주세요.")
-    return {"files": files, "currency": result["currency"], "period": result["period"]}
+    selected = {"files": files, "currency": result["currency"], "period": result["period"]}
+    # 실제 직렬화 크기로 카드 생성 전에 판정한다. 계산 증거는 실행의 계산 단계에서만 쓴다.
+    try:
+        _calculate(selected, rows, store.load(project))
+    except calc.CalcError as error:
+        raise RunError(str(error)) from error
+    return selected
 
 
 def _load(context):
@@ -45,11 +60,11 @@ def _compute(context):
     if check.violations:
         raise StepFailed("시작할 때 고른 성과 자료를 확인할 수 없습니다.", check.violations)
     try:
-        output = calc.run(summary.CALCULATOR, {"rows": rows, "currency": snapshot["currency"], **snapshot["period"]}, context.contracts)
+        output, missing, inputs = _calculate(snapshot, rows, context.contracts)
     except calc.CalcError as error:
-        raise StepFailed("성과 자료의 수치와 기간을 확인해 주세요.") from error
+        raise StepFailed(str(error)) from error
     saved = evidence.save_calc(context.project, context.ctx, record=summary.record(context.args, output), title="성과 요약 계산")
-    return {"calc_evidence_id": saved["evidence_id"], "input": summary.model_input(output)}
+    return {"calc_evidence_id": saved["evidence_id"], "input": inputs, "missing_days": missing}
 
 
 def _save(context):
@@ -60,10 +75,11 @@ def _save(context):
     data = {"schema_version": 1, "playbook_version": "perf.summarize@" + find("perf.summarize").version,
             "files": context.args["files"], "period": context.args["period"],
             "calculator": recalc.used(summary.CALCULATOR), "calc_evidence_id": key, "output": record["output"],
-            "interpretation": context.outputs["interpret"]}
+            "missing_days": context.outputs["compute"]["missing_days"], "interpretation": context.outputs["interpret"]}
+    title = f"성과 요약 · {data['period']['date_from']} ~ {data['period']['date_to']}"
     saved = versions.save_draft(context.workspace, context.ctx, artifact_type="performance_summary",
-                                artifact_id=(context.previous or {}).get("artifact_id"), title="성과 요약",
-                                data=data, view_md="\n".join(["# 성과 요약", *performance_lines(data), ""]))
+                                artifact_id=(context.previous or {}).get("artifact_id"), title=title,
+                                data=data, view_md="\n".join(["# " + title, *performance_lines(data), ""]))
     versions.mark_checked(context.workspace, context.ctx, saved["artifact_id"], saved["version"])
     for source in data["files"]:
         evidence.mark_matched(context.project, context.ctx, source["evidence_id"])

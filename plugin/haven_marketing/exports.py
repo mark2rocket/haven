@@ -14,7 +14,7 @@ from datetime import datetime
 from . import enums
 from .calc import numbers
 from .calc.evidence import literal_text
-from .contracts import rules
+from .contracts import performance_summary, rules
 from .evidence import store as evidence
 from .state import layout, versions
 from .state.atomic import atomic_write
@@ -227,6 +227,8 @@ def _html(found: dict, data: dict) -> bytes:
     else:
         shown = {key: value for key, value in data.items() if key not in ("schema_version", "playbook_version", "contract_versions")}
         body = _html_value(shown)
+        if found["type"] == "performance_summary":
+            body = f"<p>{performance_summary.NOTICE}</p>" + body
     title = html.escape(f"{found['title']} v{found['version']}")
     if found["type"] == "custom_result":
         meta = BASIC_NOTICE

@@ -6,6 +6,7 @@ import re
 
 from .. import exports
 from ..calc import numbers
+from ..contracts import performance_summary, store
 from .results import local_time
 
 # 기본 파이프라인의 작업으로 위치를 찾는다. 증분은 같은 유형 안에서 설계와 분석이 갈린다.
@@ -130,8 +131,7 @@ def _review(review):
 
 def performance_lines(data):
     output, interpretation = data["output"], data["interpretation"]
-    period = data["period"]
-    yield from ["", f"{period['date_from']} ~ {period['date_to']} · {output['currency']} · 파일 {len(data['files'])}개",
+    yield from ["", f"{output['currency']} · 파일 {len(data['files'])}개", "", performance_summary.NOTICE,
                 "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
     yield from _lines(interpretation["cautions"])
     metrics = list(output["total"])
@@ -147,8 +147,15 @@ def performance_lines(data):
                 yield row(item[key] for key in columns)
     if output["warnings"]:
         yield from ["", "## 계산 경고", ""]
-        for warning in output["warnings"]:
-            yield f"- {text(warning['field'])} · {text(warning['message'])}"
+        channels = store.default("channel_vocab")["channels"]
+        for warning in data["missing_days"]:
+            channel = warning["channel"]
+            label = channels.get(channel, {}).get("label", channel)
+            metric = _label(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
+            yield f"- {text(label)} · {metric} · {warning['missing_days']}일 비어 있음"
+        groups = {"rows": "매체별", "daily": "날짜별", "weekly": "주별", "campaigns": "캠페인별", "total": "합계"}
+        for warning in performance_summary.ratio_warnings(output, groups):
+            yield f"- {groups[warning['group']]} · {_label(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음"
 
 
 def document(project, item, kind, data):

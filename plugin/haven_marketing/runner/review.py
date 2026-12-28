@@ -227,6 +227,9 @@ def materials(project: str, found: dict) -> dict:
         data = versions.read_data(workspace, ref["artifact_id"], ref["version"])
         results.append(artifacts.task_fields(meta) | {key: meta[key] for key in ("artifact_id", "version", "type", "title", "status", "stale", "stale_reason")}
                        | {"data": performance_summary.for_agent(meta["type"], data)})
+    args = run["args"]
+    if run["playbook_id"] == "perf.summarize":
+        args = {key: args[key] for key in ("period", "currency")}
     checks = [{"step": key, "type": row["type"], "status": row["status"], "attempt": row["attempt"]}
               for key, row in steps.items()]
     custom = run.get("basic_checks_only")
@@ -236,7 +239,7 @@ def materials(project: str, found: dict) -> dict:
         **({"task": task, **artifacts.task_fields(run)} if custom else {}),
         "review_id": found["id"], "read_token": read_token(found), "run_id": run["id"], "project": project, "playbook": run["playbook_id"], "round": found["round"],
         **room, "self_review": found["self_review"],
-        "request_origin": run["request_origin"], "request": run["args"].get("request"), "args": run["args"],
+        "request_origin": run["request_origin"], "request": args.get("request"), "args": args,
         "results": results, "checks": checks,
         "check_summary": SUMMARY if custom else "results 의 판은 앱 검사(스키마·계약 검사와 저장 검사)를 통과했다. checks 는 이 실행의 단계별 상태와 시도 수다.",
         "instruction": INSTRUCTION.replace("앱 검사를 통과한", "기본 검사만 한") if custom else INSTRUCTION,

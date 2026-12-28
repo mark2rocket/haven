@@ -10,7 +10,6 @@ import { TaskArea, TaskList, type Selection } from './Tasks'
 import { Notice } from './PipelineNotice'
 
 export type { Pipeline } from './pipeline'
-// 부분만 있는 파이프라인에서 아직 없는 것(파이프라인 정의의 설명과 같은 사실).
 const works = (pipe: Pipeline) => pipe.playbooks.map((b) => b.title).join(' · ')
 type Panel = { kind: 'view'; id: string; made?: Pipeline; initial?: Report } | { kind: 'new' }
 

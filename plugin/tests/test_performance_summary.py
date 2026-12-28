@@ -2,6 +2,7 @@
 import json
 import os
 from copy import deepcopy
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -164,7 +165,8 @@ def test_model_requests_and_screen_responses(api, acme, tools, hermes):
         tools.as_worker("haven-performance", card)
         draft = tools("haven_next")
         assert "매체가 보고한 수치이며 증분 효과가 아닙니다" in draft["instruction"]
-        assert set(draft["input"]) == {"rows", "daily", "weekly", "warnings"}
+        assert set(draft["input"]) == {"rows", "daily", "weekly", "warnings", "daily_included"}
+        assert draft["input"]["daily_included"] is True
         assert draft["input"]["warnings"] and "/campaigns" not in str(draft)
         if i == 2:
             assert "더 분명히" in draft["feedback"]["review_comment"]
@@ -225,3 +227,50 @@ def test_summary_and_its_calculation_are_not_media_plan_inputs(api, acme, board)
         with pytest.raises(artifact_types.ContractViolation) as error:
             versions.save_draft(acme, USER, artifact_type="media_plan", title="잘못된 근거", data=data)
         assert any(v["kind"] in ("evidence_type", "measured_mismatch") for v in error.value.violations)
+
+
+def test_long_period_fits_all_model_tools(api, acme, tools, hermes):
+    hermes.profile = "haven-cmo"
+    days = [date(2025, 12, 1) + timedelta(days=i) for i in range(300)]
+    rows = "".join(f"{day},{channel},{PRIVATE},{123456+i},{45678+i if channel == 'meta' else ''},1234,56,654321\n"
+                   for i, day in enumerate(days) for channel in ("naver", "meta"))
+    upload(api, HEADER + rows + f"{days[0]},naver,추가,10,,1,1,30\n")
+    queued = tools("haven_start", START)
+    tools.as_worker("haven-performance", queued["kanban_task_id"])
+    draft = tools("haven_next")
+    assert len(json.dumps(draft, ensure_ascii=False)) < 40_000
+    assert "haven_submit" in draft["how"] and draft["schema"]["required"] == ["summary", "cautions"]
+    inputs = draft["input"]
+    assert inputs["daily_included"] is False and "daily" not in inputs and len(inputs["weekly"]) == 43
+    assert inputs["warnings"] == [{"channel": "naver", "metric": "impressions", "missing_days": 300}]
+    assert tools("haven_submit", {"result": {**TEXT, "cautions": ["일부 노출 수가 비었습니다."]}})["status"] == "reviewing"
+    item = open_review(engine.get("acme", queued["run_id"]))
+    tools.as_worker("haven-cmo", item["task_id"])
+    review = tools("haven_review_read")
+    aid = item["versions"][0]["artifact_id"]
+    read = tools("haven_read", {"project": "acme", "artifact_id": aid})
+    assert set(review["args"]) == {"period", "currency"}
+    assert review["read_token"] and "haven_review_submit" in review["how"]
+    assert read["data"]["output"] == review["results"][0]["data"]["output"] == inputs
+    for response in (draft, review, read):
+        serialized = json.dumps(response, ensure_ascii=False)
+        assert len(serialized) < 40_000 and PRIVATE not in serialized
+    data = versions.read_data(acme, aid)
+    assert data["output"] == api.get(DASHBOARD)["output"] and len(data["output"]["daily"]) == 300
+    altered = deepcopy(data)
+    altered["missing_days"][0]["missing_days"] += 1
+    with pytest.raises(artifact_types.ContractViolation):
+        versions.save_draft(acme, USER, artifact_type=TYPE, title="변경", data=altered)
+    tools("haven_review_submit", {"read_token": review["read_token"], "verdict": "pass", "comment": PASS})
+    doc = next((folder() / "5 분석").glob("성과 요약*.md")).read_text()
+    assert doc.startswith(f"# 성과 요약 · {days[0]} ~ {days[-1]}")
+    assert "네이버 · 노출 수 · 300일 비어 있음" in doc and "/daily/" not in doc
+    assert "매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다." in doc
+
+
+def test_too_many_weeks_refused_before_start(api, acme, tools, hermes):
+    hermes.profile = "haven-cmo"
+    upload(api, HEADER + "".join(f"{date(2020, 1, 6) + timedelta(weeks=i)},meta,{PRIVATE},100,900,30,5,550\n"
+                                for i in range(300)))
+    assert "기간을 줄여" in tools("haven_start", START)["error"]
+    assert not engine.list_runs("acme") and not tools.board.cards

@@ -1,9 +1,15 @@
 """성과 요약의 저장 계약과 모델이 읽을 수 있는 범위."""
+import json
+from collections import Counter, defaultdict
+
 from .. import calc
 from ..calc import numbers
 from . import recalc
 
 CALCULATOR = "perf.overview"
+# 검수 응답에는 해석(최대 12,000자), 사용자 원문, 제출 지시도 들어간다.
+MODEL_INPUT_LIMIT = 20_000
+NOTICE = "매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다."
 
 
 def _object(**fields):
@@ -24,20 +30,50 @@ def schema(contracts):
     return _object(
         schema_version={"const": 1}, playbook_version=_TEXT, contract_versions={"type": "object"},
         files={"type": "array", "items": source, "minItems": 1, "uniqueItems": True},
+        missing_days={"type": "array", "items": _object(channel=_TEXT, metric=_TEXT,
+                                                        missing_days={"type": "integer", "minimum": 1})},
         period=output["properties"]["period"], calculator=_object(id=_TEXT, version=_TEXT),
         calc_evidence_id=_TEXT, output=output, interpretation=INTERPRETATION,
     )
 
 
-def model_input(output):
-    return {key: output[key] for key in ("rows", "daily", "weekly")} | {
-        "warnings": [w for w in output["warnings"] if w["field"].startswith(("/rows/", "/daily/", "/weekly/"))]}
+def missing_days(rows):
+    # 계산기 경고의 빈 칸 수와 달리 같은 날 여러 캠페인에서 비어도 하루다.
+    days = defaultdict(set)
+    for row in rows:
+        for metric in ("impressions", "clicks", "revenue"):
+            if row[metric] is None:
+                days[row["channel"], metric].add(row["date"])
+    return [{"channel": channel, "metric": metric, "missing_days": len(dates)}
+            for (channel, metric), dates in sorted(days.items())]
+
+
+def ratio_warnings(output, groups):
+    counts = Counter()
+    for warning in output["warnings"]:
+        if warning["kind"] != "undefined_ratio":
+            continue
+        group, *_, metric = warning["field"].lstrip("/").split("/")
+        if group in groups:
+            counts[group, metric] += 1
+    return [{"group": group, "metric": metric, "undefined_ratios": count}
+            for (group, metric), count in sorted(counts.items())]
+
+
+def model_input(output, missing):
+    for daily in (True, False):
+        groups = ("rows", "daily", "weekly") if daily else ("rows", "weekly")
+        result = {key: output[key] for key in groups}
+        result.update(daily_included=daily, warnings=missing + ratio_warnings(output, groups))
+        if len(json.dumps(result, ensure_ascii=False)) <= MODEL_INPUT_LIMIT:
+            return result
+    raise calc.CalcError(["기간이 너무 깁니다. 기간을 줄여 다시 요청해 주세요."])
 
 
 def for_agent(kind, data):
     if kind != "performance_summary":
         return data
-    return {"output": model_input(data["output"]), "interpretation": data["interpretation"]}
+    return {"output": model_input(data["output"], data["missing_days"]), "interpretation": data["interpretation"]}
 
 
 def violations(text):
@@ -89,7 +125,7 @@ def check_summary(data, check):
         check.fail("/files", None, "calc_input", "선택한 자료를 다시 계산할 수 없습니다.", [])
         return
     # 일반 대조 오류는 기대값을 싣는다. 여기서는 캠페인 이름이 재시도나 로그로 가지 않게 한다.
-    for key, expected in (("output", output), ("calculator", recalc.used(CALCULATOR))):
+    for key, expected in (("output", output), ("missing_days", missing_days(rows)), ("calculator", recalc.used(CALCULATOR))):
         if not numbers.same(data[key], expected):
             check.fail("/" + key, None, "calc_mismatch", "계산기로 다시 구한 값과 다릅니다.", [])
     if not numbers.same(saved["calc"], record(snapshot, output)):
