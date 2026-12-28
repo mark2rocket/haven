@@ -21,7 +21,7 @@ export interface Card extends Attribution, TaskInfo {
   tag: Enums['inbox_tag'] | null
   updated_at: string
   ended_at: string | null
-  reason: { message: string; cancel_only?: boolean } | null
+  reason: { kind: string; message: string; cancel_only?: boolean } | null
   artifacts: (Pick<Artifact, 'artifact_id' | 'title' | 'type'> & { version: number })[]
   lane: Enums['board_lane']
   flag: Enums['board_flag'] | null
@@ -41,6 +41,8 @@ interface Props {
   items: (Approval | Input)[]
   open: (id: string, n: number) => void
   converse: (run: string) => void
+  ask: (prompt: string) => void
+  initialRun?: string
 }
 interface Step {
   title?: string
@@ -90,6 +92,26 @@ function Checks({ card, book, agents }: { card: Card; book?: Book; agents: Agent
     </div>
   )
 }
+// 사유 원문에는 내부 이름이 섞인다. 실행 종류나 멈춘 단계로 원인을 추측하지 않는다.
+const failureReasons = new Map([
+  ['error', '오류가 발생해 작업을 마치지 못했습니다.']
+])
+
+function Failure({ card, ask }: Pick<Props, 'ask'> & { card: Card }) {
+  const { runs } = useContext(Service)
+  const run = runs?.find(r => r.id === card.run_id)
+  const origin = run?.request_origin
+  // 입력 폼의 요청 글이 비어 있으면 서버는 인자 전체를 JSON으로 기록한다.
+  const prompt = origin && origin.truncated === false && (origin.source === 'chat' ||
+    (origin.source === 'form' && origin.text === run?.args.request)) ? origin.text : ''
+  return <>
+    <p>실패한 실행입니다. {failureReasons.get(card.reason?.kind ?? '') ?? '실패 원인을 확인할 수 없습니다.'}</p>
+    {prompt.trim() && !/https?:\/\/\S*\*\*\*/i.test(prompt)
+      ? <button onClick={() => ask(prompt)}>같은 요청으로 다시 위임</button>
+      : <p>채팅에서 CMO 에이전트에게 다시 요청하세요.</p>}
+  </>
+}
+
 function Drawer({
   card,
   book,
@@ -98,7 +120,8 @@ function Drawer({
   project,
   items,
   open,
-  converse
+  converse,
+  ask
 }: Props & { card: Card; book?: Book; agents: Agent[]; close: () => void }) {
   const [tab, set] = useState('연결 산출물')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -129,8 +152,7 @@ function Drawer({
         {actions.length > 0 ? (
           <Inbox project={project} items={actions} open={open} />
         ) : (
-          // 실패는 끝난 실행이다. 엔진의 사유 원문에는 내부 이름이 섞일 수 있어 사실만 적는다.
-          card.flag === 'failed' ? <p>실패한 실행입니다. 다시 하려면 새로 위임하세요.</p>
+          card.flag === 'failed' ? <Failure card={card} ask={ask} />
             : card.reason?.message && <p>{agentMessage(card.reason.message, agents)}</p>
         )}
         <nav className="hv-actions" aria-label="카드 상세 항목">
@@ -176,7 +198,7 @@ export function Board(props: Props) {
   const { labels, agents } = useContext(Service)
   const { board } = props
   const books = useResource<{ playbooks: Book[] }>('/playbooks', false)
-  const [id, select] = useState('')
+  const [id, select] = useState(props.initialRun ?? '')
   const [who, filter] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   if (!board.data) return <Wait resource={board} />
@@ -223,10 +245,8 @@ export function Board(props: Props) {
                       className={card.turn ? 'hv-card' : 'hv-sheet'}
                       key={card.run_id}
                       aria-expanded={card.run_id === id}
-                      onClick={(e) => {
-                        trigger.current = e.currentTarget
-                        select(card.run_id)
-                      }}
+                      ref={card.run_id === id ? trigger : undefined}
+                      onClick={() => select(card.run_id)}
                     >
                       <strong>{card.task_name || book?.title || names[card.playbook_id] || '작업'}</strong>
                       <BasicChecks item={card} />

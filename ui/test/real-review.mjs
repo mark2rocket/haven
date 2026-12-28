@@ -79,7 +79,26 @@ async function approve(id, shot, label) {
   }
   if (run.review.redo_used) assert.match(await card.innerText(), /다시 요청 1회 사용/)
   await card.scrollIntoViewIfNeeded()
-  await capture(shot)
+  const missed = run.review.current.status === 'lapsed'
+  if (missed) {
+    await card.getByText(/직접 확인한 뒤 승인하세요/).waitFor()
+    await card.locator('details[open] summary').filter({ hasText: /경고 .*추정/ }).waitFor()
+  }
+  for (const theme of missed ? ['light', 'dark'] : ['light']) {
+    await page.emulateMedia({ colorScheme: theme })
+    await page.locator('.hv-app[data-theme=' + theme + ']').waitFor()
+    const colors = await card.locator('.hv-review').evaluate(el => {
+      const style = getComputedStyle(el)
+      const expected = token => style.getPropertyValue('--hv-' + token).trim()
+      const hex = rgb => '#' + rgb.match(/\d+/g).map(n => Number(n).toString(16).padStart(2, '0')).join('')
+      return { title: hex(getComputedStyle(el.querySelector('.hv-opinion:last-child strong')).color),
+        line: hex(style.borderInlineStartColor), ink: expected('ink'), muted: expected('muted'), accent: expected('accent') }
+    })
+    assert.equal(colors.title, missed ? colors.ink : colors.accent)
+    assert.equal(colors.line, missed ? colors.muted : colors.accent)
+    await capture(theme === 'light' ? shot : shot + '-dark')
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
   await button('승인', card).click()
   await card.waitFor({ state: 'detached' })
   await state(id, 'succeeded')

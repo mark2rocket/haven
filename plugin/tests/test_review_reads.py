@@ -228,3 +228,23 @@ def test_an_open_app_closes_an_overdue_review_with_no_other_read(api, acme, boar
     assert [event["type"] for event in seen][:2] == ["review.closed", "run.updated"]
     assert seen[0]["payload"]["detail"]["reason"]["kind"] == "timeout"
     assert engine.get("acme", run["id"])["status"] == "waiting_human"
+
+
+def test_approval_with_guesses_without_a_verdict(api, acme):
+    from planning import waiting_plan
+
+    plan = waiting_plan(acme)
+    aid, = plan["reason"]["approval_ids"]
+    card = api.get(f"/approvals/{aid}")
+    assert card["warnings"] and card["review"]["current"]["status"] == "lapsed"
+    names = {aid: "approval-plan", plan["run_id"]: "r-plan", card["artifact_id"]: "plan",
+             card["review"]["current"]["id"]: "review-plan"}
+    names.update({item["artifact_id"]: item["type"] for item in api.get("/projects/acme/artifacts")["artifacts"]
+                  if item["type"] in ("strategy", "brief")})
+    for row in (card, card["artifact"]):
+        row["deps_hash_map"] = {_fixed(key, names): value for key, value in row["deps_hash_map"].items()}
+    seen = _fixed({"inbox": api.get("/inbox", project="acme"), "approval": card}, names)
+    fixture = REVIEW_FIXTURE.with_name("plan-review-states.json")
+    if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
+        fixture.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert json.loads(fixture.read_text(encoding="utf-8")) == seen

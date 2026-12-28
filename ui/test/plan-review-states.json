@@ -1,0 +1,218 @@
+{
+  "inbox": {
+    "items": [
+      {
+        "tag": "approval",
+        "ref": {
+          "kind": "approval",
+          "id": "approval-plan"
+        },
+        "origin": "user",
+        "project_id": "acme",
+        "status": "pending",
+        "artifact_id": "plan",
+        "version": 1,
+        "type": "media_plan",
+        "title": "미디어 플랜 · 2026-12-15~2027-01-15",
+        "batch_id": null,
+        "run_id": "r-plan",
+        "since": "2026-12-01T00:00:00+00:00"
+      }
+    ],
+    "unread": []
+  },
+  "approval": {
+    "id": "approval-plan",
+    "artifact_id": "plan",
+    "version": 1,
+    "batch_id": null,
+    "status": "pending",
+    "deps_hash_map": {
+      "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000",
+      "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
+      "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "origin": "user",
+    "comment": null,
+    "decided_by": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "resolved_at": null,
+    "project_id": "acme",
+    "artifact": {
+      "artifact_id": "plan",
+      "type": "media_plan",
+      "title": "미디어 플랜 · 2026-12-15~2027-01-15",
+      "version": 1,
+      "status": "in_review",
+      "effective": false,
+      "stale": false,
+      "stale_reason": [],
+      "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "deps_hash_map": {
+        "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000",
+        "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
+        "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "vocab_refs": [
+        "channel_vocab#/channels/google",
+        "channel_vocab#/channels/meta"
+      ],
+      "run_id": "r-plan",
+      "approved_by": null,
+      "pipeline_id": "media",
+      "instruction_revision": null,
+      "read_at": null,
+      "created_at": "2026-12-01T00:00:00+00:00",
+      "archived": false,
+      "origin_kind": "generated"
+    },
+    "changes": [],
+    "evidence_counts": null,
+    "checks": {
+      "passed": 4,
+      "failed": 0,
+      "items": []
+    },
+    "warnings": [
+      {
+        "field": "/channels/0/assumptions/cpm",
+        "value": 8000.0,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/0/assumptions/ctr",
+        "value": 0.0125,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/0/assumptions/cvr",
+        "value": 0.02,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/0/assumptions/aov",
+        "value": 50000.0,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/0/assumptions/incrementality",
+        "value": 0.5,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/0/assumptions/incrementality",
+        "value": 0.5,
+        "kind": "unmeasured",
+        "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/cpm",
+        "value": 12000.0,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/ctr",
+        "value": 0.03,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/cvr",
+        "value": 0.04,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/aov",
+        "value": 40000.0,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/incrementality",
+        "value": 0.25,
+        "kind": "llm_guess",
+        "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      },
+      {
+        "field": "/channels/1/assumptions/incrementality",
+        "value": 0.25,
+        "kind": "unmeasured",
+        "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+        "allowed": [],
+        "contract": null,
+        "vocab": null
+      }
+    ],
+    "review": {
+      "recorded": true,
+      "current": {
+        "id": "review-plan",
+        "run_id": "r-plan",
+        "round": 1,
+        "versions": [
+          {
+            "artifact_id": "plan",
+            "version": 1
+          }
+        ],
+        "reviewer": null,
+        "self_review": false,
+        "task_id": null,
+        "status": "lapsed",
+        "verdict": null,
+        "outcome": "forwarded",
+        "comment": null,
+        "refusal": null,
+        "close_reason": {
+          "kind": "unattended",
+          "message": "칸반 카드 없이 도는 무인 실행(설치 샘플·판단 없는 예약 실행)은 검수 작업자를 띄우지 않는다"
+        },
+        "opened_at": "2026-12-01T00:00:00+00:00",
+        "closed_at": "2026-12-01T00:00:00+00:00"
+      },
+      "redo": null,
+      "redo_used": 0,
+      "redo_left": 1
+    }
+  }
+}

@@ -263,5 +263,76 @@
       "redo_left": 1
     },
     "reviews": []
+  },
+  "failed": {
+    "card": {
+      "run_id": "r-failed",
+      "project_id": "acme",
+      "playbook_id": "brief.create",
+      "agent": "cmo",
+      "pipeline_name": "기획",
+      "pipeline_archived": false,
+      "pipeline_unreadable": false,
+      "origin": "user",
+      "status": "failed",
+      "step": "draft",
+      "reason": {
+        "kind": "error",
+        "message": "칸반 카드를 만들지 못했다: 작업 카드를 만들지 못했습니다"
+      },
+      "tag": null,
+      "review": {
+        "recorded": false,
+        "current": null,
+        "redo": null,
+        "redo_used": 0,
+        "redo_left": 0
+      },
+      "kanban_task_id": null,
+      "artifacts": [],
+      "started_at": "2026-12-01T00:00:00+00:00",
+      "updated_at": "2026-12-01T00:00:00+00:00",
+      "ended_at": "2026-12-01T00:00:00+00:00",
+      "lane": "ready",
+      "flag": "failed",
+      "turn": false,
+      "block_kind": null,
+      "step_known": true
+    },
+    "run": {
+      "project_id": "acme",
+      "id": "r-failed",
+      "playbook_id": "brief.create",
+      "playbook_version": "1.0.1",
+      "pipeline_id": "planning",
+      "definition_revision": 1,
+      "instruction_revision": null,
+      "request_origin": {
+        "session_id": null,
+        "source": "form",
+        "text": "  새 캠페인  브리프를 써 주세요.\n할인은 빼 주세요.  ",
+        "truncated": false,
+        "ts": "2026-12-01T00:00:00+00:00"
+      },
+      "origin": "user",
+      "agent": "cmo",
+      "status": "failed",
+      "current_step": "draft",
+      "reason": {
+        "kind": "error",
+        "message": "칸반 카드를 만들지 못했다: 작업 카드를 만들지 못했습니다"
+      },
+      "kanban_task_id": null,
+      "started_at": "2026-12-01T00:00:00+00:00",
+      "updated_at": "2026-12-01T00:00:00+00:00",
+      "ended_at": "2026-12-01T00:00:00+00:00",
+      "active_at": "2026-12-01T00:00:00+00:00",
+      "args": {
+        "request": "  새 캠페인  브리프를 써 주세요.\n할인은 빼 주세요.  "
+      },
+      "pipeline_name": "기획",
+      "pipeline_archived": false,
+      "pipeline_unreadable": false
+    }
   }
 }

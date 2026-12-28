@@ -98,6 +98,7 @@ it('내 작업 결과 목록과 상세의 선택 칸, 상태, 대화 버튼에�
   expect.soft(viewer.querySelector('option')?.textContent).toContain('유효 판')
   expect.soft([...viewer.querySelectorAll('button')].some(b => b.textContent === '이 판을 만든 대화')).toBe(true)
   expect(viewer.textContent?.includes('버전')).toBe(false)
+  expect(viewer.textContent).not.toContain('승인 카드로 이동')
 })
 
 it('최근 결과와 그 판의 본문·출처를 일반 글로 열고 HTML 사본의 가림 범위를 안내한다', async () => {
@@ -110,6 +111,7 @@ it('최근 결과와 그 판의 본문·출처를 일반 글로 열고 HTML 사�
   const viewer = el.querySelector('[aria-label="산출물 상세"]')!
   marked(viewer)
   expect(viewer.textContent).toContain('주간 보고 v2')
+  expect(viewer.textContent).not.toContain('승인 카드로 이동')
   expect(viewer.textContent).toContain('Haven이 내용·숫자·출처를 검증하지 않은 결과입니다.')
   expect(viewer.textContent).toContain('틀의 항목이 채워졌는지와 출처가 실제로 연 페이지인지만 확인했습니다.')
   for (const section of t.sourced.data.sections) {
@@ -130,6 +132,7 @@ it('최근 결과와 그 판의 본문·출처를 일반 글로 열고 HTML 사�
 it('취소만 되는 실행은 내 차례 카드와 보드에 취소 필요로 보인다', async () => {
   const { el, click } = await result({ '/inbox?project=p': t.cancel_inbox, '/projects/p/board': t.cancel_board })
   await click('홈')
+  expect(el.querySelector('article.hv-card')?.textContent).not.toMatch(/승인|수정 요청/)
   expect.soft(el.querySelector('article.hv-card .hv-attention')?.textContent).toBe('● 취소 필요')
   await click('작업 보드')
   expect(el.querySelector('.hv-board button.hv-card .hv-attention')?.textContent).toBe('● 내 차례 · 취소 필요')
@@ -185,4 +188,36 @@ it('팀 흐름의 검수 시작과 의견에도 대상 판의 이름과 검사 �
     expect(html).toContain('기본 검사만')
     expect(html).not.toMatch(internal)
   }
+})
+
+it('결과에서 해당 판의 승인 카드로 돌아가 수정 요청과 승인을 처리한다', async () => {
+  const { el, click, button, request } = await result()
+  await click('홈')
+  await click('열기', el.querySelector('article')!)
+  const viewer = el.querySelector('[aria-label="산출물 상세"]')!
+  const status = viewer.querySelector('.hv-stack > span:not(.hv-meta)')
+  expect.soft(status?.textContent).toBe('내 승인 대기')
+  const move = button('승인 카드로 이동', viewer)
+  expect.soft(status?.nextElementSibling === move).toBe(true)
+  expect.soft(move.classList.contains('hv-primary')).toBe(true)
+  expect([...el.querySelectorAll('button')].filter(b => b.textContent === '승인')).toHaveLength(1)
+  await click('승인 카드로 이동', viewer)
+  expect(el.querySelector('[aria-label="산출물 상세"]')).toBeNull()
+  const card = el.querySelector('article')!
+  expect(document.activeElement).toBe(card)
+  await click('수정 요청', card)
+  expect(card.querySelector('textarea')).toBeTruthy()
+  await click('취소', card)
+  expect(button('승인', card).disabled).toBe(false)
+  await click('승인', card)
+  expect(request).toHaveBeenCalledWith('/approvals/a-weekly/approve', 'POST', undefined)
+})
+
+it('취소만 가능하고 열린 승인 카드가 없으면 결과에서 승인 동작을 제공하지 않는다', async () => {
+  const { el, click } = await result({ '/inbox?project=p': t.cancel_inbox })
+  await click('산출물')
+  const row = [...el.querySelectorAll('button')].find(b => b.querySelector('strong')?.textContent === t.created.name)!
+  await act(async () => row.click())
+  const viewer = el.querySelector('[aria-label="산출물 상세"]')!
+  expect([...viewer.querySelectorAll('button')].map(b => b.textContent).join()).not.toMatch(/승인|수정 요청/)
 })

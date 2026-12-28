@@ -1,5 +1,5 @@
 import { BasicChecks, TaskBody } from './TaskResult'
-import { ReviewNotes, type ReviewSummary } from './Review'
+import { ApprovalReview, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -90,7 +90,9 @@ function basis(value: Value, key: string) {
     return (value as Dict[]).map(row => row.text || row.message).join(' · ') || '없음'
   return display(value, key)
 }
-function Card({ item, project, open, inline }: { item: Approval; project: Project; open: Open; inline: boolean }) {
+function Card({ item, project, open, inline, focus }: {
+  item: Approval; project: Project; open: Open; inline: boolean; focus?: React.RefCallback<HTMLElement>
+}) {
   const { host, labels } = useContext(Service),
     a = useAction(),
     [editing, edit] = useState(false),
@@ -130,7 +132,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
   // 검수 의견을 읽기 전에는 단축키의 대상이 될 수 없다. 앞선 키 입력도 예약하지 않는다.
   const Frame = card.data ? 'article' : 'div'
   return (
-    <Frame className="hv-card" aria-label={item.title + ' 승인 카드'}
+    <Frame ref={card.data ? focus : undefined} className="hv-card" aria-label={item.title + ' 승인 카드'}
       tabIndex={card.data ? 0 : undefined} onKeyDown={card.data ? shortcut : undefined}>
       <div className="hv-between">
         <strong className="hv-attention">
@@ -163,9 +165,7 @@ function Card({ item, project, open, inline }: { item: Approval; project: Projec
           ) : (
             <Wait resource={current} />
           )}
-          <ReviewNotes task={item} summary={card.data.review} id={item.artifact_id} version={item.version}
-            previous={card.data.status === 'superseded'} />
-          <Warnings items={card.data.warnings} compact />
+          <ApprovalReview item={item} card={card.data} />
           {drifted && (
             <div className="hv-sheet">
               <h3>바뀐 근거</h3>
@@ -290,13 +290,22 @@ export function Inbox({
   items,
   project,
   open,
-  inline = false
+  inline = false,
+  target,
+  onFocused
 }: {
+  target?: string
+  onFocused?: () => void
   items: (Approval | Input)[]
   project: Project
   open: Open
   inline?: boolean
 }) {
+  function focus(node: HTMLElement | null) {
+    if (!node) return
+    node.focus()
+    onFocused?.()
+  }
   const approvals = items.filter((i): i is Approval => i.tag === 'approval')
   const batches = new Map<string, Approval[]>()
   for (const item of approvals) {
@@ -313,9 +322,9 @@ export function Inbox({
       {items.map((item) => {
         if (item.tag !== 'approval') return <InputCard key={item.ref.id} item={item} project={project} />
         const group = item.batch_id && batches.get(item.batch_id)
-        if (!group) return <Card inline={inline} key={item.ref.id} item={item} project={project} open={open} />
+        if (!group) return <Card focus={target === item.ref.id ? focus : undefined} inline={inline} key={item.ref.id} item={item} project={project} open={open} />
         if (group[0] !== item) return null
-        return <AssetBatch inline={inline} onConflict={warn} key={item.batch_id} items={group} project={project} open={open} />
+        return <AssetBatch target={target} focus={focus} inline={inline} onConflict={warn} key={item.batch_id} items={group} project={project} open={open} />
       })}
     </div>
   )

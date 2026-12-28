@@ -136,6 +136,7 @@ export function Table({ detail }: { detail: Detail }) {
   )
 }
 export function Viewer({
+  showApproval,
   project,
   home,
   track,
@@ -149,6 +150,7 @@ export function Viewer({
   expand,
   wide = false
 }: {
+  showApproval?: () => void
   project: string
   home: () => void
   track: (asset: Asset) => void
@@ -253,6 +255,8 @@ export function Viewer({
               {approver(detail, labels)}
               {detail.effective ? ' · 유효 ' + unit : ''}
             </span>
+            {showApproval && (detail.status === 'in_review' || detail.status === 'checked') &&
+              <button className="hv-primary" onClick={showApproval}>승인 카드로 이동</button>}
             {detail.stale && (
               <p>
                 ⚠ {labels.stale} · {detail.stale_reason.map(staleReason).join(' / ')}

@@ -150,7 +150,7 @@ def _fixed(value, names: dict[str, str]):
     return value
 
 
-def test_the_board_states_the_ui_tests_use_are_the_plugins_own_responses(api, web, acme, board):
+def test_the_board_states_the_ui_tests_use_are_the_plugins_own_responses(api, web, acme, board, monkeypatch):
     from test_research_run import CMO, REPORT, USER, start
 
     from haven_marketing.connectors import access
@@ -178,6 +178,16 @@ def test_the_board_states_the_ui_tests_use_are_the_plugins_own_responses(api, we
     assert placed == {"r-input": ("waiting_human", "input_needed", "planning", None, True),
                       "r-stalled": ("running", "stalled", "working", "stalled", True),
                       "r-cancelled": ("cancelled", None, "done", "cancelled", False)}
+    def refuse(**_card):
+        raise RuntimeError("작업 카드를 만들지 못했습니다")
+
+    monkeypatch.setattr(board, "create_card", refuse)
+    api.post("/runs", {"project": "acme", "playbook": "brief.create",
+                       "args": {"request": "  새 캠페인  브리프를 써 주세요.\n할인은 빼 주세요.  "}}, status=409)
+    failed = next(c for c in api.get("/projects/acme/board")["cards"] if c["flag"] == "failed")
+    rid = failed["run_id"]
+    run = next(r for r in api.get("/projects/acme/runs")["runs"] if r["id"] == rid)
+    seen["failed"] = _fixed({"card": failed, "run": run}, {rid: "r-failed"})
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
         UI_FIXTURE.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assert json.loads(UI_FIXTURE.read_text(encoding="utf-8")) == seen

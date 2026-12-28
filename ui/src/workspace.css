@@ -230,20 +230,19 @@
     overflow: auto;
   }
   .hv-standalone .hv-content:has(.hv-chat) {
-    min-height: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     gap: var(--hv-md);
   }
   .hv-standalone :is(.hv-chat, .hv-conversation) {
     flex: 1;
+    min-height: 0;
   }
-  .hv-standalone .hv-composer {
-    position: sticky;
-    bottom: 0;
-  }
-  .hv-standalone .hv-work:has(.hv-chat) {
-    scroll-padding-bottom: 110px;
+  .hv-standalone .hv-history {
+    flex: 1;
+    min-height: 180px;
+    overflow: auto;
   }
 }
 @container (min-width: 581px) {
