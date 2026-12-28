@@ -134,6 +134,12 @@ def test_dashboard_responses(api, acme, monkeypatch):
     (layout.evidence_dir("acme", last) / "source.csv").write_text("바뀜")
     states["damaged"] = api.get(DASHBOARD)
     states["damaged_imports"] = _fixed(api.get(IMPORTS), {})
+    api.post(IMPORTS, body(HEADER + "2026-12-12,meta,예시,1000000000000,1,1,1,1\n",
+                           file_name="큰값.csv", currency="USD"))
+    states["too_large"] = api.get(DASHBOARD, status=422)
+    projects.update("acme", {"currency": "KRW"}, Ctx(actor="user"))
+    experiment = api.post(IMPORTS, body(TWO_GROUP, "lift_two_group"))["evidence_id"]
+    states["refused"] = api.post(f"{IMPORTS}/{experiment}/exclude", status=409)
     fixture = Path(__file__).resolve().parents[2] / "ui/test/performance-states.json"
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(states, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
