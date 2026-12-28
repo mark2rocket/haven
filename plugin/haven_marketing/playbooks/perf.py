@@ -15,7 +15,7 @@ def _calculate(snapshot, rows, contracts):
     except calc.CalcError as error:
         raise calc.CalcError(["성과 자료의 수치와 기간을 확인해 주세요."]) from error
     missing = summary.missing_days(rows)
-    return output, missing, summary.model_input(output, missing)
+    return output, missing, summary.model_input(output, missing, snapshot["unused_files"])
 
 
 def snapshot(project, args):
@@ -30,8 +30,17 @@ def snapshot(project, args):
     if not files:
         if result["available"]:
             raise RunError("선택한 기간에 해당하는 성과 자료가 없습니다.")
-        raise RunError("쓸 수 있는 성과 자료가 없습니다. 프로젝트 통화에 맞는 성과 CSV를 가져와 주세요.")
-    selected = {"files": files, "currency": result["currency"], "period": result["period"]}
+        reasons = []
+        if result["damaged"]:
+            reasons.append("손상된 파일을 다시 가져와 주세요.")
+        if result["currency_mismatch"]:
+            reasons.append(f"파일과 프로젝트의 통화가 다릅니다. {result['currency']} 자료를 가져와 주세요.")
+        if result["excluded"]:
+            reasons.append("가져오기 목록에서 뺀 파일을 다시 넣어 주세요.")
+        raise RunError("쓸 수 있는 성과 자료가 없습니다. " + (" ".join(reasons) or "성과 CSV를 가져와 주세요."))
+    unused = [{"file_name": item["file_name"], "reason": reason}
+              for reason in summary.UNUSED_REASONS for item in result[reason]]
+    selected = {"files": files, "unused_files": unused, "currency": result["currency"], "period": result["period"]}
     # 실제 직렬화 크기로 카드 생성 전에 판정한다. 계산 증거는 실행의 계산 단계에서만 쓴다.
     try:
         _calculate(selected, rows, store.load(project))
@@ -73,7 +82,7 @@ def _save(context):
     if not record:
         raise StepFailed("성과 요약 계산 기록이 손상되었습니다.")
     data = {"schema_version": 1, "playbook_version": "perf.summarize@" + find("perf.summarize").version,
-            "files": context.args["files"], "period": context.args["period"],
+            "files": context.args["files"], "unused_files": context.args["unused_files"], "period": context.args["period"],
             "calculator": recalc.used(summary.CALCULATOR), "calc_evidence_id": key, "output": record["output"],
             "missing_days": context.outputs["compute"]["missing_days"], "interpretation": context.outputs["interpret"]}
     title = f"성과 요약 · {data['period']['date_from']} ~ {data['period']['date_to']}"

@@ -10,6 +10,7 @@ CALCULATOR = "perf.overview"
 # 검수 응답에는 해석(최대 12,000자), 사용자 원문, 제출 지시도 들어간다.
 MODEL_INPUT_LIMIT = 20_000
 NOTICE = "매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다."
+UNUSED_REASONS = {"damaged": "손상", "currency_mismatch": "통화가 다름", "excluded": "사용자가 뺌"}
 
 
 def _object(**fields):
@@ -30,6 +31,7 @@ def schema(contracts):
     return _object(
         schema_version={"const": 1}, playbook_version=_TEXT, contract_versions={"type": "object"},
         files={"type": "array", "items": source, "minItems": 1, "uniqueItems": True},
+        unused_files={"type": "array", "items": _object(file_name=_TEXT, reason={"enum": list(UNUSED_REASONS)})},
         missing_days={"type": "array", "items": _object(channel=_TEXT, metric=_TEXT,
                                                         missing_days={"type": "integer", "minimum": 1})},
         period=output["properties"]["period"], calculator=_object(id=_TEXT, version=_TEXT),
@@ -60,11 +62,13 @@ def ratio_warnings(output, groups):
             for (group, metric), count in sorted(counts.items())]
 
 
-def model_input(output, missing):
+def model_input(output, missing, unused):
+    counts = Counter(item["reason"] for item in unused)
     for daily in (True, False):
         groups = ("rows", "daily", "weekly") if daily else ("rows", "weekly")
         result = {key: output[key] for key in groups}
         result.update(daily_included=daily, warnings=missing + ratio_warnings(output, groups))
+        result["unused_files"] = {"total": len(unused), **{reason: counts[reason] for reason in UNUSED_REASONS}}
         if len(json.dumps(result, ensure_ascii=False)) <= MODEL_INPUT_LIMIT:
             return result
     raise calc.CalcError(["기간이 너무 깁니다. 기간을 줄여 다시 요청해 주세요."])
@@ -73,7 +77,8 @@ def model_input(output, missing):
 def for_agent(kind, data):
     if kind != "performance_summary":
         return data
-    return {"output": model_input(data["output"], data["missing_days"]), "interpretation": data["interpretation"]}
+    return {"output": model_input(data["output"], data["missing_days"], data["unused_files"]),
+            "interpretation": data["interpretation"]}
 
 
 def violations(text):
@@ -108,13 +113,14 @@ def source_rows(snapshot, check):
 
 def record(snapshot, output):
     return {"calculator_id": CALCULATOR, "calculator_version": calc.get(CALCULATOR).version,
-            "files": snapshot["files"], "period": snapshot["period"], "output": output}
+            "files": snapshot["files"], "unused_files": snapshot["unused_files"], "period": snapshot["period"], "output": output}
 
 
 def check_summary(data, check):
     for problem in violations(data["interpretation"]):
         check.fail("/interpretation" + problem["field"], None, problem["kind"], problem["message"], [])
-    snapshot = {"files": data["files"], "period": data["period"], "currency": data["output"]["currency"]}
+    snapshot = {"files": data["files"], "unused_files": data["unused_files"],
+                "period": data["period"], "currency": data["output"]["currency"]}
     rows = source_rows(snapshot, check)
     saved = recalc._evidence(check, "/calc_evidence_id", data["calc_evidence_id"], "calc")
     if check.violations:

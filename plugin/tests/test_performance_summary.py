@@ -17,7 +17,7 @@ from haven_marketing import playbooks
 from haven_marketing.contracts import artifact_types
 from haven_marketing.evidence import store
 from haven_marketing.runner import agent_tools, controls, engine
-from haven_marketing.state import layout, versions
+from haven_marketing.state import layout, projects, versions
 
 BOOK = "perf.summarize"
 TYPE = "performance_summary"
@@ -140,6 +140,8 @@ def test_model_requests_and_screen_responses(api, acme, tools, hermes):
     root = Path(__file__).resolve().parents[2]
     fake = run_path(str(root / "scripts/fake-llm.py"))
     hermes.profile = "haven-cmo"
+    excluded = upload(api, name="보류.csv")
+    api.post(f"{IMPORTS}/{excluded}/exclude")
     key = upload(api, FIRST.replace("1000", ""))
     queued = tools("haven_start", START)
     rid, card = queued["run_id"], queued["kanban_task_id"]
@@ -165,7 +167,8 @@ def test_model_requests_and_screen_responses(api, acme, tools, hermes):
         tools.as_worker("haven-performance", card)
         draft = tools("haven_next")
         assert "매체가 보고한 수치이며 증분 효과가 아닙니다" in draft["instruction"]
-        assert set(draft["input"]) == {"rows", "daily", "weekly", "warnings", "daily_included"}
+        assert set(draft["input"]) == {"rows", "daily", "weekly", "warnings", "daily_included", "unused_files"}
+        assert draft["input"]["unused_files"]["excluded"] == 1
         assert draft["input"]["daily_included"] is True
         assert draft["input"]["warnings"] and "/campaigns" not in str(draft)
         if i == 2:
@@ -274,3 +277,66 @@ def test_too_many_weeks_refused_before_start(api, acme, tools, hermes):
                                 for i in range(300)))
     assert "기간을 줄여" in tools("haven_start", START)["error"]
     assert not engine.list_runs("acme") and not tools.board.cards
+
+
+@pytest.mark.parametrize(("reason", "words"), [
+    ("damaged", ("손상", "다시 가져")),
+    ("excluded", ("뺀", "다시 넣")),
+    ("currency_mismatch", ("통화", "USD")),
+    ("empty", ("가져",)),
+])
+def test_no_usable_files_explains_recovery(api, acme, tools, hermes, reason, words):
+    hermes.profile = "haven-cmo"
+    if reason != "empty":
+        key = upload(api)
+        if reason == "damaged":
+            (layout.evidence_dir("acme", key) / "source.csv").write_text("손상")
+        elif reason == "excluded":
+            api.post(f"{IMPORTS}/{key}/exclude")
+        else:
+            projects.update("acme", {"currency": "USD"}, USER)
+    error = tools("haven_start", START)["error"]
+    assert all(word in error for word in words)
+    assert not engine.list_runs("acme") and not tools.board.cards
+
+
+def test_unused_files_frozen_shown_and_counted_without_names(api, acme, tools, hermes):
+    from test_imports import body
+
+    hermes.profile = "haven-cmo"
+    upload(api, name="원화.csv")
+    projects.update("acme", {"currency": "USD"}, USER)
+    broken = api.post(IMPORTS, body(FIRST, file_name="파손.csv", currency="USD"))["evidence_id"]
+    (layout.evidence_dir("acme", broken) / "table.json").write_text("{}")
+    excluded = api.post(IMPORTS, body(FIRST, file_name="보류.csv", currency="USD"))["evidence_id"]
+    api.post(f"{IMPORTS}/{excluded}/exclude")
+    api.post(IMPORTS, body(FIRST, file_name="사용.csv", currency="USD"))
+    expected = [{"file_name": "파손.csv", "reason": "damaged"},
+                {"file_name": "원화.csv", "reason": "currency_mismatch"},
+                {"file_name": "보류.csv", "reason": "excluded"}]
+    queued = tools("haven_start", START)
+    assert queued["unused_files"] == expected
+    api.post(f"{IMPORTS}/{excluded}/restore")
+    delete_index()
+    tools.as_worker("haven-performance", queued["kanban_task_id"])
+    draft = tools("haven_next")
+    assert draft["input"]["unused_files"] == {"total": 3, "damaged": 1, "excluded": 1, "currency_mismatch": 1}
+    assert "빠진 자료" in draft["instruction"]
+    assert tools("haven_submit", {"result": TEXT})["status"] == "reviewing"
+    review = open_review(engine.get("acme", queued["run_id"]))
+    aid = review["versions"][0]["artifact_id"]
+    tools.as_worker("haven-cmo", review["task_id"])
+    seen = tools("haven_review_read")
+    read = tools("haven_read", {"project": "acme", "artifact_id": aid})
+    assert seen["results"][0]["data"]["output"] == read["data"]["output"] == draft["input"]
+    assert ".csv" not in json.dumps([draft, seen, read], ensure_ascii=False)
+    tools("haven_review_submit", {"read_token": seen["read_token"], "verdict": "pass", "comment": PASS})
+    data = versions.read_data(acme, aid)
+    assert data["unused_files"] == expected and data["output"]["total"]["spend"] == 350
+    with pytest.raises(artifact_types.ContractViolation):
+        versions.save_draft(acme, USER, artifact_type=TYPE, title="삭제", data={**data, "unused_files": []})
+    route = "/projects/acme/exports"
+    saved = api.post(route, {"artifact_id": aid, "format": "html"})
+    for doc in (api.get(route + "/" + saved["file"]).text, next((folder() / "5 분석").glob("성과 요약*.md")).read_text()):
+        assert all(word in doc for word in ("쓰지 않은 파일", "파손.csv", "손상", "원화.csv", "통화가 다름", "보류.csv", "사용자가 뺌"))
+        assert "매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다." in doc

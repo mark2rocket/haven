@@ -134,6 +134,10 @@ def performance_lines(data):
     yield from ["", f"{output['currency']} · 파일 {len(data['files'])}개", "", performance_summary.NOTICE,
                 "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
     yield from _lines(interpretation["cautions"])
+    if data["unused_files"]:
+        yield from ["", "## 쓰지 않은 파일", ""]
+        for item in data["unused_files"]:
+            yield f"- {text(item['file_name'])} · {performance_summary.UNUSED_REASONS[item['reason']]}"
     metrics = list(output["total"])
     for heading, keys, items in [
         ("합계", [], [output["total"]]), ("매체별", ["channel"], output["rows"]),

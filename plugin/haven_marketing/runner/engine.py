@@ -157,6 +157,8 @@ def start(playbook_id: str, project: str, args: dict | None, caller: Caller, *, 
         raise RunError(f"칸반 카드를 만들지 못했다: {error}") from error
     with Workspace(project).write(caller.ctx(run)) as tx:
         link_task(tx, task_id, run_id, playbook.steps[0].key)
+    if playbook.id == "perf.summarize":
+        return run_reply(get(project, run_id), unused_files=args["unused_files"])
     return run_reply(get(project, run_id))
 
 

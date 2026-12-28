@@ -96,11 +96,15 @@ api GET "/artifacts/$aid/versions/1" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)["body"]["data"]
 assert [s["evidence_id"] for s in data["files"]] == [sys.argv[1]]
+assert data["unused_files"] == [{"file_name": "second.csv", "reason": "excluded"}]
 assert data["output"] == json.load(open(sys.argv[2]))["body"]["output"]
 assert data["output"]["total"]["spend"] == 300 and data["output"]["campaigns"][0]["campaign"] == "캠페인비공개표식"
 assert "증분 효과가 아닙니다" in data["interpretation"]["cautions"][0]' "$first" "$HOME/dashboard.json"
 doc="$HOME/Haven/겨울/5 분석/성과 요약 v1.md"
 wait_for 30 "분석 폴더 사본" test -s "$doc"
+grep -q '성과 요약 · 2026-12-06 ~ 2026-12-07' "$doc"
+grep -q '매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다.' "$doc"
+grep -q 'second.csv · 사용자가 뺌' "$doc"
 grep -q '그대로 올림' "$doc"
 grep -q '캠페인비공개표식' "$doc"
 python3 - "$HOME/model.jsonl" "$HAVEN_HOME/workspaces/winter/state_log.jsonl" <<'PY'
@@ -109,6 +113,7 @@ from pathlib import Path
 
 calls, audit = [Path(path).read_text() for path in sys.argv[1:]]
 assert "캠페인비공개표식" not in calls + audit
+assert "persisted-output" not in calls
 tools = [json.loads(line)["decision"].get("tool", [""])[0] for line in calls.splitlines()]
 assert tools.count("haven_submit") == 2 and "haven_review_read" in tools and "haven_review_submit" in tools
 PY
