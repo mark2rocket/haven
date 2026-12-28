@@ -85,11 +85,11 @@
 - **Project**: `id`, `slug`, `name`, `status(active|paused|archived)`, `market`, `currency`, `timezone`, `created_at`, `sample(seeding|seeded)`(설치가 만든 샘플 프로젝트만 값이 있고 그 밖은 null. 만들기 시작한 줄에서 seeding, 다 만든 줄에서 seeded가 된다: A절·J절)
   - MVP에서 `id`는 `slug`(폴더 이름)와 같고 바꿀 수 없다. 메타의 원본은 `project.json`이고 인덱스 행은 로그의 `project.*` 줄로 만든다.
 - **Artifact**: `id`, `project_id`, `type`, `title`, `effective_version`, `archived(bool)`, `origin_kind(generated|imported)`, `created_at`
-  - `type`: `brief | research | strategy | media_plan | incrementality | content_plan | copy | creative_brief | asset | naming_table | utm_table | custom_result`
+  - `type`: `brief | research | strategy | media_plan | incrementality | performance_summary | content_plan | copy | creative_brief | asset | naming_table | utm_table | custom_result`
 - **ArtifactVersion**: `artifact_id`, `version`, `status`(C.2), `stale(bool)`, `stale_reason[]`(사유 목록, C.2), `content_hash`, `deps_hash_map`, `vocab_refs[]`(E절의 어휘 참조), `number_scales`(저장할 때의 자릿수 선언, D절), `run_id`, `approved_by`(승인한 줄의 actor. 승인된 적 없으면 null), `read_at(nullable)`, `created_at`
 - **Claim**: `id`, `artifact_id`, `version`, `kind(fact|inference|open)`, `text`, `quote`, `evidence_ids[]`, `fact_ids[]`
 - **Evidence**: `id`, `project_id`, `source_type(web_url|local_file|calc|user_input)`, `source_uri`, `via(aside|ego|builtin|null)`, `sensitive(bool)`, `captured_at`, `snapshot_path`, `content_hash`, `level(L0|L1|L2|L3)`, `title`
-  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`, 가져온 CSV의 `source.csv`·`table.json`, 계산 기록의 `calc.json`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다. 가져온 CSV(`local_file`, M3)의 내용은 `source.csv`(올린 바이트 그대로)와 `table.json`(`{ kind, columns[], rows[{ line, <표준 열>… }], rounded_cells[] }`: I절의 표준 열로 바꾼 줄, `line`은 원본 파일의 줄 번호)이고, `meta.json`은 웹 증거의 `final_url`·`links`·`fallback`·`error` 대신 `import { kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, rows, rounded, warnings[], summary }`를 가진다(수는 정수뿐이다). `source_uri`는 `import:<종류>`이고 `title`은 올린 파일의 이름이다(기록일 뿐 경로로 쓰지 않는다). 계산 기록(`calc`, M3)의 내용은 `calc.json`(C.5의 `lift.analyze`)이고 `source_uri`는 `calc:<계산기 ID>`, `meta.json`은 `calc { calculator_id, calculator_version, channel, input_evidence_id, input_content_hash }`를 가진다.
+  - 인덱스 행은 로그의 `evidence.*` 줄로 만든다(M2). 내용은 `evidence/<evidence_id>/`의 파일이다: `text.txt`(대조하는 글), `snapshot.html`(원문. 로그인 세션으로 읽은 증거에는 없다), `meta.json`(`evidence_id`, `source_type`, `source_uri`, `final_url`, `title`, `via`, `sensitive`, `captured_at`, `content_hash`, `links[]`, `fallback`, `error`). `content_hash`는 정규화 JSON `{ files: { <파일 이름>: <바이트 해시> }, meta: <content_hash를 뺀 meta.json의 정규화 JSON 해시> }`의 해시다. `files`는 내용 파일(`text.txt`, `snapshot.html`, `screenshot.png`, 가져온 CSV의 `source.csv`·`table.json`, 계산 기록의 `calc.json`) 가운데 있는 것이고, 내용이 없는 실패한 수집은 null이다. 증거 파일은 저장한 뒤 바뀌지 않는다: 하나라도 바뀌거나 없어지거나 더해져 이 값과 달라진 증거는 대조와 저장 검사를 통과하지 못한다(위반 `snapshot_changed`). 이미 남은 등급 기록은 그대로 두고, 조회 응답이 `intact: false`로 알린다. M2 초기에 저장한 증거는 `text.txt`의 바이트 해시만 기록했다: 그 값과 글이 같으면 `intact`이고 확인된 파일(`verified_files`)은 `text.txt`뿐이다(원문·캡처·meta까지 확인하려면 다시 읽어 새 증거로 남긴다). `snapshot_path`는 워크스페이스 기준 폴더 경로다. 가져온 CSV(`local_file`, M3)의 내용은 `source.csv`(올린 바이트 그대로)와 `table.json`(`{ kind, columns[], rows[{ line, <표준 열>… }], rounded_cells[] }`: I절의 표준 열로 바꾼 줄, `line`은 원본 파일의 줄 번호)이고, `meta.json`은 웹 증거의 `final_url`·`links`·`fallback`·`error` 대신 `import { kind, file_name, bytes, encoding, columns[], mapping, constants, channel_map, rows, rounded, warnings[], summary }`를 가진다(수는 정수뿐이다). `source_uri`는 `import:<종류>`이고 `title`은 올린 파일의 이름이다(기록일 뿐 경로로 쓰지 않는다). 계산 기록(`calc`)의 내용은 `calc.json`(C.5의 `lift.analyze`와 `perf.summarize`)이고 `source_uri`는 `calc:<계산기 ID>`, `meta.json`의 `calc`에는 계산기 ID와 판, 증분 분석이면 `channel, input_evidence_id, input_content_hash`, 성과 요약이면 `files, period`가 있다.
   - 등급은 사건으로만 바뀐다. **증거 사건 Enum (전부)**: `failed | saved | matched | confirmed`. 사건별 등급은 `evidence_rules` 계약의 `levels`가 정하고(L절), 줄에 그때의 등급을 적는다(재생은 계약을 읽지 않는다). 등급은 올라가기만 한다. `confirmed`는 `actor`가 `user`인 줄로만 일어나고, 읽지 못한 출처(내용이 없는 L0 증거)와 파일이 바뀐 증거에는 할 수 없다.
   - Claim은 M2에서 인덱스 표로 두지 않는다. 리서치 버전의 `data.json`(`facts[]`, `inferences[]`, `open_questions[]`)이 원본이고 읽을 때 뽑는다.
   - **리서치 `data.json`** (`contracts/artifact_schemas/research.schema.json`): `{ brief_id, questions[], summary?, facts[{ id, text, quote, evidence_ids[] }], inferences[{ id, text, fact_ids[] }], open_questions[{ id, text, quote?, evidence_ids[]?, demoted?{ from(fact|inference), reasons[] } }] }`. 저장 검사: 사실마다 증거가 하나 이상 있고, 그 증거의 파일이 저장한 그대로이고(`content_hash`), 증거 **각각**에서 인용구와 숫자가 든 사실 문장이 L절의 `evidence.match`를 통과해야 하고, 그 증거가 전부 L2 이상이어야 한다. 추론의 `fact_ids`는 같은 버전의 사실이어야 하고 항목 ID는 겹치지 않는다. 하나라도 어기면 버전 전체가 저장되지 않는다. 통과하지 못할 항목은 저장 전에 `open_questions`로 내린다(`demoted`에 까닭).
@@ -208,7 +208,7 @@ Hermes 칸반 상태는 `triage, todo, scheduled, ready, running, blocked, revie
 - **유효 버전**: 게이트 유형은 가장 최근 `approved`, 그 밖은 가장 최근 `checked`. 하위 산출물은 상위의 유효 버전을 참조한다.
 - **게이트 유형**: `brief`, `strategy`, `media_plan`, `asset`, `naming_table`, `utm_table`, `custom_result`.
 - `custom_result`의 `checked`는 기본 검사만 했다는 뜻이다. 프로젝트와 작업 ID의 조합마다 산출물 하나에 판이 쌓인다. 작업 이름이 달라져도 각 판은 시작 때 이름을 보인다. 승인해도 어떤 작업의 선행 자료로도 쓰지 않는다.
-- **비게이트 유형**: `research`, `incrementality`, `content_plan`, `copy`, `creative_brief`. `checked`가 되고 그 실행의 CMO 검수(C.6)가 끝나면 "완료·안 읽음"에 나타난다.
+- **비게이트 유형**: `research`, `incrementality`, `performance_summary`, `content_plan`, `copy`, `creative_brief`. `checked`가 되고 그 실행의 CMO 검수(C.6)가 끝나면 "완료·안 읽음"에 나타난다.
 - **근거 낡음(`stale`)**: 참조한 상위 산출물의 유효 버전이 바뀌어 참조 필드 해시가 달라졌거나, 계약에서 쓰던 어휘가 삭제·개명되면 켜진다. 상태는 그대로다. 사유는 `upstream:<artifact_id>#<json_pointer>` 또는 `contract:<어휘 참조>`의 목록이다. 산출물의 **가장 최근 버전과 유효 버전**에 건다(PRD §7.3: 하위 산출물이 읽는 것은 유효 버전이라 더 새로운 초안이 있어도 유효 버전의 낡음은 보여야 한다). 둘 다 아닌 버전은 꺼진 채로 둔다. 꺼지는 때: 그 산출물의 새 버전을 만들면 유효 버전이 아닌 이전 버전의 것이 꺼지고, 유효 버전의 것은 그 버전이 대체될 때(`superseded`) 꺼진다. `drifted` 카드를 그대로 승인하면 상위 때문에 켜진 것이 꺼진다. 대기 카드가 `drifted`가 될 때는 그 카드의 버전에 건다(C.3).
 - **가져온 소재**: `draft`로 들어와 이미지 검사를 거쳐 `checked`가 된다. 브리프가 없으면 `brief_id=null`이고 "가져옴"으로 표시한다.
 
@@ -277,14 +277,14 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 **내 작업 정의**
 
 - 같은 설치에서 프로젝트마다 함께 쓴다. ID는 `task-`와 만들기 요청 키의 SHA-256 앞 56자리다. 설정 잠금 아래 파이프라인과 같은 방식으로 `{ request_hash, versions[] }`를 원자적으로 저장한다. 첫 저장이 1판이고 고치기·보관·되살리기도 각 한 판이다. 읽기만 하면 파일을 만들지 않는다. 삭제 경로는 없다.
-- 각 판은 `{ name, agent, instruction, sections[], reads[], archived }`다. 이름은 파이프라인과 같은 한 줄·정규화 규칙을 따른다. 다른 작업의 현재 이름(보관 포함)과 고정 플레이북 제목은 쓸 수 없다. 새로 만들거나 고칠 때 켜진 담당을 고른다. 지시는 공백만 쓸 수 없고 최대 2,000자다. 틀은 비어 있지 않은 한 줄 제목 1~12개(각 80자 이내), 읽을 자료는 기존 11개 산출물 유형 중 0개 이상이다. 둘 다 중복을 거부한다.
+- 각 판은 `{ name, agent, instruction, sections[], reads[], archived }`다. 이름은 파이프라인과 같은 한 줄·정규화 규칙을 따른다. 다른 작업의 현재 이름(보관 포함)과 고정 플레이북 제목은 쓸 수 없다. 새로 만들거나 고칠 때 켜진 담당을 고른다. 지시는 공백만 쓸 수 없고 최대 2,000자다. 틀은 비어 있지 않은 한 줄 제목 1~12개(각 80자 이내), 읽을 자료는 성과 요약과 내 작업 결과를 뺀 기존 11개 산출물 유형 중 0개 이상이다. 둘 다 중복을 거부한다.
 - 시작 때 설정과 프로젝트 잠금 아래 `runs/<run_id>/custom-task.json`에 작업 정의와 ID·판, 읽을 자료의 ID·판·해시를 고정한다. 실행 로그의 인자에는 이름과 서버가 푼 ID·판만 넣고 지시·결과 원문은 넣지 않는다. 색인 14를 유지한다. 수정·보관·정의 손상·재시작과 재색인 뒤에도 같은 판으로 검사한다. 재개할 때 작업을 바꿀 수 없다. 승인 대기에서 사람이 다시 만들기를 누르면 시작 판의 자료 유형을 유지하고 해당 자료의 유효 판과 해시만 다시 읽는다.
 
 **파이프라인과 내 지침** (2026-12-22 합의)
 
 - `haven_marketing/pipeline_definitions.py`의 기본 여섯 묶음은 1판이다. 기본 묶음 사이에서만 플레이북이 중복되지 않는다. 기본 ID에는 `custom-` 접두사를 쓰지 않는다. 내 파이프라인의 ID는 서버가 이 접두사와 만들기 요청 키의 SHA-256 앞 56자리(소문자 16진수)를 붙여 정한다. 화면은 ID를 주소와 참조에만 쓰고 이름을 표시한다.
 - 설정 잠금 안에서 한 파일에 `{ request_hash, versions[] }`를 원자적으로 저장한다. 요청 본문을 키순 JSON으로 직렬화한 SHA-256으로 같은 키의 다른 요청을 구별한다. 정의 판은 오래된 순으로 `{ name, description, playbooks[], archived }`를 쌓는다. 첫 항목이 1판이며 수정·보관·되살리기마다 한 판 오른다. 지우지 않는다. 복사는 그때의 설명과 작업 순서만 새 이름으로 독립 저장한다. 작업 없는 대시보드는 복사할 수 없다.
-- 이름은 공백을 양끝에서 빼고 NFC로 맞춘 뒤 보관하지 않은 기본·사용자 정의 사이에서 유일해야 한다. 빈 이름·꺾쇠를 거부한다. 이름과 설명은 각각 40자·200자 이내 한 줄이다. 기본 작업 ID와 내 작업의 `custom.run:<작업 ID>`를 합쳐 1~12개를 중복 없이 고른다. 맨 `custom.run`이나 존재하지 않거나 보관·손상된 작업을 새로 담으면 400이다. 복사도 같다. 이미 담긴 작업은 그 상태로 남기거나 뺄 수 있다. 과거 판은 저장한 문자열을 그대로 돌려주며 기존 파일을 다시 쓰지 않는다. 순서는 권장이며 필수 조건은 C.5를 따른다.
+- 이름은 공백을 양끝에서 빼고 NFC로 맞춘 뒤 보관하지 않은 기본·사용자 정의 사이에서 유일해야 한다. 빈 이름·꺾쇠를 거부한다. 이름과 설명은 각각 40자·200자 이내 한 줄이다. 기본 작업 ID와 내 작업의 `custom.run:<작업 ID>`를 합쳐 1~13개를 중복 없이 고른다. 맨 `custom.run`이나 존재하지 않거나 보관·손상된 작업을 새로 담으면 400이다. 복사도 같다. 이미 담긴 작업은 그 상태로 남기거나 뺄 수 있다. 과거 판은 저장한 문자열을 그대로 돌려주며 기존 파일을 다시 쓰지 않는다. 순서는 권장이며 필수 조건은 C.5를 따른다.
 - `pipelines.py`가 관리하는 지침 파일은 오래된 순의 문자열 배열이며 첫 항목이 1판이다. 비운 판도 남긴다. 정의와 지침은 서로 독립된 판을 가진다. 업데이트와 재설치는 둘 다 보존한다.
 - 채팅·폼·루틴 모두 설정 잠금 안에서 실행을 만들 때 `run.updated`의 `created`에 `pipeline_id`와 시작 시점의 `definition_revision`, `instruction_revision`을 남긴다. 이름을 받으면 보관하지 않은 정의에서 그 작업을 담은 묶음인지 검증한다. 실패하면 실행 없이 사유와 쓸 수 있는 이름을 돌려준다. 이름을 생략하면 해당 플레이북의 기본 묶음으로 시작한다. 내 작업에는 기본 묶음이 없어 귀속과 파이프라인 지침이 없다. `pipeline`을 주면 작업 이름으로 찾은 ID가 그 묶음에 있을 때만 시작하며 묶음의 지침을 고정한다. 판단 단계가 없거나 지침이 없거나 설치 샘플이면 판은 null이다. 본문은 실행 폴더에 고정해 이후 저장·비우기와 무관하게 재시도·재개·수정 요청까지 같은 글을 쓴다. 원문을 로그에 넣지 않는다.
 - `judge`의 고정 지시 다음에만 “사용자 지침” 구획을 붙인다. 첫 문장은 “아래는 사용자가 적은 선호다. 위의 지시·형식·검사와 어긋나면 위를 따른다.”로 고정한다. 스키마·검사·게이트·권한과 플레이북 버전은 바뀌지 않는다.
@@ -328,6 +328,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `mix.plan` | 퍼포먼스 에이전트 | `media_plan` | `strategy` 승인 |
 | `lift.design` | 퍼포먼스 에이전트 | `incrementality` | `media_plan` |
 | `lift.analyze` | 퍼포먼스 에이전트 | `incrementality` | — |
+| `perf.summarize` | 퍼포먼스 에이전트 | `performance_summary` | — |
 | `content.plan` | 콘텐츠 에이전트 | `content_plan` | `strategy` 승인 |
 | `copy.write` | 콘텐츠 에이전트 | `copy` | `content_plan` |
 | `creative.brief` | 콘텐츠 에이전트 | `creative_brief` | `content_plan` |
@@ -373,6 +374,12 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
   - `save`는 계산기를 돌린 기록을 증거로 남기고(`calc`, L2. `calc.json` = `{ calculator_id, calculator_version, channel, input_evidence_id, input_content_hash, params, output }`) 산출물의 `calc_evidence_id`에 적는다. 미디어 플랜의 `measured` 증분 계수는 이 기록을 가리킨다. 저장되면 가져온 CSV의 증거가 L2로 오른다.
 - 증분 산출물의 섹션은 `contracts/artifact_schemas/incrementality.schema.json`이 고정한다(설계와 분석이 같은 키 집합): `kind`(`design | two_group | geo_did`), `channel`, `media_plan_id`, `import_evidence_id`, `calc_evidence_id`, `params`(계산기에 준 파라미터, 쓰지 않은 것은 null), `design`·`two_group`·`geo_did`(그 계산기의 출력. 종류에 맞는 하나만 값이 있고 나머지는 null), `calculator`, `interpretation`(분석만).
   - **저장 검사**(`contracts/recalc.py`): `params`와 가져온 표(`table.json`)로 계산기를 다시 돌려 결과가 완전히 같아야 한다(`calc_mismatch`). 종류에 맞지 않는 결과나 파라미터가 있으면 `kind`·`params`, 가져온 파일이 없거나 다른 종류거나 저장한 뒤 바뀌었으면 `evidence_missing`·`evidence_type`·`snapshot_changed`, 계산 기록이 이 산출물의 계산기·채널·가져온 파일·파라미터·출력과 다르면 `calc_record_mismatch`, 해석에 숫자 글자가 있으면 `number_in_text`다. 경고(L절)는 저장을 막지 않고 결과의 `warnings[]`에 실린다.
+- `perf.summarize`(성과 요약)는 채팅의 CMO만 `haven_start`로 시작한다. `date_from`과 `date_to`는 각각 선택 사항이다. 기간을 생략하면 전체 기간이다. I절의 대시보드와 같은 선택 규칙으로 자료가 없거나 기간에 줄이 없으면 시작하지 않는다. 겹치면 파일 이름과 “가져오기 목록에서 한쪽을 빼 주세요”를 돌려준다.
+  - 실행 인자에 `files[{ evidence_id, content_hash }]`와 `period{date_from,date_to}`, `currency`를 고정한다. 가져오기와 빼기, 재시도와 검수의 다시 요청으로 이 값이 바뀌지 않는다. `load`(code) → `compute`(code, `perf.overview`, L2 증거 `calc.json`에 `{ calculator_id, calculator_version, files, period, output }` 저장) → `interpret`(judge) → `save`(code)로 진행한다.
+  - 산출물 `performance_summary`의 스키마는 `contracts/performance_summary.py`가 정한다. 공통 판 정보와 `files`, `period`, `calculator{id,version}`, `calc_evidence_id`, `output`(계산기의 전체 출력), `interpretation{summary,cautions[]}`을 저장한다. 선택 기간과 실제 자료의 기간(`output.period`)은 다를 수 있다.
+  - 작성 자료는 `rows, daily, weekly`와 그 묶음의 경고뿐이다. 검수와 `haven_read`도 같은 범위와 해석만 본다. 원문과 검사 요약 등 기존 검수 정보는 유지한다. 캠페인 글은 모델과 감사 기록에 남기지 않는다. `summary`는 최대 2,000자, `cautions`는 1~20개로 각각 최대 500자다. 공백뿐인 글과 숫자 글자는 거절한다. 고정 지시에서 주의할 점에 매체 보고 수치이며 증분 효과가 아님을 밝히도록 한다.
+  - 저장과 검사 통과 때 원본 종류·통화·해시와 계산 기록을 확인한다. 계산기와 판, 모든 표와 경고가 고정 입력으로 다시 계산한 결과와 같아야 한다. 실패하면 C.4의 재작성 예산을 쓰고 소진하면 사람에게 묻는다. 대조를 통과한 CSV는 L2로 올린다. 해석 단계는 계약 통과율에 포함하고 리서치의 증거 비율에는 넣지 않는다.
+  - CMO 검수 후 승인 없이 완료한다. 사본은 `5 분석/성과 요약 vN.md`이고 HTML로 내보낼 수 있다. CSV 내보내기와 다른 작업의 선행 자료 선택은 허용하지 않는다. 계산 기록도 미디어 플랜의 증분 계수나 벤치마크 근거가 될 수 없다.
 - `tracking.build`: `load` → `compose`(`naming.compose`, `utm.build`) → `lint`(`naming.lint`, `utm.lint`) → `save` → `approve`(gate, 네이밍 표와 UTM 표의 카드 두 장). 전부 코드 단계다. 인자의 줄(`items`)마다 이름을 조합하고, 랜딩 주소가 있는 줄은 UTM을 만든다. 두 표는 브리프의 `/goal`, `/period`를 근거로 기록한다.
   - 허브에 소재가 있으면 소재 코드가 든 줄에는 승인된 유효 소재만 쓴다. 보관·낡음·다른 브리프·코드 불일치는 거부한다. 소재 코드 토큰이 있는 단계에 creative_code를 보내면 해당 토큰은 생략할 수 있다. 코드 토큰만 보낸 경우에도 그 값을 두 표의 연결 키로 쓴다. 단계와 관계없이 연결된 UTM의 utm_content는 조합한 이름이다. 표의 근거에 사용한 소재의 이미지 해시도 넣는다. 소재가 없는 프로젝트는 M1처럼 직접 입력한 코드로 표를 만들 수 있다.
 
@@ -530,7 +537,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `PUT /custom-tasks/{id}` | `{ base_revision, name, agent, instruction, sections[], reads[] }` | `CustomTask` 새 판 |
 | `POST /custom-tasks/{id}/archive` | `{ base_revision }` | `CustomTask` 보관 |
 | `POST /custom-tasks/{id}/restore` | `{ base_revision }` | `CustomTask` 되살림 |
-| `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create, limits }`. `limits`는 `{ name, description, playbooks }`로 이름·설명 글자 수와 작업 수의 상한(40·200·12)이다. 화면은 이 값으로 입력을 막는다 |
+| `GET /pipelines` | 쿼리 `project?`, `include_archived?`(기본 false, true면 보관 포함) | `{ pipelines[Pipeline], can_create, limits }`. `limits`는 `{ name, description, playbooks }`로 이름·설명 글자 수와 작업 수의 상한(40·200·13)이다. 화면은 이 값으로 입력을 막는다 |
 | `POST /pipelines` | `{ request_key, name, description, playbooks[] }` 또는 `{ request_key, name, copy_from }`(원본 ID). 키는 영숫자·밑줄·붙임표 1~128자 | `Pipeline`. 같은 키와 본문을 재전송하면 같은 항목의 현재 상태, 다른 본문이면 409 |
 | `PUT /pipelines/{id}` | `{ base_revision, name, description, playbooks[] }` | `Pipeline` 새 판 |
 | `POST /pipelines/{id}/archive` | `{ base_revision }` | `Pipeline` 보관 |
@@ -539,7 +546,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /pipelines/{id}` | 쿼리 `project?` | `Pipeline` |
 | `PUT /pipelines/{id}/instructions` | `{ text, base_revision? }`만 허용. 공백만 있으면 빈 글로 저장. `base_revision`은 화면이 읽은 `revisions[0]`(판 없음은 0)이다. 지금 판과 다르고 글도 지금 판과 다르면 409 `{ error, current_revision }`으로 덮어쓰지 않는다. 같은 글이거나 `base_revision`이 없으면 새 판으로 받는다 | `Instruction` 새 판. 전역 설정으로 프로젝트 이벤트는 없다 |
 | `GET /pipelines/{id}/instructions/{revision}` | — | `Instruction` 해당 판. 없는 판은 404 |
-| `GET /playbooks` | — | `{ playbooks[] }` (`id, version, title, agent, produces[], requires[], args_schema, steps[]`). 기본 작업 12개만 준다. 맨 `custom.run`은 선택할 수 없다. `agent`는 카탈로그의 팀 담당이다. 시작한 실행의 담당은 `Run.agent`로 확인한다 |
+| `GET /playbooks` | — | `{ playbooks[] }` (`id, version, title, agent, produces[], requires[], args_schema, steps[]`). 기본 작업 13개만 준다. 맨 `custom.run`은 선택할 수 없다. `agent`는 카탈로그의 팀 담당이다. 시작한 실행의 담당은 `Run.agent`로 확인한다 |
 | `GET /projects` | — | `{ projects[Project] }`. `Project`: `{ id, slug, name, status, market, currency, timezone, created_at, settings }` |
 | `POST /projects` | `{ slug, name, market?, currency?, timezone? }` | `Project` |
 | `GET /projects/{id}` | — | `Project` |
@@ -551,7 +558,7 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 | `GET /artifacts/{id}/versions/{n}` | — | `Version` + `{ project_id, data, view_md, approval_id }`. `data`는 `data.json`, `approval_id`는 그 버전의 대기 카드(없으면 null) |
 | `POST /artifacts/{id}/versions/{n}/read` | — | `{ artifact_id, version, read_at, events[] }` |
 | `POST /artifacts/{id}/archive` | `{ archived? }` (기본 true) | `{ artifact_id, archived, events[] }` |
-| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`. `sample`은 받지 않는다: 400. `custom.run`은 채팅 전용으로 409) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
+| `POST /runs` | `{ project, playbook, args?, origin? }` (`origin` 기본 `user`. `sample`은 받지 않는다: 400. `custom.run`과 `perf.summarize`는 채팅 전용으로 409) | `RunReply`. 카드에 실린 실행은 `queued`, 카드 없는 실행은 멈춘 곳의 상태 |
 | `GET /projects/{id}/runs` | — | `{ runs[Run] }` (최근 것부터) |
 | `GET /runs/{id}` | — | `Run` + `steps[]` |
 | `POST /runs/{id}/resume` | `{ args? }` | `RunReply` |
@@ -970,8 +977,8 @@ queued → running ⇄ waiting_human → succeeded | failed | cancelled
 - **계산**: 계산기는 입력을 받은 때부터 마지막 반올림까지 배정밀도(float)로 계산하지 않는다. JSON 수는 그 가장 짧은 십진 표기로 읽고(`numbers.dec` 한 곳: `0.1`은 0.1이다), 유리수로 정해지는 값은 **분수로 정확히** 계산한다: `mix.*`의 전부, `lift.*`의 전환율·차이·Lift·증분 전환·매출·iCPA·iROAS·증분 계수, `lift.design`의 효과·기대율과 표본 식의 유리수 부분. 나눗셈을 자릿수에서 끊지 않으므로 절반의 경계가 정확하다(예산 1, CPM 9, CTR 0.000855의 클릭은 정확히 0.095 → 0.10). 무리수인 값(정규·t 분포의 분위수와 꼬리 확률, 제곱근이 든 검정 통계량과 신뢰구간의 폭, 역산의 효과)만 **십진 60자리**로 계산한다(`stats.py`. 분위수는 소수 50자리까지 맞는다. π는 소수 80자리 상수다). 그 값이 반올림의 경계에서 10⁻⁵⁰ 안에 있는 경우는 가리지 못한다(한계. 무리수는 경계에 정확히 놓이지 않는다). 양측 꼬리 확률은 |z| > 15이면 0으로 낸다(10⁻⁴⁹보다 작다). 배정밀도는 마지막 반올림에서 JSON 수로 나갈 때만 쓰고(`numbers.rounded` 한 곳), 그 함수는 배정밀도 수를 받지 않는다: 계산 중간에 float가 섞이면 값이 나가지 않고 멈춘다. 잠금: `test_calc_exact.py`(소스에 float 리터럴·`math`·`float(`가 없음, 연산이 막힌 수를 넣어도 결과가 같음), `test_calc_properties.py`(무작위 입력을 구현과 독립인 분수 계산과 대조).
 - **입력**: 자릿수를 넘는 수는 반올림하지 않고 거부한다(`422`, 예: 비중 `0.33333`). 음수, 허용 범위 밖의 값, 문자열로 쓴 수, 값이 있어야 하는 자리의 `null`도 거부한다. 금액과 건수는 10¹² 이하다. 같은 채널이 두 번 있으면 거부한다. **결과의 한계: 정한 자릿수로 반올림한 뒤 |값 × 10^자릿수| < 10¹⁵ 인 값만 낸다**(금액·건수는 9,999,999,999,999.99 까지, 비율은 999,999,999.999999 까지). 넘으면 계산하지 않고 거부한다(`422`. 가져온 줄을 더한 값이 넘을 때도 같다: 플레이북은 추정으로 바꾸지 않고 사유와 함께 멈춘다). 정수 인자(표본, 일평균 대상, 기간의 일수)도 10¹² 이하다. 이 범위에서는 JSON 수(배정밀도)가 십진값을 그대로 담아서 어느 쪽에서 읽어도(정수 변환, 십진 변환, 화면의 수) 같은 값이다. 범위를 넘으면 가장 짧은 십진 표기는 되돌아와도 정수로 읽은 값이 달라질 수 있다(60,599,999,999,998,990 은 …998,992 로 읽힌다): 근사값을 저장하지 않는다. 한계: 입력 상한 안의 예산(10¹²)이라도 매출이 10¹³ 이상이 되는 플랜은 저장되지 않는다.
 - **0으로 나눔**: 분모가 0인 값은 `null`이고 `undefined_ratio` 경고가 붙는다(예산이 0인 채널의 CPA, 전환이 0인 CPA). 분자나 분모가 없는 값(`null`)은 경고 없이 `null`이다(객단가를 주지 않은 채널의 매출).
-- **대조**: 산출물의 수와 계산기를 다시 돌린 수는 허용 오차 없이 같아야 한다(둘 다 위 자릿수의 값이다). 미디어 플랜과 증분 분석은 저장할 때마다 이 대조를 한다(C.5의 저장 검사, AC6).
-- **서술**: 미디어 플랜의 `rationale`과 증분 분석의 `interpretation`(모델이 쓰는 글)에는 숫자 글자를 쓸 수 없다(유니코드의 수 글자 전부. `number_in_text`). 글에서 수를 읽어 대조하지 않는다: 수는 구조화된 필드에만 있고, 사람이 읽는 `view.md`의 수는 코드가 그 필드 값을 틀에 끼워 만든다(한 함수가 필드의 십진값 그대로, 천 단위 쉼표만 넣어 적는다. 지수 표기나 이진 근사의 정수 변환을 거치지 않는다. HTML 내보내기도 십진값을 적는다). 한글로 풀어 쓴 수("절반", "삼천만")는 잡지 못한다(한계). 전략에는 이 금지가 없다: 전략의 서술에 든 수는 계산기가 검증하지 않는다(C.5).
+- **대조**: 산출물의 수와 계산기를 다시 돌린 수는 허용 오차 없이 같아야 한다(둘 다 위 자릿수의 값이다). 미디어 플랜, 증분 분석과 성과 요약은 저장할 때마다 이 대조를 한다(C.5의 저장 검사, AC6).
+- **서술**: 미디어 플랜의 `rationale`과 증분 분석·성과 요약의 `interpretation`(모델이 쓰는 글)에는 숫자 글자를 쓸 수 없다(유니코드의 수 글자 전부. `number_in_text`). 글에서 수를 읽어 대조하지 않는다: 수는 구조화된 필드에만 있고, 사람이 읽는 `view.md`의 수는 코드가 그 필드 값을 틀에 끼워 만든다(한 함수가 필드의 십진값 그대로, 천 단위 쉼표만 넣어 적는다. 지수 표기나 이진 근사의 정수 변환을 거치지 않는다. HTML 내보내기도 십진값을 적는다). 한글로 풀어 쓴 수("절반", "삼천만")는 잡지 못한다(한계). 전략에는 이 금지가 없다: 전략의 서술에 든 수는 계산기가 검증하지 않는다(C.5).
 - **경고**: 계산기는 계산할 수 있으면 답을 내고 조건을 `warnings[]`에 싣는다(위반과 같은 모양, `value`는 수 하나 또는 `null`). 화면의 즉시 재계산이 고치는 중의 표에도 답을 받게 하려는 것이다. "저장"이 "막음"인 경고가 있으면 그 산출물 버전은 저장되지 않고, "남김"인 경고는 산출물에 실려 화면과 승인 카드에 보인다.
 
 | 경고 | 내는 계산기 | 조건 | 저장 |

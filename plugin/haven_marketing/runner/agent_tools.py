@@ -14,7 +14,7 @@ from typing import Callable
 from .. import agents, hermes_host, pipeline_definitions, playbooks
 from ..calc import CalcError
 from ..browser import research
-from ..contracts import artifact_types, store
+from ..contracts import artifact_types, performance_summary, store
 from ..evidence import store as evidence
 from ..roster import Roster, load_roster
 from ..state import artifacts, versions
@@ -30,6 +30,7 @@ _START_SCHEMA = {
     "name": "haven_start",
     "description": (
         "플레이북과 인자로 Haven 실행을 만들고 담당 에이전트에게 맡긴다. CMO만 쓴다. 일을 맡기는 방법은 이것 하나다. "
+        "성과 요약은 perf.summarize에 date_from·date_to(YYYY-MM-DD)를 선택해 넣는다. 생략하면 전체 기간이다. "
         '내 작업은 custom.run에 args={"task":"작업 이름"}을 보낸다. '
         "플레이북: " + "; ".join(f"{entry['id']}({entry['title']})" for entry in playbooks.catalog())
     ),
@@ -140,7 +141,8 @@ def read(project: str, artifact_id: str | None = None, version: int | None = Non
         found.update(pipeline_definitions.attribution(found.pop("pipeline_id")))
         if found.get("basic_checks_only"):
             found["check_summary"] = SUMMARY
-        return {**found, "data": versions.read_data(workspace, artifact_id, found["version"])}
+        data = versions.read_data(workspace, artifact_id, found["version"])
+        return {**found, "data": performance_summary.for_agent(found["type"], data)}
     latest: dict[str, dict] = {}
     for item in versions.list_versions(workspace):
         if item["effective"] or item["artifact_id"] not in latest:

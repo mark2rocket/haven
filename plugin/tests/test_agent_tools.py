@@ -26,7 +26,7 @@ def test_the_tools_are_registered_in_the_haven_toolset(tools):
     assert {tool["toolset"] for tool in tools.ctx.tools.values()} == {"haven"}
     assert all(tool["schema"]["name"] == name for name, tool in tools.ctx.tools.items())
     assert tools.ctx.tools["haven_start"]["schema"]["parameters"]["properties"]["playbook"]["enum"] == [
-        "brief.create", "research.run", "strategy.build", "mix.plan", "lift.design", "lift.analyze", "content.plan",
+        "brief.create", "research.run", "strategy.build", "mix.plan", "lift.design", "lift.analyze", "perf.summarize", "content.plan",
         "copy.write", "creative.brief", "asset.compose", "asset.import", "tracking.build", "custom.run"]
 
 

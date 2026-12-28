@@ -20,7 +20,7 @@ from haven_marketing.runner.reconcile import reconcile
 def test_the_lane_table_covers_every_step_of_every_catalog_playbook_and_nothing_else():
     catalog = {(entry["id"], step["key"]) for entry in playbooks.catalog() for step in entry["steps"]}
     table = {(book, step) for book, steps in board_lanes.LANES.items() for step in steps}
-    assert len(playbooks.catalog()) == 13
+    assert len(playbooks.catalog()) == 14
     assert board_lanes.LANES["custom.run"] == {"draft": "working", "save": "review", "approve": "review"}
     assert table == catalog
     assert {lane for steps in board_lanes.LANES.values() for lane in steps.values()} <= set(enums.values("board_lane"))

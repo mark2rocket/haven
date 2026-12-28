@@ -23,6 +23,7 @@ FORMATS = {
         "period": "기간", "total_budget": "총예산", "currency": "통화", "rationale": "배분 근거",
         "allocation": "예산 배분", "forecast": "성과 예측", "channels": "채널별 가정과 출처"}),
     "design": ("홀드아웃 설계", "lift.design", {"channel": "채널", "design": "실험 설계", "params": "계산 조건"}),
+    "performance_summary": ("성과 요약", "perf.summarize", {}),
     "incrementality": ("증분 분석", "lift.analyze", {
         "channel": "채널", "interpretation": "해석", "two_group": "두 집단 비교", "geo_did": "지역 전후 비교", "params": "계산 조건"}),
     "naming_table": ("네이밍 표", "tracking.build", {"rows": "단계별 이름"}),
@@ -38,6 +39,7 @@ FORMATS = {
 }
 
 _LABELS = {
+    "date": "날짜", "week_start": "시작일", "campaign": "캠페인",
     "statement": "목표 문장", "kpi": "성과 지표", "target": "대상·목표", "start": "시작일", "end": "종료일",
     "name": "이름", "category": "분류", "benefit": "혜택", "reason_to_believe": "근거", "description": "설명",
     "baseline": "기준선", "targeting": "타기팅", "value": "값", "key": "항목", "message": "메시지", "proof": "근거",
@@ -126,6 +128,29 @@ def _review(review):
     return f'{verdict}{reason} — “{text(review["comment"])}”'
 
 
+def performance_lines(data):
+    output, interpretation = data["output"], data["interpretation"]
+    period = data["period"]
+    yield from ["", f"{period['date_from']} ~ {period['date_to']} · {output['currency']} · 파일 {len(data['files'])}개",
+                "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
+    yield from _lines(interpretation["cautions"])
+    metrics = list(output["total"])
+    for heading, keys, items in [
+        ("합계", [], [output["total"]]), ("매체별", ["channel"], output["rows"]),
+        ("날짜별", ["date"], output["daily"]), ("주별", ["week_start"], output["weekly"]),
+        ("캠페인별", ["channel", "campaign"], output["campaigns"]),
+    ]:
+        if items:
+            columns = keys + metrics
+            yield from ["", "## " + heading, "", row(map(_label, columns)), row(["---"] * len(columns))]
+            for item in items:
+                yield row(item[key] for key in columns)
+    if output["warnings"]:
+        yield from ["", "## 계산 경고", ""]
+        for warning in output["warnings"]:
+            yield f"- {text(warning['field'])} · {text(warning['message'])}"
+
+
 def document(project, item, kind, data):
     title, _, sections = FORMATS[kind]
     lines = [f"# {text(item['title'])} · v{item['version']}", "", f"- 프로젝트 · {text(project)}",
@@ -133,6 +158,8 @@ def document(project, item, kind, data):
              f"- 만든 에이전트 · {text(item['maker'])}", f"- CMO 검수 · {_review(item['review'])}"]
     if item.get("review_time"):
         lines.append(f"- 검수 시각 · {item['review_time']}")
+    if kind == "performance_summary":
+        return ("\n".join([*lines, *performance_lines(data), ""])).encode()
     if kind == "custom_result":
         lines[2:2] = [exports.BASIC_NOTICE, ""]
         for section in data["sections"]:

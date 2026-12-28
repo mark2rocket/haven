@@ -15,6 +15,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from .. import agents, settings
+from ..contracts import performance_summary
 from ..contracts.custom_result import SUMMARY
 from ..playbooks import custom_run
 from ..state import artifacts, projects, reviews, versions
@@ -223,8 +224,9 @@ def materials(project: str, found: dict) -> dict:
     results = []
     for ref in found["versions"]:
         meta = versions.get(workspace, ref["artifact_id"], ref["version"])
+        data = versions.read_data(workspace, ref["artifact_id"], ref["version"])
         results.append(artifacts.task_fields(meta) | {key: meta[key] for key in ("artifact_id", "version", "type", "title", "status", "stale", "stale_reason")}
-                       | {"data": versions.read_data(workspace, ref["artifact_id"], ref["version"])})
+                       | {"data": performance_summary.for_agent(meta["type"], data)})
     checks = [{"step": key, "type": row["type"], "status": row["status"], "attempt": row["attempt"]}
               for key, row in steps.items()]
     custom = run.get("basic_checks_only")

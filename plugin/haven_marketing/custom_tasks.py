@@ -15,7 +15,7 @@ from .state.workspace import StateError, guard_path, read_regular
 
 _KEY = re.compile(r"task-[0-9a-f]{56}")
 _FIELDS = {"name", "agent", "instruction", "sections", "reads"}
-READ_TYPES = [kind for kind in enums.values("artifact_type") if kind != "custom_result"]
+READ_TYPES = [kind for kind in enums.values("artifact_type") if kind not in ("custom_result", "performance_summary")]
 
 
 def member(key: str) -> str:

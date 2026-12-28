@@ -20,7 +20,7 @@ it('여섯 카드에 묶인 일·담당·최근 날짜를 보이고 없는 기�
   const cards = [...el.querySelectorAll('[aria-label="Haven 기본"] > *')]
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['기획', '리서치', '미디어믹스', '컨텐츠 제작', '분석', '대시보드'])
   expect(cards[2].textContent).toBe('미디어믹스미디어 플랜 만들기 · 홀드아웃 설계 · 네이밍·UTM 표 만들기퍼포먼스 에이전트 · 최근 결과 없음')
-  expect(cards[4].textContent).toContain('증분 분석만 있음 · 성과 분석은 아직 없음')
+  expect(cards[4].textContent).toContain('성과 요약 · 증분 분석')
   expect(cards[1].textContent).toMatch(/리서치 에이전트 · 최근 \d+\. \d+\./)
   expect(cards[5].tagName).toBe('DIV')
   expect(cards[5].getAttribute('aria-disabled')).toBe('true')

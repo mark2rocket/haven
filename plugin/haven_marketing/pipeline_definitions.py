@@ -17,7 +17,7 @@ from .state.workspace import StateError, guard_path, read_regular
 
 MAX_NAME = 40
 MAX_DESCRIPTION = 200
-MAX_PLAYBOOKS = 12
+MAX_PLAYBOOKS = 13
 _CUSTOM = re.compile(r"custom-[0-9a-f]{56}")
 
 
@@ -42,8 +42,8 @@ DEFINITIONS = {
                       ("mix.plan", "lift.design", "tracking.build"), "미디어 플랜부터 만들어 주세요."),
     "production": Pipeline("컨텐츠 제작", "카피와 소재 브리프를 쓰고 소재를 합성하거나 가져옵니다.", "있음",
                            ("copy.write", "creative.brief", "asset.compose", "asset.import"), "카피 작성부터 시작해 주세요."),
-    "analysis": Pipeline("분석", "증분 효과를 분석합니다. 매체 성과 분석은 아직 없습니다.", "일부",
-                         ("lift.analyze",), "실험 결과로 증분 효과를 분석해 주세요."),
+    "analysis": Pipeline("분석", "성과를 요약하고 증분 효과를 분석합니다.", "있음",
+                         ("perf.summarize", "lift.analyze"), "가져온 성과 자료를 요약해 주세요."),
     "dashboard": Pipeline("대시보드", "가져온 성과 자료의 합계와 추이를 봅니다.", "있음", (), None, view="performance"),
 }
 

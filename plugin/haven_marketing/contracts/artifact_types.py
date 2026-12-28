@@ -19,7 +19,7 @@ from .. import calc, enums
 from ..calc import numbers
 from ..calc.evidence import match as evidence_match
 from ..state import hashing
-from . import asset, content, custom_result, recalc, rules
+from . import asset, content, custom_result, performance_summary, recalc, rules
 from .store import ContractSet, ref
 
 _PACKAGE = Path(__file__).resolve().parent
@@ -280,6 +280,8 @@ TYPES: dict[str, TypeSpec] = {
     "utm_table": TypeSpec(_packaged_schema("utm_table"), _check_utm_table),
     "research": TypeSpec(_packaged_schema("research"), _check_research, reads_evidence=True),
     "media_plan": TypeSpec(_packaged_schema("media_plan"), recalc.check_media_plan, recalc.plan_warnings, reads_evidence=True),
+    "performance_summary": TypeSpec(performance_summary.schema, performance_summary.check_summary,
+                                    lambda data: data["output"]["warnings"], reads_evidence=True),
     "incrementality": TypeSpec(_packaged_schema("incrementality"), recalc.check_incrementality, recalc.lift_warnings, reads_evidence=True),
     "strategy": TypeSpec(_packaged_schema("strategy"), _check_strategy, lambda data: data["warnings"]),
 }
@@ -310,6 +312,10 @@ def check(artifact_type: str, data: object, contracts: ContractSet, evidence: Ev
         for error in sorted(validator.iter_errors(data), key=lambda error: _pointer(error.absolute_path))
     ]
     if violations:
+        if artifact_type == "performance_summary":
+            # 스키마 검사 오류에는 캠페인 원문이 있을 수 있다. 재시도와 감사 기록에는 규칙만 보낸다.
+            for item in violations:
+                item.update(value=None, message="성과 요약의 필수 항목, 형식과 글자 수를 확인해 주세요.")
         raise ContractViolation(violations)
     result = Check(contracts, evidence)
     spec = TYPES[artifact_type]

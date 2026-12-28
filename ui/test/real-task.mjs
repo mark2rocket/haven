@@ -127,7 +127,7 @@ try {
   await form.getByLabel('이름').fill(pipeline)
   const pick = form.getByLabel('더할 작업')
   assert.deepEqual(await pick.locator('optgroup').evaluateAll(groups => groups.map(g => [g.label, g.children.length])),
-    [['Haven에 있는 작업 12개', 12], ['내 작업 1개', 1]])
+    [['Haven에 있는 작업 13개', 13], ['내 작업 1개', 1]])
   const member = (await api('/custom-tasks')).tasks[0].member
   await pick.selectOption(member)
   await press('작업 더하기', form)
@@ -135,7 +135,7 @@ try {
   await press('만들기', root.getByLabel('저장 전 확인'))
   await detail.getByText(title, { exact: true }).waitFor()
   await press('이름·작업 고치기', detail)
-  await detail.getByText('Haven에 있는 작업 12개 · 내 작업 1개', { exact: false }).waitFor()
+  await detail.getByText('Haven에 있는 작업 13개 · 내 작업 1개', { exact: false }).waitFor()
   await capture('groups')
   await press('취소', detail.locator('form[aria-label="파이프라인 고치기"]'))
   await press('닫기', detail)

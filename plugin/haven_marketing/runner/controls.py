@@ -151,6 +151,10 @@ def resume(project: str, run_id: str, board: Board | None = None, *, args: dict 
         return _kick(project, current, caller, board)
     if not _waiting_for_input(run):
         raise RunError(f"재개할 수 있는 상태가 아니다: {run['status']}")
+    if run["playbook_id"] == "perf.summarize":
+        if args is not None and args != run["args"]:
+            raise RunError("시작한 성과 요약의 자료와 기간은 바꿀 수 없습니다.")
+        return retry_step(project, run_id, board, caller=caller)
     if run["playbook_id"] == "custom.run" and args is not None and args != run["args"]:
         raise RunError("시작한 내 작업은 바꿀 수 없습니다.")
     if args is None or run["playbook_id"] == "custom.run":
