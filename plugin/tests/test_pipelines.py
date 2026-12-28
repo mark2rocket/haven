@@ -105,8 +105,16 @@ def test_no_judge_does_not_use_media_instructions(acme):
 def test_pipeline_catalog_and_entry_points(api, acme):
     rows = api.get("/pipelines", project="acme")["pipelines"]
     assert [row["name"] for row in rows] == ["기획", "리서치", "미디어믹스", "컨텐츠 제작", "분석", "대시보드"]
-    assert [row["status"] for row in rows] == ["있음"] * 4 + ["일부", "없음"]
+    assert [row["status"] for row in rows] == ["있음"] * 4 + ["일부", "있음"]
+    assert rows[-1]["description"] == "가져온 성과 자료의 합계와 추이를 봅니다."
+    assert [row.get("view") for row in rows] == [None] * 5 + ["performance"]
+    assert api.get("/pipelines/dashboard", project="acme") == rows[-1]
     assert "브리프부터" in rows[0]["request"] and rows[-1]["request"] is None
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).resolve().parents[2] / "ui/test/pipelines.json"
+    assert json.loads(fixture.read_text(encoding="utf-8"))["list"]["pipelines"][-1] == rows[-1]
     assert not rows[-1]["playbooks"] and not rows[-1]["editable"]
     books = {b["id"]: b for row in rows for b in row["playbooks"]}
     assert {key for key, b in books.items() if b["start"] == "form"} == {"lift.design"}

@@ -1,0 +1,1165 @@
+{
+  "empty": {
+    "currency": "KRW",
+    "files": [],
+    "excluded": [],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": null,
+    "period": null,
+    "state": "empty",
+    "output": null,
+    "overlaps": []
+  },
+  "single": {
+    "currency": "KRW",
+    "files": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "excluded": [],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "period": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "KRW",
+      "period": {
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07"
+      },
+      "total": {
+        "spend": 350.0,
+        "impressions": 6200.0,
+        "clicks": 120.0,
+        "conversions": 6.0,
+        "revenue": 980.0,
+        "cpm": 56.45,
+        "ctr": 0.019355,
+        "cvr": 0.05,
+        "aov": 163.33,
+        "cpa": 58.33,
+        "roas": 2.8
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 350.0,
+          "impressions": 6200.0,
+          "clicks": 120.0,
+          "conversions": 6.0,
+          "revenue": 980.0,
+          "cpm": 56.45,
+          "ctr": 0.019355,
+          "cvr": 0.05,
+          "aov": 163.33,
+          "cpa": 58.33,
+          "roas": 2.8
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-06",
+          "spend": 150.0,
+          "impressions": 2200.0,
+          "clicks": 40.0,
+          "conversions": 3.0,
+          "revenue": 380.0,
+          "cpm": 68.18,
+          "ctr": 0.018182,
+          "cvr": 0.075,
+          "aov": 126.67,
+          "cpa": 50.0,
+          "roas": 2.5333
+        },
+        {
+          "date": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-11-30",
+          "spend": 150.0,
+          "impressions": 2200.0,
+          "clicks": 40.0,
+          "conversions": 3.0,
+          "revenue": 380.0,
+          "cpm": 68.18,
+          "ctr": 0.018182,
+          "cvr": 0.075,
+          "aov": 126.67,
+          "cpa": 50.0,
+          "roas": 2.5333
+        },
+        {
+          "week_start": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "campaigns": [
+        {
+          "channel": "meta",
+          "campaign": "겨울 신제품",
+          "spend": 300.0,
+          "impressions": 5000.0,
+          "clicks": 100.0,
+          "conversions": 5.0,
+          "revenue": 800.0,
+          "cpm": 60.0,
+          "ctr": 0.02,
+          "cvr": 0.05,
+          "aov": 160.0,
+          "cpa": 60.0,
+          "roas": 2.6667
+        },
+        {
+          "channel": "meta",
+          "campaign": "연말 행사",
+          "spend": 50.0,
+          "impressions": 1200.0,
+          "clicks": 20.0,
+          "conversions": 1.0,
+          "revenue": 180.0,
+          "cpm": 41.67,
+          "ctr": 0.016667,
+          "cvr": 0.05,
+          "aov": 180.0,
+          "cpa": 50.0,
+          "roas": 3.6
+        }
+      ],
+      "warnings": []
+    },
+    "overlaps": []
+  },
+  "merged": {
+    "currency": "KRW",
+    "files": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ]
+      }
+    ],
+    "excluded": [],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "period": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "KRW",
+      "period": {
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07"
+      },
+      "total": {
+        "spend": 460.0,
+        "impressions": 7100.0,
+        "clicks": 150.0,
+        "conversions": 11.0,
+        "revenue": 1530.0,
+        "cpm": 64.79,
+        "ctr": 0.021127,
+        "cvr": 0.073333,
+        "aov": 139.09,
+        "cpa": 41.82,
+        "roas": 3.3261
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 350.0,
+          "impressions": 6200.0,
+          "clicks": 120.0,
+          "conversions": 6.0,
+          "revenue": 980.0,
+          "cpm": 56.45,
+          "ctr": 0.019355,
+          "cvr": 0.05,
+          "aov": 163.33,
+          "cpa": 58.33,
+          "roas": 2.8
+        },
+        {
+          "channel": "google",
+          "spend": 110.0,
+          "impressions": 900.0,
+          "clicks": 30.0,
+          "conversions": 5.0,
+          "revenue": 550.0,
+          "cpm": 122.22,
+          "ctr": 0.033333,
+          "cvr": 0.166667,
+          "aov": 110.0,
+          "cpa": 22.0,
+          "roas": 5.0
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-06",
+          "spend": 260.0,
+          "impressions": 3100.0,
+          "clicks": 70.0,
+          "conversions": 8.0,
+          "revenue": 930.0,
+          "cpm": 83.87,
+          "ctr": 0.022581,
+          "cvr": 0.114286,
+          "aov": 116.25,
+          "cpa": 32.5,
+          "roas": 3.5769
+        },
+        {
+          "date": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-11-30",
+          "spend": 260.0,
+          "impressions": 3100.0,
+          "clicks": 70.0,
+          "conversions": 8.0,
+          "revenue": 930.0,
+          "cpm": 83.87,
+          "ctr": 0.022581,
+          "cvr": 0.114286,
+          "aov": 116.25,
+          "cpa": 32.5,
+          "roas": 3.5769
+        },
+        {
+          "week_start": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "campaigns": [
+        {
+          "channel": "meta",
+          "campaign": "겨울 신제품",
+          "spend": 300.0,
+          "impressions": 5000.0,
+          "clicks": 100.0,
+          "conversions": 5.0,
+          "revenue": 800.0,
+          "cpm": 60.0,
+          "ctr": 0.02,
+          "cvr": 0.05,
+          "aov": 160.0,
+          "cpa": 60.0,
+          "roas": 2.6667
+        },
+        {
+          "channel": "google",
+          "campaign": "겨울 신제품",
+          "spend": 110.0,
+          "impressions": 900.0,
+          "clicks": 30.0,
+          "conversions": 5.0,
+          "revenue": 550.0,
+          "cpm": 122.22,
+          "ctr": 0.033333,
+          "cvr": 0.166667,
+          "aov": 110.0,
+          "cpa": 22.0,
+          "roas": 5.0
+        },
+        {
+          "channel": "meta",
+          "campaign": "연말 행사",
+          "spend": 50.0,
+          "impressions": 1200.0,
+          "clicks": 20.0,
+          "conversions": 1.0,
+          "revenue": 180.0,
+          "cpm": 41.67,
+          "ctr": 0.016667,
+          "cvr": 0.05,
+          "aov": 180.0,
+          "cpa": 50.0,
+          "roas": 3.6
+        }
+      ],
+      "warnings": []
+    },
+    "overlaps": []
+  },
+  "narrowed": {
+    "currency": "KRW",
+    "files": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "excluded": [],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "period": {
+      "date_from": "2026-12-07",
+      "date_to": "2026-12-07"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "KRW",
+      "period": {
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07"
+      },
+      "total": {
+        "spend": 200.0,
+        "impressions": 4000.0,
+        "clicks": 80.0,
+        "conversions": 3.0,
+        "revenue": 600.0,
+        "cpm": 50.0,
+        "ctr": 0.02,
+        "cvr": 0.0375,
+        "aov": 200.0,
+        "cpa": 66.67,
+        "roas": 3.0
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "campaigns": [
+        {
+          "channel": "meta",
+          "campaign": "겨울 신제품",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "warnings": []
+    },
+    "overlaps": []
+  },
+  "overlap": {
+    "currency": "KRW",
+    "files": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ]
+      },
+      {
+        "evidence_id": "ev_000000000003",
+        "file_name": "추가.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "excluded": [],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "period": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "state": "overlap",
+    "output": null,
+    "overlaps": [
+      {
+        "evidence_ids": [
+          "ev_000000000001",
+          "ev_000000000003"
+        ],
+        "channel": "meta",
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07"
+      }
+    ]
+  },
+  "excluded": {
+    "currency": "KRW",
+    "files": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ]
+      }
+    ],
+    "excluded": [
+      {
+        "evidence_id": "ev_000000000003",
+        "file_name": "추가.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "currency_mismatch": [],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "period": {
+      "date_from": "2026-12-06",
+      "date_to": "2026-12-07"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "KRW",
+      "period": {
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07"
+      },
+      "total": {
+        "spend": 460.0,
+        "impressions": 7100.0,
+        "clicks": 150.0,
+        "conversions": 11.0,
+        "revenue": 1530.0,
+        "cpm": 64.79,
+        "ctr": 0.021127,
+        "cvr": 0.073333,
+        "aov": 139.09,
+        "cpa": 41.82,
+        "roas": 3.3261
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 350.0,
+          "impressions": 6200.0,
+          "clicks": 120.0,
+          "conversions": 6.0,
+          "revenue": 980.0,
+          "cpm": 56.45,
+          "ctr": 0.019355,
+          "cvr": 0.05,
+          "aov": 163.33,
+          "cpa": 58.33,
+          "roas": 2.8
+        },
+        {
+          "channel": "google",
+          "spend": 110.0,
+          "impressions": 900.0,
+          "clicks": 30.0,
+          "conversions": 5.0,
+          "revenue": 550.0,
+          "cpm": 122.22,
+          "ctr": 0.033333,
+          "cvr": 0.166667,
+          "aov": 110.0,
+          "cpa": 22.0,
+          "roas": 5.0
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-06",
+          "spend": 260.0,
+          "impressions": 3100.0,
+          "clicks": 70.0,
+          "conversions": 8.0,
+          "revenue": 930.0,
+          "cpm": 83.87,
+          "ctr": 0.022581,
+          "cvr": 0.114286,
+          "aov": 116.25,
+          "cpa": 32.5,
+          "roas": 3.5769
+        },
+        {
+          "date": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-11-30",
+          "spend": 260.0,
+          "impressions": 3100.0,
+          "clicks": 70.0,
+          "conversions": 8.0,
+          "revenue": 930.0,
+          "cpm": 83.87,
+          "ctr": 0.022581,
+          "cvr": 0.114286,
+          "aov": 116.25,
+          "cpa": 32.5,
+          "roas": 3.5769
+        },
+        {
+          "week_start": "2026-12-07",
+          "spend": 200.0,
+          "impressions": 4000.0,
+          "clicks": 80.0,
+          "conversions": 3.0,
+          "revenue": 600.0,
+          "cpm": 50.0,
+          "ctr": 0.02,
+          "cvr": 0.0375,
+          "aov": 200.0,
+          "cpa": 66.67,
+          "roas": 3.0
+        }
+      ],
+      "campaigns": [
+        {
+          "channel": "meta",
+          "campaign": "겨울 신제품",
+          "spend": 300.0,
+          "impressions": 5000.0,
+          "clicks": 100.0,
+          "conversions": 5.0,
+          "revenue": 800.0,
+          "cpm": 60.0,
+          "ctr": 0.02,
+          "cvr": 0.05,
+          "aov": 160.0,
+          "cpa": 60.0,
+          "roas": 2.6667
+        },
+        {
+          "channel": "google",
+          "campaign": "겨울 신제품",
+          "spend": 110.0,
+          "impressions": 900.0,
+          "clicks": 30.0,
+          "conversions": 5.0,
+          "revenue": 550.0,
+          "cpm": 122.22,
+          "ctr": 0.033333,
+          "cvr": 0.166667,
+          "aov": 110.0,
+          "cpa": 22.0,
+          "roas": 5.0
+        },
+        {
+          "channel": "meta",
+          "campaign": "연말 행사",
+          "spend": 50.0,
+          "impressions": 1200.0,
+          "clicks": 20.0,
+          "conversions": 1.0,
+          "revenue": 180.0,
+          "cpm": 41.67,
+          "ctr": 0.016667,
+          "cvr": 0.05,
+          "aov": 180.0,
+          "cpa": 50.0,
+          "roas": 3.6
+        }
+      ],
+      "warnings": []
+    },
+    "overlaps": []
+  },
+  "currency_mismatch": {
+    "currency": "USD",
+    "files": [],
+    "excluded": [
+      {
+        "evidence_id": "ev_000000000003",
+        "file_name": "추가.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "currency_mismatch": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ],
+        "reason": "currency_mismatch"
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ],
+        "reason": "currency_mismatch"
+      }
+    ],
+    "damaged": [],
+    "available": null,
+    "period": null,
+    "state": "empty",
+    "output": null,
+    "overlaps": []
+  },
+  "no_campaign": {
+    "currency": "USD",
+    "files": [
+      {
+        "evidence_id": "ev_000000000004",
+        "file_name": "매체.csv",
+        "currency": "USD",
+        "rows": 1,
+        "date_from": "2026-12-08",
+        "date_to": "2026-12-08",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "excluded": [
+      {
+        "evidence_id": "ev_000000000003",
+        "file_name": "추가.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "currency_mismatch": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ],
+        "reason": "currency_mismatch"
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ],
+        "reason": "currency_mismatch"
+      }
+    ],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-08",
+      "date_to": "2026-12-08"
+    },
+    "period": {
+      "date_from": "2026-12-08",
+      "date_to": "2026-12-08"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "USD",
+      "period": {
+        "date_from": "2026-12-08",
+        "date_to": "2026-12-08"
+      },
+      "total": {
+        "spend": 10.0,
+        "impressions": 100.0,
+        "clicks": 8.0,
+        "conversions": 4.0,
+        "revenue": 25.0,
+        "cpm": 100.0,
+        "ctr": 0.08,
+        "cvr": 0.5,
+        "aov": 6.25,
+        "cpa": 2.5,
+        "roas": 2.5
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 10.0,
+          "impressions": 100.0,
+          "clicks": 8.0,
+          "conversions": 4.0,
+          "revenue": 25.0,
+          "cpm": 100.0,
+          "ctr": 0.08,
+          "cvr": 0.5,
+          "aov": 6.25,
+          "cpa": 2.5,
+          "roas": 2.5
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-08",
+          "spend": 10.0,
+          "impressions": 100.0,
+          "clicks": 8.0,
+          "conversions": 4.0,
+          "revenue": 25.0,
+          "cpm": 100.0,
+          "ctr": 0.08,
+          "cvr": 0.5,
+          "aov": 6.25,
+          "cpa": 2.5,
+          "roas": 2.5
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-12-07",
+          "spend": 10.0,
+          "impressions": 100.0,
+          "clicks": 8.0,
+          "conversions": 4.0,
+          "revenue": 25.0,
+          "cpm": 100.0,
+          "ctr": 0.08,
+          "cvr": 0.5,
+          "aov": 6.25,
+          "cpa": 2.5,
+          "roas": 2.5
+        }
+      ],
+      "campaigns": [],
+      "warnings": []
+    },
+    "overlaps": []
+  },
+  "missing_values": {
+    "currency": "USD",
+    "files": [
+      {
+        "evidence_id": "ev_000000000004",
+        "file_name": "매체.csv",
+        "currency": "USD",
+        "rows": 1,
+        "date_from": "2026-12-08",
+        "date_to": "2026-12-08",
+        "channels": [
+          "meta"
+        ]
+      },
+      {
+        "evidence_id": "ev_000000000005",
+        "file_name": "일부.csv",
+        "currency": "USD",
+        "rows": 1,
+        "date_from": "2026-12-09",
+        "date_to": "2026-12-09",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "excluded": [
+      {
+        "evidence_id": "ev_000000000003",
+        "file_name": "추가.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-07",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ]
+      }
+    ],
+    "currency_mismatch": [
+      {
+        "evidence_id": "ev_000000000001",
+        "file_name": "겨울.csv",
+        "currency": "KRW",
+        "rows": 3,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-07",
+        "channels": [
+          "meta"
+        ],
+        "reason": "currency_mismatch"
+      },
+      {
+        "evidence_id": "ev_000000000002",
+        "file_name": "검색.csv",
+        "currency": "KRW",
+        "rows": 1,
+        "date_from": "2026-12-06",
+        "date_to": "2026-12-06",
+        "channels": [
+          "google"
+        ],
+        "reason": "currency_mismatch"
+      }
+    ],
+    "damaged": [],
+    "available": {
+      "date_from": "2026-12-08",
+      "date_to": "2026-12-09"
+    },
+    "period": {
+      "date_from": "2026-12-08",
+      "date_to": "2026-12-09"
+    },
+    "state": "ready",
+    "output": {
+      "currency": "USD",
+      "period": {
+        "date_from": "2026-12-08",
+        "date_to": "2026-12-09"
+      },
+      "total": {
+        "spend": 55.0,
+        "impressions": null,
+        "clicks": 16.0,
+        "conversions": 6.0,
+        "revenue": 115.0,
+        "cpm": null,
+        "ctr": null,
+        "cvr": 0.375,
+        "aov": 19.17,
+        "cpa": 9.17,
+        "roas": 2.0909
+      },
+      "rows": [
+        {
+          "channel": "meta",
+          "spend": 55.0,
+          "impressions": null,
+          "clicks": 16.0,
+          "conversions": 6.0,
+          "revenue": 115.0,
+          "cpm": null,
+          "ctr": null,
+          "cvr": 0.375,
+          "aov": 19.17,
+          "cpa": 9.17,
+          "roas": 2.0909
+        }
+      ],
+      "daily": [
+        {
+          "date": "2026-12-08",
+          "spend": 10.0,
+          "impressions": 100.0,
+          "clicks": 8.0,
+          "conversions": 4.0,
+          "revenue": 25.0,
+          "cpm": 100.0,
+          "ctr": 0.08,
+          "cvr": 0.5,
+          "aov": 6.25,
+          "cpa": 2.5,
+          "roas": 2.5
+        },
+        {
+          "date": "2026-12-09",
+          "spend": 45.0,
+          "impressions": null,
+          "clicks": 8.0,
+          "conversions": 2.0,
+          "revenue": 90.0,
+          "cpm": null,
+          "ctr": null,
+          "cvr": 0.25,
+          "aov": 45.0,
+          "cpa": 22.5,
+          "roas": 2.0
+        }
+      ],
+      "weekly": [
+        {
+          "week_start": "2026-12-07",
+          "spend": 55.0,
+          "impressions": null,
+          "clicks": 16.0,
+          "conversions": 6.0,
+          "revenue": 115.0,
+          "cpm": null,
+          "ctr": null,
+          "cvr": 0.375,
+          "aov": 19.17,
+          "cpa": 9.17,
+          "roas": 2.0909
+        }
+      ],
+      "campaigns": [
+        {
+          "channel": "meta",
+          "campaign": "겨울 신제품",
+          "spend": 45.0,
+          "impressions": null,
+          "clicks": 8.0,
+          "conversions": 2.0,
+          "revenue": 90.0,
+          "cpm": null,
+          "ctr": null,
+          "cvr": 0.25,
+          "aov": 45.0,
+          "cpa": 22.5,
+          "roas": 2.0
+        }
+      ],
+      "warnings": [
+        {
+          "field": "/total/impressions",
+          "value": 1,
+          "kind": "missing_values",
+          "message": "빈 칸이 있어 합계를 내지 않았습니다.",
+          "allowed": [],
+          "contract": null,
+          "vocab": null
+        },
+        {
+          "field": "/rows/0/impressions",
+          "value": 1,
+          "kind": "missing_values",
+          "message": "빈 칸이 있어 합계를 내지 않았습니다.",
+          "allowed": [],
+          "contract": null,
+          "vocab": null
+        },
+        {
+          "field": "/daily/1/impressions",
+          "value": 1,
+          "kind": "missing_values",
+          "message": "빈 칸이 있어 합계를 내지 않았습니다.",
+          "allowed": [],
+          "contract": null,
+          "vocab": null
+        },
+        {
+          "field": "/weekly/0/impressions",
+          "value": 1,
+          "kind": "missing_values",
+          "message": "빈 칸이 있어 합계를 내지 않았습니다.",
+          "allowed": [],
+          "contract": null,
+          "vocab": null
+        },
+        {
+          "field": "/campaigns/0/impressions",
+          "value": 1,
+          "kind": "missing_values",
+          "message": "빈 칸이 있어 합계를 내지 않았습니다.",
+          "allowed": [],
+          "contract": null,
+          "vocab": null
+        }
+      ]
+    },
+    "overlaps": []
+  }
+}

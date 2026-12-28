@@ -182,8 +182,9 @@ it('파이프라인에서 CMO 에이전트에게 보낼 요청을 먼저 편집�
   )
   await click('파이프라인')
   // 옛 스킬 탭의 기본 스킬 11개는 파이프라인 상세의 작업 시작 안내로 모두 옮겨졌다.
+  expect(el.querySelector('.hv-pipelines [aria-disabled="true"] strong')?.textContent).toBe('대시보드')
   let skills = 0
-  for (const pipe of pipelines.list.pipelines.filter(p => p.status !== '없음')) {
+  for (const pipe of pipelines.list.pipelines.filter(p => p.playbooks.length)) {
     await act(async () => card(el, pipe.name).click())
     skills += el.querySelectorAll('[aria-label="파이프라인 상세"] summary').length
   }

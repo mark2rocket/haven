@@ -333,7 +333,7 @@ def test_a_log_that_uses_every_action_replays_to_the_same_index(acme, loose_type
     with acme.write(Ctx(actor="agent", agent="haven-cmo", run_id="run_9")) as tx:
         tx.emit("thread.linked", {"kind": "thread", "id": "session-1"}, detail={"agent": "haven-cmo", "artifact_id": brief, "version": 1})
         for action in ("check.failed", "citation.broken", "tool.denied", "connector.connected",
-                       "connector.disconnected", "access.changed", "import.completed", "export.completed"):
+                       "connector.disconnected", "access.changed", "import.completed", "import.excluded", "import.restored", "export.completed"):
             tx.emit(action, {"kind": "audit", "id": action})  # 감사 기록만 남는 줄
     from haven_marketing.evidence import store as evidence
 

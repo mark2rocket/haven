@@ -30,6 +30,7 @@ class Pipeline:
     request: str | None
     revision: int = 1
     archived: bool = False
+    view: str | None = None
 
 
 DEFINITIONS = {
@@ -43,7 +44,7 @@ DEFINITIONS = {
                            ("copy.write", "creative.brief", "asset.compose", "asset.import"), "카피 작성부터 시작해 주세요."),
     "analysis": Pipeline("분석", "증분 효과를 분석합니다. 매체 성과 분석은 아직 없습니다.", "일부",
                          ("lift.analyze",), "실험 결과로 증분 효과를 분석해 주세요."),
-    "dashboard": Pipeline("대시보드", "아직 제공하지 않습니다.", "없음", (), None),
+    "dashboard": Pipeline("대시보드", "가져온 성과 자료의 합계와 추이를 봅니다.", "있음", (), None, view="performance"),
 }
 
 

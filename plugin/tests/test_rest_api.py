@@ -76,7 +76,7 @@ def test_enums_and_playbooks_are_served_from_their_one_source(api):
     assert len(selectable) == 12
     assert api.get("/playbooks") == {"playbooks": selectable}
     assert [item["id"] for item in api.get("/calc")["calculators"]] == [
-        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals",
+        "naming.compose", "naming.lint", "utm.build", "utm.lint", "evidence.match", "mix.allocate", "mix.forecast", "mix.actuals", "perf.overview",
         "lift.design", "lift.two_group", "lift.geo_did",
         "copy.qa", "image.compose", "image.qa"]
 

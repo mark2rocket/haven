@@ -109,7 +109,7 @@ def _view(key: str, project: str | None) -> dict:
         "custom": custom, "definition_revision": pipe.revision, "archived": pipe.archived,
         "definition_editable": definitions.can_write(key),
         "uses_instructions": any(b["uses_instructions"] for b in books),
-        "playbooks": books, "request": pipe.request,
+        "playbooks": books, "request": pipe.request, **({"view": pipe.view} if pipe.view else {}),
         **error, "editable": not error and pipelines.editable(key), "max_length": settings.MAX_CUSTOM_INSTRUCTIONS,
         "current": {"revision": len(items), "text": items[-1]} if items and items[-1] else None,
         "revisions": list(range(len(items), 0, -1)), "recent": _recent(project, key, pipe),

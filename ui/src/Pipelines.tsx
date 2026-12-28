@@ -163,11 +163,12 @@ export function Pipelines({ project, open, ask, form }: {
         <h3>Haven 기본</h3>
         <div className="hv-pipelines" aria-label="Haven 기본">
           {all.filter((p) => !p.custom).map((pipe) => {
+            const disabled = pipe.status === '없음' || !pipe.playbooks.length
             const latest = pipe.recent[0]
             const body = (
               <>
                 <strong>{pipe.name}</strong>
-                {pipe.status === '없음' ? (
+                {disabled ? (
                   <span>아직 없음</span>
                 ) : (
                   <span>
@@ -176,7 +177,7 @@ export function Pipelines({ project, open, ask, form }: {
                     {missing[pipe.id] && ' · ' + missing[pipe.id]}
                   </span>
                 )}
-                {pipe.status !== '없음' && (
+                {!disabled && (
                   <span className="hv-meta">
                     {[mode === '' ? '' : owners(pipe, agents, mode),
                       latest ? '최근 ' + day(latest.created_at) : '최근 결과 없음'].filter(Boolean).join(' · ')}
@@ -184,7 +185,7 @@ export function Pipelines({ project, open, ask, form }: {
                 )}
               </>
             )
-            return pipe.status === '없음' ? (
+            return disabled ? (
               <div key={pipe.id} className="hv-sheet hv-off" aria-disabled="true">
                 {body}
                 <span className="hv-meta">누를 수 없음</span>

@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from decimal import Decimal
 from fractions import Fraction
 
@@ -36,7 +37,7 @@ WARNINGS = {"type": "array", "items": {
 # 경고 종류 → 그 경고가 있으면 산출물 버전의 저장을 막는가(부록 L 의 경고 표).
 WARNING_KINDS = {
     "share_sum_mismatch": True, "below_min": True, "above_max": True, "llm_guess": False, "unmeasured": False,
-    "undefined_ratio": False, "small_sample": False, "short_period": False, "period_mismatch": False, "ci_unavailable": False,
+    "missing_values": False, "undefined_ratio": False, "small_sample": False, "short_period": False, "period_mismatch": False, "ci_unavailable": False,
     "no_variance": False, "not_significant": False, "no_lift": False, "factor_capped": False,
 }
 
@@ -181,27 +182,43 @@ _ACTUAL_RATIOS = {  # 지표 → (분자, 분모, 곱하는 수, 종류)
 }
 
 
-def _observed(sums: dict[str, Fraction | None], where: str, warnings: list[dict]) -> dict:
-    found = {key: None if sums[key] is None else numbers.rounded(sums[key], kind) for key, kind in _ACTUAL_SUMS.items()}
-    for key, (top, bottom, scale, kind) in _ACTUAL_RATIOS.items():
-        found[key] = _ratio(None if sums[top] is None else sums[top] * scale, sums[bottom], kind, f"{where}/{key}", warnings)
-    return found
+class Observations:
+    """성과 한 묶음. 원본 수를 더하고 묶음이 끝날 때 한 번만 반올림한다."""
+
+    def __init__(self):
+        self.sums = {key: Fraction(0) for key in _ACTUAL_SUMS}
+        self.missing = {key: 0 for key in _ACTUAL_SUMS}
+
+    def add(self, row: dict):
+        for key in _ACTUAL_SUMS:
+            if row.get(key) is None:
+                self.missing[key] += 1
+            elif not self.missing[key]:
+                self.sums[key] += numbers.exact(row[key])
+
+    def metrics(self, where: str, warnings: list[dict], *, report_missing: bool = False) -> dict:
+        sums = {key: None if self.missing[key] else value for key, value in self.sums.items()}
+        if report_missing:
+            for key, count in self.missing.items():
+                if count:
+                    warnings.append(warning(f"{where}/{key}", "missing_values", "빈 칸이 있어 합계를 내지 않았습니다.", count))
+        found = {key: None if sums[key] is None else numbers.rounded(sums[key], kind) for key, kind in _ACTUAL_SUMS.items()}
+        for key, (top, bottom, scale, kind) in _ACTUAL_RATIOS.items():
+            found[key] = _ratio(None if sums[top] is None else sums[top] * scale, sums[bottom], kind, f"{where}/{key}", warnings)
+        return found
 
 
 def actuals(payload: dict, contracts: ContractSet) -> dict:
     """채널별로 줄을 더해 관측 지표를 낸다. 값이 빈 줄이 하나라도 있는 열은 그 채널의 합이 없다(일부만 더하지 않는다)."""
-    grouped: dict[str, dict[str, Fraction | None]] = {}
-    overall: dict[str, Fraction | None] = {key: Fraction(0) for key in _ACTUAL_SUMS}
+    grouped = defaultdict(Observations)
+    overall = Observations()
     warnings: list[dict] = []
     for row in payload["rows"]:
-        sums = grouped.setdefault(row["channel"], {key: Fraction(0) for key in _ACTUAL_SUMS})
-        for key in _ACTUAL_SUMS:
-            value = row.get(key)
-            for target in (sums, overall):
-                target[key] = None if value is None or target[key] is None else target[key] + numbers.exact(value)
-    rows = [{"channel": channel, **_observed(sums, f"/rows/{index}", warnings)}
-            for index, (channel, sums) in enumerate(grouped.items())]
-    total = _observed(overall, "/total", warnings)
+        grouped[row["channel"]].add(row)
+        overall.add(row)
+    rows = [{"channel": channel, **group.metrics(f"/rows/{index}", warnings)}
+            for index, (channel, group) in enumerate(grouped.items())]
+    total = overall.metrics("/total", warnings)
     return {"currency": payload["currency"], "rows": rows, "total": total, "warnings": warnings}
 
 
@@ -253,7 +270,7 @@ FORECAST_OUTPUT = {
         "warnings": WARNINGS,
     },
 }
-_ACTUAL_ROW = {**{key: numbers.schema(kind, nullable=True) for key, kind in _ACTUAL_SUMS.items()},
+ACTUAL_ROW = {**{key: numbers.schema(kind, nullable=True) for key, kind in _ACTUAL_SUMS.items()},
                **{key: numbers.schema(spec[3], nullable=True) for key, spec in _ACTUAL_RATIOS.items()}}
 ACTUALS_ROW_INPUT = {
     "type": "object", "required": ["channel", "spend", "conversions"], "additionalProperties": False,
@@ -288,9 +305,9 @@ CALCULATORS = (
             "currency": _CURRENCY, "rows": {"type": "array", "minItems": 1, "maxItems": MAX_ROWS, "items": ACTUALS_ROW_INPUT}}},
         {"type": "object", "required": ["currency", "rows", "total", "warnings"], "additionalProperties": False, "properties": {
             "currency": _CURRENCY,
-            "rows": {"type": "array", "items": {"type": "object", "required": ["channel", *_ACTUAL_ROW], "additionalProperties": False,
-                                                "properties": {"channel": _CHANNEL, **_ACTUAL_ROW}}},
-            "total": {"type": "object", "required": list(_ACTUAL_ROW), "additionalProperties": False, "properties": _ACTUAL_ROW},
+            "rows": {"type": "array", "items": {"type": "object", "required": ["channel", *ACTUAL_ROW], "additionalProperties": False,
+                                                "properties": {"channel": _CHANNEL, **ACTUAL_ROW}}},
+            "total": {"type": "object", "required": list(ACTUAL_ROW), "additionalProperties": False, "properties": ACTUAL_ROW},
             "warnings": WARNINGS}},
         actuals,
     ),

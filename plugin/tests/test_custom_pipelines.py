@@ -23,7 +23,9 @@ def test_create_edit_copy_and_restore(api, home):
             api.post(f"/pipelines/{pipe['id']}/{action}", {"base_revision": 1}, status=409)
     assert api.get("/pipelines")["pipelines"] == defaults
     copied = {"request_key": "copy", "name": "여름", "copy_from": "planning"}
-    api.post("/pipelines", {**copied, "copy_from": "dashboard"}, status=409)
+    assert defaults[-1]["view"] == "performance" and defaults[-1]["playbooks"] == []
+    refused = api.post("/pipelines", {**copied, "copy_from": "dashboard"}, status=409)
+    assert refused["error"] == "작업이 없는 파이프라인은 복사할 수 없습니다."
     assert api.post("/pipelines", copied)["playbooks"] == defaults[0]["playbooks"]
     first = api.post("/pipelines", CREATE)
     key = first["id"]
