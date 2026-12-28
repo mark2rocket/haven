@@ -66,6 +66,42 @@ async function capture(name, dir = captures) {
 }
 const chatShot = name => capture(name, resolve('../docs/captures/chat'))
 const request = '가을 신제품 광고의 추적 표를 만들어 주세요.\n네이버 구매 전환 캠페인으로요.'
+async function checkChatLayout(tab, embedded) {
+  const chat = tab.locator('.hv-app[data-embedded="' + embedded + '"] .hv-conversation')
+  await chat.getByRole('article').filter({ hasText: 'UTM 표' }).getByText('승인', { exact: true }).waitFor()
+  await chat.locator('.hv-composer').waitFor()
+  for (const width of [viewport.width, 640]) {
+    await tab.setViewportSize({ ...viewport, width })
+    const samples = await chat.evaluate(box => {
+      const history = box.querySelector('.hv-history')
+      const composer = box.querySelector('.hv-composer')
+      const last = [...history.querySelectorAll('article')].at(-1)
+      const work = box.closest('.hv-work')
+      const scrollers = [history, work, document.scrollingElement]
+      return [0, 0.25, 0.5, 0.75, 1].map(fraction => {
+        for (const el of scrollers) el.scrollTop = (el.scrollHeight - el.clientHeight) * fraction
+        const input = composer.getBoundingClientRect()
+        // 이력의 표시 영역 자체가 입력창 위에서 끝나야 스크롤 도중에도 틈으로 비치지 않는다.
+        const gap = input.top - history.getBoundingClientRect().bottom
+        const card = last.getBoundingClientRect()
+        const visible = last.contains(document.elementFromPoint(card.left + card.width / 2, card.bottom - 2))
+        return { gap, cardGap: input.top - card.bottom, visible, input: input.top, bottom: input.bottom }
+      })
+    })
+    for (const sample of samples) assert.ok(sample.gap >= 0,
+      '입력창과 대화가 겹칩니다. 끼움 ' + embedded + ', 폭 ' + width + ', 간격 ' + sample.gap)
+    if (!embedded && width > 720) {
+      for (const sample of samples) assert.ok(sample.input >= 0 && sample.bottom <= viewport.height,
+        '스크롤할 때 입력창이 화면 밖으로 나갑니다. ' + JSON.stringify(sample))
+    }
+    const end = samples.at(-1)
+    assert.ok(end.cardGap > 0 && end.visible && end.input < viewport.height,
+      '마지막 승인 카드와 입력창 위치 ' + JSON.stringify(end))
+    console.log('채팅 끼움 %s 폭 %d · 마지막 카드 간격 %dpx', embedded, width, end.cardGap)
+  }
+  await tab.setViewportSize(viewport)
+}
+
 let stop
 try {
   // 실제 앱 번들에 데스크톱의 읽기·전송 경로를 연결한다. 격리 게이트웨이 티켓은 Node에만 남는다.
@@ -101,12 +137,24 @@ try {
   await pause()
   const naming = history.getByRole('article').filter({ hasText: '네이밍 표' })
   await button('승인', naming).waitFor()
-  await naming.scrollIntoViewIfNeeded()
+  await checkChatLayout(page, false)
+  const embedded = await browser.newPage({ viewport, locale: 'ko-KR' })
+  await embedded.exposeFunction('requestHaven', api)
+  await embedded.addInitScript(() => {
+    window.havenShell = { embedded: true, request: window.requestHaven, subscribe: () => () => {} }
+  })
+  await embedded.goto(page.url())
+  await embedded.evaluate(() => document.body.classList.remove('hv-standalone'))
+  await embedded.getByLabel('프로젝트 필터').selectOption('autumn')
+  await checkChatLayout(embedded, true)
+  await embedded.close()
+  await history.getByRole('article').last().evaluate(el => el.scrollIntoView({ block: 'end' }))
   await chatShot('approval')
   await pause()
   const open = button('옆에서 열기', naming)
   await open.press('Enter')
   await root.locator('.hv-panel h2:focus').waitFor()
+  await button('승인 카드로 이동', root.locator('.hv-panel')).waitFor()
   await chatShot('viewer')
   await pause()
   await page.keyboard.press('Escape')
