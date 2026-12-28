@@ -35,7 +35,7 @@ def _usable(key: str, value: float | None) -> bool:
 
 
 def _performance(context: StepContext, currency: str) -> dict | None:
-    """가정치의 근거로 쓸 성과 CSV: 인자가 가리킨 것, 없으면 이 플랜과 같은 통화로 가져온 것 가운데 가장 나중 것. 없어도 된다.
+    """가정치의 근거로 쓸 성과 CSV: 인자가 가리킨 것, 없으면 빼지 않은 같은 통화의 가장 나중 파일. 없어도 된다.
     가져온 금액은 가져올 때의 프로젝트 통화다(부록 I). 가리킨 파일의 통화가 다르면 멈춘다(환산하지도, 추정으로 바꾸지도 않는다)."""
     wanted = context.args.get("import_evidence_id")
     found = [item for item in imports.list_all(context.project) if item["kind"] == "performance"]
@@ -46,7 +46,7 @@ def _performance(context: StepContext, currency: str) -> dict | None:
         if chosen["currency"] != currency:
             raise StepFailed(f"가져온 파일 {wanted} 의 통화({chosen['currency']})가 이 플랜의 통화({currency})와 다르다. 같은 통화의 파일을 쓴다")
         return chosen
-    same = [item for item in found if item["currency"] == currency]
+    same = [item for item in found if not item["excluded"] and item["currency"] == currency]
     return same[-1] if same else None
 
 

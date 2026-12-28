@@ -21,7 +21,7 @@ from .calc.mix import MAX_ROWS  # 데이터 줄의 상한은 계산기 입력의
 from .contracts import artifact_types, store
 from .evidence import store as evidence
 from .import_checks import CHECKS, Cells, fold, problem, stated_currencies, warn
-from .state import projects
+from .state import layout, log, projects
 from .state.workspace import Ctx, StateError, Workspace
 
 KINDS = ("performance", "lift_two_group", "lift_geo")
@@ -283,14 +283,41 @@ def describe() -> dict:
     }
 
 
+def excluded_ids(project: str) -> set[str]:
+    """감사 로그의 마지막 선택이 현재 표시다. 증거와 색인에는 쓰지 않는다."""
+    lines, _ = log.read_from(layout.state_log_file(project), 0, 0)
+    excluded = set()
+    for line in lines:
+        if line["action"] == "import.excluded":
+            excluded.add(line["target"]["id"])
+        elif line["action"] == "import.restored":
+            excluded.discard(line["target"]["id"])
+    return excluded
+
+
+def set_excluded(project: str, evidence_id: str, excluded: bool, ctx: Ctx) -> dict:
+    if ctx.actor != "user":
+        raise StateError("가져온 성과 파일은 사용자만 빼거나 다시 넣을 수 있습니다.")
+    with Workspace(project).write(ctx) as tx:
+        row = evidence.row_in(tx.db, project, layout.check_id(evidence_id, "증거 ID"))
+        if row is None:
+            raise StateError(f"없는 가져오기: {evidence_id}")
+        if row["source_type"] != "local_file" or row["source_uri"] != "import:performance":
+            raise StateError("가져온 성과 CSV만 빼거나 다시 넣을 수 있습니다.")
+        if (evidence_id in excluded_ids(project)) != excluded:
+            tx.emit("import.excluded" if excluded else "import.restored", {"kind": "evidence", "id": evidence_id})
+    return {"evidence_id": evidence_id, "excluded": excluded}
+
+
 def list_all(project: str) -> list[dict]:
     """그 프로젝트가 가져온 파일들(읽은 순서)."""
     found = []
+    excluded = excluded_ids(project)
     for row in evidence.list_all(project):
         if row["source_type"] != "local_file":
             continue
         details = evidence.get(project, row["id"])["meta"].get("import") or {}
-        found.append({"evidence_id": row["id"], "level": row["level"], "captured_at": row["captured_at"],
+        found.append({"evidence_id": row["id"], "excluded": row["id"] in excluded, "level": row["level"], "captured_at": row["captured_at"],
                       **{key: details.get(key) for key in ("kind", "file_name", "currency", "rows", "bytes", "rounded", "warnings",
                                                            "summary")}})
     return found

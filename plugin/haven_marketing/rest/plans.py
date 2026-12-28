@@ -22,6 +22,16 @@ def import_file(project_id: str, body: dict = Body(...)):
     return imports.run(project_id, as_object(body), USER)
 
 
+@router.post("/projects/{project_id}/imports/{evidence_id}/exclude")
+def exclude_import(project_id: str, evidence_id: str):
+    return imports.set_excluded(project_id, evidence_id, True, USER)
+
+
+@router.post("/projects/{project_id}/imports/{evidence_id}/restore")
+def restore_import(project_id: str, evidence_id: str):
+    return imports.set_excluded(project_id, evidence_id, False, USER)
+
+
 @router.post("/artifacts/{artifact_id}/revisions")
 def revise(artifact_id: str, body: dict = Body(...)):
     """미디어 플랜의 표를 고치거나 증분 결과를 반영한 새 버전을 만들고 승인 카드를 올린다. 모델을 부르지 않는다."""
