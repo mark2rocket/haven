@@ -190,7 +190,7 @@ it('관리·권한표·스킬·대화 세 축에서 로스터 이름만 표시�
   for (const a of agents) expect(el.querySelector('table')?.textContent).toContain(a.name)
   check()
   await click('파이프라인')
-  for (const pipe of pipelines.list.pipelines.filter(p => p.status !== '없음')) {
+  for (const pipe of pipelines.list.pipelines.filter(p => p.playbooks.length)) {
     await act(async () => card(el, pipe.name).click())
     check()
   }
