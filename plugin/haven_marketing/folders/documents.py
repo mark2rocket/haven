@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import html
+import json
 import re
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
 
 from .. import exports
 from ..calc import numbers
@@ -130,14 +133,27 @@ def _review(review):
     return f'{verdict}{reason} — “{text(review["comment"])}”'
 
 
+_WHOLE_CURRENCIES = frozenset(json.loads(Path(__file__).with_name("whole-currencies.json").read_text(encoding="utf-8")))
+
+
 def performance_value(key, value, currency):
-    """UI와 같은 표기. 비율의 소수점만 옮기고 계산기 자릿수를 보존한다."""
+    """화면과 같은 표시용 절반 올림. 계산기 금액은 최대 소수 두 자리다."""
     if value is None:
         return "—"
+    if key in ("conversions", "clicks", "impressions"):
+        return numbers.shown(value) + ("건" if key == "conversions" else "")
+    amount = numbers.dec(value)
+    step = Decimal("0.01")
     if key in ("ctr", "cvr"):
-        return numbers.shown(numbers.dec(value).scaleb(2)) + "%"
-    unit = {"roas": "배", "conversions": "건", "clicks": "", "impressions": ""}
-    return numbers.shown(value) + unit.get(key, "원" if currency == "KRW" else " " + currency)
+        amount = amount.scaleb(2)
+        unit = "%"
+    elif key == "roas":
+        unit = "배"
+    else:
+        if currency in _WHOLE_CURRENCIES:
+            step = Decimal(1)
+        unit = "원" if currency == "KRW" else " " + currency
+    return numbers.shown(amount.quantize(step, rounding=ROUND_HALF_UP)) + unit
 
 
 def _files(project, files):

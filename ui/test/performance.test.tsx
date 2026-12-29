@@ -44,9 +44,9 @@ it('자료가 없으면 성과 CSV 가져오기를 연다', async () => {
 })
 
 it.each([
-  [states.single, '350원', '6건', '58.33원', '2.8배'],
-  [states.merged, '460원', '11건', '41.82원', '3.3261배']
-] as const)('파일 합계와 매체별 표에는 계산기의 자릿수를 보존한다 %#', async (data, ...expected) => {
+  [states.single, '350원', '6건', '58원', '2.8배'],
+  [states.merged, '460원', '11건', '42원', '3.33배']
+] as const)('파일 합계와 매체별 표에는 표시 자릿수만 적용한다 %#', async (data, ...expected) => {
   const { el, click, chat, request, signal } = await dashboard(data)
   await signal()
   expect(request.mock.calls.filter(c => c[0] === path)).toHaveLength(1)
@@ -176,7 +176,7 @@ it('완료 목록에서 해당 판의 표와 검수 의견, 원래 파일, 계�
   await click('홈')
   await click('● ' + detail.title + ' · v2')
   const viewer = el.querySelector('[aria-label="산출물 상세"]')!
-  for (const word of [detail.title + ' · v2', '겨울.csv', '보류.csv', '매체별', '주별', '캠페인별', '58.33원',
+  for (const word of [detail.title + ' · v2', '겨울.csv', '보류.csv', '매체별', '주별', '캠페인별', '58원',
     '2.8배', '주의할 점', '매체가 보고한 수치이며 광고의 증분 효과를 뜻하지 않습니다.', detail.data.interpretation.summary, done.run.reviews[1].comment, 'HTML 내보내기']) {
     expect(viewer.textContent).toContain(word)
   }
@@ -185,7 +185,7 @@ it('완료 목록에서 해당 판의 표와 검수 의견, 원래 파일, 계�
   expect(el.textContent).not.toMatch(internal)
 })
 
-it('통화와 비율, 건수는 응답 자릿수를 유지하고 빈 값과 영을 구분한다', async () => {
+it('통화와 비율, 건수는 절반에서 올리고 빈 값과 영을 구분한다', async () => {
   const { formatMetric } = await import('../src/performance')
   for (const [key, value, currency, expected] of cases) {
     expect(formatMetric(key as Parameters<typeof formatMetric>[0], value as number | null, String(currency))).toBe(expected)

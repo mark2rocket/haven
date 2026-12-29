@@ -1,3 +1,5 @@
+import wholeCurrencies from '../../plugin/haven_marketing/folders/whole-currencies.json'
+
 export type Period = { date_from: string; date_to: string }
 export type SourceFile = { evidence_id: string; file_name: string }
 export type Channels = Record<string, { label: string }>
@@ -36,13 +38,16 @@ export type RecordData = {
   output: Output
 }
 
-// 계산기에 맡긴 소수 자릿수를 통화별 기본 자릿수로 다시 반올림하지 않는다.
-const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 20 })
-const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 20 })
+// Intl의 기본 반올림은 절반에서 0과 먼 쪽으로 올린다. 계산기 금액은 최대 소수 두 자리다.
+const whole = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
+const decimal = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
+const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 2 })
 export function formatMetric(key: Metric, value: number | null, currency: string) {
   if (value == null) return '—'
   if (key === 'ctr' || key === 'cvr') return percent.format(value)
-  const unit = key === 'roas' ? '배' : key === 'conversions' ? '건'
-    : key === 'impressions' || key === 'clicks' ? '' : currency === 'KRW' ? '원' : ' ' + currency
-  return number.format(value) + unit
+  if (key === 'roas') return decimal.format(value) + '배'
+  if (key === 'conversions') return decimal.format(value) + '건'
+  if (key === 'impressions' || key === 'clicks') return decimal.format(value)
+  const money = wholeCurrencies.includes(currency) ? whole : decimal
+  return money.format(value) + (currency === 'KRW' ? '원' : ' ' + currency)
 }
