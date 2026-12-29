@@ -257,3 +257,22 @@ it('같은 초에 가져온 동명 파일은 겹침 단추와 빼기 확인, 파
   expect(app.request.mock.calls.filter(c => c[1] === 'POST').map(c => c[0])).toEqual([post])
   expect(app.el.textContent).not.toMatch(internal)
 })
+
+it('추이는 탭 한 곳에서 들어와 좌우 화살표와 Home·End로 실제 점만 이동한다', async () => {
+  const { el, click } = await dashboard(states.gap)
+  const dots = [...el.querySelectorAll<SVGCircleElement>('svg circle')]
+  const stops = () => [...el.querySelectorAll('svg circle[tabindex="0"]')]
+  expect(stops()).toEqual([dots[0]])
+  await act(async () => dots[0].focus())
+  for (const [key, i] of [['ArrowRight', 1], ['End', 2], ['ArrowRight', 2], ['ArrowLeft', 1],
+    ['Home', 0], ['ArrowLeft', 0], ['End', 2]] as const) {
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(dots[i])
+    expect(stops()).toEqual([dots[i]])
+    expect(el.querySelector('output')?.textContent).toBe(dots[i].getAttribute('aria-label'))
+  }
+  await click('주')
+  expect(stops()).toEqual([el.querySelector('svg circle')])
+})
