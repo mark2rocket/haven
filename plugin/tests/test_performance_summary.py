@@ -90,9 +90,9 @@ def test_selected_files_survive_queue_replay_and_review(api, acme, board):
     assert PRIVATE in doc and TEXT["summary"] in doc and PASS in doc and "310" in doc
     for copy in (doc, html):
         for word in ("겨울.csv", "2026-12-06 ~ 2026-12-07", "검색.csv", "매체별", "주별", "캠페인별",
-                     "310원", "8건", "39원", "3.71배", "Meta", "Google", "2%"):
+                     "310원", "8건", "39원", "3.71배", "객단가", "주 시작일", "Meta", "Google", "2%"):
             assert word in copy
-        for internal in (aid, first, other, TYPE, "perf.overview", "content_hash", "evidence_id", "week_start", "spend"):
+        for internal in (aid, first, other, TYPE, "AOV", "perf.overview", "content_hash", "evidence_id", "week_start", "spend"):
             assert internal not in copy
     assert "<table" in html
 

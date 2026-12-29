@@ -184,6 +184,11 @@ def _performance_sections(data, project):
         yield "쓰지 않은 파일", [], (
             f"{item['file_name']} · {performance_summary.UNUSED_REASONS[item['reason']]}" for item in data["unused_files"])
 
+    labels = {"channel": "매체", "aov": "객단가", "week_start": "주 시작일"} if project else {}
+
+    def heading_for(key):
+        return labels.get(key) or _label(key)
+
     def cell(key, value):
         if not project:
             return value
@@ -200,18 +205,18 @@ def _performance_sections(data, project):
     ]:
         if items:
             columns = keys + list(output["total"])
-            headers = ["매체" if project and k == "channel" else _label(k) for k in columns]
+            headers = [heading_for(k) for k in columns]
             yield heading, headers, ([cell(k, item[k]) for k in columns] for item in items)
     if output["warnings"]:
         warnings = []
         for warning in data["missing_days"]:
             channel = warning["channel"]
             label = channels.get(channel, {}).get("label", "매체 이름 확인 불가" if project else channel)
-            metric = _label(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
+            metric = heading_for(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
             warnings.append(f"{label} · {metric} · {warning['missing_days']}일 비어 있음")
         groups = {"rows": "매체별", "daily": "날짜별", "weekly": "주별", "campaigns": "캠페인별", "total": "합계"}
         for warning in performance_summary.ratio_warnings(output, groups):
-            warnings.append(f"{groups[warning['group']]} · {_label(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음")
+            warnings.append(f"{groups[warning['group']]} · {heading_for(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음")
         yield "계산 경고", [], warnings
 
 
