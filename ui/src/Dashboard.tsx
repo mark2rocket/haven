@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Heading } from './PipelineDetail'
-import { ImportForm } from './Imports'
-import { useFileChoice, PerformanceWait } from './PerformanceFiles'
+import { ImportForm, type Files } from './Imports'
+import { useFileChoice, duplicateNames, importTimes, PerformanceWait } from './PerformanceFiles'
 import { MediaTable, PerformanceTable } from './PerformanceTables'
 import { Trend } from './Trend'
 import { useVocab } from './Validation'
@@ -63,6 +63,9 @@ function Overview({ project, ask, exclude, manage, upload }: {
   const result = useResource<Performance>('/projects/' + project + '/performance' + query, false)
   const vocab = useVocab(project)
   const data = result.data
+  const repeated = duplicateNames(data?.state === 'overlap' ? data.files : [])
+  const imports = useResource<Files>(repeated.size ? '/projects/' + project + '/imports' : null, false)
+  const times = importTimes(imports.data?.imports ?? [])
   const files = <button onClick={manage}>파일 관리</button>
   if (!data) return <>
     <PerformanceWait resource={result} />
@@ -95,11 +98,15 @@ function Overview({ project, ask, exclude, manage, upload }: {
     {state === 'overlap' && <div className="hv-sheet">
       <h2>같은 매체·같은 날짜가 두 파일에 있습니다.</h2>
       <p>두 번 세지 않도록 합계를 내지 않았습니다. 한쪽을 빼 주세요.</p>
+      {!!repeated.size && !imports.data && <Wait resource={imports} />}
       {data.overlaps.map((pair, i) => <div className="hv-stack" key={i}>
         <strong>{media(channels, pair.channel)} · {range(pair)}</strong>
         <div className="hv-actions">{pair.evidence_ids.map(id => {
           const file = data.files.find(f => f.evidence_id === id)!
-          return <div key={id}>{exclude(file, false, true)}</div>
+          const time = times.get(id)
+          if (repeated.has(file.file_name) && !time) return imports.data
+            ? <span key={id}>{file.file_name} · 가져온 시각을 확인할 수 없습니다. 파일 관리를 확인해 주세요.</span> : null
+          return <div key={id}>{exclude(file, { full: true, time })}</div>
         })}</div>
       </div>)}
       <p className="hv-meta">파일은 지워지지 않습니다. 파일 관리에서 다시 넣을 수 있습니다.</p>

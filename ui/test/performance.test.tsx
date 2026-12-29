@@ -226,3 +226,34 @@ it('기간 밖과 역순은 조회하지 않으며 확인을 취소하면 겹침
   expect(duplicate.button('추가.csv 빼기').disabled).toBe(false)
   expect(duplicate.request.mock.calls.some(c => c[1] === 'POST')).toBe(false)
 })
+
+it('같은 초에 가져온 동명 파일은 겹침 단추와 빼기 확인, 파일 관리에서 시각으로 구분한다', async () => {
+  const files = states.same_name_imports.imports.filter(f => f.file_name === '겨울.csv')
+  const post = imports + '/' + files[1].evidence_id + '/exclude'
+  const app = await dashboard(states.same_name, {
+    [imports]: states.same_name_imports, ['POST ' + post]: states.same_name_exclude
+  })
+  const times = files.map(f => new Date(f.captured_at).toLocaleString('ko-KR'))
+  const labels = ['725', '730'].map((ms, i) => times[i] + '.' + ms)
+  const buttons = () => [...app.el.querySelectorAll<HTMLButtonElement>('button[aria-label^="겨울.csv 빼기"]')]
+  for (const [i, stamp] of labels.entries()) {
+    const b = buttons()[i]
+    expect(b.textContent).toContain(stamp)
+    expect(b.ariaLabel).toContain(stamp)
+    await act(async () => b.click())
+    expect(app.el.querySelector('[aria-label="파일 빼기 확인"]')?.textContent).toContain(stamp)
+    await app.click('취소')
+  }
+  await app.signal()
+  expect(app.request.mock.calls.filter(c => c[0] === imports)).toHaveLength(1)
+  await app.click('파일 관리')
+  for (const [i, stamp] of labels.entries()) {
+    expect(buttons()[i].closest('.hv-file-row')?.textContent).toContain(stamp)
+    expect(buttons()[i].ariaLabel).toContain(stamp)
+  }
+  await act(async () => buttons()[1].click())
+  expect(app.el.querySelector('[aria-label="파일 빼기 확인"]')?.textContent).toContain(labels[1])
+  await app.click('빼기 확인')
+  expect(app.request.mock.calls.filter(c => c[1] === 'POST').map(c => c[0])).toEqual([post])
+  expect(app.el.textContent).not.toMatch(internal)
+})

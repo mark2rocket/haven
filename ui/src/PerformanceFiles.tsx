@@ -17,10 +17,46 @@ export function PerformanceWait({ resource }: { resource: ReturnType<typeof useR
   </div>
 }
 
+// 겹침과 파일 관리에서 같은 이름의 파일을 같은 방식으로 구별한다.
+export function duplicateNames(files: SourceFile[]) {
+  const seen = new Set<string>(), repeated = new Set<string>()
+  for (const file of files) {
+    if (seen.has(file.file_name)) repeated.add(file.file_name)
+    seen.add(file.file_name)
+  }
+  return repeated
+}
+
+export function importTimes(files: (SourceFile & { captured_at: string })[]) {
+  const repeated = duplicateNames(files)
+  const times = new Map<string, string>()
+  const groups = new Map<string, typeof files>()
+  for (const file of files) {
+    if (!repeated.has(file.file_name)) continue
+    const time = new Date(file.captured_at).toLocaleString('ko-KR')
+    const key = file.file_name + ' · ' + time
+    const group = groups.get(key) ?? []
+    group.push(file)
+    groups.set(key, group)
+    times.set(file.evidence_id, '가져온 시각 ' + time)
+  }
+  // 같은 초에 들어온 경우에만 밀리초를 붙인다. 기록까지 같으면 목록의 순서를 덧붙인다.
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const fractions = group.map(f => new Date(f.captured_at).getMilliseconds().toString().padStart(3, '0'))
+    const tied = new Set(fractions).size !== group.length
+    group.forEach((file, i) => {
+      const order = tied ? ' · 같은 초에 가져온 파일 중 ' + (i + 1) + '번째' : ''
+      times.set(file.evidence_id, times.get(file.evidence_id) + '.' + fractions[i] + order)
+    })
+  }
+  return times
+}
+
 export function useFileChoice(project: string, reload?: () => void) {
   const { host } = useContext(Service)
   const { busy, act, feedback } = useAction()
-  const [selected, confirm] = useState<SourceFile>()
+  const [selected, confirm] = useState<{ file: SourceFile; time?: string }>()
   function change(file: SourceFile, restore: boolean) {
     void act(async () => {
       try {
@@ -36,19 +72,20 @@ export function useFileChoice(project: string, reload?: () => void) {
       }
     })
   }
-  function button(file: SourceFile, restore = false, full = false) {
+  function button(file: SourceFile, { restore, full, time }: { restore?: boolean; full?: boolean; time?: string }) {
     const text = restore ? '다시 넣기' : '빼기'
-    const label = file.file_name + ' ' + text
+    const label = file.file_name + ' ' + text + (time ? ' · ' + time : '')
     return <button disabled={busy} aria-label={label}
-      onClick={() => restore ? change(file, true) : confirm(file)}>{full ? label : text}</button>
+      onClick={() => restore ? change(file, true) : confirm({ file, time })}>{full ? label : text}</button>
   }
   return { button, notice: <>
     {selected && <div className="hv-sheet" role="group" aria-label="파일 빼기 확인">
-      <strong>{selected.file_name} 파일을 뺄까요?</strong>
+      <strong>{selected.file.file_name} 파일을 뺄까요?</strong>
+      {selected.time && <p>{selected.time}</p>}
       <p>{kept}</p>
       <p>미디어 플랜을 만들 때 자동으로 고르는 파일에서도 빠집니다.</p>
       <div className="hv-actions">
-        <button autoFocus disabled={busy} onClick={() => change(selected, false)}>빼기 확인</button>
+        <button autoFocus disabled={busy} onClick={() => change(selected.file, false)}>빼기 확인</button>
         <button disabled={busy} onClick={() => confirm(undefined)}>취소</button>
       </div>
     </div>}

@@ -1,4 +1,4 @@
-import { useFileChoice, kept, PerformanceWait } from './PerformanceFiles'
+import { useFileChoice, importTimes, kept, PerformanceWait } from './PerformanceFiles'
 import { media, range, type Channels, type Period, type Performance } from './performance'
 import { readBase64 } from './uploads'
 import { useContext, useState } from 'react'
@@ -225,8 +225,10 @@ function ListRows({ project, files, channels, expanded, action, open }: {
 }) {
   const needsStatus = files.some(f => f.kind === 'performance' || !f.kind)
   const status = useResource<Performance>(needsStatus ? '/projects/' + project + '/performance' : null, false)
+  const times = importTimes(files)
   const excluded = files.filter(f => f.excluded)
   function row(f: Files['imports'][number]) {
+    const time = times.get(f.evidence_id)
     const damaged = status.data?.damaged.find(d => d.evidence_id === f.evidence_id)
     const mismatch = status.data?.currency_mismatch.some(d => d.evidence_id === f.evidence_id)
     const summary = f.kind === 'performance' && !damaged && f.summary
@@ -234,11 +236,12 @@ function ListRows({ project, files, channels, expanded, action, open }: {
       <div className="hv-stack">
         <button onClick={() => open(f.evidence_id)}>{damaged ? damaged.file_name :
           [kinds[f.kind], f.file_name, f.rows != null && f.rows + '줄', f.currency].filter(Boolean).join(' · ') || '파일 정보 확인 불가'}</button>
+        {time && <p className="hv-meta">{time}</p>}
         {summary && <p className="hv-meta">{range(summary)} · {summary.channels.map(id => media(channels, id)).join(', ')}</p>}
         {mismatch && <p>프로젝트와 통화가 달라 쓰지 않습니다.</p>}
         {damaged && <p>파일이 손상되어 쓰지 않습니다. 다시 가져와 주세요.</p>}
       </div>
-      {(damaged || f.kind === 'performance') && action(damaged || f, f.excluded)}
+      {(damaged || f.kind === 'performance') && action(damaged || f, { restore: f.excluded, time })}
     </div>
   }
   return <details open={expanded}>
