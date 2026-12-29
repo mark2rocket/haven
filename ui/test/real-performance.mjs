@@ -127,6 +127,15 @@ try {
   await capture('dark', 'dark')
   await page.setViewportSize({ width: 620, height: 1100 })
   assert.ok(await dashboard.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.setViewportSize({ width: 480, height: 1100 })
+  assert.ok(await dashboard.evaluate(el => el.scrollWidth <= el.clientWidth))
+  const names = dashboard.locator('table[aria-label="매체별"] tbody th, table[aria-label="캠페인별"] tbody td:first-of-type')
+  assert.equal(await names.count(), 5)
+  assert.ok(await names.evaluateAll(cells => cells.every(cell => {
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    return range.getClientRects().length === 1
+  })), '좁은 창에서 매체 이름이 중간에 끊깁니다.')
   await capture('narrow')
   await page.setViewportSize(viewport)
   await press('파일 관리')

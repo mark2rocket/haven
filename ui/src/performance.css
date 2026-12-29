@@ -33,7 +33,7 @@
 .hv-app .hv-perf-table tfoot th {
   position: static;
 }
-.hv-perf-table .hv-number, .hv-perf-table thead th {
+.hv-perf-table .hv-number, .hv-perf-table thead th, .hv-app .hv-perf-table .hv-media-name {
   white-space: nowrap;
 }
 .hv-file-row {

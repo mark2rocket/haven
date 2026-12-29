@@ -35,7 +35,8 @@ export function PerformanceTable({ output, channels, group }: Props & { group: '
           <tr key={i}>
             {'campaign' in row && <th scope="row">{String(row.campaign)}</th>}
             {'week_start' in row ? <th scope="row">{row.week_start}</th>
-              : campaign ? <td>{media(channels, row.channel)}</td> : <th scope="row">{media(channels, row.channel)}</th>}
+              : campaign ? <td className="hv-media-name">{media(channels, row.channel)}</td>
+              : <th scope="row" className="hv-media-name">{media(channels, row.channel)}</th>}
             <Numbers values={row} currency={output.currency} />
           </tr>)}
         </tbody>
