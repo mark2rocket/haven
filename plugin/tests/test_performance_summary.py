@@ -44,6 +44,14 @@ def test_refuse_before_creation(api, acme, tools, hermes):
     assert not engine.list_runs("acme") and not tools.board.cards
 
 
+def test_numbers_match_the_dashboard():
+    from haven_marketing.folders.documents import performance_value
+
+    cases = Path(__file__).resolve().parents[2] / "ui/test/performance-format.json"
+    for key, value, currency, expected in json.loads(cases.read_text(encoding="utf-8")):
+        assert performance_value(key, value, currency) == expected
+
+
 def test_selected_files_survive_queue_replay_and_review(api, acme, board):
     first = upload(api)
     other = upload(api, HEADER + "2026-12-07,google,검색,110,900,30,5,550\n", "검색.csv")
@@ -80,6 +88,13 @@ def test_selected_files_survive_queue_replay_and_review(api, acme, board):
     api.post(route, {"artifact_id": aid, "format": "csv"}, status=409)
     doc = next((folder() / "5 분석").glob("성과 요약*.md")).read_text()
     assert PRIVATE in doc and TEXT["summary"] in doc and PASS in doc and "310" in doc
+    for copy in (doc, html):
+        for word in ("겨울.csv", "2026-12-06 ~ 2026-12-07", "검색.csv", "매체별", "주별", "캠페인별",
+                     "310원", "8건", "39원", "3.71배", "객단가", "주 시작일", "Meta", "Google", "2%"):
+            assert word in copy
+        for internal in (aid, first, other, TYPE, "AOV", "perf.overview", "content_hash", "evidence_id", "week_start", "spend"):
+            assert internal not in copy
+    assert "<table" in html
 
 
 def begin(api, board):
@@ -198,6 +213,10 @@ def test_model_requests_and_screen_responses(api, acme, tools, hermes):
     assert [r["verdict"] for r in states["done"]["run"]["reviews"]] == ["redo", "pass"]
     assert states["done"]["inbox"]["unread"][0]["version"] == 2
     states["detail"] = api.get(f"/artifacts/{aid}/versions/2")
+    states["calculation"] = api.get("/evidence/" + data["calc_evidence_id"])
+    names[excluded] = "ev_excluded"
+    states["evidence"] = api.get("/projects/acme/evidence")
+    states["artifacts"] = api.get("/projects/acme/artifacts")
     states["folder"] = state(api)
     assert not states["folder"]["last_error"]
     assert PRIVATE in str(states["detail"]) and PRIVATE not in json.dumps(read_log(), ensure_ascii=False)

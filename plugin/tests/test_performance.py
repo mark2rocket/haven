@@ -90,11 +90,13 @@ def test_dashboard_responses(api, acme, monkeypatch):
     import os
     from pathlib import Path
 
-    from haven_marketing.state import projects
+    from test_board_lanes import _fixed
+    from haven_marketing.state import log, projects
     from haven_marketing.state.workspace import Ctx
 
     ids = iter(range(1, 10))
     monkeypatch.setattr(evidence, "new_id", lambda prefix: f"{prefix}_{next(ids):012d}")
+    monkeypatch.setattr(log, "now", lambda: "2026-12-01T00:00:00.725+00:00")
     states = {"empty": api.get(DASHBOARD)}
     first = upload(api)
     states["single"] = api.get(DASHBOARD)
@@ -107,6 +109,11 @@ def test_dashboard_responses(api, acme, monkeypatch):
     other = upload(api, HEADER + "2026-12-07,meta,다른 이름,55,100,10,2,80\n", "추가.csv")
     states["overlap"] = api.get(DASHBOARD)
     assert states["overlap"]["output"] is None
+    states["overlap_imports"] = _fixed(api.get(IMPORTS), {})
+    states["exclude"] = api.post(f"{IMPORTS}/{other}/exclude")
+    states["excluded_imports"] = _fixed(api.get(IMPORTS), {})
+    states["restore"] = api.post(f"{IMPORTS}/{other}/restore")
+    assert api.get(DASHBOARD) == states["overlap"]
     api.post(f"{IMPORTS}/{other}/exclude")
     states["excluded"] = api.get(DASHBOARD)
     assert states["excluded"]["output"] == states["merged"]["output"]
@@ -121,6 +128,27 @@ def test_dashboard_responses(api, acme, monkeypatch):
     states["missing_values"] = api.get(DASHBOARD)
     assert states["missing_values"]["output"]["total"]["impressions"] is None
     assert states["missing_values"]["output"]["total"]["spend"] == 55
+    last = api.post(IMPORTS, body(HEADER + "2026-12-11,meta,예시,10,100,10,0,0\n",
+                                  file_name="마지막.csv", currency="USD"))["evidence_id"]
+    states["gap"] = api.get(DASHBOARD)
+    states["zero_denominator"] = api.get(DASHBOARD, date_from="2026-12-11")
+    states["empty_period"] = api.get(DASHBOARD, date_from="2026-12-10", date_to="2026-12-10")
+    (layout.evidence_dir("acme", last) / "source.csv").write_text("바뀜")
+    states["damaged"] = api.get(DASHBOARD)
+    states["damaged_imports"] = _fixed(api.get(IMPORTS), {})
+    api.post(IMPORTS, body(HEADER + "2026-12-12,meta,예시,1000000000000,1,1,1,1\n",
+                           file_name="큰값.csv", currency="USD"))
+    states["too_large"] = api.get(DASHBOARD, status=422)
+    projects.update("acme", {"currency": "KRW"}, Ctx(actor="user"))
+    experiment = api.post(IMPORTS, body(TWO_GROUP, "lift_two_group"))["evidence_id"]
+    states["refused"] = api.post(f"{IMPORTS}/{experiment}/exclude", status=409)
+    # 같은 초에 같은 이름으로 가져온 수정본을 구별해야 한다.
+    monkeypatch.setattr(log, "now", lambda: "2026-12-01T00:00:00.730+00:00")
+    revised = upload(api, FIRST.replace("100,1000", "105,1000"))
+    states["same_name"] = api.get(DASHBOARD)
+    states["same_name_imports"] = api.get(IMPORTS)
+    states["same_name_exclude"] = api.post(f"{IMPORTS}/{revised}/exclude")
+    assert states["same_name"]["overlaps"][0]["evidence_ids"] == [first, revised]
     fixture = Path(__file__).resolve().parents[2] / "ui/test/performance-states.json"
     if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(states, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

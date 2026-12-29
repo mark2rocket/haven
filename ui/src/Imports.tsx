@@ -1,3 +1,5 @@
+import { useFileChoice, importTimes, kept, PerformanceWait } from './PerformanceFiles'
+import { media, range, type Channels, type Period, type Performance } from './performance'
 import { readBase64 } from './uploads'
 import { useContext, useState } from 'react'
 import { Service, useResource, Wait } from './state'
@@ -7,7 +9,10 @@ import { Issues, Warnings, useVocab, type Failure } from './Validation'
 
 export const kinds: Labels = { performance: '성과', lift_two_group: '증분 2집단', lift_geo: '증분 지역' }
 export interface Files {
-  imports: { kind: string; file_name: string; currency: string; rows: number; evidence_id: string; captured_at: string }[]
+  imports: {
+    kind: string; file_name: string; currency: string; rows: number; evidence_id: string; captured_at: string
+    excluded: boolean; summary: (Period & { channels: string[] }) | null
+  }[]
   columns: Record<string, { name: string; type: string; required: boolean }[]>
   presets: { id: string; title: string; verified: boolean }[]
   limits: { bytes: number; rows: number }
@@ -33,7 +38,7 @@ export function Imports({ project }: { project: Project }) {
   </section>
 }
 
-function ImportForm({ project }: { project: Project }) {
+export function ImportForm({ project, manage = false }: { project: Project; manage?: boolean }) {
   const { host, refresh } = useContext(Service)
   const { show } = useContext(Sources)
   const path = '/projects/' + project.id + '/imports'
@@ -92,7 +97,10 @@ function ImportForm({ project }: { project: Project }) {
       wait(false)
     }
   }
+  const list = <FileList project={project.id} files={imports} channels={channels}
+    expanded={manage} />
   return <div className="hv-sheet">
+    {manage && list}
     <fieldset disabled={busy}>
       <legend>파일과 통화</legend>
       <div className="hv-fields">
@@ -186,10 +194,68 @@ function ImportForm({ project }: { project: Project }) {
       </div>
     </>}
     {saved && <p role="status">{file?.name} · {result.rows}줄을 저장했습니다. <button onClick={() => show({ id: saved })}>파일 증거 보기</button></p>}
-    <details><summary>가져온 파일 {imports.length}개</summary>
-      {!imports.length && <p>아직 가져온 파일이 없습니다.</p>}
-      {imports.map(f => <button key={f.evidence_id} onClick={() => show({ id: f.evidence_id })}>
-        {kinds[f.kind]} · {f.file_name} · {f.rows}줄 · {f.currency}</button>)}
-    </details>
+    {!manage && list}
   </div>
+}
+
+function FileList({ project, files, channels, expanded }: {
+  project: string
+  files: Files['imports']
+  channels: Channels
+  expanded: boolean
+}) {
+  const { show } = useContext(Sources)
+  const choice = useFileChoice(project)
+  // 변경 신호로 목록을 다시 읽어도 성과는 파일 선택이 달라질 때만 읽는다.
+  const selection = files.map(f => f.evidence_id + ':' + f.excluded).join(',')
+  return <div className="hv-stack">
+    {choice.notice}
+    <ListRows key={selection} project={project} files={files} channels={channels} expanded={expanded}
+      action={choice.button} open={id => show({ id })} />
+  </div>
+}
+
+function ListRows({ project, files, channels, expanded, action, open }: {
+  project: string
+  files: Files['imports']
+  channels: Channels
+  expanded: boolean
+  action: ReturnType<typeof useFileChoice>['button']
+  open: (id: string) => void
+}) {
+  const needsStatus = files.some(f => f.kind === 'performance' || !f.kind)
+  const status = useResource<Performance>(needsStatus ? '/projects/' + project + '/performance' : null, false)
+  const times = importTimes(files)
+  const excluded = files.filter(f => f.excluded)
+  function row(f: Files['imports'][number]) {
+    const time = times.get(f.evidence_id)
+    const damaged = status.data?.damaged.find(d => d.evidence_id === f.evidence_id)
+    const mismatch = status.data?.currency_mismatch.some(d => d.evidence_id === f.evidence_id)
+    const summary = f.kind === 'performance' && !damaged && f.summary
+    return <div key={f.evidence_id} className="hv-between hv-file-row">
+      <div className="hv-stack">
+        <button onClick={() => open(f.evidence_id)}>{damaged ? damaged.file_name :
+          [kinds[f.kind], f.file_name, f.rows != null && f.rows + '줄', f.currency].filter(Boolean).join(' · ') || '파일 정보 확인 불가'}</button>
+        {time && <p className="hv-meta">{time}</p>}
+        {summary && <p className="hv-meta">{range(summary)} · {summary.channels.map(id => media(channels, id)).join(', ')}</p>}
+        {mismatch && <p>프로젝트와 통화가 달라 쓰지 않습니다.</p>}
+        {damaged && <p>파일이 손상되어 쓰지 않습니다. 다시 가져와 주세요.</p>}
+      </div>
+      {(damaged || f.kind === 'performance') && action(damaged || f, { restore: f.excluded, time })}
+    </div>
+  }
+  return <details open={expanded}>
+    <summary>가져온 파일 {files.length}개</summary>
+    {!files.length ? <p>아직 가져온 파일이 없습니다.</p> : <>
+      {needsStatus && !status.data && <PerformanceWait resource={status} />}
+      {(!needsStatus || status.data || status.error) && <>
+        {files.filter(f => !f.excluded).map(row)}
+        {!!excluded.length && <details>
+          <summary>뺀 파일 {excluded.length}개</summary>
+          <p className="hv-meta">{kept}</p>
+          {excluded.map(row)}
+        </details>}
+      </>}
+    </>}
+  </details>
 }

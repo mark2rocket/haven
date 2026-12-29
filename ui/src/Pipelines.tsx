@@ -1,5 +1,7 @@
 // 파이프라인 화면: "Haven 기본" 여섯 카드와 "내 파이프라인", 보관한 것, 오른쪽 상세. 새 대화의 시작 버튼도 여기 있다.
 import { useContext, useRef, useState } from 'react'
+import { Dashboard } from './Dashboard'
+import type { Project } from './model'
 import { Service, useResource, Wait } from './state'
 import { day, flow, type Book, type Pipeline, type PipelineList } from './pipeline'
 import type { Written } from './pipelineWrite'
@@ -23,7 +25,7 @@ export function PipelineStarters({ fill, disabled }: { fill: (text: string) => v
       <button key={pipe.id} disabled={disabled} onClick={() => fill(pipe.request!)}>{pipe.name}</button>
     ) : (
       <span key={pipe.id} className="hv-meta">
-        {pipe.name} · {pipe.definition_error ? '읽지 못함' : pipe.custom && pipe.playbooks.every(b => b.available === false) ? '쓸 수 있는 작업 없음' : pipe.custom ? '첫 작업은 화면에서 시작' : '아직 없음'}
+        {pipe.name} · {pipe.view === 'performance' ? '파이프라인에서 열기' : pipe.definition_error ? '읽지 못함' : pipe.custom && pipe.playbooks.every(b => b.available === false) ? '쓸 수 있는 작업 없음' : pipe.custom ? '첫 작업은 화면에서 시작' : '아직 없음'}
       </span>
     )
   return (
@@ -42,12 +44,15 @@ export function PipelineStarters({ fill, disabled }: { fill: (text: string) => v
   )
 }
 
-export function Pipelines({ project, open, ask, form }: {
-  project: string
+export function Pipelines({ project: info, open, ask, form }: {
+  project: Project
   open: (id: string, n: number) => void
   ask: (prompt: string, keepPanel?: boolean) => void
   form: (playbook: string) => void
 }) {
+  const project = info.id
+  const [dashboard, showDashboard] = useState(false)
+  const dashboardButton = useRef<HTMLButtonElement>(null)
   const { agents = [] } = useContext(Service)
   const list = useResource<PipelineList>('/pipelines?project=' + encodeURIComponent(project) + '&include_archived=true')
   const settings = useResource<{ team_mode: string }>('/settings')
@@ -61,6 +66,11 @@ export function Pipelines({ project, open, ask, form }: {
   const last = useRef<PipelineList>(undefined)
   if (list.data) last.current = list.data
   const data = list.data ?? (list.error ? last.current : undefined)
+  if (dashboard) return <Dashboard project={info} key={info.currency} ask={ask} close={closeDashboard} />
+  function closeDashboard() {
+    showDashboard(false)
+    requestAnimationFrame(() => dashboardButton.current?.focus())
+  }
   if (!data) return <Wait resource={list} />
   // 설정을 읽는 중에는 담당을 비워 두고, 읽지 못했으면 확인 불가로 보인다.
   const mode = settings.data?.team_mode ?? (settings.error ? undefined : '')
@@ -161,6 +171,17 @@ export function Pipelines({ project, open, ask, form }: {
         <h3>Haven 기본</h3>
         <div className="hv-pipelines" aria-label="Haven 기본">
           {all.filter((p) => !p.custom).map((pipe) => {
+            if (pipe.view === 'performance') return (
+              <button key={pipe.id} className="hv-sheet" ref={dashboardButton} onClick={() => {
+                setPanel(undefined)
+                select(undefined)
+                showDashboard(true)
+              }}>
+                <strong>{pipe.name}</strong>
+                <span>{pipe.description}</span>
+                <span className="hv-meta">화면 열기</span>
+              </button>
+            )
             const disabled = pipe.status === '없음' || !pipe.playbooks.length
             const latest = pipe.recent[0]
             const body = (

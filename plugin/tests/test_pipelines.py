@@ -120,7 +120,7 @@ def test_pipeline_catalog_and_entry_points(api, acme):
     assert json.loads(fixture.read_text(encoding="utf-8"))["list"]["pipelines"][-2:] == rows[-2:]
     screen = json.loads(fixture.with_name("pipeline-screen.json").read_text(encoding="utf-8"))
     for key in ("list", "broken"):
-        assert screen[key]["pipelines"][4] == rows[4]
+        assert screen[key]["pipelines"][4:6] == rows[4:6]
     assert not rows[-1]["playbooks"] and not rows[-1]["editable"]
     books = {b["id"]: b for row in rows for b in row["playbooks"]}
     assert {key for key, b in books.items() if b["start"] == "form"} == {"lift.design"}

@@ -4,6 +4,8 @@ import { Service, useAction, useResource, Wait } from './state'
 import type { Enums } from './enums'
 import { Warnings, useVocab } from './Validation'
 import { connectorStates, names, type Dict, type Violation } from './model'
+import { SavedTables } from './PerformanceTables'
+import { range, type RecordData } from './performance'
 import { excerpt } from './quote'
 
 const browsers = { aside: 'Aside 브라우저', ego: 'ego 브라우저', builtin: '내장 브라우저' }
@@ -36,7 +38,7 @@ interface Snapshot extends Evidence {
     import?: { file_name: string; rows: number; currency: string }
   }
   project_id: string
-  calc: {
+  calc: (RecordData & { calculator_version: string }) | {
     calculator_id: string
     calculator_version: string
     channel: string
@@ -48,6 +50,11 @@ interface Snapshot extends Evidence {
 }
 function Calculation({ record, project }: { record: NonNullable<Snapshot['calc']>; project: string }) {
   const vocabulary = useVocab(project)
+  if ('files' in record) return <>
+    <h3>계산 기록 · 성과 요약 v{record.calculator_version}</h3>
+    <p>{range(record.period)}</p>
+    <SavedTables data={record} project={project} />
+  </>
   const { calculator_id, calculator_version, channel, input_evidence_id, params, output } = record
   const entries = Object.entries(params)
   return <>

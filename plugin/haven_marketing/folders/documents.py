@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import html
+import json
 import re
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
 
 from .. import exports
 from ..calc import numbers
+from ..evidence import store as evidence
 from ..contracts import performance_summary, store
 from .results import local_time
 
@@ -129,37 +133,124 @@ def _review(review):
     return f'{verdict}{reason} — “{text(review["comment"])}”'
 
 
-def performance_lines(data):
-    output, interpretation = data["output"], data["interpretation"]
-    yield from ["", f"{output['currency']} · 파일 {len(data['files'])}개", "", performance_summary.NOTICE,
-                "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
-    yield from _lines(interpretation["cautions"])
+_WHOLE_CURRENCIES = frozenset(json.loads(Path(__file__).with_name("whole-currencies.json").read_text(encoding="utf-8")))
+
+
+def performance_value(key, value, currency):
+    """화면과 같은 표시용 절반 올림. 계산기 금액은 최대 소수 두 자리다."""
+    if value is None:
+        return "—"
+    if key in ("conversions", "clicks", "impressions"):
+        return numbers.shown(value) + ("건" if key == "conversions" else "")
+    amount = numbers.dec(value)
+    step = Decimal("0.01")
+    if key in ("ctr", "cvr"):
+        amount = amount.scaleb(2)
+        unit = "%"
+    elif key == "roas":
+        unit = "배"
+    else:
+        if currency in _WHOLE_CURRENCIES:
+            step = Decimal(1)
+        unit = "원" if currency == "KRW" else " " + currency
+    return numbers.shown(amount.quantize(step, rounding=ROUND_HALF_UP)) + unit
+
+
+def _files(project, files):
+    records = {item["id"]: item for item in evidence.list_all(project)}
+    for source in files:
+        record = records.get(source["evidence_id"])
+        if not record or record["content_hash"] != source["content_hash"]:
+            yield "파일과 기간을 확인할 수 없습니다."
+            continue
+        result = evidence.verified_import(project, record)
+        if not result:
+            yield f"{record['title']} · 원본이 손상되어 기간을 확인할 수 없습니다."
+            continue
+        period = result[0]["summary"]
+        yield f"{record['title']} · {period['date_from']} ~ {period['date_to']}"
+
+
+def _performance_sections(data, project):
+    # 저장할 때 만드는 기존 view.md는 파일을 다시 읽지 않고 원래의 표기를 유지한다.
+    output = data["output"]
+    currency = output["currency"]
+    if project:
+        channels = store.load(project).get("channel_vocab")["channels"]
+        yield f"쓰인 파일 {len(data['files'])}개 · 금액 {currency}", [], _files(project, data["files"])
+    else:
+        channels = store.default("channel_vocab")["channels"]
     if data["unused_files"]:
-        yield from ["", "## 쓰지 않은 파일", ""]
-        for item in data["unused_files"]:
-            yield f"- {text(item['file_name'])} · {performance_summary.UNUSED_REASONS[item['reason']]}"
-    metrics = list(output["total"])
+        yield "쓰지 않은 파일", [], (
+            f"{item['file_name']} · {performance_summary.UNUSED_REASONS[item['reason']]}" for item in data["unused_files"])
+
+    labels = {"channel": "매체", "aov": "객단가", "week_start": "주 시작일"} if project else {}
+
+    def heading_for(key):
+        return labels.get(key) or _label(key)
+
+    def cell(key, value):
+        if not project:
+            return value
+        if key == "channel":
+            return channels.get(value, {}).get("label", "매체 이름 확인 불가")
+        if key in output["total"]:
+            return performance_value(key, value, currency)
+        return value
+
     for heading, keys, items in [
         ("합계", [], [output["total"]]), ("매체별", ["channel"], output["rows"]),
         ("날짜별", ["date"], output["daily"]), ("주별", ["week_start"], output["weekly"]),
         ("캠페인별", ["channel", "campaign"], output["campaigns"]),
     ]:
         if items:
-            columns = keys + metrics
-            yield from ["", "## " + heading, "", row(map(_label, columns)), row(["---"] * len(columns))]
-            for item in items:
-                yield row(item[key] for key in columns)
+            columns = keys + list(output["total"])
+            headers = [heading_for(k) for k in columns]
+            yield heading, headers, ([cell(k, item[k]) for k in columns] for item in items)
     if output["warnings"]:
-        yield from ["", "## 계산 경고", ""]
-        channels = store.default("channel_vocab")["channels"]
+        warnings = []
         for warning in data["missing_days"]:
             channel = warning["channel"]
-            label = channels.get(channel, {}).get("label", channel)
-            metric = _label(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
-            yield f"- {text(label)} · {metric} · {warning['missing_days']}일 비어 있음"
+            label = channels.get(channel, {}).get("label", "매체 이름 확인 불가" if project else channel)
+            metric = heading_for(warning["metric"]) + (" 수" if warning["metric"] in ("impressions", "clicks") else "")
+            warnings.append(f"{label} · {metric} · {warning['missing_days']}일 비어 있음")
         groups = {"rows": "매체별", "daily": "날짜별", "weekly": "주별", "campaigns": "캠페인별", "total": "합계"}
         for warning in performance_summary.ratio_warnings(output, groups):
-            yield f"- {groups[warning['group']]} · {_label(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음"
+            warnings.append(f"{groups[warning['group']]} · {heading_for(warning['metric'])} · 분모가 0이라 {warning['undefined_ratios']}건 계산할 수 없음")
+        yield "계산 경고", [], warnings
+
+
+def performance_lines(data, project=None):
+    output, interpretation = data["output"], data["interpretation"]
+    if not project:
+        yield from ["", f"{output['currency']} · 파일 {len(data['files'])}개"]
+    yield from ["", performance_summary.NOTICE, "", "## 해석", "", text(interpretation["summary"]), "", "## 주의할 점", ""]
+    yield from _lines(interpretation["cautions"])
+    for heading, headers, items in _performance_sections(data, project):
+        yield from ["", "## " + heading, ""]
+        if headers:
+            yield from [row(headers), row(["---"] * len(headers))]
+            yield from map(row, items)
+        else:
+            yield from ("- " + text(item) for item in items)
+
+
+def performance_html(project, data):
+    escape = html.escape
+    interpretation = data["interpretation"]
+    yield f"<p>{performance_summary.NOTICE}</p><h2>해석</h2><p>{escape(interpretation['summary'])}</p>"
+    yield "<h2>주의할 점</h2>"
+    for caution in interpretation["cautions"]:
+        yield f"<p>{escape(caution)}</p>"
+    for heading, headers, items in _performance_sections(data, project):
+        yield f"<h2>{escape(heading)}</h2>"
+        if headers:
+            yield '<table><thead><tr>' + ''.join(f'<th scope="col">{escape(h)}</th>' for h in headers) + '</tr></thead><tbody>'
+            for values in items:
+                yield "<tr>" + "".join(f"<td>{escape(v)}</td>" for v in values) + "</tr>"
+            yield "</tbody></table>"
+        else:
+            yield "<ul>" + "".join(f"<li>{escape(item)}</li>" for item in items) + "</ul>"
 
 
 def document(project, item, kind, data):
@@ -170,7 +261,7 @@ def document(project, item, kind, data):
     if item.get("review_time"):
         lines.append(f"- 검수 시각 · {item['review_time']}")
     if kind == "performance_summary":
-        return ("\n".join([*lines, *performance_lines(data), ""])).encode()
+        return ("\n".join([*lines, *performance_lines(data, item["project_id"]), ""])).encode()
     if kind == "custom_result":
         lines[2:2] = [exports.BASIC_NOTICE, ""]
         for section in data["sections"]:

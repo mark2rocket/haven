@@ -1,5 +1,6 @@
 import { AssetDetail, type Asset } from './Assets'
 import { Content } from './Content'
+import { PerformanceSummary } from './PerformanceTables'
 import { Lift } from './Lift'
 import { MediaPlan } from './MediaPlan'
 import { Strategy } from './Strategy'
@@ -203,7 +204,7 @@ export function Viewer({
     const url = URL.createObjectURL(new Blob([buffer], { type: format === 'csv' ? 'text/csv' : 'text/html' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = detail.basic_checks_only
+    link.download = detail.basic_checks_only || detail.type === 'performance_summary'
       ? (detail.task_name || detail.title).replace(/[\\/:*?"<>|]/g, ' ') + ' v' + n + '.html' : file
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 30000)
@@ -235,7 +236,7 @@ export function Viewer({
                 <BasicChecks item={detail} />
               </div>
               <p className="hv-lock">Haven이 내용·숫자·출처를 검증하지 않은 결과입니다. 틀의 항목이 채워졌는지와 출처가 실제로 연 페이지인지만 확인했습니다.</p>
-            </> : <h3>{detail.title}</h3>}
+            </> : <h3>{detail.title}{detail.type === 'performance_summary' && ' · v' + detail.version}</h3>}
             {owner && <span className="hv-meta">담당 · {owner.name}</span>}
             <label>
               {unit}
@@ -275,6 +276,11 @@ export function Viewer({
               <AssetDetail key={n} detail={detail} list={list} open={open} track={track} />
             ) : ['content_plan', 'copy', 'creative_brief'].includes(detail.type) ? (
               <Content key={n} detail={detail} home={home} />
+            ) : detail.type === 'performance_summary' ? (
+              <>
+                <PerformanceSummary detail={detail} />
+                <button disabled={a.busy} onClick={() => void a.act(() => download('html'), '내보냈습니다.')}>HTML 내보내기</button>
+              </>
             ) : detail.type === 'incrementality' ? (
               <Lift key={n} detail={detail} list={list} open={open} />
             ) : detail.type === 'media_plan' ? (

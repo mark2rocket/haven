@@ -38,6 +38,7 @@ export interface Recent extends Attribution, TaskInfo {
   instruction_revision: number | null
 }
 export interface Pipeline {
+  view?: 'performance'
   id: string
   name: string
   description: string

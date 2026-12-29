@@ -197,6 +197,8 @@ def decide(body: dict) -> dict:
 
     if last.get("role") == "tool":
         result = _tool_result(last)
+        if os.getenv("E2E_DASHBOARD_PROJECT") and result.get("playbook") == "perf.summarize" and result.get("status") == "queued":
+            return {"text": "퍼포먼스 에이전트에게 성과 요약을 맡겼습니다."}
         if os.getenv("E2E_TASK_PROJECT") and result.get("playbook") == "custom.run" and result.get("status") == "queued":
             return {"text": "요청하신 작업을 담당 에이전트에게 맡겼습니다."}
         if result.get("playbook") == "tracking.build" and result.get("status") == "queued":
@@ -243,6 +245,10 @@ def decide(body: dict) -> dict:
         if "별개위임, 안내 링크" in text and os.getenv("E2E_LINK_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "brief.create", "project": os.environ["E2E_LINK_PROJECT"],
                                              "args": {"request": "링크를 넣은 브리프"}})}
+        period = re.search(r"(\d{4}-\d{2}-\d{2})부터 (\d{4}-\d{2}-\d{2})까지 성과 요약을 부탁합니다[.]", text)
+        if period and os.getenv("E2E_DASHBOARD_PROJECT"):
+            return {"tool": ("haven_start", {"playbook": "perf.summarize", "project": os.environ["E2E_DASHBOARD_PROJECT"],
+                                             "args": {"date_from": period[1], "date_to": period[2]}})}
         task = re.search(r"「([^」]+)」 작업을 시작해 주세요[.]", text)
         if task and os.getenv("E2E_TASK_PROJECT"):
             return {"tool": ("haven_start", {"playbook": "custom.run", "project": os.environ["E2E_TASK_PROJECT"],

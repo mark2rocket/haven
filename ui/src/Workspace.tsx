@@ -133,7 +133,7 @@ export function Workspace({
   }
   const open = (id: string, n: number) => {
     const type = list.find(x => x.artifact_id === id)?.type
-    if (!team && tab !== '채팅' && type && ['strategy', 'media_plan', 'incrementality', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
+    if (!team && tab !== '채팅' && type && ['strategy', 'media_plan', 'incrementality', 'performance_summary', 'content_plan', 'copy', 'creative_brief', 'asset'].includes(type)) setTab('산출물')
     opener.current = document.activeElement as HTMLElement
     show(undefined)
     setDetail({ id, n })
@@ -365,7 +365,7 @@ export function Workspace({
               {(tab === '파이프라인' || keepPipeline) && (
                 // 작업 칸에서 채팅으로 넘어갈 때 뒤에 열어 둔 편집 내용과 기준 판을 함께 보존한다.
                 <Activity mode={tab === '파이프라인' ? 'visible' : 'hidden'}>
-                  <Pipelines project={project.id} open={open} ask={(prompt, keep = false) => {
+                  <Pipelines project={project} open={open} ask={(prompt, keep = false) => {
                     keepPanel(keep)
                     converse({ prompt })
                   }} form={(book) => start(book)} />

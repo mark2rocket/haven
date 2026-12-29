@@ -6,6 +6,7 @@ import './haven.css'
 import './workspace.css'
 import './team.css'
 import './planning.css'
+import './performance.css'
 import './assets.css'
 
 const api = '/api/plugins/haven-marketing'
