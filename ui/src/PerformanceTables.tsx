@@ -52,9 +52,12 @@ export function MediaTable(props: Props) {
   const { output, channels } = props
   // 경고의 위치와 줄 수는 계산기에서 온다. 합계와 매체 외의 묶음은 접어 둔다.
   const main: string[] = [], other: string[] = []
+  let missing = false
   for (const warning of output.warnings) {
     const parts = warning.field.split('/')
     const group = parts[1], i = Number(parts[2]), key = parts.at(-1)!
+    if (warning.kind === 'undefined_ratio' && !columns.some(column => column === key)) continue
+    if (warning.kind === 'missing_values') missing = true
     const label = group === 'total' ? '합계' : group === 'rows' ? media(channels, output.rows[i].channel)
       : group === 'daily' ? output.daily[i].date : group === 'weekly' ? output.weekly[i].week_start + ' 시작 주'
       : media(channels, output.campaigns[i].channel) + ' · ' + output.campaigns[i].campaign
@@ -65,8 +68,8 @@ export function MediaTable(props: Props) {
   }
   return <div className="hv-stack">
     <PerformanceTable {...props} group="rows" />
-    {!!output.warnings.length && <div className="hv-meta hv-perf-note">
-      <p>— 는 값을 구할 수 없는 칸입니다. 빈 줄이 있는 열은 일부만 더하지 않습니다.</p>
+    {(main.length > 0 || other.length > 0) && <div className="hv-meta hv-perf-note">
+      <p>— 는 값을 구할 수 없는 칸입니다.{missing && ' 빈 줄이 있는 열은 일부만 더하지 않습니다.'}</p>
       {main.map((text, i) => <p key={i}>{text}</p>)}
       {!!other.length && <WarningDetails rows={other} />}
     </div>}

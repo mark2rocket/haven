@@ -276,3 +276,12 @@ it('추이는 탭 한 곳에서 들어와 좌우 화살표와 Home·End로 실�
   await click('주')
   expect(stops()).toEqual([el.querySelector('svg circle')])
 })
+
+it('분모만 영이면 표에 있는 지표의 경고만 보이고 빈 줄 설명을 생략한다', async () => {
+  const { el } = await dashboard(states.zero_denominator)
+  expect(el.textContent).toContain('CPA 계산 불가 (분모가 0)')
+  expect(el.textContent).not.toMatch(/객단가|CVR|빈 줄이 있는 열/)
+  expect(el.textContent).toContain('날짜·주·캠페인별 계산 경고 3개')
+  const missing = await dashboard(states.missing_values)
+  expect(missing.el.textContent).toContain('빈 줄이 있는 열은 일부만 더하지 않습니다.')
+})
