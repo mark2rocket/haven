@@ -7,6 +7,7 @@ import { Table } from '../src/Viewer'
 import type { Detail } from '../src/model'
 import { workspace } from './workspace'
 import states from './review-states.json'
+import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
 import plan from './plan-review-states.json'
 
 const { content, runs, board, team_flow, inbox } = states
@@ -94,6 +95,7 @@ it('승인 전에 판별 의견과 시각·자기 검수·사용 횟수·시간 
   expect(first.textContent).toMatch(/다시 요청.*이전 판의 의견.*그대로 올림/s)
   expect(first.textContent).toContain('다시 요청 1회 사용')
   expect(first.textContent).toContain('CMO 에이전트가 자기 결과를 다시 읽었습니다')
+  expect(first.textContent).toContain('30,000,000원')
   expect(first.textContent).toContain(redo.review.redo.comment)
   expect(first.textContent).toContain(redo.review.current.comment)
   expect([...first.querySelectorAll('time')].map(t => t.dateTime)).toEqual(runs.redo.reviews.map(r => r.closed_at))
@@ -188,4 +190,29 @@ it('추적 표는 이름이 있는 스크롤 영역으로 열고 키보드로 �
   expect(scroll.tabIndex).toBe(0)
   expect(scroll.textContent).toContain(states.table.data.rows[0].name)
   expect(scroll.getAttribute('role')).toBe('region')
+})
+
+it('승인 카드와 배분·계산 보기에서 같은 단위를 쓰고 편집 값은 그대로 둔다', async () => {
+  const { el, click, button } = await workspace({
+    '/inbox?project=p': plan.inbox, '/approvals/approval-plan': plan.approval,
+    '/artifacts/plan/versions/1': plan.detail,
+    '/artifacts/plan/versions/1?project=p': plan.detail,
+    '/contracts/channel_vocab?project=acme': { effective: vocab }
+  })
+  await click('홈')
+  const card = el.querySelector('article')!
+  expect.soft(card.textContent).toContain('총예산 30,000,000원')
+  expect.soft(card.textContent).toContain('예상 전환 1,762.5건 · 통합 CPA 17,021원')
+  expect(card.textContent).not.toMatch(/숫자·출처는 직접|요청의 대상·범위·예산/)
+  await click('열기', card)
+  expect(el.querySelector<HTMLInputElement>('input[aria-label="총예산"]')?.value).toBe('30000000')
+  const mix = el.querySelector('.hv-mix')!
+  expect.soft(mix.textContent).toContain('18,000,000원')
+  expect.soft(mix.textContent).toContain('2.54배')
+  expect.soft(mix.textContent).toContain('51,613원')
+  expect(button('통합 CPA 17,021원 계산 보기', mix).textContent).toBe('17,021원')
+  await click('통합 CPA 17,021원 계산 보기', mix)
+  expect(el.textContent).toContain('저장된 계산 · 총예산 30,000,000원')
+  expect(el.textContent).toContain('CPM · 8,000원')
+  expect(el.textContent).toContain('CTR · 1.25%')
 })

@@ -250,9 +250,10 @@ def test_approval_with_guesses_without_a_verdict(api, acme):
              card["review"]["current"]["id"]: "review-plan"}
     names.update({item["artifact_id"]: item["type"] for item in api.get("/projects/acme/artifacts")["artifacts"]
                   if item["type"] in ("strategy", "brief")})
-    for row in (card, card["artifact"]):
+    detail = api.get(f"/artifacts/{card['artifact_id']}/versions/1")
+    for row in (card, card["artifact"], detail):
         row["deps_hash_map"] = {_fixed(key, names): value for key, value in row["deps_hash_map"].items()}
-    seen = _fixed({"inbox": api.get("/inbox", project="acme"), "approval": card}, names)
+    seen = _fixed({"inbox": api.get("/inbox", project="acme"), "approval": card, "detail": detail}, names)
     fixture = REVIEW_FIXTURE.with_name("plan-review-states.json")
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

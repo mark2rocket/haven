@@ -4,7 +4,8 @@ import { Service, Wait } from './state'
 import { Sources } from './Research'
 import { Issues, metric, useVocab, Warnings } from './Validation'
 import { useRevision, RevisionNotice } from './Revision'
-import { shares, rates, outcomes, usePreview, type Edits, type Plan } from './mix'
+import { formatMetric } from './performance'
+import { planMetrics, shares, rates, outcomes, usePreview, type Edits, type Plan } from './mix'
 
 interface Props {
   detail: Detail
@@ -37,31 +38,32 @@ export function MediaPlan({ detail, latest, open }: Props) {
       }} />
   }
 
-  function inspect(key: string, title: string, value: number) {
+  function inspect(key: keyof typeof planMetrics, title: string, value: string) {
     const kind = ['budget', 'share_total', 'unallocated'].includes(key) ? 'allocation' : 'forecast'
     const calc = plan.calculators[kind]
     show({
       id: calc.id, calculation: <>
         <h3>{names[calc.id]} · v{calc.version}</h3>
         <strong>{title} · {value}</strong>
-        <p>{draft?.dirty ? '미리보기' : '저장된 계산'} · 총예산 {draft?.total} {plan.currency}</p>
+        <p>{draft?.dirty ? '미리보기' : '저장된 계산'} · 총예산 {formatMetric('spend', draft?.total ?? null, plan.currency)}</p>
         {rows.map(row => <div key={row.channel} className="hv-sheet">
           <strong>{channelName(row.channel)}</strong>
-          {kind === 'allocation' ? shares.map(k => <p key={k}>{names[k]} · {row[k] ?? '—'}</p>) : <>
-            <p>예산 · {allocation?.rows.find(r => r.channel === row.channel)?.budget}</p>
+          {kind === 'allocation' ? shares.map(k => <p key={k}>{names[k]} · {formatMetric('ctr', row[k], plan.currency)}</p>) : <>
+            <p>예산 · {formatMetric('spend', allocation?.rows.find(r => r.channel === row.channel)?.budget ?? null, plan.currency)}</p>
             {rates.map(k => {
               const g = row.assumptions[k]
-              return <p key={k}>{metric(k)} · {g?.value ?? '—'} {g && labels[g.source]}</p>
+              return <p key={k}>{metric(k)} · {formatMetric(k === 'incrementality' ? 'ctr' : k, g?.value ?? null, plan.currency)} {g && labels[g.source]}</p>
             })}
           </>}
         </div>)}
       </>
     })
   }
-  function number(key: string, title: string, value?: number | null) {
+  function number(key: keyof typeof planMetrics, title: string, value?: number | null) {
     if (value == null) return '—'
-    return <button className="hv-result" key={value} aria-label={title + ' ' + value + ' 계산 보기'}
-      onClick={() => inspect(key, title, value)}>{value}</button>
+    const text = formatMetric(planMetrics[key], value, plan.currency)
+    return <button className="hv-result" key={value} aria-label={title + ' ' + text + ' 계산 보기'}
+      onClick={() => inspect(key, title, text)}>{text}</button>
   }
   function output(name: string, row?: Record<string, number | string | null>) {
     return outcomes.map(k => <td className="hv-number" key={k}>{number(k, name + ' ' + names[k], row?.[k] as number | null)}</td>)
