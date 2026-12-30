@@ -138,7 +138,7 @@ export function Pipelines({ project: info, open, ask, form }: {
           agents={agents} owner={owner} open={open} ask={ask} form={form} close={close}
           initial={panel?.kind === 'view' ? panel.initial : undefined} />
       ) : (
-        <Detail key={current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
+        <Detail key={current.id} copying={copying === current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
           copy={current.playbooks.length > 0 && (
             <>
               <h3>내 파이프라인으로</h3>

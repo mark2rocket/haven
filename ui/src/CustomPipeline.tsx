@@ -33,6 +33,7 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
   // 보관·되살리기 확인을 연 때 본 판. 확인 중에 목록이 새로 읽혀도 이 판으로 보낸다.
   const [asking, setAsking] = useState<{ base: number; action: Action }>()
   const [busy, setBusy] = useState(false)
+  const [draft, edit] = useState<string>()
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
   // 쓰기 뒤 다시 읽은 값이 목록보다 새 판이면 그 값을 보인다. 목록이 다시 읽히면 더 새 쪽을 따른다.
   const reread = report && 'pipe' in report.result ? report.result.pipe : undefined
@@ -64,6 +65,8 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
   return (
     <Drawer label="파이프라인 상세" close={close}>
       <Heading text={pipe.name + (pipe.archived ? ' (보관됨)' : '')} close={close} />
+      {!pipe.archived && <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form}
+        primary={!copying && !editing && !asking && draft === undefined} />}
       {report && <Notice result={report.result} action={report.action} />}
       {copying && limits ? (
         <Editor draft={{ kind: 'copy', source: pipe }} catalog={catalog ?? []} limits={limits} project={project} owner={owner}
@@ -101,9 +104,8 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
       )}
       <h3>내 지침</h3>
       <p className="hv-meta">이 파이프라인으로 시작한 작업에만 적용됩니다.</p>
-      <Instructions pipe={pipe} />
+      <Instructions pipe={pipe} draft={draft} edit={edit} />
       <Recents pipe={pipe} open={open} />
-      {!pipe.archived && <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} />}
       {asking === undefined ? (
         pipe.definition_editable && (
           <button onClick={() => { setReport(undefined); setAsking({ base: pipe.definition_revision ?? 0, action: pipe.archived ? 'restore' : 'archive' })

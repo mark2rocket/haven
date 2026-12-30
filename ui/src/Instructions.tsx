@@ -29,10 +29,13 @@ const finished = new Set(['saved', 'newer', 'differs', 'unread', 'applied'])
 const rev = (pipe: Pipeline) => pipe.revisions[0] ?? 0
 const KEEP = ' 적던 내용은 그대로 두었습니다.'
 
-export function Instructions({ pipe: listed }: { pipe: Pipeline }) {
+export function Instructions({ pipe: listed, draft, edit }: {
+  pipe: Pipeline
+  draft?: string
+  edit: (text: string | undefined) => void
+}) {
   const { host } = useContext(Service)
   const a = useAction()
-  const [draft, edit] = useState<string>()
   const [confirming, confirm] = useState(false)
   const [result, show] = useState<Result>()
   // 저장 뒤 다시 읽은 값. 목록이 다시 읽히기 전(또는 목록 읽기가 실패한 동안)에는 이 값을 보인다.

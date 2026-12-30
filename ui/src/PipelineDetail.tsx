@@ -1,5 +1,5 @@
 // Haven 기본 파이프라인의 상세. 4단계 화면 그대로이고 "복사해서 내 것 만들기"만 더했다.
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Service } from './state'
 import { BasicChecks, resultStatus } from './TaskResult'
 import { names } from './model'
@@ -42,7 +42,7 @@ export function Heading({ text, close }: { text: string; close: () => void }) {
   )
 }
 
-export function Detail({ pipe, agents, mode, open, ask, form, copy, close }: {
+export function Detail({ pipe, agents, mode, open, ask, form, copy, copying, close }: {
   pipe: Pipeline
   agents: Agent[]
   mode: string | undefined
@@ -50,14 +50,17 @@ export function Detail({ pipe, agents, mode, open, ask, form, copy, close }: {
   ask: (prompt: string) => void
   form: (playbook: string) => void
   copy: React.ReactNode
+  copying: boolean
   close: () => void
 }) {
+  const [draft, edit] = useState<string>()
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
   const used = pipe.playbooks.filter((b) => b.uses_instructions)
   const skills = pipe.playbooks.flatMap((b) => b.skills.map((skill) => ({ ...skill, start: b.start })))
   return (
     <Drawer label="파이프라인 상세" close={close}>
       <Heading text={pipe.name} close={close} />
+      <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} primary={!copying && draft === undefined} />
       <h3>하는 일</h3>
       <p>{pipe.description}</p>
       {pipe.playbooks.length > 0 && <>
@@ -94,12 +97,11 @@ export function Detail({ pipe, agents, mode, open, ask, form, copy, close }: {
       ) : (
         <>
           <p className="hv-meta">쓰이는 작업: {used.map((b) => b.title).join(' · ')}</p>
-          <Instructions pipe={pipe} />
+          <Instructions pipe={pipe} draft={draft} edit={edit} />
         </>
       )}
       <p className="hv-lock">바뀌지 않는 것: 순서, 검사, 승인</p>
       <Recents pipe={pipe} open={open} />
-      <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} />
       {!pipe.request && !pipe.playbooks.length && <p>아직 없음</p>}
       {mode !== 'solo' && mode !== '' && pipe.playbooks.length > 0 && (
         <p className="hv-meta">{mode ? '담당 · ' + owners(pipe, agents, mode) : '담당 확인 불가 · 운영 방식 설정을 읽지 못했습니다.'}</p>
@@ -125,7 +127,8 @@ export function Recents({ pipe, open }: { pipe: Pipeline; open: (id: string, n: 
   )
 }
 
-export function Delegate({ pipe, cmo, ask, form }: {
+export function Delegate({ pipe, cmo, ask, form, primary }: {
+  primary: boolean
   pipe: Pipeline
   cmo: string
   ask: (prompt: string) => void
@@ -138,7 +141,7 @@ export function Delegate({ pipe, cmo, ask, form }: {
     <>
       {pipe.request && (
         <>
-          <button className="hv-primary" onClick={() => ask(pipe.request!)}>{cmo}에게 위임하기</button>
+          <button className={primary ? 'hv-primary' : undefined} onClick={() => ask(pipe.request!)}>{cmo}에게 위임하기</button>
           <p className="hv-meta">입력 칸에 요청 문장을 채울 뿐, 바로 실행하지 않습니다.</p>
         </>
       )}
