@@ -36,8 +36,19 @@ it('프로젝트 진행에 검수 중 상태를 표시한다', async () => {
 })
 
 it('실행 건수에 진행 중과 검수 중을 함께 센다', async () => {
-  const { el } = await workspace(progress)
-  expect(el.textContent).toContain('실행 2건')
+  const { el, click } = await workspace({
+    ...progress, '/agents': states.agents, '/inbox?project=p': inbox, '/projects/p/board': board
+  })
+  await click('관리·연동')
+  expect.soft(el.textContent).toContain('이 프로젝트 실행·시작 대기·CMO 검수 2건')
+  expect.soft(el.querySelector('[aria-label="CMO 에이전트"]')?.textContent).toContain('전체 프로젝트에서 맡은 미완료 작업 4건')
+  expect.soft(el.querySelector('[aria-label="퍼포먼스 에이전트"]')?.textContent).toContain('미완료 작업 1건')
+  expect.soft(el.textContent).not.toContain('플레이북')
+  expect(el.textContent).toContain('내 차례 4건 · 승인할 결과 4개')
+  await click('작업 보드')
+  const cards = [...el.querySelectorAll('.hv-board .hv-card')]
+  expect.soft(cards.filter(c => c.textContent?.includes('승인할 결과 2개'))).toHaveLength(1)
+  expect(cards.filter(c => c.textContent?.includes('승인할 결과 1개'))).toHaveLength(0)
 })
 
 it('팀 흐름에 검수 시작과 두 의견을 기록 시각과 순번대로 보인다', async () => {

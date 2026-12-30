@@ -1,4 +1,144 @@
 {
+  "agents": {
+    "agents": [
+      {
+        "id": "cmo",
+        "profile": "haven-cmo",
+        "name": "CMO 에이전트",
+        "description": "Haven CMO. 브리프와 전략을 쓰고 알맞은 작업을 고른다. 1인 모드에서는 모든 실행을 맡는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": false,
+        "model": null,
+        "active_runs": 4,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "researcher",
+        "profile": "haven-researcher",
+        "name": "리서치 에이전트",
+        "description": "Haven 리서처. 시장·경쟁사·오디언스를 조사하고 사실과 추론을 나눠 적는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": false,
+        "model": null,
+        "active_runs": 0,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "read"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "read"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "read"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "performance",
+        "profile": "haven-performance",
+        "name": "퍼포먼스 에이전트",
+        "description": "Haven 퍼포먼스. 미디어믹스, 증분 설계·분석과 네이밍·UTM 표를 맡는다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": false,
+        "model": null,
+        "active_runs": 1,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      },
+      {
+        "id": "content",
+        "profile": "haven-content",
+        "name": "콘텐츠 에이전트",
+        "description": "Haven 콘텐츠. 콘텐츠 기획, 카피, 소재 브리프와 이미지 소재를 만든다.",
+        "builtin": true,
+        "disabled": false,
+        "guard_pending": false,
+        "installed": false,
+        "model": null,
+        "active_runs": 0,
+        "access": [
+          {
+            "connector_id": "aside_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "ego_browser",
+            "level": "none"
+          },
+          {
+            "connector_id": "builtin_chromium",
+            "level": "none"
+          },
+          {
+            "connector_id": "meta_ads",
+            "level": "none"
+          },
+          {
+            "connector_id": "google_ads",
+            "level": "none"
+          }
+        ]
+      }
+    ]
+  },
   "inbox": {
     "items": [
       {
@@ -2300,8 +2440,8 @@
         "stale_reason": [],
         "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "deps_hash_map": {
-          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000",
-          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000"
+          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000",
+          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "vocab_refs": [
           "channel_vocab#/channels/meta",
@@ -2426,8 +2566,8 @@
         "stale_reason": [],
         "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "deps_hash_map": {
-          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000",
-          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000"
+          "strategy#": "0000000000000000000000000000000000000000000000000000000000000000",
+          "art-3#": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "vocab_refs": [
           "channel_vocab#/channels/meta",

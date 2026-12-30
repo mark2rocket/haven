@@ -149,8 +149,11 @@ export function Workspace({
   }
   const list = artifacts.data?.artifacts || []
   const unread = inbox.data?.unread ?? []
-  const batches = inbox.data?.items.filter(i => i.tag === 'approval' && i.type === 'asset')
   const count = inbox.data?.items.length
+  const approvals = inbox.data?.items.filter((item): item is Approval => item.tag === 'approval') ?? []
+  const batches = inbox.data && approvals.filter(item => item.type === 'asset')
+  const approvalRuns = approvals.flatMap(item => item.run_id ? [item.run_id] : [])
+  const multiple = new Set(approvalRuns).size < approvalRuns.length
   const navButton = (t: string) => (
     <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
       {t}
@@ -200,8 +203,9 @@ export function Workspace({
                     ' · 연동 오류 ' +
                     connectors.data.connectors.filter((c) => c.status === 'error').length +
                     '건'}
-                  {processing !== undefined && ' · 실행 ' + processing + '건'}
+                  {processing !== undefined && ' · 이 프로젝트 실행·시작 대기·CMO 검수 ' + processing + '건'}
                   {count !== undefined && ' · 내 차례 ' + count + '건'}
+                  {multiple && ' · 승인할 결과 ' + approvals.length + '개'}
                   {failures && <> · {failures}</>}
                 </span>
                 {!host.embedded && <button onClick={() => palette.current?.showModal()}>빠른 이동 ⌘K</button>}

@@ -40,7 +40,11 @@ def test_reads_board_lane_team_flow_and_old_runs(acme, board):
 REVIEW_FIXTURE = Path(__file__).resolve().parents[2] / "ui" / "test" / "review-states.json"
 
 
-def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board, monkeypatch):
+def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board, monkeypatch, profiles):
+    from haven_marketing import hermes_host
+
+    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
+
     def start(request: str, playbook: str = "brief.create", args: dict | None = None) -> dict:
         started = api.post("/runs", {"project": "acme", "playbook": playbook, "args": args or {"request": request}})
         caller = worker(board, started["kanban_task_id"], "haven-cmo" if playbook == "brief.create" else "haven-performance")
@@ -88,6 +92,7 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
         for i, row in enumerate(db.execute("SELECT id FROM artifact WHERE project_id='acme' ORDER BY created_at, rowid")):
             names.setdefault(row["id"], f"art-{i}")
     seen = _fixed({
+        "agents": api.get("/agents"),
         "inbox": api.get("/inbox", project="acme"),
         "board": api.get("/projects/acme/board"),
         "runs": {label: api.get(f"/runs/{run_id}") for label, run_id in (

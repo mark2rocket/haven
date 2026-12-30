@@ -234,6 +234,7 @@ export function Board(props: Props) {
                 {!group.length && <p className="hv-meta">카드 없음</p>}
                 {group.map(({ card, book }) => {
                   const stage = boardStep(card, book)
+                  const approvals = props.items.filter(i => i.tag === 'approval' && i.run_id === card.run_id).length
                   const activity = card.status === 'reviewing' ? names.reviewing
                     : card.status === 'running' && card.review?.current?.outcome === 'returned' ? '다시 만드는 중' : ''
                   const stopped = card.flag === 'failed' || card.flag === 'interrupted'
@@ -256,6 +257,7 @@ export function Board(props: Props) {
                       {card.turn && (
                         <span className="hv-attention">
                           ● 내 차례 · {card.reason?.cancel_only ? names.cancel_only
+                            : approvals > 1 ? '승인할 결과 ' + approvals + '개'
                             : labels[card.tag || (lane === 'review' ? 'approval' : 'input_needed')]}
                         </span>
                       )}
