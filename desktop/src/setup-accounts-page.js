@@ -12,7 +12,7 @@ function showAccounts({ current, presets, modelError, menu }) {
       default: return statusLine('연결하지 못했습니다. 키와 모델을 확인한 뒤 다시 시도하세요.')
     }
   }
-  const note = '나중에 메뉴의 “AI 계정”에서 바꾸거나 연결을 끊을 수 있습니다.'
+  const note = '나중에 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 바꾸거나 연결을 끊을 수 있습니다.'
   const names = { 'openai-codex': 'GPT', nous: 'N', 'xai-oauth': 'xAI', 'minimax-oauth': 'M' }
   const descriptions = {
     'openai-codex': 'Plus·Pro·Team 구독을 그대로 씁니다. 브라우저에서 승인하면 자동으로 이어집니다.',

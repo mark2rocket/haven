@@ -123,7 +123,7 @@ export function TeamModels() {
         연결한 계정에서 쓸 수 있는 모델만 보입니다. 바꾼 모델은 새 대화와 새 작업부터 적용됩니다. 이어 쓰는 대화와
         진행 중인 작업은 이전 모델을 유지합니다.
         {/* 메뉴의 "AI 계정"은 Haven이 관리하는 설치에만 있다. 바꿀 수 없는 설치에는 안내하지 않는다. */}
-        {!host.embedded && data.editable && ' 계정과 기본 모델은 메뉴의 “AI 계정”에서 바꿉니다.'}
+        {!host.embedded && data.editable && ' 계정과 기본 모델은 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 바꿉니다.'}
       </p>
       {!data.editable && (
         <p className="hv-sheet" role="note">

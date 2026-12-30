@@ -218,7 +218,7 @@ async function drive(phase, web) {
   if (phase === 'complete') {
     const text = await read('document.body.innerText')
     const expected = { unconfirmed: 'Nous Portal · 로그인 확인 불가', login: 'ChatGPT · 연결됨', key: 'Anthropic (Claude) API 키 · 연결됨',
-      fail: '연결 안 됨 · 메뉴의 AI 계정에서 연결' }
+      fail: '연결 안 됨 · 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 연결' }
     assert(text.includes(expected[scenario === 'key-errors' ? 'key' : scenario]))
     assert(text.includes(scenario === 'fail' ? '준비되지 않음' : '준비됨'))
     await tabTo("document.activeElement.type === 'checkbox'")

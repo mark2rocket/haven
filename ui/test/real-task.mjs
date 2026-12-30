@@ -181,7 +181,7 @@ try {
   const copy = await realpath(join(folder.path, '7 내 작업', title + ' v1.md'))
   assert.ok(copy.startsWith(home + sep))
   assert.ok((await readFile(copy, 'utf8')).includes('기본 검사만'))
-  await press('설정 · AI 계정', side)
+  await press('설정 · AI 모델', side)
   await press('프로젝트 폴더')
   await root.getByRole('article', { name: folder.name }).getByText('파일 ' + folder.file_count + '개', { exact: false }).waitFor()
   await capture('folder')

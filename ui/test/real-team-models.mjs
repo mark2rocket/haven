@@ -1,4 +1,4 @@
-// 실제 Hermes와 고정 응답 모델(scripts/e2e-ui.sh --model)로 "설정 · AI 계정 · 팀원별 모델"을 확인한다.
+// 실제 Hermes와 고정 응답 모델(scripts/e2e-ui.sh --model)로 "설정 · AI 모델 · 팀원별 모델"을 확인한다.
 // 화면의 값은 REST와 격리 HOME의 프로필 설정 파일과 대조한다. 녹화 폴더를 주면 장면마다 멈춘다.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -78,7 +78,7 @@ async function caption(text) {
 // 다른 설정 항목에 갔다가 돌아와 화면이 다시 읽게 한다.
 async function reopen() {
   await button('계약', root.getByLabel('설정 항목')).press('Enter')
-  await button('AI 계정', root.getByLabel('설정 항목')).press('Enter')
+  await button('AI 모델', root.getByLabel('설정 항목')).press('Enter')
   await models.waitFor()
 }
 async function rows() {
@@ -93,9 +93,9 @@ try {
     window.havenShell = { embedded: false, request: window.requestHaven, subscribe: () => () => {} }
   })
   await page.goto(pathToFileURL(resolve('../plugin/dashboard/dist/haven.html')).href)
-  await caption('설정 · AI 계정 · 에이전트별 모델')
-  await button('설정 · AI 계정').press('Enter')
-  await button('AI 계정', root.getByLabel('설정 항목')).press('Enter')
+  await caption('설정 · AI 모델 · 에이전트별 모델')
+  await button('설정 · AI 모델').press('Enter')
+  await button('AI 모델', root.getByLabel('설정 항목')).press('Enter')
   await models.getByText('연결한 계정에서 쓸 수 있는 모델만 보입니다').waitFor()
   await models.getByText('연결: OpenAI API 키').waitFor()
   // 처음에는 지금 배정과 Haven 추천(균형)만 보인다. 묶음 카드와 고르기는 수정에서 펼친다.
@@ -183,7 +183,7 @@ try {
   // 4. 앱의 "AI 계정"에서 기본 모델을 고르면 팀원별 선택을 모두 덮어쓴다
   await button('되돌리기').press('Enter')
   assert.equal((await api('/team-models')).has_overrides, true)
-  await caption('메뉴의 AI 계정에서 기본 모델을 전원에게 적용')
+  await caption('화면 맨 위 메뉴 막대의 ‘AI 계정’에서 기본 모델을 전원에게 적용')
   await pause(2000)
   connect(url)
   await reopen()
@@ -217,13 +217,13 @@ try {
       await embedded.screenshot({ path: resolve(captures, '../team/tabs-' + theme + '.png') })
     }
     await button('설정', tabs).press('Enter')
-    await embedded.getByLabel('설정 항목').getByRole('button', { name: 'AI 계정', exact: true }).press('Enter')
+    await embedded.getByLabel('설정 항목').getByRole('button', { name: 'AI 모델', exact: true }).press('Enter')
     await embedded.locator('.hv-models .hv-bundles').waitFor()
     assert.ok(await embedded.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await embedded.locator('.hv-models').getByRole('button', { name: '수정', exact: true }).press('Enter')
     await embedded.getByLabel('모델 묶음').waitFor()
     assert.ok(await embedded.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    assert.doesNotMatch(await embedded.locator('.hv-models').innerText(), /메뉴의 “AI 계정”/)
+    assert.doesNotMatch(await embedded.locator('.hv-models').innerText(), /메뉴의|메뉴 막대/)
     await embedded.close()
 
     // 5. 직접 입력한 주소: 묶음 없이 이유와 팀원별 고르기만
@@ -251,7 +251,7 @@ try {
       assert.equal(await models.locator('button').count(), 0)
       // 메뉴의 "AI 계정"은 Haven이 관리하는 설치에만 있어 안내하지 않는다. 사유도 한 번만 보인다.
       const text = await models.innerText()
-      assert.doesNotMatch(text, /메뉴의/)
+      assert.doesNotMatch(text, /메뉴의|메뉴 막대/)
       assert.equal(text.split(readonly.reason).length, 2)
       assert.match(await models.locator('[aria-labelledby=hv-models-now]').innerText(), /CMO 에이전트 · gpt-5\.6-sol/)
       await capture('readonly')

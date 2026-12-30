@@ -229,7 +229,7 @@ it.each([true, false])('완료에서 실제 계정과 샘플을 요약하고 선
   expect(el.textContent).toContain('3 / 4 운용 방식')
   await click('계속')
   expect(el.textContent).toContain('4 / 4 완료')
-  expect(el.textContent).toContain(ready ? 'ChatGPT · 연결됨' : '연결 안 됨 · 메뉴의 AI 계정에서 연결')
+  expect(el.textContent).toContain(ready ? 'ChatGPT · 연결됨' : '연결 안 됨 · 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 연결')
   expect(el.textContent).toContain(ready ? '준비됨' : '준비되지 않음')
   expect(el.textContent).toContain('승인 없이 밖으로 나가는 일없음')
   expect(request.mock.calls.some(([path]) => path === '/access')).toBe(false)
@@ -261,7 +261,7 @@ it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확
   await click('Haven 시작')
   const status = el.querySelector('.hv-status')!
   expect(status.textContent).toContain('로그인 확인 불가')
-  expect(status.textContent).toContain('AI 계정')
+  expect(status.textContent).toContain('화면 맨 위 메뉴 막대의 ‘AI 계정’')
   expect(status.textContent).not.toContain('연결됨')
   await act(async () => notify(false))
   expect(status.textContent).toContain('연결됨')

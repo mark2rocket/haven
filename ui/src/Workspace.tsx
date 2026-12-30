@@ -397,7 +397,7 @@ export function Workspace({
               {tab === '관리·연동' && (
                 <Management center={center} project={project} models={() => {
                   go('설정')
-                  openSettings('AI 계정')
+                  openSettings('AI 모델')
                 }} />
               )}
             </div>

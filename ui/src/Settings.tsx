@@ -146,7 +146,7 @@ export function ResponseSettings({ project, agent }: { project: Project; agent?:
 export function Settings({ project, openCenter, initial = '계약' }: { project: Project; openCenter: () => void; initial?: string }) {
   const [tab, set] = useState(initial)
   const screens: Record<string, ReactNode> = {
-    'AI 계정': <TeamModels />,
+    'AI 모델': <TeamModels />,
     계약: <Contracts project={project.id} />,
     '브랜드 키트': <BrandKit project={project.id} />,
     '답변 형식': <ResponseSettings project={project} />,
