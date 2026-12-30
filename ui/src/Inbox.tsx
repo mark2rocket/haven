@@ -1,4 +1,4 @@
-import { BasicChecks, TaskBody } from './TaskResult'
+import { BasicChecks, FirstSection, TaskBody } from './TaskResult'
 import { ApprovalReview, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
@@ -146,6 +146,7 @@ function Card({ item, project, open, inline, focus }: {
           {item.task_name || item.title} · v{item.version}
         </h3>
         <BasicChecks item={item} />
+        {item.basic_checks_only && <p>숫자·출처는 직접 확인하세요.</p>}
         {!inline && <span className="hv-meta">
           {project.name} · {names[item.type] || '산출물'} · {new Date(item.since).toLocaleString('ko-KR')}
         </span>}
@@ -154,7 +155,9 @@ function Card({ item, project, open, inline, focus }: {
         <Wait resource={card} />
       ) : (
         <>
-          {current.data && inline ? (
+          {current.data && item.basic_checks_only ? (
+            <FirstSection detail={current.data} />
+          ) : current.data && inline ? (
             <p>{summary(current.data).join(' · ')}</p>
           ) : current.data ? (
             <ul>

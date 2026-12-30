@@ -3,6 +3,8 @@ import { handoffs, type Page } from '../src/TeamEvents'
 import type { Artifact } from '../src/model'
 import { act } from 'react'
 import { expect, it } from 'vitest'
+import { ReviewNotes, type ReviewSummary } from '../src/Review'
+import states from './review-states.json'
 import t from './custom-task-states.json'
 import progress from './custom-task-progress.json'
 import pipes from './custom-pipelines.json'
@@ -39,11 +41,23 @@ it('보드와 상세에 실행 시작 이름과 서버 단계 이름을 쓰고 �
   expect(drawer.querySelector('h2')?.textContent).toBe(t.created.name)
   const approval = drawer.querySelector('article')!
   marked(approval)
+  expect.soft(approval.textContent).toContain('숫자·출처는 직접 확인하세요.')
+  expect.soft(approval.textContent).toContain(t.pending.data.sections[0].title)
+  expect.soft(approval.textContent).toContain(t.pending.data.sections[0].body)
+  expect.soft(approval.querySelector('.hv-review')?.textContent).toContain('요청의 대상·범위·예산·기간·금지 사항')
+  expect(approval.textContent).toContain(t.approval.review.current.comment)
+  expect(approval.textContent).not.toContain(t.pending.data.sections[1].body)
   marked(approval.querySelector('.hv-review')!)
   expect(approval.textContent).toContain('수정 요청')
   await click('검사 결과')
   for (const step of t.run.steps) expect(drawer.textContent).toContain(step.title)
   expect(drawer.textContent).not.toMatch(/1단계|custom\.run/)
+})
+
+it.each([states['approval-lapsed'].review, states.runs.before.review])('판정이 없으면 검수 범위를 말하지 않는다', review => {
+  const html = renderToStaticMarkup(<ReviewNotes task={t.pending} summary={review as ReviewSummary}
+    id={t.pending.artifact_id} version={t.pending.version} />)
+  expect(html).not.toContain('요청의 대상·범위·예산')
 })
 
 it.each([

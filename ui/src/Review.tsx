@@ -93,6 +93,9 @@ export function ReviewNotes({ summary, id, version, previous, task }: {
       {redo_used > 0 && <span className="hv-meta">다시 요청 {redo_used}회 사용</span>}
     </div>
     {task?.basic_checks_only && <p>{task.task_name} <BasicChecks item={task} /></p>}
+    {task?.basic_checks_only && current.status === 'decided' && covers(current, id, version) && (
+      <p className="hv-meta">요청의 대상·범위·예산·기간·금지 사항을 결과와 대조하고 근거와 검사 요약을 봅니다. 숫자와 출처의 정확성을 보장하지는 않습니다.</p>
+    )}
     {rows.some(r => r.self_review && r.status === 'decided') && <SelfReview />}
     {rows.map(r => <Opinion key={r.id} review={r} artifact={id} at={r.closed_at ?? r.opened_at}
       previous={previous || !covers(r, id, version)} />)}
