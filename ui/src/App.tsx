@@ -111,7 +111,7 @@ function Bootstrap(props: Theme) {
           </span>
         )}
         {service.host.gatewayRunning && <GatewayStatus read={service.host.gatewayRunning} />}
-        {service.host.mode && <span>{service.host.mode}</span>}
+        {service.host.mode === 'Attached' && <span>기존 Hermes에 연결</span>}
         <label>
           프로젝트
           <select

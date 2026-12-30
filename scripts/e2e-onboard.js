@@ -351,6 +351,9 @@ records.recordE2e = async opts => {
     deliverAccount()
   }
   const ok = await record({ ...opts, drive })
+  const header = await opts.window.webContents.executeJavaScript("document.querySelector('.hv-bar').innerText")
+  assert.doesNotMatch(header, /Managed|Attached/)
+  assert.equal(header.includes('기존 Hermes에 연결'), scenario === 'attach')
   if (unconfirmed) {
     const status = () => opts.window.webContents.executeJavaScript("document.querySelector('.hv-status').textContent")
     assert.match(await status(), /로그인 확인 불가/)

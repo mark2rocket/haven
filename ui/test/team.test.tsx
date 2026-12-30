@@ -271,6 +271,15 @@ it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확
   expect(el.textContent).not.toMatch(/이벤트 수신 중|주기적 새로고침|연동 오류 0건|Hermes 1.0.2/)
 })
 
+it.each(['Managed', 'Attached'])('앱 연결 방식 %s는 기존 Hermes에 붙었을 때만 한국어로 알린다', async mode => {
+  const { el } = await workspace({ '/health': statusStates.healthy }, {
+    embedded: false, mode, subscribe: (_, __, account) => { account?.(false); return () => {} }
+  })
+  const header = el.querySelector('header')!
+  expect(header.textContent).not.toMatch(/Managed|Attached/)
+  expect(header.textContent?.includes('기존 Hermes에 연결')).toBe(mode === 'Attached')
+})
+
 it('정상 버전은 숨기고 연결 문제와 연동 오류는 그대로 알린다', async () => {
   const { el, click } = await workspace({
     '/health': statusStates.problem, '/connectors': statusStates.connectors
