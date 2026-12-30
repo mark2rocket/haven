@@ -1,12 +1,16 @@
 """연결 도우미(PRD §4.4): 연결·시험·끊기. 목록을 읽는 것은 아무것도 실행하지 않고, 사용자가 누를 때만 붙어 본다."""
 from __future__ import annotations
 
+import json
+import os
 import stat
+from pathlib import Path
 import sys
 
 import pytest
 from conftest import read_log
 
+from haven_marketing import hermes_host
 from haven_marketing.connectors import probe, registry
 from haven_marketing.state.workspace import Ctx, StateError
 
@@ -51,6 +55,21 @@ def test_a_cli_that_is_missing_needs_setup_and_one_that_does_not_answer_is_an_er
     silent = probe.connect("ego_browser", USER, command=cli(tmp_path, "ego-browser", "sys.exit(2)"))
     assert silent["status"] == "error" and silent["hint"] and (tmp_path / "ego-browser.ran").read_text() == "nodejs"
     assert audit() == []  # 연결된 적이 없으니 끊겼다는 줄도 없다
+
+
+def test_ui_status_responses(api, hermes, home, acme, tmp_path):
+    from test_board_lanes import _fixed
+
+    healthy = api.get("/health")
+    hermes.version = hermes_host.HermesVersion(version="1.0.1", commit=None)
+    command = cli(tmp_path, "ego-browser", "sys.exit(2)")
+    probe.connect("ego_browser", USER, command=command)
+    states = _fixed({"healthy": healthy, "problem": api.get("/health"), "connectors": api.get("/connectors")},
+                    {str(tmp_path): "~", str(home): "~"})
+    fixture = Path(__file__).resolve().parents[2] / "ui/test/status-states.json"
+    if os.getenv("HAVEN_WRITE_UI_FIXTURES"):
+        fixture.write_text(json.dumps(states, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert json.loads(fixture.read_text(encoding="utf-8")) == states
 
 
 def test_ego_can_be_connected_through_a_local_cdp_endpoint(fake_cdp, hermes, acme):

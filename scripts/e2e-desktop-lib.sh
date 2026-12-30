@@ -53,7 +53,8 @@ assert "error" not in result, result
 assert result["mode"] == mode, (result["mode"], mode)
 assert result["packaged"] is packaged
 assert result["page"]["title"] == "Haven" and result["page"]["state"] == "ok", result["page"]
-assert result["page"]["status"].startswith("연결됨 · Haven 0.1.0 · Hermes 1.0.2"), result["page"]
+assert result["page"]["status"] == "", result["page"]
+assert result["page"]["versions"] == ["0.1.0", "1.0.2"], result["page"]
 assert result["api_origin"].startswith("http://127.0.0.1:")
 assert result["url"] == result["api_origin"] + "/dashboard-plugins/haven-marketing/dist/haven.html"
 assert result["user_data"] == haven_home + "/app", result["user_data"]

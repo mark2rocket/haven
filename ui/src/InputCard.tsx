@@ -60,7 +60,7 @@ export function InputCard({ item, project }: { item: Input; project: Project }) 
         <strong className="hv-attention">● {cancelOnly ? names.cancel_only : labels[item.tag]}</strong>
         <span className="hv-chip">{labels[item.origin] || names[item.origin]}</span>
       </div>
-      <h3>{item.task_name || names[item.playbook_id] || '플레이북'}</h3>
+      <h3>{item.task_name || names[item.playbook_id] || '작업'}</h3>
       <BasicChecks item={item} />
       <p>
         {cancelOnly ? message : item.tag === 'stalled' ? (

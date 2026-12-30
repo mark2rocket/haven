@@ -56,6 +56,11 @@ async function recordE2e({ window, connection, choice, ui, e2eOut, home, started
     if (page.state && page.ready) break
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
+  if (page?.state === 'ok') {
+    page.versions = await window.webContents.executeJavaScript(
+      "window.havenShell.request('/health').then(h => [h.version, h.hermes.version])"
+    )
+  }
   const image = await window.webContents.capturePage()
   fs.mkdirSync(e2eOut, { recursive: true })
   fs.writeFileSync(path.join(e2eOut, 'page.png'), image.toPNG())

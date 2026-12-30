@@ -77,7 +77,7 @@ async function caption(text) {
 }
 // 다른 설정 항목에 갔다가 돌아와 화면이 다시 읽게 한다.
 async function reopen() {
-  await button('계약', root.getByLabel('설정 항목')).press('Enter')
+  await button('채널·추적 규칙', root.getByLabel('설정 항목')).press('Enter')
   await button('AI 모델', root.getByLabel('설정 항목')).press('Enter')
   await models.waitFor()
 }

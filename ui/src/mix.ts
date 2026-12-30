@@ -11,8 +11,8 @@ export const outcomes = ['conversions', 'cpa', 'impressions', 'clicks', 'revenue
 // 배분·증분 지표를 같은 단위의 대시보드 지표에 대응시킨다.
 export const planMetrics = {
   budget: 'spend', unallocated: 'spend', share_total: 'ctr',
-  conversions: 'conversions', cpa: 'cpa', impressions: 'impressions', clicks: 'clicks',
-  revenue: 'revenue', roas: 'roas', incremental_conversions: 'conversions',
+  conversions: 'forecastConversions', cpa: 'cpa', impressions: 'impressions', clicks: 'clicks',
+  revenue: 'revenue', roas: 'roas', incremental_conversions: 'forecastConversions',
   icpa: 'cpa', incremental_revenue: 'revenue', iroas: 'roas'
 } as const
 export type Rate = typeof rates[number]

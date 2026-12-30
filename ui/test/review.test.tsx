@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { handoffs, type Page } from '../src/TeamEvents'
 import { ReviewNotes, type ReviewSummary } from '../src/Review'
+import { formatMetric } from '../src/performance'
 import { Table } from '../src/Viewer'
 import type { Detail } from '../src/model'
 import { workspace } from './workspace'
@@ -43,7 +44,7 @@ it('실행 건수에 진행 중과 검수 중을 함께 센다', async () => {
     ...progress, '/agents': states.agents, '/inbox?project=p': inbox, '/projects/p/board': board
   })
   await click('관리·연동')
-  expect.soft(el.textContent).toContain('이 프로젝트 실행·시작 대기·CMO 검수 2건')
+  expect.soft(el.textContent).toContain('이 프로젝트 진행 중 2건')
   expect.soft(el.querySelector('[aria-label="CMO 에이전트"]')?.textContent).toContain('전체 프로젝트에서 맡은 미완료 작업 4건')
   expect.soft(el.querySelector('[aria-label="퍼포먼스 에이전트"]')?.textContent).toContain('미완료 작업 1건')
   expect.soft(el.textContent).not.toContain('플레이북')
@@ -202,11 +203,17 @@ it('승인 카드와 배분·계산 보기에서 같은 단위를 쓰고 편집 
   await click('홈')
   const card = el.querySelector('article')!
   expect.soft(card.textContent).toContain('총예산 30,000,000원')
-  expect.soft(card.textContent).toContain('예상 전환 1,762.5건 · 통합 CPA 17,021원')
+  expect.soft(card.textContent).toContain('예상 전환 약 1,763건 · 통합 CPA 17,021원')
   expect(card.textContent).not.toMatch(/숫자·출처는 직접|요청의 대상·범위·예산/)
   await click('열기', card)
   expect(el.querySelector<HTMLInputElement>('input[aria-label="총예산"]')?.value).toBe('30000000')
   const mix = el.querySelector('.hv-mix')!
+  const { currency, forecast } = plan.detail.data
+  expect(forecast.total.conversions).toBe(1762.5)
+  expect(formatMetric('conversions', forecast.total.conversions, currency)).toBe('1,762.5건')
+  expect.soft(mix.textContent).toContain('예상 전환 약 1,763건')
+  expect.soft(mix.textContent).toContain('약 563건')
+  expect.soft(mix.textContent).toContain('약 281건')
   expect.soft(mix.textContent).toContain('18,000,000원')
   expect.soft(mix.textContent).toContain('2.54배')
   expect.soft(mix.textContent).toContain('51,613원')

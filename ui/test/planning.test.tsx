@@ -91,7 +91,7 @@ it('출처와 입력 파일을 보고 가정치를 고치면 계산기만 호출
       }]
     }
   })
-  await click('예상 전환 12.35건 계산 보기')
+  await click('예상 전환 약 12건 계산 보기')
   expect(el.textContent).toContain('성과 예측 · v1.0.0')
   await click('증거 닫기')
   await click('새 버전 저장')
@@ -276,7 +276,7 @@ it('비중 합이나 상하한 경고가 있으면 결과는 표시하되 저장
   await settle()
   expect(el.textContent).toContain('1행 · 비중 · 하한보다 작습니다.')
   expect(button('새 버전 저장').disabled).toBe(true)
-  expect(button('예상 전환 12.35건 계산 보기')).toBeDefined()
+  expect(button('예상 전환 약 12건 계산 보기')).toBeDefined()
   await click('편집 취소')
   expect(input('Meta 비중').value).toBe('1')
   expect(el.textContent).not.toContain('하한보다 작습니다.')

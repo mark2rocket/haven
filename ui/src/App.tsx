@@ -90,8 +90,6 @@ function Bootstrap(props: Theme) {
   const projects = useResource<{ projects: Project[] }>('/projects')
   const health = useResource<{
     ok: boolean
-    version: string
-    hermes: { version: string }
     problems: string[]
   }>('/health', !service.host.embedded)
   const [openTeam, setTeam] = useState(false)
@@ -105,11 +103,11 @@ function Bootstrap(props: Theme) {
       <header className={service.host.embedded ? 'hv-toolbar' : 'hv-bar'}>
         <strong className="hv-title">Haven</strong>
         {!service.host.embedded && (
-          <span className="hv-status" role="status" data-state={!health.data.ok || props.unconfirmed ? 'error' : props.unconfirmed === undefined ? undefined : 'ok'}>
+          <span className="hv-status" role="status" hidden={health.data.ok && props.unconfirmed === false}
+            data-state={!health.data.ok || props.unconfirmed ? 'error' : props.unconfirmed === undefined ? undefined : 'ok'}>
             {health.data.ok && props.unconfirmed === undefined && 'AI 계정 확인 중'}
             {props.unconfirmed && '로그인 확인 불가 · 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 다시 확인'}
             {!health.data.ok && (props.unconfirmed ? ' · ' : '') + health.data.problems.join(' · ')}
-            {health.data.ok && props.unconfirmed === false && '연결됨 · Haven ' + health.data.version + ' · Hermes ' + health.data.hermes.version}
           </span>
         )}
         {service.host.gatewayRunning && <GatewayStatus read={service.host.gatewayRunning} />}

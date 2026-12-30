@@ -35,7 +35,7 @@ function dashboard(sdk: SDK): Host {
     async gatewayRunning(signal) {
       const response = await fetchDashboard('/api/status', { signal })
       const { gateway_running } = await response.json()
-      if (typeof gateway_running !== 'boolean') throw new Error('게이트웨이 상태를 확인할 수 없습니다.')
+      if (typeof gateway_running !== 'boolean') throw new Error('에이전트 실행 서비스 상태를 확인할 수 없습니다.')
       return gateway_running
     },
     embedded: true,

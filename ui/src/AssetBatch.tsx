@@ -137,7 +137,7 @@ export function AssetBatch({ items, project, open, onConflict, inline, target, f
               <AssetPreview asset={asset} project={project.id} />}
           {old ? <p role="alert">최신 버전이 아닌 카드입니다. 새 카드를 확인하세요.</p> :
             !card ? <p role="status">승인 정보 불러오는 중…</p> : <>
-              {stale && <p>⚠ 근거 낡음 · 연결된 원본과 계약을 확인하세요.</p>}
+              {stale && <p>⚠ 근거 낡음 · 연결된 원본과 규칙을 확인하세요.</p>}
               {drifted && <strong>근거 변경 · 바뀐 내용을 확인한 뒤 결정하세요.</strong>}
               <ApprovalReview item={item} card={card} />
               <ReviewNotes card={card} open={open} />

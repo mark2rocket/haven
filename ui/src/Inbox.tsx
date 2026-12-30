@@ -45,7 +45,7 @@ export function summary(detail: Detail, approval = false) {
   if (detail.type === 'media_plan') {
     const { currency, forecast: { total }, total_budget } = detail.data as unknown as Plan
     if (approval) return ['총예산 ' + formatMetric('spend', total_budget, currency),
-      '예상 전환 ' + formatMetric('conversions', total.conversions, currency) + ' · 통합 CPA ' + formatMetric('cpa', total.cpa, currency)]
+      '예상 전환 ' + formatMetric(planMetrics.conversions, total.conversions, currency) + ' · 통합 CPA ' + formatMetric('cpa', total.cpa, currency)]
     return ['총예산 ' + detail.data.total_budget + ' ' + detail.data.currency,
       '예상 전환 ' + total.conversions + ' · 통합 CPA ' + (total.cpa ?? '—')]
   }
