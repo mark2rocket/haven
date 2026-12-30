@@ -5,7 +5,7 @@ import type { Agent } from './Connectors'
 import { needs, toBook, type Book, type Limits, type Pipeline } from './pipeline'
 import { change, type Written } from './pipelineWrite'
 import { Instructions } from './Instructions'
-import { Delegate, Drawer, Heading, Recents } from './PipelineDetail'
+import { Delegate, Drawer, Heading, Recents, useEditLock } from './PipelineDetail'
 import { MemberStatus } from './Tasks'
 import { Editor } from './PipelineEditor'
 import { Notice, type Action } from './PipelineNotice'
@@ -34,6 +34,7 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
   const [asking, setAsking] = useState<{ base: number; action: Action }>()
   const [busy, setBusy] = useState(false)
   const [draft, edit] = useState<string>()
+  const { start, reason } = useEditLock(copying || editing || !!asking || draft !== undefined)
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
   // 쓰기 뒤 다시 읽은 값이 목록보다 새 판이면 그 값을 보인다. 목록이 다시 읽히면 더 새 쪽을 따른다.
   const reread = report && 'pipe' in report.result ? report.result.pipe : undefined
@@ -65,8 +66,8 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
   return (
     <Drawer label="파이프라인 상세" close={close}>
       <Heading text={pipe.name + (pipe.archived ? ' (보관됨)' : '')} close={close} />
-      {!pipe.archived && <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form}
-        primary={!copying && !editing && !asking && draft === undefined} />}
+      {!pipe.archived && <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} primary={!start.disabled} />}
+      {reason}
       {report && <Notice result={report.result} action={report.action} />}
       {copying && limits ? (
         <Editor draft={{ kind: 'copy', source: pipe }} catalog={catalog ?? []} limits={limits} project={project} owner={owner}
@@ -95,20 +96,20 @@ export function CustomDetail({ pipe: listed, catalog, limits, project, agents, o
             ))}
           </ol>
           {canEdit ? (
-            catalog && limits ? <button onClick={() => { setReport(undefined); setEditing(true) }}>이름·작업 고치기</button>
+            catalog && limits ? <button {...start} onClick={() => { setReport(undefined); setEditing(true) }}>이름·작업 고치기</button>
               : <p className="hv-meta">작업 목록을 읽지 못해 지금은 고칠 수 없습니다.</p>
           ) : !pipe.archived && <p className="hv-meta">파이프라인 설정을 저장할 수 없어(읽기 전용) 고칠 수 없습니다.</p>}
-          {canEdit && limits && <button onClick={() => setCopying(true)}>복사해서 내 것 만들기</button>}
+          {canEdit && limits && <button {...start} onClick={() => setCopying(true)}>복사해서 내 것 만들기</button>}
           <p className="hv-lock">작업 안의 단계·검사·승인은 바뀌지 않습니다.</p>
         </>
       )}
       <h3>내 지침</h3>
       <p className="hv-meta">이 파이프라인으로 시작한 작업에만 적용됩니다.</p>
-      <Instructions pipe={pipe} draft={draft} edit={edit} />
+      <Instructions start={start} pipe={pipe} draft={draft} edit={edit} />
       <Recents pipe={pipe} open={open} />
       {asking === undefined ? (
         pipe.definition_editable && (
-          <button onClick={() => { setReport(undefined); setAsking({ base: pipe.definition_revision ?? 0, action: pipe.archived ? 'restore' : 'archive' })
+          <button {...start} onClick={() => { setReport(undefined); setAsking({ base: pipe.definition_revision ?? 0, action: pipe.archived ? 'restore' : 'archive' })
           }}>
             {pipe.archived ? '되살리기' : '보관하기'}
           </button>

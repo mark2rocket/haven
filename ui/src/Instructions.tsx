@@ -29,7 +29,8 @@ const finished = new Set(['saved', 'newer', 'differs', 'unread', 'applied'])
 const rev = (pipe: Pipeline) => pipe.revisions[0] ?? 0
 const KEEP = ' 적던 내용은 그대로 두었습니다.'
 
-export function Instructions({ pipe: listed, draft, edit }: {
+export function Instructions({ pipe: listed, draft, edit, start }: {
+  start: Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, 'disabled' | 'aria-describedby'>
   pipe: Pipeline
   draft?: string
   edit: (text: string | undefined) => void
@@ -153,7 +154,7 @@ export function Instructions({ pipe: listed, draft, edit }: {
           </p>
           <div className="hv-actions">
             {pipe.editable ? (
-              <button onClick={() => { show(undefined); see(rev(pipe)); edit(before) }}>고치기</button>
+              <button {...start} onClick={() => { show(undefined); see(rev(pipe)); edit(before) }}>고치기</button>
             ) : (
               <p>{locked(pipe)}</p>
             )}

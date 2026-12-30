@@ -1,5 +1,5 @@
-// Haven 기본 파이프라인의 상세. 4단계 화면 그대로이고 "복사해서 내 것 만들기"만 더했다.
-import { useContext, useEffect, useRef, useState } from 'react'
+// 기본 파이프라인 상세와 내 파이프라인이 함께 쓰는 동작.
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { Service } from './state'
 import { BasicChecks, resultStatus } from './TaskResult'
 import { names } from './model'
@@ -42,6 +42,15 @@ export function Heading({ text, close }: { text: string; close: () => void }) {
   )
 }
 
+// 한 편집을 마칠 때까지 다른 시작 단추만 막아 열어 둔 초안을 유지한다.
+export function useEditLock(active: boolean) {
+  const id = useId()
+  return {
+    start: { disabled: active, 'aria-describedby': active ? id : undefined },
+    reason: active && <p id={id} className="hv-meta">다른 내용을 바꾸려면 열어 둔 작업을 먼저 마치거나 취소하세요.</p>
+  }
+}
+
 export function Detail({ pipe, agents, mode, open, ask, form, copy, copying, close }: {
   pipe: Pipeline
   agents: Agent[]
@@ -49,18 +58,20 @@ export function Detail({ pipe, agents, mode, open, ask, form, copy, copying, clo
   open: (id: string, n: number) => void
   ask: (prompt: string) => void
   form: (playbook: string) => void
-  copy: React.ReactNode
+  copy: (start: ReturnType<typeof useEditLock>['start']) => React.ReactNode
   copying: boolean
   close: () => void
 }) {
   const [draft, edit] = useState<string>()
+  const { start, reason } = useEditLock(copying || draft !== undefined)
   const cmo = agents.find((a) => a.id === 'cmo')?.name || 'CMO 에이전트'
   const used = pipe.playbooks.filter((b) => b.uses_instructions)
   const skills = pipe.playbooks.flatMap((b) => b.skills.map((skill) => ({ ...skill, start: b.start })))
   return (
     <Drawer label="파이프라인 상세" close={close}>
       <Heading text={pipe.name} close={close} />
-      <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} primary={!copying && draft === undefined} />
+      <Delegate pipe={pipe} cmo={cmo} ask={ask} form={form} primary={!start.disabled} />
+      {reason}
       <h3>하는 일</h3>
       <p>{pipe.description}</p>
       {pipe.playbooks.length > 0 && <>
@@ -97,7 +108,7 @@ export function Detail({ pipe, agents, mode, open, ask, form, copy, copying, clo
       ) : (
         <>
           <p className="hv-meta">쓰이는 작업: {used.map((b) => b.title).join(' · ')}</p>
-          <Instructions pipe={pipe} draft={draft} edit={edit} />
+          <Instructions start={start} pipe={pipe} draft={draft} edit={edit} />
         </>
       )}
       <p className="hv-lock">바뀌지 않는 것: 순서, 검사, 승인</p>
@@ -106,7 +117,7 @@ export function Detail({ pipe, agents, mode, open, ask, form, copy, copying, clo
       {mode !== 'solo' && mode !== '' && pipe.playbooks.length > 0 && (
         <p className="hv-meta">{mode ? '담당 · ' + owners(pipe, agents, mode) : '담당 확인 불가 · 운영 방식 설정을 읽지 못했습니다.'}</p>
       )}
-      {copy}
+      {copy(start)}
     </Drawer>
   )
 }
