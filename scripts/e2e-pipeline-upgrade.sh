@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # git archive v0.3.2 | HOME=$(scripts/new-home.sh) scripts/e2e-pipeline-upgrade.sh
-# v0.3.3·v0.3.4·v0.3.5·v0.3.6·v0.3.7·v0.3.8도 같은 방식으로 별도 HOME에서 확인한다.
+# v0.3.3·v0.3.4·v0.3.5·v0.3.6·v0.3.7·v0.3.8·v0.3.9도 같은 방식으로 별도 HOME에서 확인한다.
 # v0.3.4(색인 12)에서는 CMO 검수(6단계)가 생기기 전의 실행도 본다: 승인을 기다리던 실행은 검수로 돌아가지 않고 그대로 승인되며,
 # 판단 중이던 실행은 멈추지 않고 이어 가고, 끝난 실행은 "검수 기록 없음"으로 읽힌다.
 # 현재 작업 사본도 git archive에서 펼쳐 실행한다. 이전 설치는 표준 입력으로 받는다.
@@ -20,8 +20,8 @@ case "$previous" in
     0.3.2) export OLD_SCHEMA=10 ;;
     0.3.3) export OLD_SCHEMA=11 ;;
     0.3.4) export OLD_SCHEMA=12 ;;
-    0.3.5|0.3.6|0.3.7|0.3.8) export OLD_SCHEMA=14 ;;
-    *) fail "v0.3.2~v0.3.8 사본이 아니다" ;;
+    0.3.5|0.3.6|0.3.7|0.3.8|0.3.9) export OLD_SCHEMA=14 ;;
+    *) fail "v0.3.2~v0.3.9 사본이 아니다" ;;
 esac
 plugin_python() {
     PYTHONPATH="$1/plugin" uv run --no-project --python 3.14 --with-requirements plugin/tests/requirements.txt python -
@@ -57,7 +57,7 @@ if schema == 14:
     cards.approve(Workspace("before"), Ctx(actor="user"), approval)
     assert controls.after_decision("before", approval)["status"] == "succeeded"
     # 프로젝트 폴더는 v0.3.6에서 생겼다: v0.3.5 설치에는 없고 v0.3.6부터는 승인 때 이미 채운다.
-    assert (Path.home() / "Haven").exists() == (os.environ["OLD_VERSION"] in ("0.3.6", "0.3.7", "0.3.8"))
+    assert (Path.home() / "Haven").exists() == (os.environ["OLD_VERSION"] in ("0.3.6", "0.3.7", "0.3.8", "0.3.9"))
 if schema == 12:  # 승인을 기다리는 실행과 끝난 실행(검수가 없던 판)
     import json
     draft = json.loads(Path("evals/judge-fixtures.json").read_text(encoding="utf-8"))["brief.create/draft"]
