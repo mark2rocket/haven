@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import pipes from './custom-pipelines.json'
+import plan from './plan-review-states.json'
 import { agent, workspace } from './workspace'
 
 const cmo = { ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }
@@ -109,6 +110,19 @@ it.each(['승인', '수정 요청'])('시각에 맞춘 대화 안 카드에서 �
     await click('수정 요청 보내기', history)
     expect(request).toHaveBeenCalledWith('/approvals/pending/request-changes', 'POST', { comment: '기간 수정' })
   }
+})
+
+it('승인된 미디어 플랜은 채팅에서도 승인 카드와 같은 금액과 예상 전환을 보인다', async () => {
+  const { el } = await workspace({
+    ...conversation,
+    '/inbox?project=p': plan.approved_inbox,
+    '/projects/p/artifacts': { artifacts: [plan.approved] },
+    '/artifacts/plan/versions/1': plan.approved_detail
+  }, desktop)
+  const history = el.querySelector('[aria-label="대화 내용"]')!
+  expect(history.textContent).toContain(plan.approved.title)
+  expect(history.textContent).toContain('총예산 30,000,000원 · 예상 전환 약 1,763건 · 통합 CPA 17,021원')
+  expect(history.querySelector('article')).toBeNull()
 })
 
 it('시각 없는 산출물은 마지막 메시지 뒤에 열고 닫으면 초점을 돌려준다', async () => {
