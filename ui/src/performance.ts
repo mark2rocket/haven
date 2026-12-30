@@ -42,10 +42,11 @@ export type RecordData = {
 const whole = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
 const decimal = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
 const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 2 })
-export function formatMetric(key: Metric, value: number | null, currency: string) {
+export function formatMetric(key: Metric | 'forecastConversions', value: number | null, currency: string) {
   if (value == null) return '—'
   if (key === 'ctr' || key === 'cvr') return percent.format(value)
   if (key === 'roas') return decimal.format(value) + '배'
+  if (key === 'forecastConversions') return '약 ' + whole.format(value) + '건'
   if (key === 'conversions') return decimal.format(value) + '건'
   if (key === 'impressions' || key === 'clicks') return decimal.format(value)
   const money = wholeCurrencies.includes(currency) ? whole : decimal

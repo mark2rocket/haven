@@ -276,7 +276,7 @@ export function staleReason(reason: string): string {
   const [ref, path] = reason.split('#')
   if (ref.startsWith('upstream:')) return '상위 산출물 · ' + fieldLabel(path || '')
   if (ref.startsWith('contract:'))
-    return (names[ref.slice('contract:'.length)] || '계약') + ' · ' + fieldLabel(path || '')
+    return (names[ref.slice('contract:'.length)] || '규칙') + ' · ' + fieldLabel(path || '')
   return reason
 }
 export function violationMessage(v: Violation): string {

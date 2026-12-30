@@ -217,7 +217,7 @@ try {
   assert.ok(md.includes(title) && md.includes('900,000') && md.includes('그대로 올림'))
   assert.ok(md.includes('900,000원') && md.includes('97건') && md.includes('9,278원') && md.includes('3.11배'))
   assert.doesNotMatch(md, /ev_|art_|perf\.|performance_summary|evidence_id|content_hash/)
-  await press('설정 · AI 계정', side)
+  await press('설정 · AI 모델', side)
   await press('프로젝트 폴더')
   await root.getByRole('article', { name: folder.name }).getByText('파일 ' + folder.file_count + '개', { exact: false }).waitFor()
   await pipelines()

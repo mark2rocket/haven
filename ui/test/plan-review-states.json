@@ -15,7 +15,7 @@
         "type": "media_plan",
         "title": "미디어 플랜 · 2026-12-15~2027-01-15",
         "batch_id": null,
-        "run_id": "r-plan",
+        "run_id": "run",
         "since": "2026-12-01T00:00:00+00:00"
       }
     ],
@@ -28,9 +28,9 @@
     "batch_id": null,
     "status": "pending",
     "deps_hash_map": {
-      "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000",
       "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
-      "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000"
+      "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000",
+      "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "origin": "user",
     "comment": null,
@@ -49,15 +49,15 @@
       "stale_reason": [],
       "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "deps_hash_map": {
-        "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000",
         "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
-        "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000"
+        "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000",
+        "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000"
       },
       "vocab_refs": [
         "channel_vocab#/channels/google",
         "channel_vocab#/channels/meta"
       ],
-      "run_id": "r-plan",
+      "run_id": "run",
       "approved_by": null,
       "pipeline_id": "media",
       "instruction_revision": null,
@@ -187,7 +187,7 @@
       "recorded": true,
       "current": {
         "id": "review-plan",
-        "run_id": "r-plan",
+        "run_id": "run",
         "round": 1,
         "versions": [
           {
@@ -214,5 +214,744 @@
       "redo_used": 0,
       "redo_left": 1
     }
+  },
+  "detail": {
+    "artifact_id": "plan",
+    "type": "media_plan",
+    "title": "미디어 플랜 · 2026-12-15~2027-01-15",
+    "version": 1,
+    "status": "in_review",
+    "effective": false,
+    "stale": false,
+    "stale_reason": [],
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "deps_hash_map": {
+      "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
+      "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000",
+      "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "vocab_refs": [
+      "channel_vocab#/channels/google",
+      "channel_vocab#/channels/meta"
+    ],
+    "run_id": "run",
+    "approved_by": null,
+    "pipeline_id": "media",
+    "instruction_revision": null,
+    "read_at": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "archived": false,
+    "origin_kind": "generated",
+    "project_id": "acme",
+    "data": {
+      "schema_version": 1,
+      "playbook_version": "mix.plan@1.0.0",
+      "contract_versions": {
+        "brief": {
+          "global": 1,
+          "project": null
+        },
+        "channel_vocab": {
+          "global": 1,
+          "project": null
+        },
+        "naming_rules": {
+          "global": 1,
+          "project": null
+        },
+        "utm_rules": {
+          "global": 1,
+          "project": null
+        },
+        "evidence_rules": {
+          "global": 1,
+          "project": null
+        },
+        "brand_kit": {
+          "global": null,
+          "project": null
+        }
+      },
+      "strategy_id": "strategy",
+      "brief_id": "brief",
+      "currency": "KRW",
+      "total_budget": 30000000,
+      "period": {
+        "start": "2026-12-15",
+        "end": "2027-01-15"
+      },
+      "channels": [
+        {
+          "channel": "meta",
+          "share": 0.6,
+          "min_share": null,
+          "max_share": null,
+          "assumptions": {
+            "cpm": {
+              "value": 8000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "ctr": {
+              "value": 0.0125,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "cvr": {
+              "value": 0.02,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "aov": {
+              "value": 50000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "incrementality": {
+              "value": 0.5,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            }
+          }
+        },
+        {
+          "channel": "google",
+          "share": 0.4,
+          "min_share": null,
+          "max_share": null,
+          "assumptions": {
+            "cpm": {
+              "value": 12000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "ctr": {
+              "value": 0.03,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "cvr": {
+              "value": 0.04,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "aov": {
+              "value": 40000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "incrementality": {
+              "value": 0.25,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            }
+          }
+        }
+      ],
+      "rationale": {
+        "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+        "channels": [
+          {
+            "channel": "meta",
+            "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+          },
+          {
+            "channel": "google",
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      },
+      "allocation": {
+        "currency": "KRW",
+        "total_budget": 30000000.0,
+        "rows": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "budget": 18000000.0
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "budget": 12000000.0
+          }
+        ],
+        "share_total": 1.0,
+        "allocated": 30000000.0,
+        "unallocated": 0.0,
+        "warnings": []
+      },
+      "forecast": {
+        "currency": "KRW",
+        "rows": [
+          {
+            "channel": "meta",
+            "budget": 18000000.0,
+            "impressions": 2250000.0,
+            "clicks": 28125.0,
+            "conversions": 562.5,
+            "cpa": 32000.0,
+            "revenue": 28125000.0,
+            "roas": 1.5625,
+            "incremental_conversions": 281.25,
+            "icpa": 64000.0,
+            "incremental_revenue": 14062500.0,
+            "iroas": 0.7813
+          },
+          {
+            "channel": "google",
+            "budget": 12000000.0,
+            "impressions": 1000000.0,
+            "clicks": 30000.0,
+            "conversions": 1200.0,
+            "cpa": 10000.0,
+            "revenue": 48000000.0,
+            "roas": 4.0,
+            "incremental_conversions": 300.0,
+            "icpa": 40000.0,
+            "incremental_revenue": 12000000.0,
+            "iroas": 1.0
+          }
+        ],
+        "total": {
+          "budget": 30000000.0,
+          "impressions": 3250000.0,
+          "clicks": 58125.0,
+          "conversions": 1762.5,
+          "cpa": 17021.28,
+          "revenue": 76125000.0,
+          "roas": 2.5375,
+          "incremental_conversions": 581.25,
+          "icpa": 51612.9,
+          "incremental_revenue": 26062500.0,
+          "iroas": 0.8688
+        },
+        "warnings": [
+          {
+            "field": "/channels/0/assumptions/cpm",
+            "value": 8000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/ctr",
+            "value": 0.0125,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/cvr",
+            "value": 0.02,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/aov",
+            "value": 50000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/incrementality",
+            "value": 0.5,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/incrementality",
+            "value": 0.5,
+            "kind": "unmeasured",
+            "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/cpm",
+            "value": 12000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/ctr",
+            "value": 0.03,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/cvr",
+            "value": 0.04,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/aov",
+            "value": 40000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/incrementality",
+            "value": 0.25,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/incrementality",
+            "value": 0.25,
+            "kind": "unmeasured",
+            "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          }
+        ]
+      },
+      "calculators": {
+        "allocation": {
+          "id": "mix.allocate",
+          "version": "1.0.0"
+        },
+        "forecast": {
+          "id": "mix.forecast",
+          "version": "1.0.0"
+        }
+      }
+    },
+    "view_md": "# 배분표 (KRW, 총예산 30,000,000)\n\n| 채널 | 비중 | 예산 | CPM | CTR | CVR | 객단가 | 증분 계수 |\n|---|---|---|---|---|---|---|---|\n| meta | 0.6 | 18,000,000 | 8,000 (추정) | 0.0125 (추정) | 0.02 (추정) | 50,000 (추정) | 0.5 (추정) |\n| google | 0.4 | 12,000,000 | 12,000 (추정) | 0.03 (추정) | 0.04 (추정) | 40,000 (추정) | 0.25 (추정) |\n\n# 예측\n\n| 채널 | 노출 | 클릭 | 전환 | CPA | 매출 | ROAS | 증분 전환 | iCPA | iROAS |\n|---|---|---|---|---|---|---|---|---|---|\n| meta | 2,250,000 | 28,125 | 562.5 | 32,000 | 28,125,000 | 1.5625 | 281.25 | 64,000 | 0.7813 |\n| google | 1,000,000 | 30,000 | 1,200 | 10,000 | 48,000,000 | 4 | 300 | 40,000 | 1 |\n| 합계 | 3,250,000 | 58,125 | 1,762.5 | 17,021.28 | 76,125,000 | 2.5375 | 581.25 | 51,612.9 | 0.8688 |\n\n# 근거\n구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다\n- meta: 입문 러너에게 닿는 범위가 가장 넓다\n- google: 비교 검색을 하는 사람을 받는다\n\n# 경고\n- /channels/0/assumptions/cpm: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/ctr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/cvr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/aov: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/incrementality: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/incrementality: 증분 계수가 측정값이 아니다(미측정 가정)\n- /channels/1/assumptions/cpm: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/ctr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/cvr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/aov: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/incrementality: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/incrementality: 증분 계수가 측정값이 아니다(미측정 가정)\n",
+    "approval_id": "approval-plan"
+  },
+  "approved": {
+    "artifact_id": "plan",
+    "type": "media_plan",
+    "title": "미디어 플랜 · 2026-12-15~2027-01-15",
+    "archived": false,
+    "origin_kind": "generated",
+    "effective_version": 1,
+    "versions": [
+      {
+        "version": 1,
+        "status": "approved",
+        "effective": true,
+        "stale": false,
+        "stale_reason": [],
+        "run_id": "run",
+        "pipeline_id": "media",
+        "instruction_revision": null,
+        "approved_by": "user",
+        "read_at": null,
+        "created_at": "2026-12-01T00:00:00+00:00"
+      }
+    ]
+  },
+  "approved_inbox": {
+    "items": [],
+    "unread": []
+  },
+  "approved_detail": {
+    "artifact_id": "plan",
+    "type": "media_plan",
+    "title": "미디어 플랜 · 2026-12-15~2027-01-15",
+    "version": 1,
+    "status": "approved",
+    "effective": true,
+    "stale": false,
+    "stale_reason": [],
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "deps_hash_map": {
+      "brief#/budget": "0000000000000000000000000000000000000000000000000000000000000000",
+      "brief#/period": "0000000000000000000000000000000000000000000000000000000000000000",
+      "strategy#/messages": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "vocab_refs": [
+      "channel_vocab#/channels/google",
+      "channel_vocab#/channels/meta"
+    ],
+    "run_id": "run",
+    "approved_by": "user",
+    "pipeline_id": "media",
+    "instruction_revision": null,
+    "read_at": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "archived": false,
+    "origin_kind": "generated",
+    "project_id": "acme",
+    "data": {
+      "schema_version": 1,
+      "playbook_version": "mix.plan@1.0.0",
+      "contract_versions": {
+        "brief": {
+          "global": 1,
+          "project": null
+        },
+        "channel_vocab": {
+          "global": 1,
+          "project": null
+        },
+        "naming_rules": {
+          "global": 1,
+          "project": null
+        },
+        "utm_rules": {
+          "global": 1,
+          "project": null
+        },
+        "evidence_rules": {
+          "global": 1,
+          "project": null
+        },
+        "brand_kit": {
+          "global": null,
+          "project": null
+        }
+      },
+      "strategy_id": "strategy",
+      "brief_id": "brief",
+      "currency": "KRW",
+      "total_budget": 30000000,
+      "period": {
+        "start": "2026-12-15",
+        "end": "2027-01-15"
+      },
+      "channels": [
+        {
+          "channel": "meta",
+          "share": 0.6,
+          "min_share": null,
+          "max_share": null,
+          "assumptions": {
+            "cpm": {
+              "value": 8000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "ctr": {
+              "value": 0.0125,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "cvr": {
+              "value": 0.02,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "aov": {
+              "value": 50000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "incrementality": {
+              "value": 0.5,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            }
+          }
+        },
+        {
+          "channel": "google",
+          "share": 0.4,
+          "min_share": null,
+          "max_share": null,
+          "assumptions": {
+            "cpm": {
+              "value": 12000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "ctr": {
+              "value": 0.03,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "cvr": {
+              "value": 0.04,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "aov": {
+              "value": 40000.0,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            },
+            "incrementality": {
+              "value": 0.25,
+              "source": "llm_guess",
+              "evidence_id": null,
+              "date_from": null,
+              "date_to": null
+            }
+          }
+        }
+      ],
+      "rationale": {
+        "summary": "구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다",
+        "channels": [
+          {
+            "channel": "meta",
+            "reason": "입문 러너에게 닿는 범위가 가장 넓다"
+          },
+          {
+            "channel": "google",
+            "reason": "비교 검색을 하는 사람을 받는다"
+          }
+        ]
+      },
+      "allocation": {
+        "currency": "KRW",
+        "total_budget": 30000000.0,
+        "rows": [
+          {
+            "channel": "meta",
+            "share": 0.6,
+            "budget": 18000000.0
+          },
+          {
+            "channel": "google",
+            "share": 0.4,
+            "budget": 12000000.0
+          }
+        ],
+        "share_total": 1.0,
+        "allocated": 30000000.0,
+        "unallocated": 0.0,
+        "warnings": []
+      },
+      "forecast": {
+        "currency": "KRW",
+        "rows": [
+          {
+            "channel": "meta",
+            "budget": 18000000.0,
+            "impressions": 2250000.0,
+            "clicks": 28125.0,
+            "conversions": 562.5,
+            "cpa": 32000.0,
+            "revenue": 28125000.0,
+            "roas": 1.5625,
+            "incremental_conversions": 281.25,
+            "icpa": 64000.0,
+            "incremental_revenue": 14062500.0,
+            "iroas": 0.7813
+          },
+          {
+            "channel": "google",
+            "budget": 12000000.0,
+            "impressions": 1000000.0,
+            "clicks": 30000.0,
+            "conversions": 1200.0,
+            "cpa": 10000.0,
+            "revenue": 48000000.0,
+            "roas": 4.0,
+            "incremental_conversions": 300.0,
+            "icpa": 40000.0,
+            "incremental_revenue": 12000000.0,
+            "iroas": 1.0
+          }
+        ],
+        "total": {
+          "budget": 30000000.0,
+          "impressions": 3250000.0,
+          "clicks": 58125.0,
+          "conversions": 1762.5,
+          "cpa": 17021.28,
+          "revenue": 76125000.0,
+          "roas": 2.5375,
+          "incremental_conversions": 581.25,
+          "icpa": 51612.9,
+          "incremental_revenue": 26062500.0,
+          "iroas": 0.8688
+        },
+        "warnings": [
+          {
+            "field": "/channels/0/assumptions/cpm",
+            "value": 8000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/ctr",
+            "value": 0.0125,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/cvr",
+            "value": 0.02,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/aov",
+            "value": 50000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/incrementality",
+            "value": 0.5,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/0/assumptions/incrementality",
+            "value": 0.5,
+            "kind": "unmeasured",
+            "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/cpm",
+            "value": 12000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/ctr",
+            "value": 0.03,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/cvr",
+            "value": 0.04,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/aov",
+            "value": 40000.0,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/incrementality",
+            "value": 0.25,
+            "kind": "llm_guess",
+            "message": "모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          },
+          {
+            "field": "/channels/1/assumptions/incrementality",
+            "value": 0.25,
+            "kind": "unmeasured",
+            "message": "증분 계수가 측정값이 아니다(미측정 가정)",
+            "allowed": [],
+            "contract": null,
+            "vocab": null
+          }
+        ]
+      },
+      "calculators": {
+        "allocation": {
+          "id": "mix.allocate",
+          "version": "1.0.0"
+        },
+        "forecast": {
+          "id": "mix.forecast",
+          "version": "1.0.0"
+        }
+      }
+    },
+    "view_md": "# 배분표 (KRW, 총예산 30,000,000)\n\n| 채널 | 비중 | 예산 | CPM | CTR | CVR | 객단가 | 증분 계수 |\n|---|---|---|---|---|---|---|---|\n| meta | 0.6 | 18,000,000 | 8,000 (추정) | 0.0125 (추정) | 0.02 (추정) | 50,000 (추정) | 0.5 (추정) |\n| google | 0.4 | 12,000,000 | 12,000 (추정) | 0.03 (추정) | 0.04 (추정) | 40,000 (추정) | 0.25 (추정) |\n\n# 예측\n\n| 채널 | 노출 | 클릭 | 전환 | CPA | 매출 | ROAS | 증분 전환 | iCPA | iROAS |\n|---|---|---|---|---|---|---|---|---|---|\n| meta | 2,250,000 | 28,125 | 562.5 | 32,000 | 28,125,000 | 1.5625 | 281.25 | 64,000 | 0.7813 |\n| google | 1,000,000 | 30,000 | 1,200 | 10,000 | 48,000,000 | 4 | 300 | 40,000 | 1 |\n| 합계 | 3,250,000 | 58,125 | 1,762.5 | 17,021.28 | 76,125,000 | 2.5375 | 581.25 | 51,612.9 | 0.8688 |\n\n# 근거\n구매 의도가 높은 검색보다 도달이 넓은 피드에 더 둔다\n- meta: 입문 러너에게 닿는 범위가 가장 넓다\n- google: 비교 검색을 하는 사람을 받는다\n\n# 경고\n- /channels/0/assumptions/cpm: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/ctr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/cvr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/aov: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/incrementality: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/0/assumptions/incrementality: 증분 계수가 측정값이 아니다(미측정 가정)\n- /channels/1/assumptions/cpm: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/ctr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/cvr: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/aov: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/incrementality: 모델이 추정한 가정치다. 근거 있는 값으로 바꾸거나 확인한다\n- /channels/1/assumptions/incrementality: 증분 계수가 측정값이 아니다(미측정 가정)\n",
+    "approval_id": null
   }
 }

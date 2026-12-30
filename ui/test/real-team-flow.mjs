@@ -1,3 +1,4 @@
+import { checkTrackingTable } from './tracking-layout.mjs'
 import { displayFolders } from './folder-display.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -156,6 +157,7 @@ try {
   await root.locator('.hv-panel h2:focus').waitFor()
   await button('승인 카드로 이동', root.locator('.hv-panel')).waitFor()
   await chatShot('viewer')
+  await checkTrackingTable(page)
   await pause()
   await page.keyboard.press('Escape')
   assert.ok(await open.evaluate(e => e === document.activeElement))

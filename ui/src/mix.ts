@@ -6,7 +6,15 @@ import type { Failure } from './Validation'
 
 export const shares = ['share', 'min_share', 'max_share'] as const
 export const rates = ['cpm', 'ctr', 'cvr', 'aov', 'incrementality'] as const
-export const outcomes = ['conversions', 'cpa', 'impressions', 'clicks', 'revenue', 'roas', 'incremental_conversions', 'icpa', 'incremental_revenue', 'iroas']
+export const outcomes = ['conversions', 'cpa', 'impressions', 'clicks', 'revenue', 'roas', 'incremental_conversions', 'icpa', 'incremental_revenue', 'iroas'] as const
+
+// 배분·증분 지표를 같은 단위의 대시보드 지표에 대응시킨다.
+export const planMetrics = {
+  budget: 'spend', unallocated: 'spend', share_total: 'ctr',
+  conversions: 'forecastConversions', cpa: 'cpa', impressions: 'impressions', clicks: 'clicks',
+  revenue: 'revenue', roas: 'roas', incremental_conversions: 'forecastConversions',
+  icpa: 'cpa', incremental_revenue: 'revenue', iroas: 'roas'
+} as const
 export type Rate = typeof rates[number]
 type Given = {
   source: Enums['assumption_source']

@@ -286,7 +286,7 @@ export function Contracts({ project }: { project: string }) {
     <section className="hv-section">
       <div className="hv-actions">
         <label>
-          계약 범위
+          적용 범위
           <select
             value={scope}
             onChange={(e) => {
@@ -299,9 +299,9 @@ export function Contracts({ project }: { project: string }) {
           </select>
         </label>
         <label>
-          계약
+          규칙 종류
           <select
-            aria-label="계약"
+            aria-label="규칙 종류"
             value={name}
             onChange={(e) => {
               setNotice('')

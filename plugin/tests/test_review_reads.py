@@ -40,7 +40,11 @@ def test_reads_board_lane_team_flow_and_old_runs(acme, board):
 REVIEW_FIXTURE = Path(__file__).resolve().parents[2] / "ui" / "test" / "review-states.json"
 
 
-def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board, monkeypatch):
+def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, acme, board, monkeypatch, profiles):
+    from haven_marketing import hermes_host
+
+    monkeypatch.setattr(hermes_host, "hermes_root", profiles.root)
+
     def start(request: str, playbook: str = "brief.create", args: dict | None = None) -> dict:
         started = api.post("/runs", {"project": "acme", "playbook": playbook, "args": args or {"request": request}})
         caller = worker(board, started["kanban_task_id"], "haven-cmo" if playbook == "brief.create" else "haven-performance")
@@ -87,7 +91,12 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
             names.setdefault(row["id"], f"a-{i}")
         for i, row in enumerate(db.execute("SELECT id FROM artifact WHERE project_id='acme' ORDER BY created_at, rowid")):
             names.setdefault(row["id"], f"art-{i}")
+    naming = next(item for item in api.get("/inbox", project="acme")["items"] if item["type"] == "naming_table")
+    table = api.get(f"/artifacts/{naming['artifact_id']}/versions/1")
+    table["deps_hash_map"] = {_fixed(key, names): value for key, value in table["deps_hash_map"].items()}
     seen = _fixed({
+        "table": table,
+        "agents": api.get("/agents"),
         "inbox": api.get("/inbox", project="acme"),
         "board": api.get("/projects/acme/board"),
         "runs": {label: api.get(f"/runs/{run_id}") for label, run_id in (
@@ -237,13 +246,22 @@ def test_approval_with_guesses_without_a_verdict(api, acme):
     aid, = plan["reason"]["approval_ids"]
     card = api.get(f"/approvals/{aid}")
     assert card["warnings"] and card["review"]["current"]["status"] == "lapsed"
-    names = {aid: "approval-plan", plan["run_id"]: "r-plan", card["artifact_id"]: "plan",
+    names = {aid: "approval-plan", plan["run_id"]: "run", card["artifact_id"]: "plan",
              card["review"]["current"]["id"]: "review-plan"}
     names.update({item["artifact_id"]: item["type"] for item in api.get("/projects/acme/artifacts")["artifacts"]
                   if item["type"] in ("strategy", "brief")})
-    for row in (card, card["artifact"]):
+    detail = api.get(f"/artifacts/{card['artifact_id']}/versions/1")
+    for row in (card, card["artifact"], detail):
         row["deps_hash_map"] = {_fixed(key, names): value for key, value in row["deps_hash_map"].items()}
-    seen = _fixed({"inbox": api.get("/inbox", project="acme"), "approval": card}, names)
+    seen = _fixed({"inbox": api.get("/inbox", project="acme"), "approval": card, "detail": detail}, names)
+    api.post(f"/approvals/{aid}/approve")
+    approved = api.get(f"/artifacts/{card['artifact_id']}/versions/1")
+    assert approved["status"] == "approved" and approved["data"] == detail["data"]
+    artifact = next(a for a in api.get("/projects/acme/artifacts")["artifacts"] if a["artifact_id"] == card["artifact_id"])
+    seen["approved"] = _fixed(artifact, names)
+    seen["approved_inbox"] = _fixed(api.get("/inbox", project="acme"), names)
+    approved["deps_hash_map"] = {_fixed(key, names): value for key, value in approved["deps_hash_map"].items()}
+    seen["approved_detail"] = _fixed(approved, names)
     fixture = REVIEW_FIXTURE.with_name("plan-review-states.json")
     if os.environ.get("HAVEN_WRITE_UI_FIXTURES"):
         fixture.write_text(json.dumps(seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

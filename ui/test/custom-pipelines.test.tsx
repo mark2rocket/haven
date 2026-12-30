@@ -263,6 +263,7 @@ it('위임하기는 응답의 요청 문장으로 입력 칸만 채우고 보내
   const chat = vi.fn(async () => 'direct')
   const { el, click } = await screen({}, { chat })
   await act(async () => card(el, '여름 기획').click())
+  expect(panel(el).querySelector('h2')?.parentElement?.nextElementSibling?.textContent).toBe('CMO 에이전트에게 위임하기')
   await click('CMO 에이전트에게 위임하기', panel(el))
   expect(chat).not.toHaveBeenCalled()
   expect(el.querySelector('textarea')!.value).toBe(real.list.pipelines.find((p) => p.name === '여름 기획')!.request)

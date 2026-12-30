@@ -165,7 +165,7 @@ export function Sidebar({ tab, go, count, links, list, active, converse, titles,
         <button onClick={() => converse({ prompt: '' })}>＋ 새 대화</button>
         </>}
         <div className="hv-switch">
-          {page('설정', '설정 · AI 계정')}
+          {page('설정', '설정 · AI 모델')}
           <div>
             {page('채팅')}
             {page('홈', '프로젝트', projectTabs.includes(tab))}

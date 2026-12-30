@@ -24,7 +24,7 @@ export function sendTurn(socket, turn, request) {
         socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, profile } }))
       })
     socket.onerror = socket.onclose = () =>
-      finish(new Error('채팅 연결이 끊겼습니다. 게이트웨이 상태를 확인하세요.'))
+      finish(new Error('채팅 연결이 끊겼습니다. 에이전트 실행 서비스 상태를 확인하세요.'))
     socket.onmessage = async (event) => {
       try {
         const msg = JSON.parse(event.data)

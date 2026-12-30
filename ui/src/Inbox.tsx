@@ -1,4 +1,4 @@
-import { BasicChecks, TaskBody } from './TaskResult'
+import { BasicChecks, FirstSection, TaskBody } from './TaskResult'
 import { ApprovalReview, type ReviewSummary } from './Review'
 import { AssetBatch } from './AssetBatch'
 import { useContext, useState } from 'react'
@@ -6,7 +6,8 @@ import type { KeyboardEvent } from 'react'
 import { Service, useAction, useResource, Wait } from './state'
 import { display, fieldLabel, names, versionPath } from './model'
 import type { Approval, Detail, Input, Project, Value, Violation, Dict } from './model'
-import { rates, shares, type Plan } from './mix'
+import { formatMetric } from './performance'
+import { planMetrics, rates, shares, type Plan } from './mix'
 import { metric, useVocab, Warnings } from './Validation'
 import { InputCard } from './InputCard'
 
@@ -31,15 +32,20 @@ export interface CardDetail {
   } | null
 }
 type Open = (id: string, n: number) => void
-export function summary(detail: Detail) {
-  if (detail.type === 'brief')
-    return [display(detail.data.goal), display(detail.data.period), display(detail.data.budget)]
+export function summary(detail: Detail, approval = false) {
+  if (detail.type === 'brief') {
+    const budget = detail.data.budget as { amount: number; currency: string } | undefined
+    return [display(detail.data.goal), display(detail.data.period),
+      approval && budget?.currency ? '예산 ' + formatMetric('spend', budget.amount, budget.currency) : display(detail.data.budget)]
+  }
   if (detail.type === 'strategy')
     return [(detail.data.positioning as Dict).benefit as string,
       (detail.data.messages as Dict[]).length + '개 메시지 · 가설 ' + (detail.data.hypotheses as Dict[]).length + '건',
       '전략 본문의 수치는 계산기로 검증하지 않았습니다.']
   if (detail.type === 'media_plan') {
-    const total = (detail.data.forecast as Dict).total as Dict
+    const { currency, forecast: { total }, total_budget } = detail.data as unknown as Plan
+    if (approval || detail.status === 'approved') return ['총예산 ' + formatMetric('spend', total_budget, currency),
+      '예상 전환 ' + formatMetric(planMetrics.conversions, total.conversions, currency) + ' · 통합 CPA ' + formatMetric('cpa', total.cpa, currency)]
     return ['총예산 ' + detail.data.total_budget + ' ' + detail.data.currency,
       '예상 전환 ' + total.conversions + ' · 통합 CPA ' + (total.cpa ?? '—')]
   }
@@ -59,17 +65,22 @@ function comparison(detail: Detail, key: string, labels: Record<string, string>,
   const data = detail.data
   if (detail.type === 'media_plan') {
     const plan = data as unknown as Plan
+    if (key === 'total_budget') return formatMetric('spend', plan.total_budget, plan.currency)
     if (key === 'channels') return plan.channels.map(row => {
-      const inputs = shares.map(k => names[k] + ' ' + (row[k] ?? '—'))
+      const inputs = shares.map(k => names[k] + ' ' + formatMetric('ctr', row[k], plan.currency))
       const values = rates.map(k => {
         const given = row.assumptions[k]
-        return metric(k) + ' ' + (given ? given.value + ' (' + labels[given.source] + ')' : '—')
+        if (!given) return metric(k) + ' —'
+        const formatted = formatMetric(k === 'incrementality' ? 'ctr' : k, given.value, plan.currency)
+        // 비교할 때 반올림으로 가려지는 비율 차이는 입력값 그대로도 보여 준다.
+        const exact = k === 'cpm' || k === 'aov' ? '' : ' · 입력값 ' + metric(k) + ' ' + given.value
+        return metric(k) + ' ' + formatted + exact + ' (' + labels[given.source] + ')'
       })
       return <span className="hv-stack" key={row.channel}>{channel(row.channel)} · {[...inputs, ...values].join(' · ')}</span>
     })
     if (key === 'forecast') return Object.entries(plan.forecast.total)
-      .map(([k, v]) => names[k] + ' ' + (v ?? '—')).join(' · ')
-    if (key === 'allocation') return plan.allocation.rows.map(r => channel(r.channel) + ' ' + r.budget).join(' · ')
+      .map(([k, v]) => names[k] + ' ' + formatMetric(planMetrics[k as keyof typeof planMetrics], v, plan.currency)).join(' · ')
+    if (key === 'allocation') return plan.allocation.rows.map(r => channel(r.channel) + ' ' + formatMetric('spend', r.budget, plan.currency)).join(' · ')
     if (key === 'rationale') return plan.rationale.summary
   }
   if (detail.type === 'strategy') {
@@ -146,6 +157,7 @@ function Card({ item, project, open, inline, focus }: {
           {item.task_name || item.title} · v{item.version}
         </h3>
         <BasicChecks item={item} />
+        {item.basic_checks_only && <p>숫자·출처는 직접 확인하세요.</p>}
         {!inline && <span className="hv-meta">
           {project.name} · {names[item.type] || '산출물'} · {new Date(item.since).toLocaleString('ko-KR')}
         </span>}
@@ -154,11 +166,13 @@ function Card({ item, project, open, inline, focus }: {
         <Wait resource={card} />
       ) : (
         <>
-          {current.data && inline ? (
-            <p>{summary(current.data).join(' · ')}</p>
+          {current.data && item.basic_checks_only ? (
+            <FirstSection detail={current.data} />
+          ) : current.data && inline ? (
+            <p>{summary(current.data, true).join(' · ')}</p>
           ) : current.data ? (
             <ul>
-              {summary(current.data).map((v, i) => (
+              {summary(current.data, true).map((v, i) => (
                 <li key={i}>{v}</li>
               ))}
             </ul>

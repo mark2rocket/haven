@@ -1,0 +1,130 @@
+{
+  "healthy": {
+    "ok": true,
+    "plugin": "haven-marketing",
+    "version": "0.1.0",
+    "hermes": {
+      "version": "1.0.2",
+      "commit": "750c82d8",
+      "minimum": "1.0.2"
+    },
+    "haven_home": "~/home/.haven",
+    "problems": []
+  },
+  "problem": {
+    "ok": false,
+    "plugin": "haven-marketing",
+    "version": "0.1.0",
+    "hermes": {
+      "version": "1.0.1",
+      "commit": null,
+      "minimum": "1.0.2"
+    },
+    "haven_home": "~/home/.haven",
+    "problems": [
+      "Hermes 1.0.1 은 지원하지 않는다. 1.0.2 이상이 필요하다."
+    ]
+  },
+  "connectors": {
+    "connectors": [
+      {
+        "id": "aside_browser",
+        "kind": "tool",
+        "provider": "aside_browser",
+        "title": "Aside 브라우저",
+        "login_session": true,
+        "planned": false,
+        "status": "disconnected",
+        "account_label": null,
+        "scopes": [],
+        "expires_at": null,
+        "last_checked_at": null,
+        "last_used_at": null,
+        "last_error": null,
+        "command": null,
+        "endpoint": null,
+        "readers": [
+          "researcher"
+        ]
+      },
+      {
+        "id": "ego_browser",
+        "kind": "tool",
+        "provider": "ego_browser",
+        "title": "ego 브라우저",
+        "login_session": true,
+        "planned": false,
+        "status": "error",
+        "account_label": null,
+        "scopes": [],
+        "expires_at": null,
+        "last_checked_at": "2026-12-01T00:00:00+00:00",
+        "last_used_at": null,
+        "last_error": "브라우저가 완료 응답을 돌려주지 않았다. 브라우저가 떠 있는지와 로그인 상태를 확인한다",
+        "command": [
+          "~/ego-browser"
+        ],
+        "endpoint": null,
+        "readers": [
+          "researcher"
+        ]
+      },
+      {
+        "id": "builtin_chromium",
+        "kind": "tool",
+        "provider": "builtin_chromium",
+        "title": "내장 브라우저",
+        "login_session": false,
+        "planned": false,
+        "status": "needs_setup",
+        "account_label": null,
+        "scopes": [],
+        "expires_at": null,
+        "last_checked_at": null,
+        "last_used_at": null,
+        "last_error": null,
+        "command": null,
+        "endpoint": null,
+        "readers": [
+          "researcher"
+        ]
+      },
+      {
+        "id": "meta_ads",
+        "kind": "media",
+        "provider": "meta_ads",
+        "title": "Meta 광고",
+        "login_session": false,
+        "planned": true,
+        "status": "disconnected",
+        "account_label": null,
+        "scopes": [],
+        "expires_at": null,
+        "last_checked_at": null,
+        "last_used_at": null,
+        "last_error": null,
+        "command": null,
+        "endpoint": null,
+        "readers": []
+      },
+      {
+        "id": "google_ads",
+        "kind": "media",
+        "provider": "google_ads",
+        "title": "Google Ads",
+        "login_session": false,
+        "planned": true,
+        "status": "disconnected",
+        "account_label": null,
+        "scopes": [],
+        "expires_at": null,
+        "last_checked_at": null,
+        "last_used_at": null,
+        "last_error": null,
+        "command": null,
+        "endpoint": null,
+        "readers": []
+      }
+    ]
+  }
+}

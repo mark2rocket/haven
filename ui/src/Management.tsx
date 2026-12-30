@@ -117,7 +117,7 @@ function Agents({
               <button aria-label={name + ' 모델 바꾸기'} onClick={models}>
                 바꾸기
               </button>{' '}
-              · 진행 중 {active_runs}건 · 읽기 {accessible.map((c) => c.title).join(', ') || '없음'}
+              · 전체 프로젝트에서 맡은 미완료 작업 {active_runs}건 · 읽기 {accessible.map((c) => c.title).join(', ') || '없음'}
             </p>
             {guard_pending && !checking && <p>차단 훅을 확인하지 못했습니다. 잠시 후 다시 켜세요.</p>}
             {blocked && <p>맡은 실행을 끝내거나 취소한 뒤 끌 수 있습니다.</p>}

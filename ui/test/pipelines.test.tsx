@@ -64,12 +64,16 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
     '/pipelines/research': real.after
   })
   await act(async () => card(el, '리서치').click())
+  const primary = () => [...panel(el).querySelectorAll('button.hv-primary')].map(b => b.textContent)
+  expect.soft(panel(el).querySelector('h2')?.parentElement?.nextElementSibling?.textContent).toBe('CMO 에이전트에게 위임하기')
+  expect(primary()).toEqual(['CMO 에이전트에게 위임하기'])
   expect(panel(el).textContent).toContain('아직 내 지침이 없습니다.')
   await click('고치기', panel(el))
   await change(panel(el).querySelector('textarea')!, real.saved.text)
   await click('바뀌는 내용 확인', panel(el))
   expect(request).not.toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', expect.anything())
   const review = panel(el).querySelector('[aria-label="저장 전 확인"]')!
+  expect.soft(primary()).toEqual(['저장'])
   expect(review.querySelector('del')!.textContent).toBe('(없음)')
   expect(review.querySelector('ins')!.textContent).toBe(real.saved.text)
   expect(review.textContent).toContain('다음에 시작하는 일부터 적용됩니다.')
@@ -78,6 +82,7 @@ it('내 지침은 바뀌는 내용을 확인한 뒤 저장하고 다시 읽은 �
   expect(request).toHaveBeenCalledWith('/pipelines/research/instructions', 'PUT', { text: real.saved.text, base_revision: 0 })
   expect(request).toHaveBeenCalledWith('/pipelines/research')
   const status = panel(el).querySelector('[role=status]')!
+  expect(primary()).toEqual(['CMO 에이전트에게 위임하기'])
   expect(status.textContent).toBe('1판으로 저장했습니다. 다시 읽은 내용:' + real.after.current!.text)
 })
 

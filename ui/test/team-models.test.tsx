@@ -15,7 +15,7 @@ const roster = [
 async function open(responses: Record<string, unknown>, agents = roster, editing = true, desktop = false) {
   const page = await workspace({ '/agents': { agents }, ...responses }, desktop ? { embedded: false } : {})
   await page.click('설정')
-  await page.click('AI 계정')
+  await page.click('AI 모델')
   if (editing) await page.click('수정')
   const rows = () => [...page.el.querySelectorAll<HTMLSelectElement>('.hv-model-row select')]
   const card = (title: string) => page.el.querySelector<HTMLElement>(`[aria-label="${title}"]`)!
@@ -145,7 +145,7 @@ it('바꿀 수 없는 설치는 읽기 전용과 이유를 보이고 고를 수 
   const { el, rows, puts } = await open({ '/team-models': views.readonly }, roster, false, true)
   expect(el.querySelector('[role=note]')?.textContent).toBe('읽기 전용 ' + views.readonly.reason)
   // 데스크탑의 "AI 계정" 메뉴는 Haven이 관리하는 설치에만 있다. 사유도 한 번만 쓴다.
-  expect(el.textContent).not.toContain('메뉴의')
+  expect(el.textContent).not.toMatch(/메뉴의|메뉴 막대/)
   expect(el.textContent.split(views.readonly.reason)).toHaveLength(2)
   expect(el.querySelector('[aria-labelledby="hv-models-recommend"]')).toBeNull()
   expect([...el.querySelectorAll('button')].some((b) => b.textContent === '수정')).toBe(false)
@@ -180,9 +180,10 @@ it('진행 중인 에이전트가 바뀌지 않으면 그 안내를 하지 않�
   expect(el.textContent).not.toContain('진행 중인 작업이 있습니다')
 })
 
-it('데스크탑에서 바꿀 수 있는 설치는 계정과 기본 모델을 메뉴의 AI 계정에서 바꾼다고 알린다', async () => {
+it('데스크탑에서 바꿀 수 있는 설치는 계정과 기본 모델을 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 바꾼다고 알린다', async () => {
   const { el } = await open({ '/team-models': views.initial }, roster, false, true)
-  expect(el.textContent).toContain('계정과 기본 모델은 메뉴의 “AI 계정”에서 바꿉니다.')
+  expect(el.querySelector('[aria-label="설정 항목"]')?.textContent).not.toContain('AI 계정')
+  expect(el.textContent).toContain('계정과 기본 모델은 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 바꿉니다.')
 })
 
 it('1인 모드는 CMO 에이전트만 보이고 추천 설명도 CMO 에이전트만으로 말한다', async () => {
@@ -219,7 +220,7 @@ it('관리의 에이전트 카드는 모델을 그대로 보이고 바꾸기가 
   expect(el.textContent).toContain('모델 gpt-5.6-luna')
   await click('퍼포먼스 에이전트 모델 바꾸기')
   expect(el.querySelector('#hv-models-title')).toBeTruthy()
-  expect(el.querySelector('[aria-label="설정 항목"] [aria-current=page]')?.textContent).toBe('AI 계정')
+  expect(el.querySelector('[aria-label="설정 항목"] [aria-current=page]')?.textContent).toBe('AI 모델')
 })
 
 it('처음에는 지금 배정과 Haven 추천(균형)만 보이고, 수정을 눌러야 묶음과 에이전트별 고르기가 펼쳐진다', async () => {

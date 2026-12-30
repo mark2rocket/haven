@@ -149,14 +149,18 @@ export function Workspace({
   }
   const list = artifacts.data?.artifacts || []
   const unread = inbox.data?.unread ?? []
-  const batches = inbox.data?.items.filter(i => i.tag === 'approval' && i.type === 'asset')
   const count = inbox.data?.items.length
+  const approvals = inbox.data?.items.filter((item): item is Approval => item.tag === 'approval') ?? []
+  const batches = inbox.data && approvals.filter(item => item.type === 'asset')
+  const approvalRuns = approvals.flatMap(item => item.run_id ? [item.run_id] : [])
+  const multiple = new Set(approvalRuns).size < approvalRuns.length
   const navButton = (t: string) => (
     <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
       {t}
     </button>
   )
   const nav = tabs.map(navButton)
+  const errors = connectors.data?.connectors.filter(c => c.status === 'error').length
   const processing = runs.data?.runs.filter((r) => ['running', 'queued', 'reviewing'].includes(r.status)).length
   // 정체는 로그가 멈춘 뒤 실행·인박스를 다시 읽을 때 판정된다.
   useEffect(() => {
@@ -194,14 +198,13 @@ export function Workspace({
             <div className="hv-content">
               <div className="hv-between">
                 <h1>{team ? (roster.data?.agents.find(a => a.id === filters.agent)?.name || '팀 전체') : tab === '홈' || tab === '채팅' ? project.name : tab}</h1>
-                <span className="hv-meta">
-                  {live ? '이벤트 수신 중' : '주기적 새로고침'}
-                  {connectors.data &&
-                    ' · 연동 오류 ' +
-                    connectors.data.connectors.filter((c) => c.status === 'error').length +
-                    '건'}
-                  {processing !== undefined && ' · 실행 ' + processing + '건'}
-                  {count !== undefined && ' · 내 차례 ' + count + '건'}
+                <span className="hv-meta" data-events={live ? 'live' : 'polling'}>
+                  {[
+                    errors && '연동 오류 ' + errors + '건',
+                    processing !== undefined && '이 프로젝트 진행 중 ' + processing + '건',
+                    count !== undefined && '내 차례 ' + count + '건',
+                    multiple && '승인할 결과 ' + approvals.length + '개'
+                  ].filter(Boolean).join(' · ')}
                   {failures && <> · {failures}</>}
                 </span>
                 {!host.embedded && <button onClick={() => palette.current?.showModal()}>빠른 이동 ⌘K</button>}
@@ -290,7 +293,7 @@ export function Workspace({
                     ) : runs.data.runs.length ? (
                       runs.data.runs.map((r) => (
                         <div className="hv-between hv-sheet" key={r.id}>
-                          <span>{r.task_name || names[r.playbook_id] || '플레이북'}{showsCurrentStep(r) && r.step_title && ' · ' + r.step_title}</span>
+                          <span>{r.task_name || names[r.playbook_id] || '작업'}{showsCurrentStep(r) && r.step_title && ' · ' + r.step_title}</span>
                           <span>{roster.data?.agents.find(a => a.id === r.agent)?.name}</span>
                           <span className="hv-chip">{names[r.status]}</span>
                         </div>
@@ -393,7 +396,7 @@ export function Workspace({
               {tab === '관리·연동' && (
                 <Management center={center} project={project} models={() => {
                   go('설정')
-                  openSettings('AI 계정')
+                  openSettings('AI 모델')
                 }} />
               )}
             </div>

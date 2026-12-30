@@ -1,5 +1,7 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
+import pipes from './custom-pipelines.json'
+import plan from './plan-review-states.json'
 import { agent, workspace } from './workspace'
 
 const cmo = { ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }
@@ -38,18 +40,21 @@ const conversation = {
 }
 
 it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 기존 화면을 모두 연다', async () => {
-  const { el, click, button } = await workspace(base, desktop)
+  const { el, click, button } = await workspace({ '/agents': pipes.agents, '/pipelines': pipes.starters,
+    '/threads?project=p': base['/threads?project=p'] }, desktop)
   const side = el.querySelector('.hv-sidebar')!
-  expect(side.textContent).toMatch(/● 내 차례 0작업 보드준비.*기획.*진행중.*검수.*완료.*최근 대화.*＋ 새 대화.*설정 · AI 계정.*채팅프로젝트에이전트파이프라인/)
+  expect(side.textContent).toMatch(/● 내 차례 0작업 보드준비.*기획.*진행중.*검수.*완료.*최근 대화.*＋ 새 대화.*설정 · AI 모델.*채팅프로젝트에이전트파이프라인/)
   expect(button('채팅', side).getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
-  await click('브리프 시작')
+  expect.soft([...el.querySelectorAll('.hv-starters .hv-primary')].map(b => b.textContent)).toEqual(['브리프 만들기'])
+  expect.soft(el.querySelector('.hv-composer')?.textContent).not.toContain('브리프 시작')
+  await click('브리프 만들기')
   expect(el.textContent).toContain('브리프 제목')
   await click('에이전트', side)
   expect(el.querySelector('h1')?.textContent).toBe('팀 전체')
   await click('관리', side)
   expect(el.querySelector('h1')?.textContent).toBe('관리·연동')
-  await click('설정 · AI 계정', side)
+  await click('설정 · AI 모델', side)
   expect(el.querySelector('[aria-label="설정 항목"]')).toBeTruthy()
   await click('프로젝트', side)
   for (const tab of ['홈', '작업 보드', '산출물']) {
@@ -77,6 +82,8 @@ it('최근 연결 순서로 세션을 한 번씩 보이고 최신 직접 CMO 에
     '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': { messages: [] }
   }, { ...desktop, chat })
   const recent = el.querySelectorAll<HTMLButtonElement>('[aria-label="최근 대화"] button')
+  expect(el.querySelector('.hv-composer')?.textContent).toContain('브리프 시작')
+  expect(el.querySelector('.hv-starters')).toBeNull()
   expect(recent).toHaveLength(3)
   expect(recent[0].textContent).toContain('리서치 에이전트')
   expect(recent[1].getAttribute('aria-current')).toBe('page')
@@ -103,6 +110,19 @@ it.each(['승인', '수정 요청'])('시각에 맞춘 대화 안 카드에서 �
     await click('수정 요청 보내기', history)
     expect(request).toHaveBeenCalledWith('/approvals/pending/request-changes', 'POST', { comment: '기간 수정' })
   }
+})
+
+it('승인된 미디어 플랜은 채팅에서도 승인 카드와 같은 금액과 예상 전환을 보인다', async () => {
+  const { el } = await workspace({
+    ...conversation,
+    '/inbox?project=p': plan.approved_inbox,
+    '/projects/p/artifacts': { artifacts: [plan.approved] },
+    '/artifacts/plan/versions/1': plan.approved_detail
+  }, desktop)
+  const history = el.querySelector('[aria-label="대화 내용"]')!
+  expect(history.textContent).toContain(plan.approved.title)
+  expect(history.textContent).toContain('총예산 30,000,000원 · 예상 전환 약 1,763건 · 통합 CPA 17,021원')
+  expect(history.querySelector('article')).toBeNull()
 })
 
 it('시각 없는 산출물은 마지막 메시지 뒤에 열고 닫으면 초점을 돌려준다', async () => {

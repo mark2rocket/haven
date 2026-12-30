@@ -138,8 +138,8 @@ export function Pipelines({ project: info, open, ask, form }: {
           agents={agents} owner={owner} open={open} ask={ask} form={form} close={close}
           initial={panel?.kind === 'view' ? panel.initial : undefined} />
       ) : (
-        <Detail key={current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
-          copy={current.playbooks.length > 0 && (
+        <Detail key={current.id} copying={copying === current.id} pipe={current} agents={agents} mode={mode} open={open} ask={ask} form={form} close={close}
+          copy={start => current.playbooks.length > 0 && (
             <>
               <h3>내 파이프라인으로</h3>
               {!can ? <p className="hv-meta">{why}</p> : copying === current.id ? (
@@ -147,7 +147,7 @@ export function Pipelines({ project: info, open, ask, form }: {
                   project={project} owner={owner} done={made} cancel={() => setCopying('')} />
               ) : (
                 <>
-                  <button onClick={() => setCopying(current.id)}>복사해서 내 것 만들기</button>
+                  <button {...start} onClick={() => setCopying(current.id)}>복사해서 내 것 만들기</button>
                   <p className="hv-meta">기본 파이프라인은 고칠 수 없습니다. 복사한 뒤 이름·작업·순서를 고칩니다.</p>
                 </>
               )}

@@ -150,6 +150,11 @@
   color: var(--hv-ink);
   font-size: var(--hv-title);
 }
+/* 빈 알림 영역은 접근성 트리에 남기되 상단의 버튼 간격을 늘리지 않는다. */
+.hv-status:empty,
+.hv-app [data-gateway]:empty {
+  position: absolute;
+}
 .hv-status,
 .hv-meta {
   color: var(--hv-muted);

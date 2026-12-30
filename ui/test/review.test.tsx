@@ -3,8 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { handoffs, type Page } from '../src/TeamEvents'
 import { ReviewNotes, type ReviewSummary } from '../src/Review'
+import { formatMetric } from '../src/performance'
+import { Table } from '../src/Viewer'
+import type { Detail } from '../src/model'
 import { workspace } from './workspace'
 import states from './review-states.json'
+import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
 import plan from './plan-review-states.json'
 
 const { content, runs, board, team_flow, inbox } = states
@@ -36,8 +40,19 @@ it('프로젝트 진행에 검수 중 상태를 표시한다', async () => {
 })
 
 it('실행 건수에 진행 중과 검수 중을 함께 센다', async () => {
-  const { el } = await workspace(progress)
-  expect(el.textContent).toContain('실행 2건')
+  const { el, click } = await workspace({
+    ...progress, '/agents': states.agents, '/inbox?project=p': inbox, '/projects/p/board': board
+  })
+  await click('관리·연동')
+  expect.soft(el.textContent).toContain('이 프로젝트 진행 중 2건')
+  expect.soft(el.querySelector('[aria-label="CMO 에이전트"]')?.textContent).toContain('전체 프로젝트에서 맡은 미완료 작업 4건')
+  expect.soft(el.querySelector('[aria-label="퍼포먼스 에이전트"]')?.textContent).toContain('미완료 작업 1건')
+  expect.soft(el.textContent).not.toContain('플레이북')
+  expect(el.textContent).toContain('내 차례 4건 · 승인할 결과 4개')
+  await click('작업 보드')
+  const cards = [...el.querySelectorAll('.hv-board .hv-card')]
+  expect.soft(cards.filter(c => c.textContent?.includes('승인할 결과 2개'))).toHaveLength(1)
+  expect(cards.filter(c => c.textContent?.includes('승인할 결과 1개'))).toHaveLength(0)
 })
 
 it('팀 흐름에 검수 시작과 두 의견을 기록 시각과 순번대로 보인다', async () => {
@@ -81,6 +96,7 @@ it('승인 전에 판별 의견과 시각·자기 검수·사용 횟수·시간 
   expect(first.textContent).toMatch(/다시 요청.*이전 판의 의견.*그대로 올림/s)
   expect(first.textContent).toContain('다시 요청 1회 사용')
   expect(first.textContent).toContain('CMO 에이전트가 자기 결과를 다시 읽었습니다')
+  expect(first.textContent).toContain('30,000,000원')
   expect(first.textContent).toContain(redo.review.redo.comment)
   expect(first.textContent).toContain(redo.review.current.comment)
   expect([...first.querySelectorAll('time')].map(t => t.dateTime)).toEqual(runs.redo.reviews.map(r => r.closed_at))
@@ -166,4 +182,44 @@ it('판정 없이 올라온 미디어 플랜은 경고와 추정을 펼치고 �
   expect.soft(warnings?.open).toBe(true)
   expect.soft(card.textContent).toContain('CMO 에이전트 검수 없이 올라온 결과입니다. 직접 확인한 뒤 승인하세요.')
   expect(button('승인', card).disabled).toBe(false)
+})
+
+it('추적 표는 이름이 있는 스크롤 영역으로 열고 키보드로 접근할 수 있다', () => {
+  const el = document.createElement('div')
+  el.innerHTML = renderToStaticMarkup(<Table detail={states.table as Detail} />)
+  const scroll = el.querySelector<HTMLElement>('[aria-label="추적 표 스크롤"]')!
+  expect(scroll.tabIndex).toBe(0)
+  expect(scroll.textContent).toContain(states.table.data.rows[0].name)
+  expect(scroll.getAttribute('role')).toBe('region')
+})
+
+it('승인 카드와 배분·계산 보기에서 같은 단위를 쓰고 편집 값은 그대로 둔다', async () => {
+  const { el, click, button } = await workspace({
+    '/inbox?project=p': plan.inbox, '/approvals/approval-plan': plan.approval,
+    '/artifacts/plan/versions/1': plan.detail,
+    '/artifacts/plan/versions/1?project=p': plan.detail,
+    '/contracts/channel_vocab?project=acme': { effective: vocab }
+  })
+  await click('홈')
+  const card = el.querySelector('article')!
+  expect.soft(card.textContent).toContain('총예산 30,000,000원')
+  expect.soft(card.textContent).toContain('예상 전환 약 1,763건 · 통합 CPA 17,021원')
+  expect(card.textContent).not.toMatch(/숫자·출처는 직접|요청의 대상·범위·예산/)
+  await click('열기', card)
+  expect(el.querySelector<HTMLInputElement>('input[aria-label="총예산"]')?.value).toBe('30000000')
+  const mix = el.querySelector('.hv-mix')!
+  const { currency, forecast } = plan.detail.data
+  expect(forecast.total.conversions).toBe(1762.5)
+  expect(formatMetric('conversions', forecast.total.conversions, currency)).toBe('1,762.5건')
+  expect.soft(mix.textContent).toContain('예상 전환 약 1,763건')
+  expect.soft(mix.textContent).toContain('약 563건')
+  expect.soft(mix.textContent).toContain('약 281건')
+  expect.soft(mix.textContent).toContain('18,000,000원')
+  expect.soft(mix.textContent).toContain('2.54배')
+  expect.soft(mix.textContent).toContain('51,613원')
+  expect(button('통합 CPA 17,021원 계산 보기', mix).textContent).toBe('17,021원')
+  await click('통합 CPA 17,021원 계산 보기', mix)
+  expect(el.textContent).toContain('저장된 계산 · 총예산 30,000,000원')
+  expect(el.textContent).toContain('CPM · 8,000원')
+  expect(el.textContent).toContain('CTR · 1.25%')
 })

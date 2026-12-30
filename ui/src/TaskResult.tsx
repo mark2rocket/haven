@@ -11,9 +11,16 @@ export function resultStatus(labels: Labels, status: string, item?: TaskInfo) {
   return item?.basic_checks_only && status === 'checked' ? '기본 검사만' : labels[status]
 }
 
+type Section = { title: string; body: string }
+
+export function FirstSection({ detail }: { detail: Detail }) {
+  const first = (detail.data.sections as Section[] | undefined)?.[0]
+  return first ? <p className="hv-prose"><strong>{first.title}</strong> · {first.body}</p> : null
+}
+
 export function TaskBody({ detail }: { detail: Detail }) {
   const { list } = useContext(Sources)
-  const sections = detail.data.sections as { title: string; body: string }[]
+  const sections = detail.data.sections as Section[]
   const sources = detail.data.sources as { section: string; evidence_id: string }[]
   return <>
     {sections.map(s => <section className="hv-sheet" key={s.title}>

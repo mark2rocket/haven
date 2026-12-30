@@ -52,7 +52,7 @@ sys.stdout.buffer.write(url.group())
   await page.goto(link)
   await page.waitForURL((url) => url.pathname !== '/webapp/launch' && !url.hash, { timeout: 15000 })
   await page.goto('http://127.0.0.1:' + port + '/haven')
-  await root.getByText('게이트웨이 실행 중', { exact: true }).waitFor()
+  await root.locator('[role=status][data-gateway="running"]').waitFor({ state: 'attached' })
   await root.getByRole('heading', { name: '샘플 · 담소 티 봄 정기배송', exact: true }).waitFor()
 
   await root.getByRole('button', { name: '홈', exact: true }).click()

@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { expect, it } from 'vitest'
+import statusStates from './status-states.json'
 import vocab from '../../plugin/haven_marketing/contracts/defaults/channel_vocab.json'
 import catalog from '../../plugin/haven_marketing/playbooks/catalog.json'
 import { workspace } from './workspace'
@@ -229,7 +230,7 @@ it.each([true, false])('완료에서 실제 계정과 샘플을 요약하고 선
   expect(el.textContent).toContain('3 / 4 운용 방식')
   await click('계속')
   expect(el.textContent).toContain('4 / 4 완료')
-  expect(el.textContent).toContain(ready ? 'ChatGPT · 연결됨' : '연결 안 됨 · 메뉴의 AI 계정에서 연결')
+  expect(el.textContent).toContain(ready ? 'ChatGPT · 연결됨' : '연결 안 됨 · 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 연결')
   expect(el.textContent).toContain(ready ? '준비됨' : '준비되지 않음')
   expect(el.textContent).toContain('승인 없이 밖으로 나가는 일없음')
   expect(request.mock.calls.some(([path]) => path === '/access')).toBe(false)
@@ -260,9 +261,36 @@ it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확
   expect(el.textContent).not.toContain('연결됨')
   await click('Haven 시작')
   const status = el.querySelector('.hv-status')!
+  expect(getComputedStyle(status).display).not.toBe('none')
   expect(status.textContent).toContain('로그인 확인 불가')
-  expect(status.textContent).toContain('AI 계정')
+  expect(status.textContent).toContain('화면 맨 위 메뉴 막대의 ‘AI 계정’')
   expect(status.textContent).not.toContain('연결됨')
+  expect(status.getAttribute('data-state')).toBe('error')
   await act(async () => notify(false))
-  expect(status.textContent).toContain('연결됨')
+  expect(status.getAttribute('data-state')).toBe('ok')
+  expect(status.textContent).toBe('')
+  expect(status.matches('[role=status]:not([hidden])')).toBe(true)
+  expect(el.querySelector('.hv-status')).toBe(status)
+  expect(el.textContent).not.toMatch(/이벤트 수신 중|주기적 새로고침|연동 오류 0건|Hermes 1.0.2/)
+})
+
+it.each(['Managed', 'Attached'])('앱 연결 방식 %s는 기존 Hermes에 붙었을 때만 한국어로 알린다', async mode => {
+  const { el } = await workspace({ '/health': statusStates.healthy }, {
+    embedded: false, mode, subscribe: (_, __, account) => { account?.(false); return () => {} }
+  })
+  const header = el.querySelector('header')!
+  expect(header.textContent).not.toMatch(/Managed|Attached/)
+  expect(header.textContent?.includes('기존 Hermes에 연결')).toBe(mode === 'Attached')
+})
+
+it('정상 버전은 숨기고 연결 문제와 연동 오류는 그대로 알린다', async () => {
+  const { el, click } = await workspace({
+    '/health': statusStates.problem, '/connectors': statusStates.connectors
+  }, { embedded: false })
+  expect(el.querySelector('.hv-status[data-state="error"]')?.textContent).toBe(statusStates.problem.problems.join(' · '))
+  expect(el.textContent).toContain('연동 오류 1건')
+  await click('설정 · AI 모델')
+  expect(el.querySelector('[aria-label="설정 항목"]')?.textContent).toContain('채널·추적 규칙')
+  const ready = await workspace({ '/health': statusStates.healthy }, { embedded: false })
+  expect(ready.el.querySelector('.hv-status[data-state="ok"]')?.textContent).toBe('')
 })

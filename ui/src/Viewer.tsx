@@ -98,7 +98,7 @@ export function Table({ detail }: { detail: Detail }) {
         'creative_code'
       ]
   return rows.length ? (
-    <div className="hv-scroll" tabIndex={0} aria-label="추적 표 스크롤">
+    <div className="hv-scroll hv-tracking" role="region" tabIndex={0} aria-label="추적 표 스크롤">
       <table>
         <caption>
           {names[detail.type]} · {rows.length}행
