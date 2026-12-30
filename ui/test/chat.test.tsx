@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
+import pipes from './custom-pipelines.json'
 import { agent, workspace } from './workspace'
 
 const cmo = { ...agent, id: 'cmo', name: 'CMO 에이전트', profile: 'haven-cmo' }
@@ -38,12 +39,15 @@ const conversation = {
 }
 
 it('앱은 빈 CMO 에이전트 대화로 열리고 세 전환과 내 차례로 기존 화면을 모두 연다', async () => {
-  const { el, click, button } = await workspace(base, desktop)
+  const { el, click, button } = await workspace({ '/agents': pipes.agents, '/pipelines': pipes.starters,
+    '/threads?project=p': base['/threads?project=p'] }, desktop)
   const side = el.querySelector('.hv-sidebar')!
   expect(side.textContent).toMatch(/● 내 차례 0작업 보드준비.*기획.*진행중.*검수.*완료.*최근 대화.*＋ 새 대화.*설정 · AI 모델.*채팅프로젝트에이전트파이프라인/)
   expect(button('채팅', side).getAttribute('aria-current')).toBe('page')
   expect(el.querySelector('textarea')?.placeholder).toContain('CMO 에이전트에게 말하기')
-  await click('브리프 시작')
+  expect.soft([...el.querySelectorAll('.hv-starters .hv-primary')].map(b => b.textContent)).toEqual(['브리프 만들기'])
+  expect.soft(el.querySelector('.hv-composer')?.textContent).not.toContain('브리프 시작')
+  await click('브리프 만들기')
   expect(el.textContent).toContain('브리프 제목')
   await click('에이전트', side)
   expect(el.querySelector('h1')?.textContent).toBe('팀 전체')
@@ -77,6 +81,8 @@ it('최근 연결 순서로 세션을 한 번씩 보이고 최신 직접 CMO 에
     '/api/sessions/worker/messages?profile=haven-researcher&inline_images=false': { messages: [] }
   }, { ...desktop, chat })
   const recent = el.querySelectorAll<HTMLButtonElement>('[aria-label="최근 대화"] button')
+  expect(el.querySelector('.hv-composer')?.textContent).toContain('브리프 시작')
+  expect(el.querySelector('.hv-starters')).toBeNull()
   expect(recent).toHaveLength(3)
   expect(recent[0].textContent).toContain('리서치 에이전트')
   expect(recent[1].getAttribute('aria-current')).toBe('page')

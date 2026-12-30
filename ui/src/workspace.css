@@ -267,6 +267,11 @@
 .hv-starters .hv-actions {
   justify-content: center;
 }
+.hv-starters .hv-actions + .hv-actions {
+  margin-top: var(--hv-lg);
+  padding-top: var(--hv-lg);
+  border-top: 1px solid var(--hv-line);
+}
 .hv-conversation:has(.hv-starters) .hv-composer {
   margin-top: 0;
 }

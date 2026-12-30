@@ -33,6 +33,7 @@ export function Composer({
   const menu = useId()
   const receiver = agents.find(a => a.profile === (mention || profile))
   const reason = (a: typeof receiver) => !a?.installed ? '미설치' : a.disabled ? '꺼짐' : ''
+  const showExamples = examples && !mention && !a.busy
   const blocked = reason(receiver)
   const enabled = agents.filter(a => !reason(a))
   const chosen = enabled[index] || enabled[0]
@@ -48,10 +49,10 @@ export function Composer({
   }
   return (
     <>
-      {examples && !mention && !a.busy && <div className="hv-starters">
+      {showExamples && <div className="hv-starters">
         <h3>어떤 캠페인을 준비하고 계세요?</h3>
         <div className="hv-actions">
-          <button onClick={brief}>브리프 만들기</button>
+          <button className={text ? undefined : 'hv-primary'} onClick={brief}>브리프 만들기</button>
           <button disabled={!!text} onClick={() => suggest('캠페인 목표를 구체화하고 싶어요. 어떤 것부터 정하면 될까요?')}>목표 정리하기</button>
           <button disabled={!!text} onClick={() => suggest('우리 제품의 핵심 고객을 정하고 싶어요. 필요한 정보를 질문해 주세요.')}>핵심 고객 찾기</button>
         </div>
@@ -110,7 +111,7 @@ export function Composer({
               } else return
               e.preventDefault()
             }} />
-          {receiver?.id === 'cmo' && <button type="button" onClick={brief}>브리프 시작</button>}
+          {!showExamples && receiver?.id === 'cmo' && <button type="button" onClick={brief}>브리프 시작</button>}
           <button className="hv-primary" disabled={a.busy || !!blocked || !text.trim() || at >= 0}>보내기</button>
         </div>
         <p id={menu + 'hint'} className="hv-meta" aria-live="polite">
