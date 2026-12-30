@@ -91,7 +91,11 @@ def test_the_review_states_the_ui_will_use_are_the_plugins_own_responses(api, ac
             names.setdefault(row["id"], f"a-{i}")
         for i, row in enumerate(db.execute("SELECT id FROM artifact WHERE project_id='acme' ORDER BY created_at, rowid")):
             names.setdefault(row["id"], f"art-{i}")
+    naming = next(item for item in api.get("/inbox", project="acme")["items"] if item["type"] == "naming_table")
+    table = api.get(f"/artifacts/{naming['artifact_id']}/versions/1")
+    table["deps_hash_map"] = {_fixed(key, names): value for key, value in table["deps_hash_map"].items()}
     seen = _fixed({
+        "table": table,
         "agents": api.get("/agents"),
         "inbox": api.get("/inbox", project="acme"),
         "board": api.get("/projects/acme/board"),

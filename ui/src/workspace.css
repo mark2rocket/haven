@@ -4,6 +4,9 @@
   color: var(--hv-accent);
   border-color: currentColor;
 }
+.hv-tracking td {
+  white-space: nowrap;
+}
 .hv-app tbody th {
   position: static;
   background: var(--hv-side);

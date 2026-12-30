@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { handoffs, type Page } from '../src/TeamEvents'
 import { ReviewNotes, type ReviewSummary } from '../src/Review'
+import { Table } from '../src/Viewer'
+import type { Detail } from '../src/model'
 import { workspace } from './workspace'
 import states from './review-states.json'
 import plan from './plan-review-states.json'
@@ -177,4 +179,13 @@ it('판정 없이 올라온 미디어 플랜은 경고와 추정을 펼치고 �
   expect.soft(warnings?.open).toBe(true)
   expect.soft(card.textContent).toContain('CMO 에이전트 검수 없이 올라온 결과입니다. 직접 확인한 뒤 승인하세요.')
   expect(button('승인', card).disabled).toBe(false)
+})
+
+it('추적 표는 이름이 있는 스크롤 영역으로 열고 키보드로 접근할 수 있다', () => {
+  const el = document.createElement('div')
+  el.innerHTML = renderToStaticMarkup(<Table detail={states.table as Detail} />)
+  const scroll = el.querySelector<HTMLElement>('[aria-label="추적 표 스크롤"]')!
+  expect(scroll.tabIndex).toBe(0)
+  expect(scroll.textContent).toContain(states.table.data.rows[0].name)
+  expect(scroll.getAttribute('role')).toBe('region')
 })

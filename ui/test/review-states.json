@@ -1,4 +1,78 @@
 {
+  "table": {
+    "artifact_id": "art-4",
+    "type": "naming_table",
+    "title": "네이밍 표 · 가을 캠페인 브리프",
+    "version": 1,
+    "status": "in_review",
+    "effective": false,
+    "stale": false,
+    "stale_reason": [],
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "deps_hash_map": {
+      "art-3#/goal": "0000000000000000000000000000000000000000000000000000000000000000",
+      "art-3#/period": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "vocab_refs": [
+      "naming_rules#/codes/channel/meta",
+      "naming_rules#/codes/objective/conv",
+      "naming_rules#/levels/campaign"
+    ],
+    "run_id": "r-tables",
+    "approved_by": null,
+    "pipeline_id": "media",
+    "instruction_revision": null,
+    "read_at": null,
+    "created_at": "2026-12-01T00:00:00+00:00",
+    "archived": false,
+    "origin_kind": "generated",
+    "project_id": "acme",
+    "data": {
+      "schema_version": 1,
+      "playbook_version": "tracking.build@1.0.0",
+      "brief_id": "art-3",
+      "rows": [
+        {
+          "level": "campaign",
+          "tokens": {
+            "brand": "acme",
+            "channel": "meta",
+            "date": "261215",
+            "objective": "conv"
+          },
+          "name": "acme_meta_conv_261215"
+        }
+      ],
+      "contract_versions": {
+        "brief": {
+          "global": 1,
+          "project": null
+        },
+        "channel_vocab": {
+          "global": 1,
+          "project": null
+        },
+        "naming_rules": {
+          "global": 1,
+          "project": null
+        },
+        "utm_rules": {
+          "global": 1,
+          "project": null
+        },
+        "evidence_rules": {
+          "global": 1,
+          "project": null
+        },
+        "brand_kit": {
+          "global": null,
+          "project": null
+        }
+      }
+    },
+    "view_md": null,
+    "approval_id": "a-3"
+  },
   "agents": {
     "agents": [
       {
