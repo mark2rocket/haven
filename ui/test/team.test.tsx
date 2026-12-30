@@ -261,6 +261,7 @@ it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확
   expect(el.textContent).not.toContain('연결됨')
   await click('Haven 시작')
   const status = el.querySelector('.hv-status')!
+  expect(getComputedStyle(status).display).not.toBe('none')
   expect(status.textContent).toContain('로그인 확인 불가')
   expect(status.textContent).toContain('화면 맨 위 메뉴 막대의 ‘AI 계정’')
   expect(status.textContent).not.toContain('연결됨')
@@ -268,6 +269,8 @@ it('로그인 확인이 안 돼도 완료에서 채팅으로 들어가고 재확
   await act(async () => notify(false))
   expect(status.getAttribute('data-state')).toBe('ok')
   expect(status.textContent).toBe('')
+  expect(status.matches('[role=status]:not([hidden])')).toBe(true)
+  expect(el.querySelector('.hv-status')).toBe(status)
   expect(el.textContent).not.toMatch(/이벤트 수신 중|주기적 새로고침|연동 오류 0건|Hermes 1.0.2/)
 })
 

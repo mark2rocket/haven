@@ -26,5 +26,5 @@ export function GatewayStatus({ read }: { read: NonNullable<Host['gatewayRunning
   }, [read])
   const message = state === 'stopped' ? '에이전트 실행 서비스 중단'
     : state === 'unknown' ? '에이전트 실행 서비스 상태 확인 불가' : ''
-  return <span role="status" data-gateway={state} hidden={!message}>{message}</span>
+  return <span role="status" data-gateway={state}>{message}</span>
 }

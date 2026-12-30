@@ -359,6 +359,11 @@ records.recordE2e = async opts => {
     assert.match(await status(), /로그인 확인 불가/)
     const state = () => opts.window.webContents.executeJavaScript("document.querySelector('.hv-status').dataset.state")
     assert.equal(await state(), 'error')
+    assert(await opts.window.webContents.executeJavaScript(`(() => {
+      const el = document.querySelector('.hv-status[role=status]')
+      return el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        el.offsetWidth > 0 && el.offsetHeight > 0 && el.getBoundingClientRect().bottom <= innerHeight
+    })()`))
     assert.doesNotMatch(await status(), /연결됨/)
     menu = 1
     const windows = BrowserWindow.getAllWindows().length
@@ -368,6 +373,8 @@ records.recordE2e = async opts => {
     assert.equal(BrowserWindow.getAllWindows().length, windows)
     assert.equal(await state(), 'ok')
     assert.equal(await status(), '')
+    assert(await opts.window.webContents.executeJavaScript(
+      "document.querySelector('.hv-status[role=status]').checkVisibility({ visibilityProperty: true })"))
     fs.writeFileSync(path.join(out, 'passed'), '')
     return true
   }

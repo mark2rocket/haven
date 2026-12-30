@@ -103,7 +103,7 @@ function Bootstrap(props: Theme) {
       <header className={service.host.embedded ? 'hv-toolbar' : 'hv-bar'}>
         <strong className="hv-title">Haven</strong>
         {!service.host.embedded && (
-          <span className="hv-status" role="status" hidden={health.data.ok && props.unconfirmed === false}
+          <span className="hv-status" role="status"
             data-state={!health.data.ok || props.unconfirmed ? 'error' : props.unconfirmed === undefined ? undefined : 'ok'}>
             {health.data.ok && props.unconfirmed === undefined && 'AI 계정 확인 중'}
             {props.unconfirmed && '로그인 확인 불가 · 화면 맨 위 메뉴 막대의 ‘AI 계정’에서 다시 확인'}
